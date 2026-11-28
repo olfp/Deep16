@@ -456,8 +456,7 @@ only far enough to reject them:
 | a nested assignment | `t["a"]["b"] = 1` | -21 |
 | a non-table before `[` | `t = 5` then `t["x"]` | -29 |
 | a nil key | `t[nil] = 1` | -30 |
-| a table with nine entries | nine assignments to one table | -31 |
-| a ninth table in one session | nine `x = {}` lines | -32 |
+| a table that does not fit in the heap | a session that exhausts the heap | -34 |
 | `#` on a number | `print(#5)` | -33 |
 | a float without a leading digit | `print(.5)` | -9 |
 | newline inside a string | `print("a` / `b")` | -3 |
@@ -510,10 +509,14 @@ exceptions:
   point is `-4` here.
 - **`\z` cannot skip a line feed.** The native source is line-based, so the
   tokenizer rejects the line feed inside the string before the decoder runs.
-- **A table has eight entries and there are eight tables.** The profile has no
-  growth and no rehash: a ninth entry in a table is `-31`, and a ninth table in
-  a session is `-32`. The host compiler's tables grow, so a program that fits
-  in the host may run out here.
+- **A table grows, but the heap is finite.** The tables live in a heap in the
+  PSRAM of segment `0xB000` (`LUAHEAP.md`): a table starts with eight slots
+  and doubles them when three quarters of them are taken, so a table has as
+  many entries as the memory allows. The heap holds about 960 tables, and a
+  session that asks for more gets `-34`. A board without RAM in that segment
+  cannot have tables at all: the session reports `-35` and does not start.
+  The host compiler's tables grow as well, but it has a collector and a
+  different memory.
 - **A table constructor has no contents.** Only `{}`; `{1, 2, 3}` and
   `{name = "x"}` are rejected with `-27`. The host rejects them too, but with
   a different message.
@@ -573,20 +576,43 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-vars` | 48 | 16 three-cell slots |
 | `l-arena` | 500 | compiled string literals |
 | `l-rstr` | 200 | concatenation results |
-| `l-tslot` | 448 | 8 tables of 8 slots of 7 cells |
+
+The tables are not in this table any more: they live in the heap of segment
+`0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x67ac`: the boot loader keeps no copy of the
 source text in the dictionary, and 34,772 of the 44,998 cells between the
-dictionary base `0x3fba` and the stack top `0xef80` are still free. Loading
-the compiler from the flash takes 10,756 cells, leaving 24,016 free; typing
-it in takes the same 10,756 cells.
+dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
+the compiler from the flash takes 11,304 cells, leaving 23,468 free; typing
+it in takes the same number of cells.
 
-`l-tslot` is the whole table pool: eight tables, each with eight slots of
-seven cells. A table's value is the address of its own block of slots, so the
-value carries no header and no count. `l-tn` counts the tables handed out so
-far, and it is reset at the start of a session, so the pool starts empty.
+### The heap
+
+The tables of a session live in a heap in the PSRAM of segment `0xB000`: 65,536
+cells that the rest of the system does not use. A block in the heap carries
+the host's four-cell header `[next][size][mark][type]`, so a collector can be
+added later without changing the representation; `mark` is unused until then.
+The allocator is a bump pointer with a first-fit free list: `halloc` takes a
+block from the free list or from the bump pointer, `hfree` gives it back, and
+a block that is much bigger than needed is split.
+
+A table is two blocks: a four-cell payload `[capacity][slots][count][flags]`
+and a slot array of seven cells per slot (`[k1][k2][ktag][v1][v2][vtag]
+[occupied]`). A table's value is the payload address of its own block. The
+capacity starts at eight and doubles when three quarters of the slots are
+taken, so a table grows until the memory runs out.
+
+The access layer is plain Forth: `hget` and `hset` point ES at the heap
+segment with `seg-base!`, use the kernel's `es@` and `es!`, and point ES back
+at the I/O window. No kernel word was needed for the heap.
+
+The heap is emptied at the start of every session, and a table that is
+dropped keeps its block: without a collector, nothing can tell a dropped
+table from a live one. A session that creates hundreds of tables exhausts the
+heap and is told so with `-34`; a board without RAM in the segment is told
+`-35` and cannot start a session at all.
 
 ### Input
 
@@ -1013,22 +1039,29 @@ runtime helpers behind them are:
   The tags have to match first; a number matches by its 32-bit value, a
   string by its bytes, a boolean by its flag, and anything else by its
   payload.
-- `t-find` scans all eight slots of a table and answers whether the key is
+- `t-find` scans all the slots of a table and answers whether the key is
   there, leaving the slot in `l-ts`. Every slot is looked at, so a slot freed
   by a delete does not hide the keys behind it.
 - `t-free` finds the first slot whose occupied flag is clear.
 - `t-setk` and `t-setv` write a key and a value into a slot; `t-setk` also
   sets the occupied flag.
+- `t-clear` clears the occupied flag of every slot of a fresh slot array. Only
+  the flags: a slot that is not occupied is never read, and the key and the
+  value of a slot are written when it is taken.
+- `t-grow` doubles the capacity of a table: it takes a bigger slot array from
+  the heap, copies the slots over, gives the old array back and records the
+  new capacity and the new address.
 - `t-border` walks the keys `1, 2, 3, ...` and stops at the first one that is
   not there. The answer is the largest `n` for which `1..n` are all present.
 
-`op-tnew` takes the next block of eight slots out of `l-tslot`, clears it, and
-pushes the block's address with the table tag. A ninth table is `-32`.
+`op-tnew` takes a table block and a slot array of eight slots out of the heap
+and pushes the payload address of the table block with the table tag.
 `op-tget` answers nil for a missing key. `op-tset` writes a new entry into
 the first free slot, updates an entry that is already there, or — when the
-value is nil — clears the occupied flag of the entry, which deletes it. A
-table with no free slot left is `-31`. A nil key is `-30` in both, and a value
-that is not a table is `-29`.
+value is nil — clears the occupied flag of the entry, which deletes it. When
+the table is three quarters full, `op-tset` grows it first. A nil key is `-30`
+in both, and a value that is not a table is `-29`. A table that does not fit
+in the heap is `-34`.
 
 `v-concat` copies both inputs into `l-rstr` as `[total length][bytes...]`,
 advances `l-rp` by the length plus the length cell, and pushes
@@ -1104,9 +1137,11 @@ every `print` ends with a newline.
 | -28 | expected `]` after the key |
 | -29 | the value is not a table |
 | -30 | the table index is nil |
-| -31 | the table is full |
-| -32 | too many tables |
+| -31 | (gone: the tables grow) |
+| -32 | (gone: the tables live in the heap) |
 | -33 | `#` needs a string or a table |
+| -34 | the heap is full |
+| -35 | no RAM in the heap segment |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1126,10 +1161,11 @@ that gets a string, a boolean or nil where a number belongs.
 
 The table codes split between the parser and the VM. `-27` and `-28` are
 parse errors: the constructor's `}` and the index's `]` are missing. `-29`,
-`-30`, `-31`, `-32` and `-33` are run-time errors, thrown by the table
-handlers: the value is not a table, the key is nil, the table has no free
-slot, the session has no free table, and `#` got something that is neither a
-string nor a table.
+`-30` and `-33` are run-time errors, thrown by the table handlers: the value
+is not a table, the key is nil, and `#` got something that is neither a
+string nor a table. `-34` is thrown by the heap when there is no room left
+for a table or for a bigger slot array, and `-35` is reported by the session
+when the segment the heap lives in has no RAM at all.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1153,27 +1189,29 @@ reports `-23` first, so the user learns why the session ended.
 | `\u` code point | `0xFFFF` | the profile has no surrogate pairs |
 | concatenation | 200 bytes, never reclaimed | `l-rstr` is 200 cells |
 | float quotient | a signed 16-bit cell | the kernel has no 32-bit division |
-| tables | 8 per session | `l-tslot` holds 8 blocks |
-| table entries | 8 per table | 8 slots of 7 cells per block |
+| tables | the heap of segment `0xB000` | 65,536 cells, about 960 tables |
+| table entries | as many as the heap holds | the table doubles its slots at 75 % |
 
-The compiler is intentionally fixed-size. There is no heap, no GC and no
-allocation during compilation: every array is reserved when the Forth file is
-loaded, and the limits that matter — source length, token count, name count,
-name length and the two arenas — are checked before anything is written. The
-bytecode buffer is the one exception; it relies on the token cap to stay
-inside 1024 cells. That is what makes it possible to run the whole pipeline in
-a dictionary that already has about 24k cells free.
+The compiler is intentionally fixed-size. There is no GC and no allocation
+during compilation: every array is reserved when the Forth file is loaded, and
+the limits that matter — source length, token count, name count, name length
+and the two arenas — are checked before anything is written. The bytecode
+buffer is the one exception; it relies on the token cap to stay inside 1024
+cells. That is what makes it possible to run the whole pipeline in a
+dictionary that already has about 23k cells free.
 
 The escape decoder is what the profile gave up the most room for before the
 tables. The compiler grew by 762 cells, from 8,519 to 9,281. The loader no
 longer holds the source text in the dictionary, so the whole gap between the
 dictionary base and the stack top is the compiler's to spend.
 
-The tables are the next step up in size. The pool is 448 cells of slots and
-the code around it is about 1,000 cells, so the compiler grew from 9,281
-cells to 10,756. The pool is not reclaimed either: a table that has had
-eight entries stays full for the rest of the session, and a ninth table in
-the same session is refused.
+The tables are the next step up in size. The code around them grew from 9,281
+cells to 10,756, and the heap took the pool away: the tables now live in the
+PSRAM of segment `0xB000` instead of in 448 cells of the dictionary, so the
+compiler grew by another 548 cells to 11,304 and the tables are no longer
+bounded. The heap is not reclaimed: a table that is dropped keeps its block
+until the session ends, and a session that creates hundreds of tables
+exhausts the heap and is told so with `-34`.
 
 The name budget, the globals and the two string arenas are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -1198,7 +1236,8 @@ reclaimed.
    invalid escapes;
 7. runs the table cases — the constructor, the reads and writes, the border,
    the delete, a table in a table, a table in a global, a table in a block and
-   in a loop — and checks the eight-entry and eight-table limits;
+   in a loop — and checks that a table grows past eight entries and that a
+   session holds more than eight tables;
 8. runs every rejection case and checks its negative code;
 9. runs every unfinished-source case and checks that it reports `-23`;
 10. checks that the state carries from one line to the next, that a block can
@@ -1224,6 +1263,19 @@ in, then runs the same fixture and checks the same depth. It also checks the
 float profile and the table profile on the compiler that came out of the
 flash. The two tests share a boot harness in `tests/native-lila-harness.js`.
 
+`tests/native-lila-heap.test.js` is the heap's own test: it loads the
+compiler from the flash and then looks at the heap from the Forth prompt. It
+checks the empty heap, the growth of a table at 75 %, the alloc/free/reuse of
+a block, the split of a block that is too big, the float path through the
+heap, the FPU with a stray ES, the depth of the data stack, the console, and
+the two ways the heap can say no: `-34` when it is full, at the allocator and
+in a session. The session that fills the heap asks for a thousand tables in a
+loop, so the test takes a few seconds.
+
+`tests/native-lila-noram.test.js` is the board without the RAM: it cuts the
+simulator's memory short below the heap segment, so the session cannot probe
+the segment and reports `-35`.
+
 ## Extending the profile
 
 The implementation is arranged so each extension touches a small number of
@@ -1244,9 +1296,9 @@ places:
   storage beyond the 16 global slots, a frame or heap layout, and a calling
   convention. The host compiler already has designs for both; see
   `TYPEPLAN.md` and `lila/README.md`.
-- **Bigger tables:** the pool in `l-tslot` is fixed at eight tables of eight
-  slots. Making it grow means either a heap (the profile has none) or a
-  larger fixed pool, and the pool's size is a hard limit on the dictionary.
+- **Bigger tables:** the tables grow already; what they need next is a
+  collector, so that a table that is dropped gives its memory back (see
+  `LUAHEAP.md` §4.4).
 
 Some DeepForth-specific traps are worth remembering when editing the file:
 
@@ -1273,6 +1325,8 @@ Some DeepForth-specific traps are worth remembering when editing the file:
 | `lila/LILANATIVE.md` | this guide |
 | `tests/native-lila.test.js` | boot, compile, fixture, depth and rejection tests |
 | `tests/native-lila-slice.test.js` | the same, loading the compiler from the flash |
+| `tests/native-lila-heap.test.js` | the heap: growth, alloc/free/reuse, the split, `-34` |
+| `tests/native-lila-noram.test.js` | the heap without RAM: `-35` |
 | `tests/native-lila-harness.js` | the shared boot and console harness |
 | `scripts/make_slices.mjs` | the slice catalog, including the `lila` object |
 | `lila/value.fs` | normative tag constants and three-cell helpers |

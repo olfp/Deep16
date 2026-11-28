@@ -364,6 +364,7 @@ mistaken for a value above `lo`.
 | `c!` | `( c addr -- )` | store the low 8 bits of `c` in the cell |
 | `es@` | `( off -- x )` | fetch the cell at ES offset `off` |
 | `es!` | `( x off -- )` | store `x` at ES offset `off` |
+| `seg-base!` | `( seg -- )` | point ES at another segment |
 | `+!` | `( n addr -- )` | add `n` to the cell at `addr` |
 | `2@` | `( addr -- x1 x2 )` | fetch the pair: `x1` at `addr+1`, `x2` at `addr` |
 | `2!` | `( x1 x2 addr -- )` | store the pair, `x2` low and `x1` high |
@@ -393,9 +394,14 @@ variable x 2 allot  7 9 x 2!  x 2@ . .    \ 9 7  ok
 `es@` and `es!` are the same two operations through **ES**, which the kernel
 keeps at `0xF000` — the MMIO segment. `@`/`!` cannot reach a peripheral, because
 DS points at the kernel's own data (segment 0 in the flat builds, `0x1000` on
-the board); `0x80 es@` reads the SPI control register, for example. The loaded
-modules do not use them for SPI: `spi-ctrl!` and `spi-xfer` go through BDOS
-functions 12/13, so `essentials` and `sd` contain no register addresses.
+the board); `0x80 es@` reads the SPI control register, for example.
+`seg-base!` points ES at another segment and does not put it back, so a word
+that uses it has to save ES itself — the REPL puts ES back at the start of
+every line anyway. The LILA profile's heap uses the pair: `seg-base!` points
+ES at the PSRAM of segment `0xB000`, `es@`/`es!` read and write there, and ES
+goes back to the I/O window (`LUAHEAP.md`). The loaded modules do not use them
+for SPI: `spi-ctrl!` and `spi-xfer` go through BDOS functions 12/13, so
+`essentials` and `sd` contain no register addresses.
 `graphics` and `audio` likewise use `pal-bank!`, `sfx!`/`sfx-ctl!`/`sfx-level`/
 `sfx-status`, `sic-enable!`/`sic-enable@` and `snd!`/`snd@`/`snd-cpy`
 (BDOS 14–23), and `graphics` reaches the rest of its registers through

@@ -211,8 +211,8 @@ operand.
 | bytecode | 1024 cells |
 | compiled string arena | 500 bytes (500 reserved) |
 | concatenation arena | 200 bytes (200 reserved) |
-| tables | 8 per session |
-| table entries | 8 per table |
+| tables | the heap of segment `0xB000` (about 960 tables) |
+| table entries | as many as the heap holds |
 | float quotient | a signed 16-bit cell |
 | `\u` code point | `0xFFFF` |
 
@@ -221,10 +221,14 @@ long as the session does: a string assigned on one line is still there on the
 next. Nothing is reclaimed, so a session that keeps concatenating eventually
 gets `-11`, and one that keeps adding literals eventually gets `-7`.
 
-The tables live as long as the session does too, and their slots are never
-reclaimed: a table that has had eight entries is full (`-31`), and a ninth
-table in the same session is refused (`-32`). A new `lila` call starts a new
-session with an empty table pool and nil globals.
+The tables live in a heap in the PSRAM of segment `0xB000`: a table starts
+with eight slots and doubles them when three quarters of them are taken, so
+it grows until the memory runs out. The heap is emptied at the start of every
+session, and a table that is dropped keeps its block, so a session that
+creates hundreds of tables exhausts the heap and gets `-34`. A board without
+RAM in that segment cannot have tables at all: the session reports `-35` and
+does not start. A new `lila` call starts a new session with an empty heap and
+nil globals.
 
 ## Error codes
 
@@ -264,9 +268,11 @@ statement, and the session waits for the next line.
 | -28 | expected `]` after the key |
 | -29 | the value is not a table |
 | -30 | the table index is nil |
-| -31 | the table is full |
-| -32 | too many tables |
+| -31 | (gone: the tables grow) |
+| -32 | (gone: the tables live in the heap) |
 | -33 | `#` needs a string or a table |
+| -34 | the heap is full |
+| -35 | no RAM in the heap segment |
 
 ## Verified
 
@@ -277,3 +283,8 @@ above, the state carrying from one line to the next, a block spread over
 several lines, and the depth-0 assertion. `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
+`tests/native-lila-heap.test.js` covers the heap: the growth of a table, the
+alloc, free, reuse and split of a block, the float path through the heap, the
+FPU with a stray ES, the depth, the console and the full heap (`-34`).
+`tests/native-lila-noram.test.js` covers the board without RAM in the heap
+segment (`-35`).

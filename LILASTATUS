@@ -1,8 +1,9 @@
 # LILASTATUS — state of the on-device LILA work
 
-Written at the tables batch (2026-11-27). It says where the work stands, what
-was measured, and what the next batch has to do. The tables batch is done.
-The figures are refreshed after the phase 5 memory rework, which moved the
+Written at the tables batch (2026-11-27) and refreshed at the heap batch
+(2026-11-28). It says where the work stands, what was measured, and what the
+next batch has to do. The tables batch and the heap batch are done. The
+figures are refreshed after the phase 5 memory rework, which moved the
 dictionary and the stacks in the D16SEG map.
 
 ## Where the work stands
@@ -14,11 +15,14 @@ dictionary and the stacks in the D16SEG map.
 | strings (escape decoder, `\n`, `\x41`, `\u{20ac}`) | done, pushed | `2aaea83` |
 | loader rewrite (no source buffer) | done, pushed | `7a22c8c` |
 | tables (tag 4, `{}`, `t[k]`, `t[k]=v`, `#t`) | done, pushed | `1574d80` |
+| heap (the tables grow, in segment `0xB000`) | done, on `exp/heap` | — |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
 without taking the buffer's room back. That is fixed now (below), so the
-tables batch could start.
+tables batch could start. The heap batch then took the tables out of the
+dictionary altogether, so that a table can have as many entries as the memory
+allows.
 
 ## The loader, as it stands now
 
@@ -118,16 +122,17 @@ The old loader cannot load the compiler at all now: its `text-buf` holds
 22,528 characters and the source is 27,482. With the compiler loaded from
 the flash, the new loader leaves 24,016 cells free.
 
-With the tables batch on top of the new loader:
+With the tables batch on top of the new loader, and the heap batch on top of
+that:
 
-| | after the loader | after the tables |
-|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 |
-| cells the compiler itself takes | 9,281 | 10,756 |
-| data stack depth after the load | 0 | 0 |
-| source | 22,226 chars | 27,482 chars |
-| source slices | 11 (48–58) | 14 (48–61) |
-| longest source line | 127 | 127 |
+| | after the loader | after the tables | after the heap |
+|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 |
+| data stack depth after the load | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) |
+| longest source line | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
@@ -135,7 +140,8 @@ compiler, and its image size was measured before the phase 5 rework - the
 image is 62 slices / 248 KB now.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
-time.
+time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
+and costs no boot time at all.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
@@ -195,11 +201,12 @@ What it does:
 
 How it is built:
 
-- **The pool is fixed.** `l-tslot` is 448 cells: eight tables of eight slots
+- **The pool was fixed.** `l-tslot` was 448 cells: eight tables of eight slots
   of seven cells each (`[k1][k2][ktag][v1][v2][vtag][occupied]`). The host
   uses a 4-cell header, open addressing with linear probing, growth at 75%
   and a rebuild on delete; the native version drops the header and the hash
   and scans the eight slots in order, which is enough for the fixed size.
+  (The heap batch took the pool away: the tables live in the PSRAM now.)
 - **Four new opcodes**: `TNEW` (26), `TGET` (27), `TSET` (28) and `LEN` (29).
   None of them has an operand.
 - **The parser grew two rules.** `l-primary0` handles the constructor and
@@ -211,9 +218,10 @@ How it is built:
 - **The assignment has two forms.** A plain `name = expression` is the old
   path; `name[key] = expression` emits a `LOAD`, the key, and a `TSET`.
 
-The new error codes are -27 (expected `}`), -28 (expected `]`), -29 (the
+The new error codes were -27 (expected `}`), -28 (expected `]`), -29 (the
 value is not a table), -30 (the key is nil), -31 (the table is full), -32
-(too many tables) and -33 (`#` needs a string or a table).
+(too many tables) and -33 (`#` needs a string or a table). The heap batch
+retired -31 and -32.
 
 Verification: 19 table programs agree with `lua5.4` 5.4.8 (the only
 difference is `print(t)`, which is `<table>` here), the data stack is at
@@ -221,12 +229,57 @@ depth 0 after each of them, and all seven error codes fire. The regression
 tests in `tests/native-lila.test.js` and `tests/native-lila-slice.test.js`
 cover the same ground.
 
+## The heap batch
+
+The tables of a session live in a heap in the PSRAM of segment `0xB000`:
+65,536 cells that the rest of the system does not use. A table starts with
+eight slots and doubles them when three quarters of them are taken, so the
+eight-entry limit is gone. The plan is in `LUAHEAP.md`; this is what it
+turned out to be.
+
+What it does:
+
+- **The allocator** is a bump pointer with a first-fit free list. Every block
+  carries the host's four-cell header `[next][size][mark][type]`, so a
+  collector can be added later without changing the representation; `mark` is
+  unused until then. A block that is much bigger than needed is split.
+- **The access layer is plain Forth** — no kernel word was needed. `seg-base!`
+  points ES at the segment, the kernel's `es@` and `es!` do the work, and ES
+  goes back to the I/O window. `LDS`/`STS` cannot name an arbitrary segment
+  (their segment field is two bits), but ES is one of the four they can name,
+  and `seg-base!` points ES at any segment at all.
+- **A table is two blocks**: a four-cell payload `[capacity][slots][count]
+  [flags]` and a slot array of seven cells per slot. The table's value is the
+  payload address of its own block.
+- **Only the occupied flags of a fresh slot array are cleared.** A slot that is
+  not occupied is never read, and the key and the value of a slot are written
+  when it is taken. That is seven times less work than clearing the whole
+  array.
+- **The heap is emptied at the start of every session.** A table that is
+  dropped keeps its block: without a collector, nothing can tell a dropped
+  table from a live one.
+
+Two new error codes: **-34** (the heap is full) and **-35** (the segment has
+no RAM at all — the session probes it and refuses to start).
+
+One kernel fix came with it: the FPU's `f2i` far-return stub read the saved
+return PC from `ES:0x2F36` — the kernel's cell — but took whatever ES the
+caller had left, and the heap leaves ES pointing at `0xB000` while it copies a
+slot array (and at the I/O window `0xF000` after every access). The `i2f` stub
+already pointed ES at segment 0 itself; the `f2i` stub does the same now. It
+is still nine words long — the stub reuses R2, which already holds the
+far-return segment 0, to point ES at segment 0 — so the chapter keeps its place
+in the flat image; only the CRC pin in `tests/linker.test.js` moved.
+
+Verification: `tests/native-lila-heap.test.js` (thirteen tests: the empty heap,
+the growth at 75 %, the alloc/free/reuse of a block, the split of a block that
+is too big, the float path through the heap, the FPU with a stray ES, the depth
+of the data stack, the console, and `-34` at the allocator and in a session) and
+`tests/native-lila-noram.test.js` (two tests: `-35` and the console). The
+table programs still agree with `lua5.4` 5.4.8.
+
 ## What the tables batch left open
 
-- **The pool is small and does not grow.** Eight tables of eight entries. A
-  ninth entry in a table is `-31` and a ninth table in a session is `-32`.
-  Nothing is reclaimed: the pool is reset when a new session starts, and
-  until then a table that has had eight entries stays full.
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is on the host.
 - **Nested assignment is still rejected.** `t[k][j] = v` is `-21`.
@@ -234,9 +287,11 @@ cover the same ground.
   and no `table` library. The host has all of them.
 - **A table is not equal to another table** by value; there is no `==` for
   tables, and comparisons are numeric only, as before.
+- **Nothing is reclaimed.** The heap is reset when a new session starts, and
+  until then a dropped table keeps its block.
 
-The budgets are still inside: 24,016 free cells after the load, the source
-is 27,482 characters in 14 slices, and the longest line is 127 characters.
+The budgets are still inside: 23,468 free cells after the load, the source
+is 33,853 characters in 17 slices, and the longest line is 127 characters.
 
 ## The next batch
 
@@ -244,8 +299,13 @@ The open question is what the profile grows next. The candidates are the
 remaining language gaps - functions and `local`, the logical operators, the
 bitwise operators, `for` loops - and the library gaps, which are larger
 because the profile has no library at all. The table batch cost 1,475
-dictionary cells, so functions with their frames would cost more again, and
-the dictionary headroom is 24,016 cells.
+dictionary cells, the heap batch 548 more, so functions with their frames
+would cost more again, and the dictionary headroom is 23,468 cells.
+
+The heap itself has two open ends, both in `LUAHEAP.md`: the **strings** move
+onto it (the two arenas of 500 and 200 cells go away, and `-7` and `-11` with
+them), and a **collector** would give the memory of dropped tables back. Both
+are separate batches.
 
 Every batch keeps `lila/README.md`, `LUAPARITY.md`, `TYPEPLAN.md`,
 `lila/LILANATIVE.md` and `lila/native/README.md` in step with the code, and
