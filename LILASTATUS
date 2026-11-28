@@ -1,10 +1,10 @@
 # LILASTATUS — state of the on-device LILA work
 
 Written at the tables batch (2026-11-27) and refreshed at the heap batch
-(2026-11-28). It says where the work stands, what was measured, and what the
-next batch has to do. The tables batch and the heap batch are done. The
-figures are refreshed after the phase 5 memory rework, which moved the
-dictionary and the stacks in the D16SEG map.
+(2026-11-28), which also took the strings onto the heap. It says where the
+work stands, what was measured, and what the next batch has to do. The tables
+batch and the heap batch are done. The figures are refreshed after the phase 5
+memory rework, which moved the dictionary and the stacks in the D16SEG map.
 
 ## Where the work stands
 
@@ -16,13 +16,15 @@ dictionary and the stacks in the D16SEG map.
 | loader rewrite (no source buffer) | done, pushed | `7a22c8c` |
 | tables (tag 4, `{}`, `t[k]`, `t[k]=v`, `#t`) | done, pushed | `1574d80` |
 | heap (the tables grow, in segment `0xB000`) | done, on `exp/heap` | — |
+| heap, second half (the strings move onto it) | done, on `exp/heap` | — |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
 without taking the buffer's room back. That is fixed now (below), so the
 tables batch could start. The heap batch then took the tables out of the
 dictionary altogether, so that a table can have as many entries as the memory
-allows.
+allows, and took the two string arenas with them, so that a string can be as
+long as the memory allows.
 
 ## The loader, as it stands now
 
@@ -119,25 +121,25 @@ packed loader's 2,040-cell buffer is not in this number: it is taken from
 the dictionary only when a packed slice is loaded, and a boot loads none.
 
 The old loader cannot load the compiler at all now: its `text-buf` holds
-22,528 characters and the source is 27,482. With the compiler loaded from
+22,528 characters and the source is 36,614. With the compiler loaded from
 the flash, the new loader leaves 24,016 cells free.
 
 With the tables batch on top of the new loader, and the heap batch on top of
-that:
+that, and the strings on the heap after that:
 
-| | after the loader | after the tables | after the heap |
-|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 |
-| data stack depth after the load | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) |
-| longest source line | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings |
+|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 |
+| data stack depth after the load | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) |
+| longest source line | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is 62 slices / 248 KB now.
+image is 67 slices / 268 KB now.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -148,11 +150,11 @@ gap between the dictionary base `0x3fba` and the stack top `0xef80` is
 44,998 cells, and the free cells measured above are what is left of that
 gap after the boot.
 
-Tests: the whole suite is green on this tree (1035 tests after the phase 5
-rework). The segmented group has a test of its own for the failed load: a
-source slice with a bad word in the middle must run the line before it,
-report the error, leave the line after it unrun, and leave the console
-usable.
+Tests: the whole suite is green on this tree (1055 tests: 1035 after the
+phase 5 rework and the twenty the heap and the strings added). The segmented
+group has a test of its own for the failed load: a source slice with a bad
+word in the middle must run the line before it, report the error, leave the
+line after it unrun, and leave the console usable.
 
 ## Known limits of the current loader
 
@@ -234,8 +236,9 @@ cover the same ground.
 The tables of a session live in a heap in the PSRAM of segment `0xB000`:
 65,536 cells that the rest of the system does not use. A table starts with
 eight slots and doubles them when three quarters of them are taken, so the
-eight-entry limit is gone. The plan is in `LUAHEAP.md`; this is what it
-turned out to be.
+eight-entry limit is gone. The strings of a session live in the same heap, so
+the 500-byte and 200-byte string arenas are gone with it. The plan is in
+`LUAHEAP.md`; this is what it turned out to be.
 
 What it does:
 
@@ -251,16 +254,30 @@ What it does:
 - **A table is two blocks**: a four-cell payload `[capacity][slots][count]
   [flags]` and a slot array of seven cells per slot. The table's value is the
   payload address of its own block.
+- **A string is one block**: a payload of `[length][bytes...]`. The value of
+  a string is the address of the bytes and their length, as on the host
+  (`lila/value.fs`), and the bytecode carries the address of the payload, so
+  the runtime reads the length from the first cell of the block. A second
+  operand cell would not fit: the bytecode buffer is 1,024 cells.
+- **A literal is decoded in two passes**: the first counts the decoded bytes
+  and the second writes them, so the block is exactly the size of the string.
+- **The kernel's `type` and `compare` read the dictionary** and cannot reach
+  the heap, so the profile prints and compares the bytes itself.
 - **Only the occupied flags of a fresh slot array are cleared.** A slot that is
   not occupied is never read, and the key and the value of a slot are written
   when it is taken. That is seven times less work than clearing the whole
   array.
-- **The heap is emptied at the start of every session.** A table that is
-  dropped keeps its block: without a collector, nothing can tell a dropped
-  table from a live one.
+- **The heap is emptied at the start of every session.** A table or a string
+  that is dropped keeps its block: without a collector, nothing can tell a
+  dropped object from a live one.
 
 Two new error codes: **-34** (the heap is full) and **-35** (the segment has
-no RAM at all — the session probes it and refuses to start).
+no RAM at all — the session probes it and refuses to start). A third came
+with the strings: **-36**, the refusal of a concatenation whose operand is
+not a string. The host raises "cannot concatenate these values" for the same
+case; the native profile used to print whatever was in the arena. The old
+**-7** (the literal arena is full) and **-11** (the concatenation arena is
+full) are gone with the arenas.
 
 One kernel fix came with it: the FPU's `f2i` far-return stub read the saved
 return PC from `ES:0x2F36` — the kernel's cell — but took whatever ES the
@@ -271,14 +288,17 @@ is still nine words long — the stub reuses R2, which already holds the
 far-return segment 0, to point ES at segment 0 — so the chapter keeps its place
 in the flat image; only the CRC pin in `tests/linker.test.js` moved.
 
-Verification: `tests/native-lila-heap.test.js` (thirteen tests: the empty heap,
+Verification: `tests/native-lila-heap.test.js` (eighteen tests: the empty heap,
 the growth at 75 %, the alloc/free/reuse of a block, the split of a block that
 is too big, the float path through the heap, the FPU with a stray ES, the depth
-of the data stack, the console, and `-34` at the allocator and in a session) and
+of the data stack, the console, `-34` at the allocator and in a session, more
+literals than the old arena held, more concatenations than the old arena held,
+strings as table keys, the refusal of a concatenation that is not between two
+strings (`-36`) and the full heap with a string in it) and
 `tests/native-lila-noram.test.js` (two tests: `-35` and the console). The
 table programs still agree with `lua5.4` 5.4.8.
 
-## What the tables batch left open
+## What the tables and heap batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is on the host.
@@ -288,10 +308,10 @@ table programs still agree with `lua5.4` 5.4.8.
 - **A table is not equal to another table** by value; there is no `==` for
   tables, and comparisons are numeric only, as before.
 - **Nothing is reclaimed.** The heap is reset when a new session starts, and
-  until then a dropped table keeps its block.
+  until then a dropped table or string keeps its block.
 
-The budgets are still inside: 23,468 free cells after the load, the source
-is 33,853 characters in 17 slices, and the longest line is 127 characters.
+The budgets are still inside: 23,998 free cells after the load, the source
+is 36,614 characters in 19 slices, and the longest line is 127 characters.
 
 ## The next batch
 
@@ -299,13 +319,15 @@ The open question is what the profile grows next. The candidates are the
 remaining language gaps - functions and `local`, the logical operators, the
 bitwise operators, `for` loops - and the library gaps, which are larger
 because the profile has no library at all. The table batch cost 1,475
-dictionary cells, the heap batch 548 more, so functions with their frames
-would cost more again, and the dictionary headroom is 23,468 cells.
+dictionary cells, the heap batch 548 more and the strings gave 530 back, so
+functions with their frames would cost more again, and the dictionary
+headroom is 23,998 cells.
 
-The heap itself has two open ends, both in `LUAHEAP.md`: the **strings** move
-onto it (the two arenas of 500 and 200 cells go away, and `-7` and `-11` with
-them), and a **collector** would give the memory of dropped tables back. Both
-are separate batches.
+The heap itself has one open end left, in `LUAHEAP.md`: a **collector** would
+give the memory of dropped tables and dropped strings back. It is a separate
+batch, and it is not needed for the profile to be useful: the heap is emptied
+at the start of every session, and a session that runs out of memory is told
+so with `-34`.
 
 Every batch keeps `lila/README.md`, `LUAPARITY.md`, `TYPEPLAN.md`,
 `lila/LILANATIVE.md` and `lila/native/README.md` in step with the code, and

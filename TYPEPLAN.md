@@ -79,8 +79,8 @@ room to grow without changing the layout.
 | 0 | nil | 0 | 0 | missing field, no value |
 | 1 | number | low half | high half | signed 32-bit, two's complement |
 | 2 | boolean | 0 or `0xFFFF` | 0 | false / true |
-| 3 | string | `c-addr` | `u` | immutable bytes, GC-managed |
-| 4 | table | header pointer | 0 | GC-managed; the native profile uses a slot-block address instead |
+| 3 | string | `c-addr` | `u` | immutable bytes, GC-managed; the native profile keeps the bytes in the heap of segment `0xB000`, without a collector yet |
+| 4 | table | header pointer | 0 | GC-managed; the native profile uses the payload address of a heap block instead |
 | 5 | float | low word | high word | IEEE 754 single; high word on top, as `FLOATIMPL.md`; used by the native profile |
 | 6 | function | closure pointer | 0 | GC closure `[seg][off][env]` |
 | 7 | multi | payload pointer | 0 | GC object `[count][v1][v2][v3]...`, count in values |
@@ -318,6 +318,24 @@ identity semantics. A nil key is rejected.
 The heap is reset when a new session starts. Nothing is reclaimed before that:
 a table that is dropped keeps its block, so a session that creates hundreds of
 tables exhausts the heap and is told so with `-34`.
+
+### The native profile's strings
+
+The strings live in the same heap, in a block whose payload is the length
+followed by the bytes. The value keeps the host's shape — the address of the
+bytes and their length — and the bytecode carries the address of the payload
+in one cell, so the runtime reads the length from the first cell of the block.
+
+```text
+block:  [next][size][mark][type][length][bytes...]
+```
+
+The two fixed arenas of the profile (500 bytes for the literals of a session
+and 200 for the concatenations) are gone, and so are the limits `-7` and
+`-11` they imposed: a string takes as much room as it needs, and a session
+that exhausts the heap is told so with `-34`. A concatenation allocates a new
+block and copies the two operands into it. An operand that is not a string is
+refused with `-36`, where the host raises "cannot concatenate these values".
 
 ## 6. Compiler impact
 

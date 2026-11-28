@@ -50,7 +50,7 @@ boots, leaving about 24.0k free.
 
 ## On the device
 
-The compiler is 27,482 characters, so it needs fourteen source slices. It is
+The compiler is 36,614 characters, so it needs nineteen source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -68,7 +68,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is fourteen slices long, but the loader has no length
+line by line. The chain is nineteen slices long, but the loader has no length
 cap and keeps no copy of the source in the dictionary, so the compiler's text
 costs no dictionary cells. A board with an older boot loader needs
 `npm run flash:tile` for the new loader.
@@ -80,7 +80,7 @@ and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 34,772. The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 27,482. The stack
+its `text-buf` holds 22,528 characters and the source is 36,614. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -122,7 +122,7 @@ on top — the order the kernel float words read, so the pair goes straight into
 be an FPU image: the compiler only loads on a board that carries the soft-float
 library.
 
-Booleans print `true`/`false`, nil prints `nil`, strings print with `type`,
+Booleans print `true`/`false`, nil prints `nil`, strings print their bytes,
 numbers print with `0 d.r` and floats print with `f.`, so the output of the
 first four matches Lua's `print`. A float prints as `1.5000 `, with four
 decimals and a trailing space, not Lua's `1.5`. A table prints as `<table>`,
@@ -130,7 +130,14 @@ where Lua prints its address. Conditions use Lua truthiness: only nil and
 false are falsy, so `if 0 then` runs. Arithmetic and comparison reject a
 non-numeric operand with code `-26`.
 
-A table is a block of slots, and the value carries the block's address. A
+A string is a block in the heap whose payload is `[length][bytes...]`, so the
+value carries the address of the bytes and their length. The kernel's `type`
+reads the dictionary and cannot print a string in another segment, so the
+profile prints the bytes itself, one at a time. The concatenation `..` needs
+two strings, as on the host: anything else is `-36`.
+
+A table is two heap blocks: a payload of `[capacity][slots][count][flags]`
+and an array of slots, and the value carries the address of the payload. A
 slot is seven cells: the key's three cells, the value's three cells, and an
 occupied flag. The key is a whole tagged value — a number, a string, a
 boolean, a table or a float — and two keys match when their tags and their
@@ -171,7 +178,8 @@ operators, `and`/`or`/`not`, varargs, multiple values, or libraries. A table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
 assignment (`t[a][b] = v`) is rejected with `-21`, as on the host. Arithmetic
 and comparison reject a non-numeric operand with `-26`; only `..`
-concatenates, and it expects strings.
+concatenates, and it needs two strings — anything else is `-36`, as on the
+host.
 
 ## Bytecode
 
@@ -209,26 +217,25 @@ operand.
 | tokens | 256 |
 | global names | 16 |
 | bytecode | 1024 cells |
-| compiled string arena | 500 bytes (500 reserved) |
-| concatenation arena | 200 bytes (200 reserved) |
+| strings | the heap of segment `0xB000` |
 | tables | the heap of segment `0xB000` (about 960 tables) |
 | table entries | as many as the heap holds |
 | float quotient | a signed 16-bit cell |
 | `\u` code point | `0xFFFF` |
 
-The global names, the globals themselves and the two string arenas live as
-long as the session does: a string assigned on one line is still there on the
-next. Nothing is reclaimed, so a session that keeps concatenating eventually
-gets `-11`, and one that keeps adding literals eventually gets `-7`.
+The global names and the globals themselves live as long as the session does: a
+string assigned on one line is still there on the next. The strings live in the
+heap, and the heap is emptied at the start of every session, so nothing is
+reclaimed inside a session: a session that keeps concatenating eventually
+exhausts the heap and gets `-34`.
 
-The tables live in a heap in the PSRAM of segment `0xB000`: a table starts
+The tables live in the same heap: a table starts
 with eight slots and doubles them when three quarters of them are taken, so
-it grows until the memory runs out. The heap is emptied at the start of every
-session, and a table that is dropped keeps its block, so a session that
-creates hundreds of tables exhausts the heap and gets `-34`. A board without
-RAM in that segment cannot have tables at all: the session reports `-35` and
-does not start. A new `lila` call starts a new session with an empty heap and
-nil globals.
+it grows until the memory runs out. A table that is dropped keeps its block, so
+a session that creates hundreds of tables exhausts the heap and gets `-34`. A
+board without RAM in that segment cannot have tables or strings at all: the
+session reports `-35` and does not start. A new `lila` call starts a new
+session with an empty heap and nil globals.
 
 ## Error codes
 
@@ -244,11 +251,11 @@ statement, and the session waits for the next line.
 | -4 | invalid escape sequence |
 | -5 | unterminated string |
 | -6 | too many global names |
-| -7 | compiled string arena full |
+| -7 | (gone: the strings live in the heap) |
 | -8 | expression expected (superseded by -23) |
 | -9 | unexpected token where a value or `(` was expected |
 | -10 | expected `)` after a parenthesized expression |
-| -11 | concatenation arena full |
+| -11 | (gone: the concatenations live in the heap) |
 | -12 | expected a statement (superseded by -23) |
 | -13 | a statement must start with a name |
 | -14 | expected `then` in `if` |
@@ -273,6 +280,7 @@ statement, and the session waits for the next line.
 | -33 | `#` needs a string or a table |
 | -34 | the heap is full |
 | -35 | no RAM in the heap segment |
+| -36 | `..` needs two strings |
 
 ## Verified
 
@@ -285,6 +293,9 @@ repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
 `tests/native-lila-heap.test.js` covers the heap: the growth of a table, the
 alloc, free, reuse and split of a block, the float path through the heap, the
-FPU with a stray ES, the depth, the console and the full heap (`-34`).
+FPU with a stray ES, the depth, the console, the full heap (`-34`), the
+strings of a session, the strings as table keys, the refusal of a
+concatenation that is not between two strings (`-36`) and the full heap with a
+string in it.
 `tests/native-lila-noram.test.js` covers the board without RAM in the heap
 segment (`-35`).

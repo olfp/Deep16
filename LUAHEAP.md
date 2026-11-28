@@ -1,11 +1,10 @@
 # LUAHEAP — a heap for the native LILA profile
 
-*Status: E1 and E2 are done (2026-11-28) — the allocator and the growing
-tables are in `lila/native/lila-native.fth`, and the tests are in
-`tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`. The
-documentation sweep (E4) came with them; E3 (strings on the heap) is still
-open. The decisions in §8 were taken on the same day; §4.1 and §5.3 record
-what the implementation turned out to need.*
+*Status: E1, E2 and E3 are done (2026-11-28) — the allocator, the growing
+tables and the strings are in `lila/native/lila-native.fth`, and the tests are
+in `tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`. The
+documentation sweep (E4) came with them. The decisions in §8 were taken on the
+same day; §4.1 and §5.3 record what the implementation turned out to need.*
 
 ## 1. The problem
 
@@ -24,8 +23,8 @@ loaded:
 The table bounds are the ones that bite: **eight tables, eight entries each** is
 less than a first non-trivial program needs. The point of this plan is a heap,
 so that a table grows until the memory runs out and no further. The table pool
-is gone as of E2 (§4.2); the string pools are still there and move onto the
-heap in E3 (§4.3).
+is gone as of E2 (§4.2) and the string pools are gone as of E3 (§4.3): the
+strings live in the heap as well, and `-7` and `-11` are gone with them.
 
 The host compiler does not have this problem: it allocates strings, table
 headers, bucket arrays, frames and closures with `allocate` and reclaims them
@@ -54,8 +53,8 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x67AC` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x93D4` with it |
-| free cells after the compiler is loaded | **23,468** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it |
+| free cells after the compiler is loaded | **23,998** |
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower
@@ -198,13 +197,36 @@ symbol table of the profile holds sixteen names, so a *named* table is still
 bounded by that (`-6` for the seventeenth name). The bound that bit before —
 eight entries per table — is gone.
 
-### 4.3 Strings (optional, same heap)
+### 4.3 Strings (the same heap)
 
-The two arenas (`l-arena` 500, `l-rstr` 200 cells) can move onto the same
-heap: a literal allocates an object, a concatenation allocates an object, and
-`-7` and `-11` disappear as well. A string value is `(bytes, length, tag 3)`
-today (`vpushs`, `lila-native.fth:834`), which is exactly the shape a heap
-object wants. This is one extra batch, not extra design.
+The two arenas (`l-arena` 500, `l-rstr` 200 cells) moved onto the same heap in
+E3: a literal allocates an object, a concatenation allocates an object, and
+`-7` and `-11` disappeared with them. A string value is `(bytes, length,
+tag 3)`, which is exactly the shape a heap object wants.
+
+The shape of a string in the heap:
+
+```
+header:  [ next ][ size ][ mark ][ type ]                   4 cells
+payload: [ length ][ bytes ... ]                       1 + n cells
+```
+
+- The value of a string is the address of the bytes and their length, as on
+  the host (`lila/value.fs`), so the bytes are one cell past the length.
+- The bytecode operand is the address of the *payload*, so the runtime reads
+  the length from the first cell of the block. A second operand cell would
+  not fit: the bytecode buffer is 1,024 cells and the token cap is 256.
+- The literal is compiled in two passes: the first counts the decoded bytes,
+  the second writes them, so the block is exactly the size of the string.
+- The kernel's `type` and `compare` read the dictionary and cannot reach the
+  heap, so the profile prints and compares the bytes itself (`h-print`,
+  `h-compare`).
+- A concatenation needs two strings. The host raises "cannot concatenate
+  these values" for anything else, and the native profile says **`-36`**. The
+  old profile had no type check at all: it copied whatever the two operands
+  pointed at, so a concatenation of a number and a string produced garbage.
+- The two arenas are gone, so the compiler *shrank* by 530 cells: 700 cells of
+  pool against 170 cells of new code.
 
 ### 4.4 The collector, later
 
@@ -347,7 +369,7 @@ layer is plain Forth, with no new kernel word (§4.1).
   dictionary and the data stack no longer compete for the same 44,998 cells.
   The dictionary is the other thing that will grow — functions, closures,
   frames and a standard library will take the compiler well past its present
-  11,304 cells — and it can only grow inside that gap.
+  10,774 cells — and it can only grow inside that gap.
 - **The segment is free.** `0x2000` (Pac-Man), `0x5000` (Flappy), `0x0600`
   (Frogger), `0x7000` (Pole) and `0x8000` (the BDOS directory buffer) are
   taken (`MEMFIXPLAN.md:20-22`), `0x9000` and `0xA000` are documented as the
@@ -373,28 +395,30 @@ only by the documentation of the last stage.
 | **E0** | the measurements of §3, re-run and recorded | this file | done |
 | **E1** | the allocator and its access layer on segment `0xB000`, plus `tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`: alloc, free, reuse, split, reset, exhaustion, a segment without RAM | the free list returns blocks; exhaustion is a clean error (`-34`); a board without RAM is refused (`-35`); the data stack is back at depth 0; the console still works (ES is restored) | done |
 | **E2** | growing tables (§4.2): the header, growth at 75 %, delete and reinsert, identity semantics, the nested-read and nested-assignment rules unchanged | a 20-entry table and twelve tables work; the 19 parity programs still match `lua5.4` 5.4.8; the `-31`/`-32` tests become growth tests | done |
-| **E3** | strings on the heap (§4.3) | `-7` and `-11` are gone; the string programs still match | open |
-| **E4** | the verdict and the documentation, which came with E1 and E2: `LILASTATUS`, `lila/LILANATIVE.md`, `lila/native/README.md`, `LUAPARITY`, and the budget figures re-measured | the numbers in the docs match the board | done |
+| **E3** | strings on the heap (§4.3) | `-7` and `-11` are gone; the string programs still match | done |
+| **E4** | the verdict and the documentation, which came with E1, E2 and E3: `LILASTATUS`, `lila/LILANATIVE.md`, `lila/native/README.md`, `LUAPARITY`, and the budget figures re-measured | the numbers in the docs match the board | done |
 
-### 6.1 What E1 and E2 changed
+### 6.1 What E1, E2 and E3 changed
 
 - **No kernel word.** The access layer is `seg-base!` + `es@`/`es!` (§4.1).
 - **One kernel fix:** the FPU's `f2i` far-return stub points ES at segment 0
   itself, like the `i2f` stub already did (§5.3). The stub is still nine
   words long, so the chapter keeps its place in the flat image; the CRC pin in
   `tests/linker.test.js` moved with the words.
-- **The profile grew by 175 lines** (1,034 → 1,209) and the table pool is
-  gone. `here` after `s" lila" need` is `0x93D4` and **23,468 cells** of the
-  dictionary are still free (§2).
+- **The profile grew by 238 lines** (1,034 → 1,272) and the table pool and the
+  two string pools are gone. `here` after `s" lila" need` is `0x91C2` and
+  **23,998 cells** of the dictionary are still free (§2).
 - **The costs of the heap, measured:** a table of eight slots takes ~52 k
   steps to create, an insert ~92 k, the first growth (at the seventh entry)
   ~177 k, and the fortieth insert ~213 k. A line of LILA costs ~4 M steps,
   so the heap is invisible in the noise of a line.
-- **The tests:** `tests/native-lila-heap.test.js` (thirteen tests: growth at
+- **The tests:** `tests/native-lila-heap.test.js` (eighteen tests: growth at
   75 %, alloc/free/reuse, the split of a block, the float path, the FPU with a
   stray ES, the depth, the console, `-34` at the allocator level and in a
-  session) and `tests/native-lila-noram.test.js` (two tests: `-35` and the
-  console).
+  session, the strings of a session, the strings as table keys, the refusal of
+  a concatenation that is not between two strings (`-36`) and the full heap
+  with a string in it) and `tests/native-lila-noram.test.js` (two tests: `-35`
+  and the console).
   The FPU test is the regression test for the `f2i` stub of §5.3: it leaves
   ES pointing at the heap segment and then converts a float back to an
   integer. Without the fix the stub reads the return PC from the wrong
@@ -425,7 +449,8 @@ only by the documentation of the last stage.
 1. **Heap size**: the whole segment — **65,536 cells** in `0xB000`.
 2. **Heap placement**: **straight to segment `0xB000`**, not the DS gap. The
    dictionary keeps the whole 44,998-cell gap.
-3. **Strings**: a **separate batch** after the tables (§4.3).
+3. **Strings**: a **separate batch** after the tables (§4.3) — done, and the
+   strings live in the same heap.
 4. **Growth threshold**: **75 %**, host parity (`lila/hash.fs:173`).
 5. **Dropped tables may leak their header**: yes — the collector stays
    optional (§4.4). A session that creates thousands of tables exhausts the
@@ -433,8 +458,9 @@ only by the documentation of the last stage.
 
 ## 9. References
 
-- the profile: `lila/native/lila-native.fth` (the heap `:96-230`, the tables
-  `:846-939`, the table opcodes `:1081-1142`, the session `:1190-1203`)
+- the profile: `lila/native/lila-native.fth` (the heap `:91-265`, the tables
+  `:909-1000`, the strings `:512-645`, the table opcodes `:1144-1203`, the
+  session `:1237-1270`)
 - the host: `lila/gc.fs` (the collector), `lila/hash.fs:116-176` (growth and
   delete), `lila/value.fs` (the value ABI)
 - the kernel: `asm/forth_nano.asm` (segments `:136-139`, the PSRAM probe
