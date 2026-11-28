@@ -59,10 +59,6 @@ create l-sym 256 allot
 create l-sym-n 16 allot
 variable l-nsym drop
 create l-vars 48 allot
-create l-arena 500 allot
-variable l-ap drop
-create l-rstr 200 allot
-variable l-rp drop
 variable l-bop drop
 variable l-bright? drop
 variable l-bprec drop
@@ -90,7 +86,6 @@ variable m-bhi drop
 variable l-expr-xt drop
 variable l-stmt-xt drop
 variable l-save-nsym drop
-variable l-save-ap drop
 variable l-aslot drop
 
 \ --- the heap ---
@@ -106,6 +101,7 @@ variable l-aslot drop
 -1 constant NIL-BLOCK      \ the end of a block list
 1 constant HT-TABLE
 2 constant HT-SLOTS
+3 constant HT-STR
 variable l-hp drop       \ the bump pointer: the next free header
 variable l-hf drop       \ the free list: the head of the free blocks
 variable l-ho drop       \ the object list: the newest object
@@ -119,6 +115,10 @@ variable l-hr drop       \ the remainder of a split
 variable l-hs drop       \ a slot array address
 variable l-hcap drop     \ a new capacity
 variable l-hx drop       \ a value for the bulk words
+variable l-ha1 drop      \ the first address of a comparison
+variable l-ha2 drop      \ the second address of a comparison
+variable l-hn1 drop      \ the first length of a comparison
+variable l-hn2 drop      \ the second length of a comparison
 
 : hget ( addr -- x ) HEAP-SEG seg-base! es@ IO-SEG seg-base! ;
 : hset ( x addr -- ) HEAP-SEG seg-base! es! IO-SEG seg-base! ;
@@ -229,6 +229,41 @@ variable l-hx drop       \ a value for the bulk words
   l-hf @ l-hb @ h-free-next!
   l-hb @ l-hf ! ;
 
+\ --- strings in the heap ---
+\ A string is a heap block whose payload is the length followed by the bytes:
+\ [length][bytes...].  The length cell is what lets the bytecode carry a
+\ string in one cell: the operand is the payload address, and the runtime
+\ reads the length from it.  The value of a string is (bytes, length, 3),
+\ where the bytes are one cell past the length.
+
+\ A block for a string of n bytes.
+: h-str ( n -- payload ) 1+ HT-STR halloc ;
+
+\ Print n bytes from the heap.  The kernel's `type` reads the dictionary, so
+\ a string in the heap needs a loop of its own.  `emit` masks with 0xFF, and
+\ a byte cell holds 0..255, so the byte is printed as it is.
+: h-print ( addr n -- )
+  HEAP-SEG seg-base!
+  0 ?do dup i + es@ emit loop
+  drop
+  IO-SEG seg-base! ;
+
+\ Compare two strings in the heap.  The answer is 0 when they are equal and
+\ non-zero otherwise; the caller only asks whether they are equal.  The
+\ arguments come as the kernel's `compare` has them: the address and the
+\ length of each string, so the stack holds (a1 n1 a2 n2).
+: h-compare ( a1 n1 a2 n2 -- n )
+  l-hn2 ! l-ha2 ! l-hn1 ! l-ha1 !
+  HEAP-SEG seg-base!
+  l-hn1 @ l-hn2 @ u< if l-hn1 @ else l-hn2 @ then
+  0 ?do
+    l-ha1 @ i + es@ l-ha2 @ i + es@ <> if
+      unloop 1 IO-SEG seg-base! exit
+    then
+  loop
+  l-hn1 @ l-hn2 @ -
+  IO-SEG seg-base! ;
+
 \ --- tables ---
 \ A table is a heap block whose payload is four cells: the capacity, the
 \ address of the slot array, the number of entries and the flags.  The
@@ -245,6 +280,8 @@ variable l-w1 drop
 variable l-w2 drop
 variable l-wt drop
 variable l-ts drop
+variable l-ct1 drop      \ the tag of the first operand of a concatenation
+variable l-ct2 drop      \ the tag of the second operand
 
 \ --- static text fragments ---
 create k-if    105 c, 102 c,
@@ -475,6 +512,13 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 \ --- string escapes ---
 \ The table maps an escape letter to its byte; 0 means not an escape.  The
 \ index is the letter minus 97.
+\ The decoder runs twice over a literal: once to count the bytes and once to
+\ write them, because the heap block has to be the exact size of the string.
+\ l-emit? says which pass it is, and l-so is the address of the next byte to
+\ write.  In the counting pass nothing is written and ES is not touched.
+variable l-emit? drop
+variable l-so drop
+variable l-sb drop
 create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 10 c, 0 c, 0 c, 0 c, 13 c, 0 c, 9 c, 0 c, 11 c,
 : l-esc-simple ( c -- b )
   97 - dup 0 < if drop 0 exit then
@@ -485,7 +529,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 97 103 within if 87 - true exit then
   drop 0 false ;
 : l-esc-emit ( byte -- )
-  l-ap @ 1+ c-tot @ + l-arena + c!
+  l-emit? @ if l-so @ es! l-so @ 1+ l-so ! else drop then
   c-tot @ 1+ c-tot ! ;
 : l-esc-advance ( n -- ) c-n2 @ + c-n2 ! ;
 \ UTF-8: the leading byte first, then the continuation bytes.
@@ -570,11 +614,9 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     exit
   then
   -4 throw ;
-\ compile a string into the arena, interpreting backslash escapes
-: l-astr ( a n -- addr )
-  c-n1 ! c-a1 !
-  l-ap @ c-n1 @ + 1+ 500 > if -7 throw then
-  l-ap @ >r
+\ Decode the escapes of the source into the output.  The source is c-a1/c-n1
+\ and the cursor is c-n2; c-tot counts the bytes that came out.
+: l-astr-decode ( -- )
   0 c-tot !
   0 c-n2 !
   begin c-n2 @ c-n1 @ < while
@@ -585,10 +627,22 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-esc-emit
       1 l-esc-advance
     then
-  repeat
-  c-tot @ r@ l-arena + !
-  c-tot @ 1+ l-ap +!
-  r> l-arena + ;
+  repeat ;
+
+\ Compile a string into the heap: a block of [length][bytes...].  The first
+\ pass counts the bytes, so the block is exactly the size of the string.
+: l-astr ( a n -- addr )
+  c-n1 ! c-a1 !
+  false l-emit? !
+  l-astr-decode
+  c-tot @ h-str l-sb !
+  true l-emit? !
+  l-sb @ 1+ l-so !
+  HEAP-SEG seg-base!
+  l-astr-decode
+  c-tot @ l-sb @ es!
+  IO-SEG seg-base!
+  l-sb @ ;
 
 \ --- parser ---
 \ Multiply an unsigned 32-bit pair by ten; a carry out is -22.
@@ -827,21 +881,30 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : v-print ( v1 v2 tag -- )
   dup 5 = if drop f. exit then
   dup 1 = if drop 0 d.r exit then
-  dup 3 = if drop type exit then
+  dup 3 = if drop h-print exit then
   dup 2 = if drop drop if s-true 4 type else s-false 5 type then exit then
   dup 4 = if drop 2drop s-table 7 type exit then
   drop 2drop s-nil 3 type ;
-: vpushs ( a -- a+1 len 3 ) dup @ swap 1+ swap 3 ;
+\ A string literal is one cell in the bytecode: the address of the block in
+\ the heap.  The length is the first cell of the block, and the bytes are
+\ the cells after it.
+: vpushs ( a -- a+1 len 3 ) dup hget swap 1+ swap 3 ;
+\ The concatenation of two strings is a new block in the heap.  Both
+\ operands have to be strings: the host raises "cannot concatenate these
+\ values" for anything else, and the native profile says so with -36.
 : v-concat ( a1 n1 t1 a2 n2 t2 -- a n 3 )
-  drop c-n2 ! c-a2 ! drop c-n1 ! c-a1 !
+  dup l-ct2 ! drop
+  l-ct2 @ 3 <> if -36 throw then
+  c-n2 ! c-a2 !
+  dup l-ct1 ! drop
+  l-ct1 @ 3 <> if -36 throw then
+  c-n1 ! c-a1 !
   c-n1 @ c-n2 @ + c-tot !
-  l-rp @ c-tot @ + 1+ 200 > if -11 throw then
-  l-rp @ l-rstr + >r
-  c-tot @ r@ !
-  c-a1 @ r@ 1+ c-n1 @ cmove
-  c-a2 @ r@ 1+ c-n1 @ + c-n2 @ cmove
-  l-rp @ c-tot @ 1+ + l-rp !
-  r> 1+ c-tot @ 3 ;
+  c-tot @ h-str l-sb !
+  c-tot @ l-sb @ hset
+  c-a1 @ l-sb @ 1+ c-n1 @ hmove
+  c-a2 @ l-sb @ 1+ c-n1 @ + c-n2 @ hmove
+  l-sb @ 1+ c-tot @ 3 ;
 
 \ --- tables ---
 \ A key matches a slot when the tags are the same and the payloads are
@@ -862,7 +925,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-ts @ hget l-ts @ 1+ hget l-k1 @ l-k2 @ d= exit
   then
   l-kt @ 3 = if
-    l-ts @ hget l-ts @ 1+ hget l-k1 @ l-k2 @ compare 0= exit
+    l-ts @ hget l-ts @ 1+ hget l-k1 @ l-k2 @ h-compare 0= exit
   then
   l-kt @ 2 = if
     l-ts @ hget l-k1 @ = exit
@@ -1148,8 +1211,8 @@ create l-ops
 ' op-concat , ' op-halt , ' op-neg , ' op-pushf , ' op-pow , ' op-idiv ,
 ' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len ,
 
-\ The runtime string arena is not reset: a result in a global has to survive
-\ the next line of the session.
+\ The heap is not reset between the lines of a session: a string in a
+\ global has to survive the next line.
 : l-run ( -- )
   0 l-pc !
   begin
@@ -1168,13 +1231,12 @@ create l-ops
 
 \ Compile and run the pending source.  The flag is true when the source
 \ ended in the middle of a statement.  A failed compile gives the symbol
-\ table and the string arena back; a failed run keeps them.
+\ table back; the strings it made stay in the heap, because there is no
+\ collector yet.  A failed run keeps the symbol table.
 : l-pending ( -- f )
   l-nsym @ l-save-nsym !
-  l-ap @ l-save-ap !
   ['] l-compile catch ?dup if
     l-save-nsym @ l-nsym !
-    l-save-ap @ l-ap !
     dup -23 = if drop true exit then
     l-err
   else
@@ -1183,14 +1245,14 @@ create l-ops
   0 l-src-n !
   false ;
 
-\ The session itself: the tables live as long as the session does.  The
-\ heap is empty at the start of a session, and the tables of the last
-\ session are gone with it.  A board without RAM in the heap segment
-\ cannot have tables at all.
+\ The session itself: the tables and the strings live as long as the session
+\ does.  The heap is empty at the start of a session, and the tables and the
+\ strings of the last session are gone with it.  A board without RAM in the
+\ heap segment cannot have tables or strings at all.
 : l-session ( -- )
   decimal
   h-probe 0= if -35 l-err exit then
-  0 l-nsym ! 0 l-ap ! 0 l-rp ! 0 l-src-n !
+  0 l-nsym ! 0 l-src-n !
   l-vars 48 0 fill
   h-init
   begin

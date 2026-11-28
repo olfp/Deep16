@@ -145,3 +145,65 @@ test('the heap is full in a session: the compiler reports -34', () => {
   assert.equal(forth('1 2 + .'), '3');
   assert.ok(h.sim.running);
 });
+
+// The strings of the profile live in the heap as well.  They used to live in
+// two fixed arenas: five hundred cells for the literals of a session and two
+// hundred for the concatenations.  A session that used more than that was
+// told -7 or -11; now the strings take their room from the heap and the
+// only limit is the segment itself.
+test('a session holds more literals than the old arena', () => {
+  // Ten lines of a hundred bytes each: a thousand bytes of strings, twice
+  // what the old arena could hold.
+  const line = 'x = "' + 'a'.repeat(100) + '"';
+  const prog = [];
+  for (let i = 0; i < 10; i++) prog.push(line);
+  prog.push('print(#x)');
+  assert.equal(h.runProgram(prog), '100');
+  assert.equal(h.depth(), 0);
+});
+
+test('a session holds more concatenations than the old arena', () => {
+  // The old concatenation arena held two hundred bytes.  This one grows to a
+  // thousand.
+  const prog = ['x = ""'];
+  for (let i = 0; i < 10; i++) prog.push('x = x .. "' + 'b'.repeat(100) + '"');
+  prog.push('print(#x)');
+  assert.equal(h.runProgram(prog), '1000');
+  assert.equal(h.depth(), 0);
+});
+
+test('the keys of a table live in the heap', () => {
+  // Twenty string keys: the table grows and the keys are compared by their
+  // bytes, which are in the heap.
+  const prog = ['t = {}'];
+  for (let i = 0; i < 20; i++) prog.push(`t["key${i}"] = ${i}`);
+  prog.push('print(t["key0"] + t["key19"])');
+  assert.equal(h.runProgram(prog), '19');
+  assert.equal(h.depth(), 0);
+});
+
+test('a concatenation of something else is refused', () => {
+  // The host raises "cannot concatenate these values".  The native profile
+  // used to concatenate whatever the two operands pointed at; it says -36
+  // now.
+  const bad = ['print(1 .. 2)', 'print("a" .. 1)', 'print(1 .. "a")', 'print({} .. "a")'];
+  for (const src of bad) {
+    const text = h.runSource(src);
+    const m = text.match(/LERR (-?\d+)/);
+    assert.ok(m, `${src}: no LERR in ${JSON.stringify(text)}`);
+    assert.equal(Number(m[1]), -36, src);
+  }
+});
+
+test('the heap is full: a string reports -34', () => {
+  // Every concatenation allocates a new block, so a string that grows in a
+  // loop fills the segment.  The old arenas were too small to get here.
+  const chunk = 'c'.repeat(50);
+  const out = h.runSource([
+    'x = ""',
+    'i = 0',
+    `while i < 100 do x = x .. "${chunk}" i = i + 1 end`,
+  ].join('\n'));
+  assert.match(out, /LERR -34/, out.replace(/\r/g, ''));
+  assert.ok(h.sim.running);
+});

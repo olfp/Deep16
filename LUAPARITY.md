@@ -88,6 +88,13 @@ core-language gaps are:
   has the same escape set, with one limit: a `\u{...}` code point may be at
   most `0xFFFF`, because the profile has no surrogate pairs. The native source
   is line-based, so `\z` cannot skip a line feed.
+- **The native profile's strings live in the heap.** They used to live in two
+  fixed arenas — 500 bytes for the literals of a session and 200 for the
+  concatenations — and a session that filled one was told `-7` or `-11`. Both
+  arenas are gone: the strings live in the same heap as the tables, in the
+  PSRAM of segment `0xB000` (`LUAHEAP.md`), so the only limit is the memory
+  itself and a session that exhausts it gets `-34`. Nothing is reclaimed
+  inside a session; the heap is emptied at the start of the next one.
 - **No long strings** (`[[...]]`) or long comments.
 - **Concatenation is stricter than Lua.** `..` accepts two strings only: it
   does not coerce numbers and there is no `__concat` metamethod. Conversely,
@@ -99,7 +106,9 @@ core-language gaps are:
   `gsub` are not implemented, and there are no Lua patterns.
 - **No number/string coercion** in arithmetic or concatenation.
   `"n=" .. 1` raises `lila: cannot concatenate these values`, while
-  `"n=" + 1` raises `lila: cannot add these values`.
+  `"n=" + 1` raises `lila: cannot add these values`. The native profile
+  refuses the same concatenation with `-36`; it used to concatenate whatever
+  the two operands pointed at.
 - **`print` is not Lua-like.** It writes each argument directly: strings,
   booleans, `nil`, and tables have no separator between them, while numbers are
   emitted through Forth `.` and carry a trailing space. There are no tab
@@ -184,6 +193,15 @@ core-language gaps are:
 
 Completed work, newest first:
 
+- **The strings of the native profile live in the heap:** the two fixed arenas
+  — 500 bytes for the literals of a session and 200 for the concatenations —
+  are gone, and so are `-7` and `-11`. A string is a heap block whose payload
+  is `[length][bytes...]`, so the value keeps the host's `(address length)`
+  shape and the bytecode carries the address of the payload in one cell. A
+  concatenation allocates a new block and copies the two operands into it;
+  an operand that is not a string is refused with `-36`, where the host
+  raises "cannot concatenate these values". Nothing is reclaimed inside a
+  session: the heap is emptied at the start of the next one.
 - **Tables in the native profile:** `lila/native/lila-native.fth` now has
   tables. `{}` builds an empty table, `t[key]` reads it, `t[key] = value`
   writes it, assigning nil deletes the key, and `#` gives the border of a

@@ -72,9 +72,10 @@ L>
 ```
 
 The state that carries from line to line is the symbol table and the globals:
-`x = 3` on one line and `print(x)` on the next work on the same `x`. The two
-string arenas live as long as the session does, so a string assigned on one
-line is still there on the next.
+`x = 3` on one line and `print(x)` on the next work on the same `x`. The
+strings live in the heap of segment `0xB000`, and the heap is emptied at the
+start of a session, so a string assigned on one line is still there on the
+next.
 
 The regression test does the same thing in the JS simulator and needs no host
 Lua:
@@ -89,7 +90,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 27,482 characters, so it does not fit in one source slice
+The compiler is 36,614 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -107,7 +108,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is fourteen slices long, but the loader
+interprets it line by line. The chain is nineteen slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -128,15 +129,16 @@ free in a D16D dictionary.
 the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
-keeps the received text in the dictionary, so it wants roughly 16k free
-cells: check before you start.
+keeps the received text in the dictionary, so it wants roughly 19k free
+cells for the 36,614 characters and another 11k for the compiler itself:
+check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the fourteen slices of the
-compiler hold 28,560 characters. The slice type table already has
+A source slice stores one character per cell, so the nineteen slices of the
+compiler hold 38,760 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to seven slices. It does not work yet:
+would halve the compiler to ten slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -297,7 +299,7 @@ entries. On anything else it is `-33`.
 
 Arithmetic and comparison reject a non-numeric operand with `-26`, so
 `"a" + 1` is an error instead of a number built from the payload cells. `..`
-still assumes two strings.
+needs two strings and rejects anything else with `-36`, as the host does.
 
 `//` and `%` are computed in floating point and then rounded, because the
 kernel has no 32-bit division: the quotient has to fit in a signed cell (`-25`
@@ -574,23 +576,22 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-sym` | 256 | 16 name entries of 16 cells |
 | `l-sym-n` | 16 | name lengths |
 | `l-vars` | 48 | 16 three-cell slots |
-| `l-arena` | 500 | compiled string literals |
-| `l-rstr` | 200 | concatenation results |
 
-The tables are not in this table any more: they live in the heap of segment
-`0xB000` (`LUAHEAP.md`).
+The tables and the strings are not in this table any more: they live in the
+heap of segment `0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x67ac`: the boot loader keeps no copy of the
 source text in the dictionary, and 34,772 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 11,304 cells, leaving 23,468 free; typing
+the compiler from the flash takes 10,774 cells, leaving 23,998 free; typing
 it in takes the same number of cells.
 
 ### The heap
 
-The tables of a session live in a heap in the PSRAM of segment `0xB000`: 65,536
+The tables and the strings of a session live in a heap in the PSRAM of segment
+`0xB000`: 65,536
 cells that the rest of the system does not use. A block in the heap carries
 the host's four-cell header `[next][size][mark][type]`, so a collector can be
 added later without changing the representation; `mark` is unused until then.
@@ -604,15 +605,25 @@ and a slot array of seven cells per slot (`[k1][k2][ktag][v1][v2][vtag]
 capacity starts at eight and doubles when three quarters of the slots are
 taken, so a table grows until the memory runs out.
 
+A string is one block: a payload of `[length][bytes...]`. The value of a
+string is the address of the bytes and their length, as on the host
+(`lila/value.fs`), and the bytecode carries the address of the payload, so the
+runtime reads the length from the first cell of the block. The literal is
+compiled in two passes: the first counts the bytes, so the block is exactly
+the size of the string, and the second writes them. A concatenation allocates
+a new block and copies the two operands into it. The kernel's `type` and
+`compare` read the dictionary and cannot reach the heap, so the profile
+prints and compares the bytes itself.
+
 The access layer is plain Forth: `hget` and `hset` point ES at the heap
 segment with `seg-base!`, use the kernel's `es@` and `es!`, and point ES back
 at the I/O window. No kernel word was needed for the heap.
 
-The heap is emptied at the start of every session, and a table that is
-dropped keeps its block: without a collector, nothing can tell a dropped
-table from a live one. A session that creates hundreds of tables exhausts the
-heap and is told so with `-34`; a board without RAM in the segment is told
-`-35` and cannot start a session at all.
+The heap is emptied at the start of every session, and a table or a string
+that is dropped keeps its block: without a collector, nothing can tell a
+dropped object from a live one. A session that creates hundreds of tables, or
+that keeps concatenating, exhausts the heap and is told so with `-34`; a board
+without RAM in the segment is told `-35` and cannot start a session at all.
 
 ### Input
 
@@ -876,15 +887,20 @@ accepts the same forms the tokenizer recognizes, so the two agree.
 
 ### Compiled strings
 
-`l-astr` copies a string token into `l-arena` as `[length][bytes...]` and
-returns the address of the length cell. `PUSHS` stores that address as its
-operand. At runtime `vpushs` pushes `address+1`, `length`, tag 3. The compiler
-therefore keeps one length cell per literal even though the runtime value is
-just an `(address length)` pair.
+`l-astr` decodes a string token into a block of the heap and returns the
+address of the block's payload. The payload is `[length][bytes...]`, so the
+address of the length cell is also the address of the bytes one cell further
+on. `PUSHS` stores that address as its operand. At runtime `vpushs` reads the
+length from the block and pushes `address+1`, `length`, tag 3.
 
-The compile-time arena is 500 cells and refuses to exceed 500 bytes used
-(`-7`). It is never reused during a run. Because a run compiles from scratch,
-the next `lila` call starts with `l-ap = 0`.
+The block is the size of the string, so the decoder runs twice over the token:
+the first pass counts the bytes and the second writes them. The first pass
+writes nothing, so the heap is only touched once, by the allocation.
+
+The heap of the segment is the only limit now: the old compile-time arena of
+500 cells and its `-7` are gone. The blocks are not reused inside a session,
+because there is no collector yet; the heap is emptied at the start of the
+next session.
 
 ### String escapes
 
@@ -904,8 +920,9 @@ A string literal carries the same escapes as the host compiler in
 `\ddd` is decimal, as in Lua: `\101` is `e`, not `A`. `\xXX` is hexadecimal:
 `\x41` is `A`. An escape that is not in the table is `-4`.
 
-The decoder is `l-esc`, called by `l-astr` for every backslash in the token.
-`l-astr` walks the raw text and writes the decoded bytes into `l-arena`, so a
+The decoder is `l-esc`, called by `l-astr-decode` for every backslash in the
+token; a plain character is copied straight to the output. The decoder walks
+the raw text and writes the decoded bytes into the block of the heap, so a
 string literal is no longer a copy of the token but the bytes it stands for.
 The length cell in front of the bytes holds the *decoded* length, which is
 never longer than the text it came from: `\u{20ac}` is eight characters of
@@ -1029,7 +1046,8 @@ range with `-25`.
 
 `v-falsy?` implements Lua truthiness: tag 0 is falsy, tag 2 is falsy when
 `value1` is zero, and the other tags are always truthy. `v-print` dispatches on
-the tag: tag 5 prints with `f.`, tag 1 with `0 d.r`, tag 3 with `type`, tag 2
+the tag: tag 5 prints with `f.`, tag 1 with `0 d.r`, tag 3 with the heap's own
+byte loop, tag 2
 as `true`/`false`, tag 4 as `<table>`, and tag 0 as `nil`.
 
 The table handlers are `op-tnew`, `op-tget`, `op-tset` and `op-len`. The
@@ -1063,11 +1081,12 @@ the table is three quarters full, `op-tset` grows it first. A nil key is `-30`
 in both, and a value that is not a table is `-29`. A table that does not fit
 in the heap is `-34`.
 
-`v-concat` copies both inputs into `l-rstr` as `[total length][bytes...]`,
-advances `l-rp` by the length plus the length cell, and pushes
-`(address+1 length 3)`. The 200-byte watermark is checked before the copy and
-raises `-11` when full. Nothing is reclaimed, so a loop that concatenates
-forever eventually fails; a fixed number of concatenations is fine.
+`v-concat` takes a block out of the heap, copies both inputs into it as
+`[total length][bytes...]`, and pushes `(address+1 length 3)`. Both operands
+have to be strings: the host raises "cannot concatenate these values" for
+anything else, and the native profile says `-36`. Nothing is reclaimed, so a
+loop that concatenates forever exhausts the heap and fails with `-34`; a fixed
+number of concatenations is fine.
 
 ### Errors
 
@@ -1076,10 +1095,8 @@ The session compiles and runs each line separately, so there are two catches:
 ```forth
 : l-pending ( -- f )
   l-nsym @ l-save-nsym !
-  l-ap @ l-save-ap !
   ['] l-compile catch ?dup if
     l-save-nsym @ l-nsym !
-    l-save-ap @ l-ap !
     dup -23 = if drop true exit then
     l-err
   else
@@ -1094,7 +1111,9 @@ session carries on with the next line. A run error prints the same and drops
 the pending source as well, but keeps the symbol table and the globals: the
 program may have stored values before it stopped. A compile that ends in the
 middle of a statement is not an error at all: it throws `-23`, the pending
-source stays, and the session reads another line.
+source stays, and the session reads another line. A failed compile cannot give
+the strings of the heap back, because there is no collector yet: the blocks it
+made stay until the next session empties the heap.
 
 `catch` restores the data stack, so a rejected line does not leave temporary
 values behind. A successful program must also be balanced by construction;
@@ -1113,11 +1132,11 @@ every `print` ends with a newline.
 | -4 | invalid escape sequence |
 | -5 | unterminated string |
 | -6 | too many global names (or a name over 15 characters) |
-| -7 | compiled string arena full |
+| -7 | (gone: the strings live in the heap) |
 | -8 | expression expected (superseded by -23) |
 | -9 | unexpected token where a value or `(` was expected |
 | -10 | expected `)` after a parenthesized expression |
-| -11 | concatenation arena full |
+| -11 | (gone: the concatenations live in the heap) |
 | -12 | expected a statement (superseded by -23) |
 | -13 | a statement must start with a name |
 | -14 | expected `then` in `if` |
@@ -1142,6 +1161,7 @@ every `print` ends with a newline.
 | -33 | `#` needs a string or a table |
 | -34 | the heap is full |
 | -35 | no RAM in the heap segment |
+| -36 | `..` needs two strings |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1164,8 +1184,10 @@ parse errors: the constructor's `}` and the index's `]` are missing. `-29`,
 `-30` and `-33` are run-time errors, thrown by the table handlers: the value
 is not a table, the key is nil, and `#` got something that is neither a
 string nor a table. `-34` is thrown by the heap when there is no room left
-for a table or for a bigger slot array, and `-35` is reported by the session
-when the segment the heap lives in has no RAM at all.
+for a table, for a bigger slot array or for a string, and `-35` is reported by
+the session
+when the segment the heap lives in has no RAM at all. `-36` is thrown by the
+concatenation when an operand is not a string.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1185,20 +1207,20 @@ reports `-23` first, so the user learns why the session ended.
 | tokens | 256 | three 256-cell token arrays |
 | global names | 16 names, 15 characters each | 16 name entries in `l-sym` |
 | bytecode | 1024 cells | `l-code` |
-| compiled strings | 500 bytes | `l-arena` is 500 cells |
+| strings | the heap of segment `0xB000` | 65,536 cells, one cell per byte |
 | `\u` code point | `0xFFFF` | the profile has no surrogate pairs |
-| concatenation | 200 bytes, never reclaimed | `l-rstr` is 200 cells |
 | float quotient | a signed 16-bit cell | the kernel has no 32-bit division |
 | tables | the heap of segment `0xB000` | 65,536 cells, about 960 tables |
 | table entries | as many as the heap holds | the table doubles its slots at 75 % |
 
 The compiler is intentionally fixed-size. There is no GC and no allocation
-during compilation: every array is reserved when the Forth file is loaded, and
-the limits that matter — source length, token count, name count, name length
-and the two arenas — are checked before anything is written. The bytecode
+during compilation, apart from the strings and the tables, which come from the
+heap: every array is reserved when the Forth file is loaded, and
+the limits that matter — source length, token count, name count and name
+length — are checked before anything is written. The bytecode
 buffer is the one exception; it relies on the token cap to stay inside 1024
 cells. That is what makes it possible to run the whole pipeline in a
-dictionary that already has about 23k cells free.
+dictionary that already has about 24k cells free.
 
 The escape decoder is what the profile gave up the most room for before the
 tables. The compiler grew by 762 cells, from 8,519 to 9,281. The loader no
@@ -1213,11 +1235,17 @@ bounded. The heap is not reclaimed: a table that is dropped keeps its block
 until the session ends, and a session that creates hundreds of tables
 exhausts the heap and is told so with `-34`.
 
-The name budget, the globals and the two string arenas are per *session*, not
+The strings took the same road. The two arenas — 500 cells for the literals
+of a session and 200 for the concatenations — are gone, and the strings live
+in the heap as well, so the compiler shrank by 530 cells to 10,774 and a
+session is no longer bounded by 700 bytes of text. A string that is dropped
+keeps its block, so a session that keeps concatenating exhausts the heap and
+is told so with `-34`.
+
+The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
-it is also what bounds a session: 16 names for the whole session, 500 bytes
-of string literals and 200 bytes of concatenation results, none of it
-reclaimed.
+it is also what bounds a session: 16 names for the whole session, none of the
+globals reclaimed.
 
 ## Testing
 
@@ -1269,7 +1297,10 @@ checks the empty heap, the growth of a table at 75 %, the alloc/free/reuse of
 a block, the split of a block that is too big, the float path through the
 heap, the FPU with a stray ES, the depth of the data stack, the console, and
 the two ways the heap can say no: `-34` when it is full, at the allocator and
-in a session. The session that fills the heap asks for a thousand tables in a
+in a session. It checks the strings as well: more literals and more
+concatenations than the old arenas held, strings as table keys, the refusal of
+a concatenation that is not between two strings (`-36`) and the full heap with
+a string in it. The session that fills the heap asks for a thousand tables in a
 loop, so the test takes a few seconds.
 
 `tests/native-lila-noram.test.js` is the board without the RAM: it cuts the
@@ -1315,6 +1346,12 @@ Some DeepForth-specific traps are worth remembering when editing the file:
   be converted to a float directly; mask it first.
 - The float pair is `(low high)` with the high half on top, the same order the
   kernel float words read.
+- The heap words own ES: `hget`, `hset`, `h-print`, `h-compare`, `hmove` and
+  `l-astr` point it at the segment `0xB000` and put it back at the I/O window
+  `0xF000` before they return. A word that reads the heap and then leaves
+  ES alone would break the console and the FPU far-return stubs.
+- A byte in the heap is a whole cell, so the bytes of a string are masked to
+  0..255 by `emit` and are never a character code above that.
 
 ## File map
 
@@ -1325,7 +1362,7 @@ Some DeepForth-specific traps are worth remembering when editing the file:
 | `lila/LILANATIVE.md` | this guide |
 | `tests/native-lila.test.js` | boot, compile, fixture, depth and rejection tests |
 | `tests/native-lila-slice.test.js` | the same, loading the compiler from the flash |
-| `tests/native-lila-heap.test.js` | the heap: growth, alloc/free/reuse, the split, `-34` |
+| `tests/native-lila-heap.test.js` | the heap: growth, alloc/free/reuse, the split, the strings, `-34`, `-36` |
 | `tests/native-lila-noram.test.js` | the heap without RAM: `-35` |
 | `tests/native-lila-harness.js` | the shared boot and console harness |
 | `scripts/make_slices.mjs` | the slice catalog, including the `lila` object |

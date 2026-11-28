@@ -68,6 +68,13 @@ border — and they grow as well: the tables live in a heap in the PSRAM of
 segment `0xB000`, so a table has as many entries as the memory allows. A
 table prints as `<table>` there, where the host prints an address.
 
+The native profile's strings live in that same heap. They used to live in two
+fixed arenas — 500 bytes for the literals of a session and 200 for the
+concatenations — and a session that filled one was told `-7` or `-11`. Both
+arenas are gone: a string takes as much room as it needs, and a session that
+exhausts the heap is told so with `-34`. A concatenation needs two strings,
+as on the host, and refuses anything else with `-36`.
+
 ## Values
 
 Every LILA value is three cells. On the Forth stack the order is
@@ -519,7 +526,8 @@ alias copies the table pointer, so both names see the same slots and tags.
 The native profile has the same table semantics and grows as well: its tables
 live in a heap in the PSRAM of segment `0xB000` (`LUAHEAP.md`), so a table
 doubles its slots when three quarters of them are taken and a session that
-exhausts the heap is told so with `-34`.
+exhausts the heap is told so with `-34`. Its strings live in the same heap,
+so they are not bounded by the arenas the profile used to reserve.
 
 A function can write a string into a table passed as a parameter:
 
