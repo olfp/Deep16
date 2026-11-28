@@ -696,6 +696,17 @@ ill_flags:
 ; routine's LR point is here; these stubs read the caller PC via ES=0 and
 ; far-return. The i2f stub uses JML R10 so R2:R3 (the result) survives; the
 ; f2i stub uses JML R2 so R0 and the R10 flags survive.
+; Both stubs point ES at segment 0 themselves: the saved return PC lives in
+; the kernel cell 0x2F36, and the caller may have left ES somewhere else
+; (the LILA heap in segment 0xB000 does exactly that).
+;
+; The stub is nine words long and cannot grow: the chapter is staged into
+; the flat image at 0x4A00 + offset, and the showcase menu's code starts at
+; flat 0x4EB0 (chapter offset 0x4B0), so the last word of the stubs has to
+; stay at offset 0x4AF - the end of the hole the dispatch helpers use.
+; The f2i stub therefore reuses R2 (which already holds the far-return
+; segment 0) to point ES at segment 0, and addresses the kernel cell through
+; R0 instead of R3.
 .org 0x049F
 .code
 fpu_sys_i2f_ret:
@@ -708,12 +719,12 @@ fpu_sys_i2f_ret:
     JML R10
     NOP
 fpu_sys_f2i_ret:
-    MOV R1, R0
-    LSI R2, 0
+    MOV R1, R0             ; keep the result: R0 carries it out of the trap
+    LSI R2, 0              ; R2 = 0: the segment of the far return
+    MVS ES, R2             ; the saved return PC lives in segment 0
     LDI 0x2F36
-    MOV R3, R0
-    LDS R11, ES, R3
-    MOV R0, R1
-    MOV R3, R11
+    LDS R11, ES, R0        ; R11 = the return PC
+    MOV R0, R1             ; the result again
+    MOV R3, R11            ; the offset of the far return
     JML R2
     NOP
