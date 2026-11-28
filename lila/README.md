@@ -62,10 +62,11 @@ tables, `+ - * / // % ^`, relationals, `..`, `#`, `print`, `if`, `while` and
 datatype needs the kernel's float words, so the compiler only loads on an FPU
 image.
 
-The native profile's tables are small and fixed: eight tables per session and
-eight entries per table, with the same observable semantics as the host —
+The native profile's tables have the same observable semantics as the host —
 a missing key reads as nil, assigning nil deletes the key, and `#` is the
-border. A table prints as `<table>` there, where the host prints an address.
+border — and they grow as well: the tables live in a heap in the PSRAM of
+segment `0xB000`, so a table has as many entries as the memory allows. A
+table prints as `<table>` there, where the host prints an address.
 
 ## Values
 
@@ -515,9 +516,10 @@ print(outer["inner"]["x"])     -- 4
 Tables grow automatically as needed. There is no fixed 64-key limit. A table
 alias copies the table pointer, so both names see the same slots and tags.
 
-The native profile has the same table semantics but a fixed pool: eight
-tables per session and eight entries per table, with no growth. A ninth entry
-in a table and a ninth table in a session are both errors there.
+The native profile has the same table semantics and grows as well: its tables
+live in a heap in the PSRAM of segment `0xB000` (`LUAHEAP.md`), so a table
+doubles its slots when three quarters of them are taken and a session that
+exhausts the heap is told so with `-34`.
 
 A function can write a string into a table passed as a parameter:
 

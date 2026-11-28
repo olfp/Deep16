@@ -67,13 +67,14 @@ core-language gaps are:
 - **Nested assignment remains unsupported.** `t["a"]["b"] = 1` is rejected;
   assign the inner table to a variable (or use `rawset`) instead. Nested reads
   such as `t["a"]["b"]` do work.
-- **The native profile's tables are small and fixed.** On the device
-  (`lila/native/lila-native.fth`) a table holds eight entries and a session
-  holds eight tables, and there is no growth: a ninth entry or a ninth table
-  is an error. The semantics are otherwise the same as the host's — a missing
-  key reads as nil, assigning nil deletes the key, `#` is the border, and a
-  nil key is rejected — and a table prints as `<table>` there instead of an
-  address.
+- **The native profile's tables grow.** On the device
+  (`lila/native/lila-native.fth`) a table doubles its slots when three
+  quarters of them are taken, so it holds as many entries as the memory
+  allows; the tables live in a heap in the PSRAM of segment `0xB000`
+  (`LUAHEAP.md`). A session that exhausts the heap gets `-34`. The semantics
+  are otherwise the same as the host's — a missing key reads as nil, assigning
+  nil deletes the key, `#` is the border, and a nil key is rejected — and a
+  table prints as `<table>` there instead of an address.
 
 ## 3. Strings
 
@@ -188,8 +189,16 @@ Completed work, newest first:
   writes it, assigning nil deletes the key, and `#` gives the border of a
   table or the length of a string. A key is a whole tagged value — a number,
   a string, a boolean, a table or a float — and a nil key is rejected. The
-  tables live in a fixed pool of eight tables of eight slots, so a ninth
-  entry or a ninth table is an error.
+  tables live in a heap in the PSRAM of segment `0xB000` and grow with their
+  content, so there is no entry limit any more; a session that exhausts the
+  heap is told so with `-34`.
+- **A heap for the native profile:** the tables of a session live in a heap in
+  the PSRAM of segment `0xB000` — 65,536 cells that the rest of the system
+  does not use. The allocator is a bump pointer with a first-fit free list
+  and the host's four-cell block header, so a collector can be added later
+  without changing the representation. The access layer is plain Forth:
+  `seg-base!` points ES at the segment and the kernel's `es@`/`es!` do the
+  work, so the heap costs no kernel code (`LUAHEAP.md`).
 - **String escapes in the native profile:** `lila/native/lila-native.fth` now
   decodes the escape set of the host compiler: `\a \b \f \n \r \t \v`, the
   identity escapes `\\ \" \'`, one to three decimal digits, two hexadecimal

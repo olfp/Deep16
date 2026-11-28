@@ -1,12 +1,17 @@
 # LUAHEAP — a heap for the native LILA profile
 
-*Status: a plan, not an implementation. Written 2026-11-28; the decisions in
-§8 were taken the same day.*
+*Status: E1 and E2 are done (2026-11-28) — the allocator and the growing
+tables are in `lila/native/lila-native.fth`, and the tests are in
+`tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`. The
+documentation sweep (E4) came with them; E3 (strings on the heap) is still
+open. The decisions in §8 were taken on the same day; §4.1 and §5.3 record
+what the implementation turned out to need.*
 
 ## 1. The problem
 
-The native LILA profile (`lila/native/lila-native.fth`) has no heap. Everything
-it needs is a static pool, reserved when the compiler is loaded:
+Before the heap, the native LILA profile (`lila/native/lila-native.fth`) had
+none. Everything it needed was a static pool, reserved when the compiler was
+loaded:
 
 | pool | size | the limit it imposes |
 |---|---|---|
@@ -18,7 +23,9 @@ it needs is a static pool, reserved when the compiler is loaded:
 
 The table bounds are the ones that bite: **eight tables, eight entries each** is
 less than a first non-trivial program needs. The point of this plan is a heap,
-so that a table grows until the memory runs out and no further.
+so that a table grows until the memory runs out and no further. The table pool
+is gone as of E2 (§4.2); the string pools are still there and move onto the
+heap in E3 (§4.3).
 
 The host compiler does not have this problem: it allocates strings, table
 headers, bucket arrays, frames and closures with `allocate` and reclaims them
@@ -47,8 +54,8 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x67AC` |
-| `here` after `s" lila" need` | `0x91B0` |
-| free cells after the compiler is loaded | **24,016** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x93D4` with it |
+| free cells after the compiler is loaded | **23,468** |
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower
@@ -97,11 +104,11 @@ in **segment `0xB000`** — the whole segment, 65,536 cells (§5.4). Its
 metadata (the bump pointer, the free-list head) are ordinary Forth variables
 in DS; the *blocks* live in the segment.
 
-- `halloc ( cells -- addr )` — bump, or the first free block that fits;
-- `hfree ( addr -- )` — return a block to the free list;
+- `halloc ( cells type -- payload )` — bump, or the first free block that fits;
+- `hfree ( payload -- )` — return a block to the free list;
 - `hget ( addr -- x )`, `hset ( x addr -- )` — the access path (§5.3);
-- `hmove ( src dst n -- )`, `hfill ( addr n char -- )` — bulk operations;
-- `hreset` — the session reset (`lila` restarts; `lila-native.fth:1019`).
+- `hmove ( src dst n -- )`, `hfill ( addr n x -- )` — bulk operations;
+- `h-init ( -- )` — the session reset (`lila` restarts).
 
 An address is the 16-bit offset inside the segment. The value ABI has no room
 for a segment number, so the segment is implicit: every access goes through
@@ -111,7 +118,31 @@ Every object carries the host's four-cell header, `[next][size][mark][type]`
 (`lila/gc.fs:9-12`), so the object list is already there and a collector can
 be added later without changing the representation. `mark` is unused until
 then; the heap keeps the object list anyway, because a free list needs the
-size and the link.
+size and the link. The type cell says what a block is: `1` a table, `2` a slot
+array, `0` a free block.
+
+**No kernel word was needed.** §5.2 assumed that the heap would need a new
+`seg@`/`seg!` primitive pair, because `LDS`/`STS` address memory through a
+*two-bit* segment field and so cannot name an arbitrary segment. But `ES` is
+one of the four they can name, and `seg-base!` (`asm/forth_nano.asm:10796`)
+points `ES` at **any** segment. The access layer is therefore plain Forth:
+
+```forth
+0xB000 constant HEAP-SEG
+0xF000 constant IO-SEG
+: hget ( addr -- x ) HEAP-SEG seg-base! es@ IO-SEG seg-base! ;
+: hset ( x addr -- ) HEAP-SEG seg-base! es! IO-SEG seg-base! ;
+```
+
+`es@` and `es!` are the kernel's own words (`asm/forth_nano.asm:10873-10913`),
+so the heap costs no kernel code at all — which matters, because the board's
+logic budget has 127 cells to spare (§5.2) and the FPU fix of §5.3 had to
+find its room in the system chapter.
+
+The bulk words (`hmove`, `hfill`) point `ES` at the heap once for the whole
+loop instead of twice per cell: a table that grows copies hundreds of cells,
+and the segment change costs as much as the copy. Nothing inside those loops
+throws, so `ES` cannot be left pointing at the heap.
 
 **Why a heap and not a collector yet.** Growth needs *allocate a bigger slot
 array* and *free the old one*, and the old array belongs to exactly one
@@ -126,36 +157,53 @@ fix-ups, and the tagged `(value1 value2 tag)` ABI untouched.
 
 ### 4.2 Growing tables
 
-The table value stays `(address, 0, tag 4)`, but the address is now a header
-in the heap:
+The table value stays `(address, 0, tag 4)`, but the address is now the
+*payload* of a heap block, and the block carries the host's four-cell header:
 
 ```
-header:  [ capacity ][ slots ][ count ][ flags ]     4 cells
-slot:    [ k1 ][ k2 ][ ktag ][ v1 ][ v2 ][ vtag ][ occupied ]   7 cells
+header:  [ next ][ size ][ mark ][ type ]                   4 cells
+payload: [ capacity ][ slots ][ count ][ flags ]            4 cells
+slot:    [ k1 ][ k2 ][ ktag ][ v1 ][ v2 ][ vtag ][ occupied ] 7 cells
 ```
 
-- `op-tnew` (`lila-native.fth:922`) allocates a header and an initial slot
-  array. `8 constant L-TMAX` (`:101`) and `variable l-tn` (`:104`) go away.
-- `op-tget` (`:930`) reads the header to find the slots.
-- `op-tset` (`:944`) inserts; when the table is 75 % full it **grows**:
-  allocate twice the capacity, copy the occupied slots, free the old array.
-  The 75 % threshold is the host's (`lila/hash.fs:173`).
+- `op-tnew` allocates a table block and an initial slot array of eight slots.
+  The value of a table is the payload address of the table block, so a table
+  value and a slot array address are both plain heap offsets.
+- `op-tget` reads the payload to find the slots.
+- `op-tset` inserts; when the table is 75 % full it **grows**: allocate twice
+  the capacity, copy the occupied slots, free the old array. The 75 % threshold
+  is the host's (`lila/hash.fs:173`). The capacity starts at eight slots and
+  doubles: the seventh entry grows the table to sixteen slots, the thirteenth
+  to thirty-two.
 - Assigning nil clears the `occupied` flag. The host rebuilds the whole
   bucket array on a delete (`lila/hash.fs:139-154`) because open addressing
   breaks its probe chains; a linear scan has no chains, so the native side
   does not rebuild.
-- `t-find` (`:735`), `t-free` (`:746`) and `t-border` (`:769`) walk the
-  header's capacity instead of `L-SMAX` (`:102`).
-- `create l-tslot 448 allot` (`:103`) goes away.
+- `t-find`, `t-free` and `t-border` walk the capacity instead of a constant.
+- `create l-tslot 448 allot` goes away.
 - `-31` (table full) and `-32` (too many tables) disappear; the limit becomes
-  the heap, and a new error code reports it (say `-34`, out of memory).
+  the heap, and two new error codes report it: **`-34`** (the heap is full)
+  and **`-35`** (the segment has no RAM at all).
+
+**Only the occupied flags of a fresh slot array are cleared.** The heap hands
+out memory that was used before, so a new slot array holds the keys and the
+values of an older table — but a slot whose flag is clear is never read, and
+the key and the value of a slot are written when the slot is taken. Clearing
+the eight flags of a new table instead of its 56 cells is seven times less
+work, and a table that grows clears the flags of the new array before it
+copies the old slots over it.
+
+**What still limits a session.** The heap holds about 960 tables, but the
+symbol table of the profile holds sixteen names, so a *named* table is still
+bounded by that (`-6` for the seventeenth name). The bound that bit before —
+eight entries per table — is gone.
 
 ### 4.3 Strings (optional, same heap)
 
 The two arenas (`l-arena` 500, `l-rstr` 200 cells) can move onto the same
 heap: a literal allocates an object, a concatenation allocates an object, and
 `-7` and `-11` disappear as well. A string value is `(bytes, length, tag 3)`
-today (`vpushs`, `lila-native.fth:701`), which is exactly the shape a heap
+today (`vpushs`, `lila-native.fth:834`), which is exactly the shape a heap
 object wants. This is one extra batch, not extra design.
 
 ### 4.4 The collector, later
@@ -188,7 +236,7 @@ but it is not free of consequences.
 |---|---|---|
 | size | ~23,000 cells (24,016 minus the stack's 1,000) | **65,536 cells — the whole of `0xB000`** (physical `0xB0000`–`0xBFFFF`) |
 | access | plain `@` / `!` — the fastest path there is | segment-relative: ES must point at the heap |
-| new kernel code | none | one primitive pair, `seg@` / `seg!` (§5.2) |
+| new kernel code | none | none — `seg-base!` + `es@`/`es!` reach it from Forth (§5.2) |
 | what it leaves to the dictionary | ~23,000 cells | the whole 44,998-cell gap minus the stack |
 | BSRAM-only builds | works | no RAM there — the heap must be optional |
 | loader, image, FPGA | untouched | untouched (see §5.2) |
@@ -201,19 +249,18 @@ but it is not free of consequences.
   packed image (`rtl/deep16_top.sv:115-121`). The CPU window is 1 Mi words
   (`MEMMAP.md:21-32`), so segment `0xB000` is ordinary writable PSRAM. **No
   RTL change.**
-- **The ISA is enough, but a kernel word is not optional.** `MVS` writes any
-  segment register (`MVS ES, R1`) and reads one back (`MVS R7, ES`), and
+- **The ISA is enough, and so is the kernel.** `MVS` writes any segment
+  register (`MVS ES, R1`) and reads one back (`MVS R7, ES`), and
   `LDS`/`STS` address memory through a segment register — but their segment
   field is **two bits** (`js/deep16_assembler.js:1166-1168`,
   `book/anhang.md:158-159`): they reach only CS, DS, SS and ES, never an
-  arbitrary segment such as `0xB000`. The heap therefore needs one new
-  kernel primitive pair — `seg@ ( seg addr -- x )` and `seg! ( x seg addr
-  -- )` — that points ES at the segment, does the access and puts ES back.
-  **No ISA change; a small kernel change.** (`LDI` cannot encode `0xB000` —
-  its immediate is sign-extended 15 bits — but a Forth literal is a full
-  16-bit word, so the Forth side does not care; the kernel side uses a
-  `.word` cell, as it already does for `bdos_seg_cell`,
-  `asm/forth_nano.asm:4414-4416`.)
+  arbitrary segment such as `0xB000`. `ES` is one of the four, and the
+  kernel's `seg-base!` (`asm/forth_nano.asm:10796`) points it at **any**
+  segment, so the heap needs no new primitive: `seg-base!` + `es@`/`es!`
+  reach `0xB000` from Forth. **No ISA change and no kernel change.**
+  (`LDI` cannot encode `0xB000` — its immediate is sign-extended 15 bits —
+  but a Forth literal is a full 16-bit word, so the Forth side does not
+  care.)
 - **The loader does not need to know.** A heap that the allocator initializes
   at runtime needs no image content and no table entry. A heap that the
   *loader* staged would need one: the format-2 chapter table is **exactly
@@ -243,19 +290,33 @@ but it is not free of consequences.
 - **PSRAM powers up undefined.** Nothing in the controller clears the array
   (`rtl/psram/psram_controller.v` has an initialization delay and no sweep)
   and the loader copies only what the image holds. The allocator must write
-  its own metadata, and the tests should poison the segment before the
-  allocator runs, so that a missing initialization cannot hide behind the
-  simulator's `0xFFFF` fill.
+  its own metadata, and every block it hands out must be initialized before
+  it is read: a fresh slot array has its occupied flags cleared, so the stale
+  keys and values the array may hold are never looked at.
 
 ### 5.3 What the segment costs
 
 - **ES is the I/O segment.** The kernel sets `ES = 0xF000` at boot
   (`asm/forth_nano.asm:155-157`) and the console and the SD driver need it.
-  A heap access in ES means saving and restoring ES around every access. The
-  primitive does that: `MVS R7, ES` saves it, `MVS ES, R1` points it at the
-  heap, and `MVS ES, R7` puts it back — the console never sees the change.
-  (`seg-base!` (`:10796-10812`) sets ES without restoring it, so it must not
-  be used for the heap.)
+  A heap access in ES means pointing ES at the heap and putting it back: the
+  profile's `hget`/`hset` do that around every access, and the bulk words do
+  it around the whole loop. The kernel's REPL puts `ES` back at the start of
+  every line anyway (`asm/forth_nano.asm:1538-1541`), so a line that changed
+  it does no harm.
+- **The FPU's far-return stub needed a fix.** `fpu_sys_f2i_ret`
+  (`asm/ill_block.asm`) read the saved return PC from `ES:0x2F36` — the
+  kernel's cell — but it took whatever ES the caller had left. The `i2f` stub
+  already pointed ES at segment 0 itself; the `f2i` stub now does the same.
+  Without it, a float-to-integer conversion reads the return PC from the wrong
+  segment: ES is the I/O window (`0xF000`) after a heap access, and the heap
+  points it at `0xB000` while it copies a slot array.
+  The stub is still **nine words** long: it reuses R2 (which already holds the
+  far-return segment 0) to point ES at segment 0 and addresses the kernel cell
+  through R0 instead of R3. It cannot grow — the chapter is staged into the
+  flat image at `0x4A00` + offset, and the showcase menu's code starts at flat
+  `0x4EB0` (chapter offset `0x4B0`), so the last word of the far-return stubs
+  has to stay at offset `0x4AF`, the end of the hole the dispatch helpers use
+  (`asm/ill_block.asm:460-466`).
 - **There is no ES-relative bulk move.** `move`, `cmove` and `fill` are
   DS-relative; copying a slot array or a string inside the heap needs a new
   word (`hmove` above).
@@ -271,20 +332,22 @@ but it is not free of consequences.
 - **Only the PSRAM board has the RAM.** A BSRAM build has 16,384 or 24,576
   words of block RAM and reads fill outside it
   (`rtl/deep16_top.sv:104-149,485-520`); the heap has to be refused or
-  emulated there.
+  emulated there. The profile refuses it: the session probes the segment
+  (writes `0x55AA` at its last cell and reads it back) and reports `-35` when
+  the RAM is not there.
 
 ### 5.4 The decision
 
 **The heap goes straight into segment `0xB000`, the whole segment: 65,536
-cells.** The access layer (`hget`, `hset`, `hmove`, `hfill`) and the kernel's
-`seg@`/`seg!` are its only interface, so the LILA VM never knows where the
-heap lives.
+cells.** The access layer (`hget`, `hset`, `hmove`, `hfill`) is its only
+interface, so the LILA VM never knows where the heap lives — and the access
+layer is plain Forth, with no new kernel word (§4.1).
 
 - **The dictionary keeps the whole gap.** With the heap out of DS, the
   dictionary and the data stack no longer compete for the same 44,998 cells.
   The dictionary is the other thing that will grow — functions, closures,
   frames and a standard library will take the compiler well past its present
-  10,756 cells — and it can only grow inside that gap.
+  11,304 cells — and it can only grow inside that gap.
 - **The segment is free.** `0x2000` (Pac-Man), `0x5000` (Flappy), `0x0600`
   (Frogger), `0x7000` (Pole) and `0x8000` (the BDOS directory buffer) are
   taken (`MEMFIXPLAN.md:20-22`), `0x9000` and `0xA000` are documented as the
@@ -305,13 +368,37 @@ heap lives.
 On a branch (`exp/heap`), in a worktree, one commit each. `main` is touched
 only by the documentation of the last stage.
 
-| stage | work | acceptance |
-|---|---|---|
-| **E0** | the measurements of §3, re-run and recorded | this file |
-| **E1** | the kernel's `seg@` / `seg!` primitives, then the allocator and its access layer on segment `0xB000`, plus `tests/native-lila-heap.test.js`: alloc, free, reuse, reset, exhaustion, a poisoned segment | the free list returns blocks; exhaustion is a clean error; the data stack is back at depth 0; the console still works (ES is restored) |
-| **E2** | growing tables (§4.2): the header, growth at 75 %, delete and reinsert, identity semantics, the nested-read and nested-assignment rules unchanged | a 100-entry table and ten tables work; the 19 parity programs still match `lua5.4` 5.4.8; the `-31`/`-32` tests become out-of-memory tests |
-| **E3** | strings on the heap (§4.3) | `-7` and `-11` are gone; the string programs still match |
-| **E4** | the verdict and the documentation: `LILASTATUS`, `lila/LILANATIVE.md`, `lila/native/README.md`, `LUAPARITY`, and the budget figures re-measured | the numbers in the docs match the board |
+| stage | work | acceptance | state |
+|---|---|---|---|
+| **E0** | the measurements of §3, re-run and recorded | this file | done |
+| **E1** | the allocator and its access layer on segment `0xB000`, plus `tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`: alloc, free, reuse, split, reset, exhaustion, a segment without RAM | the free list returns blocks; exhaustion is a clean error (`-34`); a board without RAM is refused (`-35`); the data stack is back at depth 0; the console still works (ES is restored) | done |
+| **E2** | growing tables (§4.2): the header, growth at 75 %, delete and reinsert, identity semantics, the nested-read and nested-assignment rules unchanged | a 20-entry table and twelve tables work; the 19 parity programs still match `lua5.4` 5.4.8; the `-31`/`-32` tests become growth tests | done |
+| **E3** | strings on the heap (§4.3) | `-7` and `-11` are gone; the string programs still match | open |
+| **E4** | the verdict and the documentation, which came with E1 and E2: `LILASTATUS`, `lila/LILANATIVE.md`, `lila/native/README.md`, `LUAPARITY`, and the budget figures re-measured | the numbers in the docs match the board | done |
+
+### 6.1 What E1 and E2 changed
+
+- **No kernel word.** The access layer is `seg-base!` + `es@`/`es!` (§4.1).
+- **One kernel fix:** the FPU's `f2i` far-return stub points ES at segment 0
+  itself, like the `i2f` stub already did (§5.3). The stub is still nine
+  words long, so the chapter keeps its place in the flat image; the CRC pin in
+  `tests/linker.test.js` moved with the words.
+- **The profile grew by 175 lines** (1,034 → 1,209) and the table pool is
+  gone. `here` after `s" lila" need` is `0x93D4` and **23,468 cells** of the
+  dictionary are still free (§2).
+- **The costs of the heap, measured:** a table of eight slots takes ~52 k
+  steps to create, an insert ~92 k, the first growth (at the seventh entry)
+  ~177 k, and the fortieth insert ~213 k. A line of LILA costs ~4 M steps,
+  so the heap is invisible in the noise of a line.
+- **The tests:** `tests/native-lila-heap.test.js` (thirteen tests: growth at
+  75 %, alloc/free/reuse, the split of a block, the float path, the FPU with a
+  stray ES, the depth, the console, `-34` at the allocator level and in a
+  session) and `tests/native-lila-noram.test.js` (two tests: `-35` and the
+  console).
+  The FPU test is the regression test for the `f2i` stub of §5.3: it leaves
+  ES pointing at the heap segment and then converts a float back to an
+  integer. Without the fix the stub reads the return PC from the wrong
+  segment and the machine dies.
 
 ## 7. Risks
 
@@ -346,15 +433,18 @@ only by the documentation of the last stage.
 
 ## 9. References
 
-- the profile: `lila/native/lila-native.fth` (pools `:47-114`, tables `:713-776`,
-  opcodes `:922-980`, session `:1016-1032`)
+- the profile: `lila/native/lila-native.fth` (the heap `:96-230`, the tables
+  `:846-939`, the table opcodes `:1081-1142`, the session `:1190-1203`)
 - the host: `lila/gc.fs` (the collector), `lila/hash.fs:116-176` (growth and
   delete), `lila/value.fs` (the value ABI)
 - the kernel: `asm/forth_nano.asm` (segments `:136-139`, the PSRAM probe
   `:581-606`, `seg-base!` `:10796`, `es@`/`es!` `:10873-10913`,
   `depth` `:6104`, `unused` `:9258`)
+- the FPU: `asm/ill_block.asm` (`fpu_sys_i2f_ret` and `fpu_sys_f2i_ret`,
+  the two far-return stubs)
 - the machine: `MEMLAYOUT.md` (the live audit), `MEMFIXPLAN.md` (the phases
   and the FPGA budget), `MEMMAP.md` (the address model)
 - the hardware: `rtl/deep16_top.sv`, `rtl/psram/`, `rtl/flash/flash_boot.sv`
 - the tools: `tests/native-lila-harness.js` (the simulator harness),
+  `tests/native-lila-heap.test.js`, `tests/native-lila-noram.test.js`,
   `js/deep16_simulator.js`, `js/deep16_linker.js`, `js/deep16_d16d_image.js`

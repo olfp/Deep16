@@ -49,6 +49,12 @@ D16nano extra fixed blocks in the same flat image: showcase menu `0x4D34`–`0x5
 layout tables `0x6A90`–`0x6C8F`, echo cell `0xF0064` (the one deliberate word
 outside the image window).
 
+The one new owner outside the flat image is the LILA profile's heap: segment
+`0xB000` (PSRAM, 65,536 cells) holds the tables of a session, and the profile
+reaches it with `seg-base!` + `es@`/`es!` (`LUAHEAP.md`). Nothing else in the
+system uses that segment; a board without RAM there cannot run the profile's
+tables at all.
+
 ### 1.1 Measured D16nano symbols
 
 | Symbol | Value | Symbol | Value |

@@ -248,26 +248,22 @@ test('a table error is rejected with a code', () => {
   }
 });
 
-test('a table holds eight entries', () => {
-  const full = ['t = {}'];
-  for (let i = 1; i <= 9; i++) full.push(`t[${i}] = ${i}`);
-  const text = h.runSource(full.join('\n'));
-  const m = text.match(/LERR (-?\d+)/);
-  assert.ok(m, `no LERR in ${JSON.stringify(text)}`);
-  assert.equal(Number(m[1]), -31);
-  // The eight entries that fit are still there.
-  assert.equal(h.runProgram(['t = {}', 't[1] = 1', 't[2] = 2', 't[3] = 3', 't[4] = 4',
-                             't[5] = 5', 't[6] = 6', 't[7] = 7', 't[8] = 8',
-                             'print(#t)']), '8');
+test('a table holds more than eight entries', () => {
+  // The table grows with its content: twenty entries live in a table that
+  // started with room for eight.
+  const prog = ['t = {}'];
+  for (let i = 1; i <= 20; i++) prog.push(`t[${i}] = ${i}`);
+  prog.push('print(#t)', 'print(t[1])', 'print(t[20])');
+  assert.equal(h.runProgram(prog), '20\n1\n20');
 });
 
-test('a session holds eight tables', () => {
+test('a session holds more than eight tables', () => {
+  // The heap has room for hundreds of tables; the symbol table of a session
+  // is what limits the number of named ones.
   const many = [];
-  for (const name of 'abcdefghi') many.push(`${name} = {}`);
-  const text = h.runSource(many.join('\n'));
-  const m = text.match(/LERR (-?\d+)/);
-  assert.ok(m, `no LERR in ${JSON.stringify(text)}`);
-  assert.equal(Number(m[1]), -32);
+  for (const name of 'abcdefghijkl') many.push(`${name} = {}`);
+  many.push('a["x"] = 1', 'l["y"] = 2', 'print(a["x"] + l["y"])');
+  assert.equal(h.runProgram(many), '3');
 });
 
 // Syntax outside the profile must be rejected with a code, not reinterpreted.

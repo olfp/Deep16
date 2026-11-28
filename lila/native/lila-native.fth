@@ -93,15 +93,148 @@ variable l-save-nsym drop
 variable l-save-ap drop
 variable l-aslot drop
 
+\ --- the heap ---
+\ The heap lives in segment HEAP-SEG: 65,536 cells of PSRAM that no other
+\ part of the system uses.  A heap address is the offset inside that
+\ segment.  The access layer points ES at the heap, reads or writes a
+\ cell, and points ES back at the I/O window.
+\
+\ Every setter takes the value first and the address second, like `!`.
+0xB000 constant HEAP-SEG
+0xF000 constant IO-SEG
+0xFFF8 constant HEAP-END    \ the heap stops below this cell
+-1 constant NIL-BLOCK      \ the end of a block list
+1 constant HT-TABLE
+2 constant HT-SLOTS
+variable l-hp drop       \ the bump pointer: the next free header
+variable l-hf drop       \ the free list: the head of the free blocks
+variable l-ho drop       \ the object list: the newest object
+variable l-hn drop       \ the payload size asked for
+variable l-ht drop       \ the type of the block being allocated
+variable l-hb drop       \ the block being handled
+variable l-hc drop       \ the block being looked at
+variable l-hprev drop    \ the previous block in a walk
+variable l-hsucc drop    \ the successor of the block being handled
+variable l-hr drop       \ the remainder of a split
+variable l-hs drop       \ a slot array address
+variable l-hcap drop     \ a new capacity
+variable l-hx drop       \ a value for the bulk words
+
+: hget ( addr -- x ) HEAP-SEG seg-base! es@ IO-SEG seg-base! ;
+: hset ( x addr -- ) HEAP-SEG seg-base! es! IO-SEG seg-base! ;
+
+\ The bulk words point ES at the heap once for the whole loop instead of
+\ twice per cell: a table that grows copies hundreds of cells, and the
+\ segment change is the same price as the copy itself.  ES goes back to
+\ the I/O window when the loop is done.  Nothing inside the loops throws,
+\ so ES cannot be left pointing at the heap.
+: hmove ( src dst n -- )
+  HEAP-SEG seg-base!
+  0 ?do over i + es@ over i + es! loop
+  2drop
+  IO-SEG seg-base! ;
+: hfill ( addr n x -- ) l-hx ! 0 ?do l-hx @ over i + hset loop drop ;
+
+\ A block is a four-cell header [next][size][mark][type] and a payload.
+\ The header's first cell links the object list (newest first); a free
+\ block keeps the free list link in the first cell of its payload.
+: h-size@ ( header -- n ) 1 + hget ;
+: h-size! ( n header -- ) 1 + hset ;
+: h-type@ ( header -- n ) 3 + hget ;
+: h-type! ( n header -- ) 3 + hset ;
+: h-mark@ ( header -- n ) 2 + hget ;
+: h-mark! ( n header -- ) 2 + hset ;
+: h-next@ ( header -- n ) hget ;
+: h-next! ( n header -- ) hset ;
+: h-free-next@ ( header -- n ) 4 + hget ;
+: h-free-next! ( n header -- ) 4 + hset ;
+
+\ The heap starts empty: the bump pointer is the first free header.
+: h-init ( -- ) 0 l-hp ! NIL-BLOCK l-hf ! NIL-BLOCK l-ho ! ;
+
+\ Is there RAM in the heap segment?  Write a word and read it back.
+: h-probe ( -- f )
+  0x55AA HEAP-END hset
+  HEAP-END hget 0x55AA = ;
+
+\ The free list: the first block that fits.  The block is left in l-hb,
+\ its predecessor in l-hprev (NIL-BLOCK when it was the head).  The walk
+\ keeps its own cursor, so a block that does not fit leaves the list
+\ alone.  The first block of the heap sits at address 0, so the end of a
+\ list is NIL-BLOCK and not 0.
+: h-find ( -- f )
+  NIL-BLOCK l-hprev !
+  l-hf @ l-hc !
+  begin
+    l-hc @ NIL-BLOCK = if false exit then
+    l-hc @ l-hb !
+    l-hb @ h-size@ l-hn @ u< 0= if true exit then
+    l-hb @ l-hprev !
+    l-hc @ h-free-next@ l-hc !
+  again ;
+
+\ Take the block in l-hb: it fits and leaves the free list.  A block that
+\ is much bigger than needed is split, and the remainder takes its place
+\ in the free list.
+: h-take ( -- payload )
+  l-hb @ h-free-next@ l-hsucc !
+  l-hb @ h-size@ l-hn @ - 5 u< 0= if
+    l-hb @ 4 + l-hn @ + l-hr !
+    l-hb @ h-size@ l-hn @ - 4 - l-hr @ h-size!
+    0 l-hr @ h-mark!
+    0 l-hr @ h-type!
+    l-hsucc @ l-hr @ h-free-next!
+    l-hprev @ NIL-BLOCK = if
+      l-hr @ l-hf !
+    else
+      l-hr @ l-hprev @ h-free-next!
+    then
+    l-hn @ l-hb @ h-size!
+  else
+    l-hprev @ NIL-BLOCK = if
+      l-hsucc @ l-hf !
+    else
+      l-hsucc @ l-hprev @ h-free-next!
+    then
+  then
+  0 l-hb @ 4 + hset
+  l-hb @ 4 + ;
+
+\ No free block fits: take the next block from the bump pointer.  The
+\ offsets are compared unsigned: the upper half of the segment is a
+\ negative number in a signed cell.
+: h-bump ( -- payload )
+  l-hp @ 0xFFF4 u> if -34 throw then
+  l-hn @ 0xFFF4 l-hp @ - u> if -34 throw then
+  l-hp @ l-hb !
+  l-hp @ 4 + l-hn @ + l-hp !
+  l-hn @ l-hb @ h-size!
+  0 l-hb @ h-mark!
+  l-ho @ l-hb @ h-next!
+  l-hb @ l-ho !
+  l-hb @ 4 + ;
+
+\ The payload address of a block of n cells; -34 when the heap is full.
+: halloc ( cells type -- payload )
+  l-ht ! l-hn !
+  l-hn @ 0= if 0 exit then
+  h-find if h-take else h-bump then
+  l-hb @ 3 + l-ht @ swap hset ;
+
+\ Give a block back.  The address is the payload, as halloc returned it.
+\ The block stays in the object list, but its type says it is free.
+: hfree ( payload -- )
+  4 - l-hb !
+  0 l-hb @ h-type!
+  l-hf @ l-hb @ h-free-next!
+  l-hb @ l-hf ! ;
+
 \ --- tables ---
-\ A table is a block of slots.  The value's first cell is the address of
-\ the block; a slot is seven cells: the key (three cells), the value
-\ (three cells) and the occupied flag.  The block of table n starts at
-\ l-tslot + n*L-SMAX*7, so the table's address is all the value carries.
-8 constant L-TMAX
-8 constant L-SMAX
-create l-tslot 448 allot
-variable l-tn drop
+\ A table is a heap block whose payload is four cells: the capacity, the
+\ address of the slot array, the number of entries and the flags.  The
+\ slot array is a heap block of seven cells per slot: the key (three
+\ cells), the value (three cells) and the occupied flag.  The address a
+\ table value carries is the payload address of the table's block.
 variable l-tb drop
 variable l-tz drop
 variable l-tt drop
@@ -715,58 +848,88 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ equal: a number by its 32-bit value, a string by its bytes, a boolean
 \ by its flag, and a table or a float by its payload, which gives
 \ identity semantics for tables.
+: t-cap@ ( table -- n ) hget ;
+: t-cap! ( n table -- ) hset ;
+: t-slots@ ( table -- n ) 1+ hget ;
+: t-slots! ( n table -- ) 1+ hset ;
+: t-count@ ( table -- n ) 2 + hget ;
+: t-count! ( n table -- ) 2 + hset ;
+
 : t-key? ( slot -- f )
   l-ts !
-  l-ts @ 2 + @ l-kt @ <> if false exit then
+  l-ts @ 2 + hget l-kt @ <> if false exit then
   l-kt @ 1 = if
-    l-ts @ @ l-ts @ 1+ @ l-k1 @ l-k2 @ d= exit
+    l-ts @ hget l-ts @ 1+ hget l-k1 @ l-k2 @ d= exit
   then
   l-kt @ 3 = if
-    l-ts @ @ l-ts @ 1+ @ l-k1 @ l-k2 @ compare 0= exit
+    l-ts @ hget l-ts @ 1+ hget l-k1 @ l-k2 @ compare 0= exit
   then
   l-kt @ 2 = if
-    l-ts @ @ l-k1 @ = exit
+    l-ts @ hget l-k1 @ = exit
   then
-  l-ts @ @ l-k1 @ = ;
+  l-ts @ hget l-k1 @ = ;
 
 \ The slot with the key, or false.  Every slot is looked at, so a slot
 \ that was freed by a delete does not hide the keys behind it.  The slot
 \ is left in l-ts; only the flag comes back.
-: t-find ( base -- f )
+: t-find ( table -- f )
   l-tb !
-  L-SMAX 0 ?do
-    l-tb @ i 7 * + l-ts !
-    l-ts @ 6 + @ if
+  l-tb @ t-cap@ 0 ?do
+    l-tb @ t-slots@ i 7 * + l-ts !
+    l-ts @ 6 + hget if
       l-ts @ t-key? if unloop true exit then
     then
   loop
   false ;
 
 \ The first free slot, or false.  The slot is left in l-ts.
-: t-free ( base -- f )
+: t-free ( table -- f )
   l-tb !
-  L-SMAX 0 ?do
-    l-tb @ i 7 * + l-ts !
-    l-ts @ 6 + @ 0= if unloop true exit then
+  l-tb @ t-cap@ 0 ?do
+    l-tb @ t-slots@ i 7 * + l-ts !
+    l-ts @ 6 + hget 0= if unloop true exit then
   loop
   false ;
 
 \ A slot is seven cells: the key, the value and the occupied flag.
 : t-setk ( slot -- )
-  dup 0 + l-k1 @ swap !
-  dup 1 + l-k2 @ swap !
-  dup 2 + l-kt @ swap !
-  dup 6 + 1 swap !
+  dup l-k1 @ swap hset
+  dup 1 + l-k2 @ swap hset
+  dup 2 + l-kt @ swap hset
+  dup 6 + 1 swap hset
   drop ;
 
 : t-setv ( slot -- )
-  dup 3 + l-w1 @ swap !
-  dup 4 + l-w2 @ swap !
-  dup 5 + l-wt @ swap !
+  dup 3 + l-w1 @ swap hset
+  dup 4 + l-w2 @ swap hset
+  dup 5 + l-wt @ swap hset
   drop ;
 
+\ Clear the occupied flag of every slot of the array in l-hs.  Only the
+\ flag has to be cleared: a slot that is not occupied is never read, and
+\ the key and the value of a slot are written when the slot is taken.
+\ The heap hands out memory that was used before, so the flags of a
+\ fresh slot array have to be reset.
+: t-clear ( n -- )
+  HEAP-SEG seg-base!
+  0 ?do 0 l-hs @ i 7 * + 6 + es! loop
+  IO-SEG seg-base! ;
+
+\ The table grows: twice the capacity, the slots copied over, the old
+\ array given back to the heap.
+: t-grow ( table -- )
+  l-tb !
+  l-tb @ t-cap@ 2* l-hcap !
+  l-hcap @ 8 < if 8 l-hcap ! then
+  l-hcap @ 7 * HT-SLOTS halloc l-hs !
+  l-hcap @ t-clear
+  l-tb @ t-slots@ l-hs @ l-tb @ t-cap@ 7 * hmove
+  l-tb @ t-slots@ hfree
+  l-hcap @ l-tb @ t-cap!
+  l-hs @ l-tb @ t-slots! ;
+
 \ The border: the largest n such that the keys 1..n are all there.
-: t-border ( base -- n )
+: t-border ( table -- n )
   l-tz !
   0 l-k1 !
   begin
@@ -916,14 +1079,16 @@ create l-icmp ' d= , ' d< ,
 : op-halt ;
 
 \ --- the table opcodes ---
-\ A new table takes the next free block of slots; the block is cleared
-\ as it is handed out, so a new session starts with an empty pool.  The
-\ value of a table is (block 0 table).
+\ A new table takes a block from the heap and a slot array of eight
+\ slots.  The value of a table is (block 0 table).
 : op-tnew
-  l-tn @ L-TMAX u< 0= if -32 throw then
-  l-tslot l-tn @ L-SMAX 7 * * + l-tb !
-  l-tb @ L-SMAX 7 * 0 fill
-  1 l-tn +!
+  8 7 * HT-SLOTS halloc l-hs !
+  8 t-clear
+  4 HT-TABLE halloc l-tb !
+  8 l-tb @ t-cap!
+  l-hs @ l-tb @ t-slots!
+  0 l-tb @ t-count!
+  0 l-tb @ 3 + hset
   l-tb @ 0 4 1 l-pc +! ;
 
 \ t[key]: the table and the key are on the stack, the value comes back.
@@ -933,7 +1098,7 @@ create l-icmp ' d= , ' d< ,
   l-tt @ 4 <> if -29 throw then
   l-kt @ 0 = if -30 throw then
   l-tb @ t-find if
-    l-ts @ 3 + @ l-w1 ! l-ts @ 4 + @ l-w2 ! l-ts @ 5 + @ l-wt !
+    l-ts @ 3 + hget l-w1 ! l-ts @ 4 + hget l-w2 ! l-ts @ 5 + hget l-wt !
     l-w1 @ l-w2 @ l-wt @
   else
     0 0 0
@@ -948,16 +1113,21 @@ create l-icmp ' d= , ' d< ,
   l-tt @ 4 <> if -29 throw then
   l-kt @ 0 = if -30 throw then
   l-wt @ 0 = if
-    l-tb @ t-find if 0 l-ts @ 6 + ! then
+    l-tb @ t-find if
+      0 l-ts @ 6 + hset
+      l-tb @ t-count@ 1- l-tb @ t-count!
+    then
   else
     l-tb @ t-find if
       l-ts @ t-setv
     else
+      l-tb @ t-count@ l-tb @ t-cap@ dup 4 / - u< 0= if l-tb @ t-grow then
       l-tb @ t-free if
         l-ts @ t-setk
         l-ts @ t-setv
+        l-tb @ t-count@ 1+ l-tb @ t-count!
       else
-        -31 throw
+        -34 throw
       then
     then
   then
@@ -1013,11 +1183,16 @@ create l-ops
   0 l-src-n !
   false ;
 
-\ The session itself: the tables live as long as the session does.
+\ The session itself: the tables live as long as the session does.  The
+\ heap is empty at the start of a session, and the tables of the last
+\ session are gone with it.  A board without RAM in the heap segment
+\ cannot have tables at all.
 : l-session ( -- )
   decimal
-  0 l-nsym ! 0 l-ap ! 0 l-rp ! 0 l-src-n ! 0 l-tn !
+  h-probe 0= if -35 l-err exit then
+  0 l-nsym ! 0 l-ap ! 0 l-rp ! 0 l-src-n !
   l-vars 48 0 fill
+  h-init
   begin
     l-prompt
     l-line if

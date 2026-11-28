@@ -298,25 +298,26 @@ payload cells of every live slot, not just one `slot-value` cell. See §7.
 
 ### The native profile's tables
 
-`lila/native/lila-native.fth` keeps the seven-cell slot but drops the header:
-the value carries the address of the table's own block of slots, and the block
-is a fixed part of a pool.
+`lila/native/lila-native.fth` keeps the seven-cell slot and drops the fixed
+pool: the value carries the payload address of the table's own block, and the
+blocks come from the heap of segment `0xB000` (`LUAHEAP.md`).
 
 ```text
-pool:   [table 0: slot x 8][table 1: slot x 8]...
+block:  [next][size][mark][type][capacity][slots][count][flags]
 slot:   [key1][key2][keytag][value1][value2][valuetag][occupied]
 ```
 
-There is no hash and no bucket array: the eight slots of a table are scanned
-in order, which is enough for the profile's fixed size. The keys are the same
-full three-cell values as the host's, and the matching rule is the same — the
-tags have to be equal, and the payloads are compared by value for numbers and
-strings, by their flag for booleans, and by their payload for tables and
-floats, which gives tables identity semantics. A nil key is rejected.
+There is no hash and no bucket array: the slots of a table are scanned in
+order, and the table doubles them when three quarters of them are taken, so
+the scan stays short. The keys are the same full three-cell values as the
+host's, and the matching rule is the same — the tags have to be equal, and the
+payloads are compared by value for numbers and strings, by their flag for
+booleans, and by their payload for tables and floats, which gives tables
+identity semantics. A nil key is rejected.
 
-The pool is eight tables of eight slots, so a ninth entry in a table and a
-ninth table in a session are both errors. Nothing is reclaimed: the pool is
-reset when a new session starts.
+The heap is reset when a new session starts. Nothing is reclaimed before that:
+a table that is dropped keeps its block, so a session that creates hundreds of
+tables exhausts the heap and is told so with `-34`.
 
 ## 6. Compiler impact
 
