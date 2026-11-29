@@ -9,7 +9,8 @@ functions with closures. Relative to Lua 5.4 it is still a small core
 language. This note records the remaining language, library, and runtime gaps,
 and ends with an ordered next-step plan.
 
-Companions: `lila/README.md` (current LILA semantics), `TYPEPLAN.md` (tagged
+Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
+language), `lila/README.md` (current LILA semantics), `TYPEPLAN.md` (tagged
 value ABI), `lila/compiler.fs`, `lila/hash.fs`, `lila/tablelib.fs`,
 `lila/stdlib.fs`, `lila/meta.fs`, `lila/gc.fs`, and `FORTH.md` (target string
 primitives).

@@ -7,6 +7,9 @@ runs that bytecode on a small VM. Every line is a program of its own, and the
 state — the globals and the symbol table — carries from one line to the next.
 No part of the user program is compiled by the host.
 
+`LILATUTORIAL.md` at the root is the tutorial for the language; this file is
+the reference for the profile.
+
 Load the file into a booted DeepForth and type `lila`. The word prints a CR
 and its own prompt `L> ` before every source line, and echoes a CR for the
 Return the user pressed — the BIOS stops at the Return without echoing the
@@ -130,6 +133,10 @@ where Lua prints its address. Conditions use Lua truthiness: only nil and
 false are falsy, so `if 0 then` runs. Arithmetic and comparison reject a
 non-numeric operand with code `-26`.
 
+There are **no boolean literals**: `true` and `false` are ordinary names, so
+`x = true` assigns nil. A boolean comes out of a comparison, and `true` is
+what a comparison prints.
+
 A string is a block in the heap whose payload is `[length][bytes...]`, so the
 value carries the address of the bytes and their length. The kernel's `type`
 reads the dictionary and cannot print a string in another segment, so the
@@ -154,7 +161,9 @@ Supported today:
 - string literals with the escape set of the host compiler: `\a \b \f \n \r
   \t \v \\ \" \' \ddd \xXX \z \u{...}`. A `\u` code point is at most
   `0xFFFF`; an escape that is not in the set is `-4`
-- `+`, `-`, `*`, `/`, `//`, `%`, `^`, `==`, `~=`, `<`, `>`, `<=`, `>=`, `..`
+- `+`, `-`, `*`, `/`, `//`, `%`, `^`, `==`, `~=`, `<`, `>`, `<=`, `>=`, `..`.
+  `=` is the assignment sign here, not a comparison: the host accepts `=` for
+  both, this profile needs `==`, and `if x = 1 then` is a parse error (`-14`)
 - parentheses; `..` is right-associative, `^` is right-associative and binds
   tighter than the unary minus
 - the Lua 5.4 numeric tower: `+`, `-` and `*` keep the operand type, `/` and

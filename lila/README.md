@@ -3,6 +3,10 @@
 LILA is a small Lua-like language compiled to Forth and run on the gforth
 compatibility layer.
 
+Start with `LILATUTORIAL.md` at the root: it is a short introduction for
+programmers who already know another language. This file is the full
+reference.
+
 ## Run
 
 ```sh

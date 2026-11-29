@@ -7,7 +7,8 @@ bytecode on a small VM. No host process participates in compiling or running
 the program.
 
 This note explains the language the profile accepts and how the implementation
-works. `lila/native/README.md` is the short reference; `TYPEPLAN.md` is the
+works. `lila/native/README.md` is the short reference; `LILATUTORIAL.md` at
+the root is the tutorial; `TYPEPLAN.md` is the
 normative description of the three-cell value ABI; `tests/native-lila.test.js`
 is the executable specification.
 
@@ -1441,4 +1442,5 @@ Some DeepForth-specific traps are worth remembering when editing the file:
 | `scripts/make_slices.mjs` | the slice catalog, including the `lila` object |
 | `lila/value.fs` | normative tag constants and three-cell helpers |
 | `TYPEPLAN.md` | value ABI, numeric payload and migration record |
+| `LILATUTORIAL.md` | the tutorial for the language, host and device |
 | `LUAPARITY.md` | intended differences from Lua 5.4 |
