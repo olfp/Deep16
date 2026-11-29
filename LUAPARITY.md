@@ -74,7 +74,9 @@ core-language gaps are:
   (`LUAHEAP.md`). A session that exhausts the heap gets `-34`. The semantics
   are otherwise the same as the host's — a missing key reads as nil, assigning
   nil deletes the key, `#` is the border, and a nil key is rejected — and a
-  table prints as `<table>` there instead of an address.
+  table prints as `<table>` there instead of an address. A collector gives the
+  room of a dropped table back; it is on by default and is turned off with
+  `lila-gc off` before a session.
 
 ## 3. Strings
 
@@ -93,8 +95,9 @@ core-language gaps are:
   concatenations — and a session that filled one was told `-7` or `-11`. Both
   arenas are gone: the strings live in the same heap as the tables, in the
   PSRAM of segment `0xB000` (`LUAHEAP.md`), so the only limit is the memory
-  itself and a session that exhausts it gets `-34`. Nothing is reclaimed
-  inside a session; the heap is emptied at the start of the next one.
+  itself and a session that exhausts it gets `-34`. A collector reclaims the
+  room of the strings and the tables that nothing points at; the heap is
+  emptied at the start of the next session.
 - **No long strings** (`[[...]]`) or long comments.
 - **Concatenation is stricter than Lua.** `..` accepts two strings only: it
   does not coerce numbers and there is no `__concat` metamethod. Conversely,
@@ -173,7 +176,9 @@ core-language gaps are:
   rejected with negative codes. Its value ABI matches `TYPEPLAN.md`; its limits
   and codes are in `lila/native/README.md`.
 - The collector is a simple conservative mark-sweep, without Lua's
-  generational or incremental behavior.
+  generational or incremental behavior. The native profile's collector is
+  precise rather than conservative, and runs at a statement boundary where
+  the data stack is empty.
 - The standard library is implemented as native closures installed as dotted
   globals (`string.sub`, `table.insert`, `math.abs`). These namespaces are not
   first-class tables: `type(string)`, `type(table)`, and `type(math)` are all
@@ -193,6 +198,21 @@ core-language gaps are:
 
 Completed work, newest first:
 
+- **A collector for the native profile:** the heap of a session gave the room
+  of a dropped table or a dropped string back only when the session ended.
+  The native profile now has the host's mark and sweep with one change: the
+  roots are known exactly, because the collector runs at a statement
+  boundary, where the data stack is empty. The compiler emits a collection
+  point after every statement (the opcode `COLLECT`, 30), the same place the
+  host emits `lila-gc-maybe`; the roots are the globals of the session and the
+  string literals of the line that is running. The mark is precise — a string
+  at its bytes, a table at its payload — so a table that is dropped and a
+  deleted key are reclaimed, and what a table holds stays. The sweep walks the
+  heap by address and merges the free blocks that follow each other. The
+  collector runs when the heap is three quarters full and is **on by default**;
+  `lila-gc off` and `lila-gc on` at the DeepForth prompt turn it off and on
+  again, before a session. A line whose bytecode does not fit in the buffer is
+  now refused with `-37` (`LUAHEAP.md` §4.4).
 - **The strings of the native profile live in the heap:** the two fixed arenas
   — 500 bytes for the literals of a session and 200 for the concatenations —
   are gone, and so are `-7` and `-11`. A string is a heap block whose payload
@@ -200,8 +220,8 @@ Completed work, newest first:
   shape and the bytecode carries the address of the payload in one cell. A
   concatenation allocates a new block and copies the two operands into it;
   an operand that is not a string is refused with `-36`, where the host
-  raises "cannot concatenate these values". Nothing is reclaimed inside a
-  session: the heap is emptied at the start of the next one.
+  raises "cannot concatenate these values". The heap is emptied at the start
+  of the next session.
 - **Tables in the native profile:** `lila/native/lila-native.fth` now has
   tables. `{}` builds an empty table, `t[key]` reads it, `t[key] = value`
   writes it, assigning nil deletes the key, and `#` gives the border of a
@@ -213,8 +233,7 @@ Completed work, newest first:
 - **A heap for the native profile:** the tables of a session live in a heap in
   the PSRAM of segment `0xB000` — 65,536 cells that the rest of the system
   does not use. The allocator is a bump pointer with a first-fit free list
-  and the host's four-cell block header, so a collector can be added later
-  without changing the representation. The access layer is plain Forth:
+  and the host's four-cell block header. The access layer is plain Forth:
   `seg-base!` points ES at the segment and the kernel's `es@`/`es!` do the
   work, so the heap costs no kernel code (`LUAHEAP.md`).
 - **String escapes in the native profile:** `lila/native/lila-native.fth` now

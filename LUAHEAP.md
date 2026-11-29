@@ -1,10 +1,12 @@
 # LUAHEAP — a heap for the native LILA profile
 
-*Status: E1, E2 and E3 are done (2026-11-28) — the allocator, the growing
-tables and the strings are in `lila/native/lila-native.fth`, and the tests are
-in `tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`. The
-documentation sweep (E4) came with them. The decisions in §8 were taken on the
-same day; §4.1 and §5.3 record what the implementation turned out to need.*
+*Status: E1, E2, E3 and E5 are done (2026-11-28 and 2026-11-29) — the
+allocator, the growing tables, the strings and the collector are in
+`lila/native/lila-native.fth`, and the tests are in
+`tests/native-lila-heap.test.js` and `tests/native-lila-noram.test.js`. The
+documentation sweep (E4) came with E1, E2 and E3. The decisions in §8 were
+taken on the same day; §4.1 and §5.3 record what the implementation turned
+out to need.*
 
 ## 1. The problem
 
@@ -53,8 +55,8 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x67AC` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it |
-| free cells after the compiler is loaded | **23,998** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, **`0x9561` with the collector** |
+| free cells after the compiler is loaded | 23,998 after E3, **23,071 after E5** |
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower
@@ -78,21 +80,34 @@ above:
 | peak data-stack depth during the boot | **15 cells** |
 | peak data-stack depth while loading the compiler | **15 cells** |
 | peak data-stack depth during an 8-entry table program | **12 cells** |
-| cost of one LILA line (compile + run) | ~3–4.2 M steps |
-| cost of a lookup in the 8-entry table | below the noise of that per-line cost |
+| cost of one LILA line (compile + run) | **~41 k steps** |
+| cost of creating a table | ~54 k steps |
+| cost of an insert | ~95 k steps |
+| cost of a lookup of the first key | ~89 k steps |
+| cost of a lookup of the last key of a 100-entry table | ~260 k steps |
+| cost of one scanned slot | ~1.7 k steps |
+| cost of an empty collection | ~22 k steps |
+| cost of the sweep, per block in the heap | ~3.8 k steps |
+| cost of the mark, per occupied table slot | ~4.0 k steps |
+
+The first three rows are the stack; the rest are the steps the simulator
+counts. A line is compiled and run in one go, so its ~41 k steps are mostly
+the work of the Forth compiler itself; the table costs are on top of that.
 
 Three consequences:
 
 1. **The stack needs tens of cells, not 24,016.** Give it 1,000 (67× the
    measured peak, and enough for the kernel's `1000 deep` test) and the rest
    of the gap — about 23,000 cells — is the heap's or the dictionary's.
-2. **Hashing is not needed.** The host hashes because its per-operation cost
-   is negligible. Here one line costs ~4 M steps, while a linear scan of
-   1,000 slots costs ~50 k steps (≈1 % of one line). Keep the linear scan:
-   no hash, no rehash-on-delete, much less code.
-3. **The per-line cost dominates everything.** Any heap access that costs a
-   few hundred steps is invisible next to a 4 M-step line. That is what makes
-   the slower, segment-relative heap of §5 affordable.
+2. **Hashing is not needed yet.** The host hashes because its per-operation cost
+   is negligible. Here a lookup scans the slots at ~1.7 k steps each, so a
+   lookup in a table of a thousand entries costs ~1.7 M steps — forty lines.
+   That is worth a hash eventually, but the tables on the device are small (a
+   table of a thousand entries takes 7,000 cells of the 65,536), and the linear
+   scan needs no rehash on delete and much less code.
+3. **The per-line cost dominates the heap.** Any heap access that costs a few
+   hundred steps is invisible next to a 41 k-step line. That is what makes the
+   slower, segment-relative heap of §5 affordable.
 
 ## 4. The design
 
@@ -118,7 +133,17 @@ Every object carries the host's four-cell header, `[next][size][mark][type]`
 be added later without changing the representation. `mark` is unused until
 then; the heap keeps the object list anyway, because a free list needs the
 size and the link. The type cell says what a block is: `1` a table, `2` a slot
-array, `0` a free block.
+array, `3` a string, `0` a free block.
+
+**What E5 changed.** The collector of §4.4 needs to walk every block of the
+heap, and the object list of E1 was not enough for that: it held the *live*
+blocks only, and a free block was not on it. The list is therefore gone, and
+the blocks **tile the room from 0 to the bump pointer** instead: the next
+block is at the end of this one, so the heap can be walked by address. The
+first cell of the header, which held the link of the object list, is free
+now; a free block keeps the link of the free list in the first cell of its
+payload. The header is still four cells, and still the host's header, so the
+representation did not change — only the way the blocks are linked.
 
 **No kernel word was needed.** §5.2 assumed that the heap would need a new
 `seg@`/`seg!` primitive pair, because `LDS`/`STS` address memory through a
@@ -143,16 +168,17 @@ loop instead of twice per cell: a table that grows copies hundreds of cells,
 and the segment change costs as much as the copy. Nothing inside those loops
 throws, so `ES` cannot be left pointing at the heap.
 
-**Why a heap and not a collector yet.** Growth needs *allocate a bigger slot
-array* and *free the old one*, and the old array belongs to exactly one
-table, so an explicit free is safe. What is *not* safe is freeing a table
-when it is dropped: `a = b` aliases one table under two names, so freeing on
-overwrite would free a live table. A dropped table therefore **leaks its
-four-cell header** — no worse than today, where nothing is reclaimed at all,
-and the heap resets with the session. A collector is needed only to reclaim
-*unreachable* objects; when that becomes necessary, the host's non-moving
-mark-sweep (`lila/gc.fs`) ports directly: stable addresses, no pointer
-fix-ups, and the tagged `(value1 value2 tag)` ABI untouched.
+**Why a heap and a collector.** Growth needs *allocate a bigger slot array*
+and *free the old one*, and the old array belongs to exactly one table, so an
+explicit free is safe. What is *not* safe is freeing a table when it is
+dropped: `a = b` aliases one table under two names, so freeing on overwrite
+would free a live table. A dropped table therefore **leaks its four-cell
+header** until a collector says otherwise — and the collector of §4.4 is now
+there: it reclaims the blocks that nothing points at, and the host's
+non-moving mark-sweep (`lila/gc.fs`) ports directly: stable addresses, no
+pointer fix-ups, and the tagged `(value1 value2 tag)` ABI untouched. The
+collector is **optional** (`lila-gc off`), because a program that knows what
+it drops may want the heap to grow without a sweep.
 
 ### 4.2 Growing tables
 
@@ -228,22 +254,72 @@ payload: [ length ][ bytes ... ]                       1 + n cells
 - The two arenas are gone, so the compiler *shrank* by 530 cells: 700 cells of
   pool against 170 cells of new code.
 
-### 4.4 The collector, later
+### 4.4 The collector (E5)
 
-If the leaks of §4.1 start to matter (many dropped tables, many strings), the
-collector is the host's algorithm with three changes:
+The collector is the host's mark and sweep with three changes — the first two
+were planned, the third was not:
 
 - `sp@` does not exist; the live stack range is `depth` cells below
-  `sp0_base`, so the scan needs one new kernel word (`sp-base`) — or the
-  collector scans only registered roots, which means the VM must guarantee an
-  empty data stack at collection points;
+  `sp0_base`, so the scan would need one new kernel word (`sp-base`) — **not
+  needed**: the collector runs at a *statement boundary*, where the data stack
+  is empty, so the roots are known exactly;
 - `defer` does not exist (`lila/VIOLATIONS.md` item 2), so the object-type
-  dispatch is nested `if`s on the type cell;
+  dispatch is nested `if`s on the type cell — as planned;
 - the host's `gc-mark-cell` walks the whole object list for every candidate
-  cell — O(objects × stack cells), which needs an address-ordered list or a
-  page summary to stay affordable on a 16-bit machine.
+  cell — O(objects × stack cells) — **not needed**: the mark is *precise*, so
+  a candidate is marked in O(1).
 
-The heap of §4.1 is built so that adding this is additive.
+**Where it runs.** The compiler emits a collection point after every
+statement (the opcode `COLLECT`, 30), the same place the host emits
+`lila-gc-maybe` after every statement (`lila/compiler.fs:2032`). The data
+stack is empty there, so nothing that is still in use can be lost. A
+collection point inside a loop body is emitted for every iteration of the
+loop.
+
+**The roots.** The globals of the session (sixteen names, three cells each)
+and the string literals of the line that is running. The literals live in
+the bytecode as the operand of `PUSHS`, so the bytecode is walked with a
+table of the opcode sizes — one entry per opcode, 31 of them.
+
+**The mark.** A value says what it points at: a string (tag 3) at its bytes,
+a table (tag 4) at its payload. A block that is marked already is left alone,
+which is what keeps a table that holds itself from running in circles. A
+table that is marked has its slot array marked and its *occupied* slots
+scanned — a key and a value each — so a deleted key does not keep its value
+alive. A table may hold a table, so the state of the table that is marked is
+kept on the return stack while its slots are walked.
+
+**The sweep.** The heap is walked by address (§4.1): the blocks tile the room
+from 0 to the bump pointer, so the next block is at the end of this one. A
+block that was not marked goes back to the free list, the others lose their
+mark. Two free blocks that follow each other are **merged into one** — the
+room of a heap that is used again has to stay in one piece, or the strings
+that grow in a loop never fit again and the heap fills up anyway.
+
+**When it runs.** When the cells in use reach 75 % of the segment (49,152 of
+65,536), the same threshold as the table growth. A quarter of the segment
+(16,384 cells) has to be used again before the next collection, so a heap
+that is full of live data is not swept again and again. The cells in use are
+counted **unsigned**: a heap of more than 32 K cells has a negative number in
+a signed cell.
+
+**The flag.** `lila-gc off` and `lila-gc on` at the DeepForth prompt, before a
+session. The collector is **on** by default; the flag makes it optional. The
+word takes the name of the flag and runs it, so `true` and `false` work as
+well.
+
+**What it costs**, measured on the simulator: an empty collection is ~22 k
+steps, the sweep is ~3.8 k steps per block in the heap and the mark is ~4.0 k
+steps per occupied table slot. A collection over a heap with a hundred-entry
+table costs ~465 k steps, about ten lines. The collector itself is 927
+dictionary cells and one opcode.
+
+**What it does not do.** The mark is precise, so it sees only what a global,
+a table slot or the bytecode points at. A value that is only on the data
+stack when the collection happens would be lost — but the stack is empty at a
+statement boundary, so there is no such value. The collector does not run
+while a line is *compiled*, so the literals of a line that fails to compile
+stay in the heap until the next collection.
 
 ## 5. Where should the heap live?
 
@@ -344,9 +420,11 @@ but it is not free of consequences.
   word (`hmove` above).
 - **Every cell access becomes a call.** The LILA VM reads and writes slot
   cells with `@` and `!` today. With the heap elsewhere, each of those
-  becomes `hget`/`hset`. At ~40 steps per access and ~7 cells per slot, a
-  1,000-entry scan is ~280 k steps — still ~7 % of one line's 4 M-step cost
-  (§3), so it is affordable, but it is not free.
+  becomes `hget`/`hset`, and an `hget` is three kernel calls (`seg-base!`,
+  `es@`, `seg-base!`). At ~300 steps per access and ~4 accesses per scanned
+  slot, a 1,000-entry scan is ~1.7 M steps — forty lines (§3). That is
+  affordable, but it is not free, and it is what makes a hash worth having
+  for the big tables.
 - **A pointer is one 16-bit cell.** The value ABI has no room for a segment
   number, so the heap must live in one known segment and every access must go
   through the heap's segment. A heap that spanned two segments would not fit
@@ -377,8 +455,9 @@ layer is plain Forth, with no new kernel word (§4.1).
   (`MEMFIXPLAN.md:94-96`), and `0xF000` is the I/O window the kernel points
   ES at. `0xB000`–`0xE000` are free.
 - **The cost is the access path.** Every cell access becomes a kernel call
-  (§5.3): ~280 k steps for a 1,000-entry scan, ~7 % of one line's 4 M-step
-  cost (§3). Affordable, and the reason a linear scan still beats hashing.
+  (§5.3): ~1.7 M steps for a 1,000-entry scan, forty lines (§3). Affordable,
+  and the reason a linear scan still beats hashing for the small tables the
+  device can hold.
 - **A BSRAM-only build has no RAM at `0xB000`** (§5.3); the heap has to be
   refused or emulated there. The native profile's target is the PSRAM
   D16nano.
@@ -397,28 +476,34 @@ only by the documentation of the last stage.
 | **E2** | growing tables (§4.2): the header, growth at 75 %, delete and reinsert, identity semantics, the nested-read and nested-assignment rules unchanged | a 20-entry table and twelve tables work; the 19 parity programs still match `lua5.4` 5.4.8; the `-31`/`-32` tests become growth tests | done |
 | **E3** | strings on the heap (§4.3) | `-7` and `-11` are gone; the string programs still match | done |
 | **E4** | the verdict and the documentation, which came with E1, E2 and E3: `LILASTATUS`, `lila/LILANATIVE.md`, `lila/native/README.md`, `LUAPARITY`, and the budget figures re-measured | the numbers in the docs match the board | done |
+| **E5** | the collector (§4.4): the collection point after every statement, the precise mark, the sweep by address with the merging of free blocks, and the flag `lila-gc off`/`on` | a dropped table is reclaimed; a table that is in use stays; what a table holds stays; the loop that grows a string runs with the collector on and reports `-34` with it off | done |
 
-### 6.1 What E1, E2 and E3 changed
+### 6.1 What E1, E2, E3 and E5 changed
 
 - **No kernel word.** The access layer is `seg-base!` + `es@`/`es!` (§4.1).
 - **One kernel fix:** the FPU's `f2i` far-return stub points ES at segment 0
   itself, like the `i2f` stub already did (§5.3). The stub is still nine
   words long, so the chapter keeps its place in the flat image; the CRC pin in
   `tests/linker.test.js` moved with the words.
-- **The profile grew by 238 lines** (1,034 → 1,272) and the table pool and the
-  two string pools are gone. `here` after `s" lila" need` is `0x91C2` and
-  **23,998 cells** of the dictionary are still free (§2).
-- **The costs of the heap, measured:** a table of eight slots takes ~52 k
-  steps to create, an insert ~92 k, the first growth (at the seventh entry)
-  ~177 k, and the fortieth insert ~213 k. A line of LILA costs ~4 M steps,
-  so the heap is invisible in the noise of a line.
-- **The tests:** `tests/native-lila-heap.test.js` (eighteen tests: growth at
+- **The profile grew by 451 lines** (1,034 → 1,485) and the table pool and the
+  two string pools are gone. `here` after `s" lila" need` is `0x9561` and
+  **23,071 cells** of the dictionary are still free (§2).
+- **The costs of the heap, measured:** a table of eight slots takes ~54 k
+  steps to create, an insert ~95 k, and a lookup ~89 k; a lookup of the last
+  key of a hundred-entry table ~260 k, because the scan is linear. A line of
+  LILA costs ~41 k steps, so the heap is a visible part of a line but not
+  more than a few times it.
+- **The costs of the collector, measured:** an empty collection is ~22 k
+  steps, the sweep is ~3.8 k steps per block and the mark ~4.0 k steps per
+  occupied table slot (§4.4).
+- **The tests:** `tests/native-lila-heap.test.js` (twenty-seven tests: growth at
   75 %, alloc/free/reuse, the split of a block, the float path, the FPU with a
   stray ES, the depth, the console, `-34` at the allocator level and in a
   session, the strings of a session, the strings as table keys, the refusal of
-  a concatenation that is not between two strings (`-36`) and the full heap
-  with a string in it) and `tests/native-lila-noram.test.js` (two tests: `-35`
-  and the console).
+  a concatenation that is not between two strings (`-36`), the full heap with a
+  string in it, the eight collector tests and the check of the bytecode
+  buffer) and
+  `tests/native-lila-noram.test.js` (two tests: `-35` and the console).
   The FPU test is the regression test for the `f2i` stub of §5.3: it leaves
   ES pointing at the heap segment and then converts a float back to an
   integer. Without the fix the stub reads the return PC from the wrong
@@ -429,20 +514,27 @@ only by the documentation of the last stage.
 - **The heap and the dictionary no longer share cells** (§5.4) — the heap is
   in `0xB000`, the dictionary in the DS gap. The price is the access path
   (§5.3), not the room.
-- **A leak is a leak.** Dropped tables keep their four-cell header until the
-  session ends. A session that creates thousands of tables exhausts the heap.
-  The alternative is a collector (§4.4), not a cleverer free.
+- **A leak is a leak until the collector runs.** A dropped table keeps its
+  block until the next collection, and a collection only happens when the heap
+  is three quarters full. A session that creates thousands of tables and never
+  fills the heap does not get its memory back until the session ends — the
+  collector of §4.4 is the answer, but it is not a young collection.
 - **The first fit is not the best fit.** The free list is first fit; tables
   grow by doubling, so the blocks are large and few. If fragmentation shows
-  up, the free list can sort or coalesce.
+  up, the free list can sort or coalesce — the sweep of §4.4 already merges
+  the free blocks that follow each other, but a block that is given back with
+  `hfree` (the old slot array of a table that grows) is not merged until the
+  next sweep.
 - **The loader's table is full.** Any future *boot-loaded* chunk needs a
   format change, and the FPGA has no CLS margin (§5.2).
 - **The flat image's free runs are spoken for** in places (§5.2): new kernel
   code has to be placed carefully, and the phase-0 audit's duplicate-label
   and `.org` overlap checks must stay green.
-- **The per-line cost of ~4 M steps dwarfs everything** (§3). It is not this
-  plan's problem, but it is what makes this plan affordable, and it is what
-  will make a LILA program feel slow.
+- **The per-line cost of ~41 k steps is the scale of everything** (§3). It is
+  not this plan's problem, but it is what makes this plan affordable, and it
+  is what will make a LILA program feel slow. The collector is the one thing
+  that costs a *part* of a line: about half a line when the heap is empty,
+  and up to ten lines when the heap holds a hundred-entry table (§4.4).
 
 ## 8. The decisions taken
 
@@ -453,14 +545,15 @@ only by the documentation of the last stage.
    strings live in the same heap.
 4. **Growth threshold**: **75 %**, host parity (`lila/hash.fs:173`).
 5. **Dropped tables may leak their header**: yes — the collector stays
-   optional (§4.4). A session that creates thousands of tables exhausts the
-   64 K heap; that is the price of no GC.
+   optional (§4.4), and it is on by default. A session that creates thousands
+   of tables exhausts the 64 K heap between two collections; that is the
+   price of a collector that only runs when the heap is three quarters full.
 
 ## 9. References
 
-- the profile: `lila/native/lila-native.fth` (the heap `:91-265`, the tables
-  `:909-1000`, the strings `:512-645`, the table opcodes `:1144-1203`, the
-  session `:1237-1270`)
+- the profile: `lila/native/lila-native.fth` (the heap `:92-291`, the
+  collector `:1036-1185`, the tables `:941-1034`, the strings `:257-310`,
+  the table opcodes `:1330-1390`, the session `:1410-1453`)
 - the host: `lila/gc.fs` (the collector), `lila/hash.fs:116-176` (growth and
   delete), `lila/value.fs` (the value ABI)
 - the kernel: `asm/forth_nano.asm` (segments `:136-139`, the PSRAM probe

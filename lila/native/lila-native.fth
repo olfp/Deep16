@@ -42,6 +42,7 @@
 27 constant OP-TGET
 28 constant OP-TSET
 29 constant OP-LEN
+30 constant OP-COLLECT
 
 \ --- storage ---
 create l-src 768 allot
@@ -104,7 +105,6 @@ variable l-aslot drop
 3 constant HT-STR
 variable l-hp drop       \ the bump pointer: the next free header
 variable l-hf drop       \ the free list: the head of the free blocks
-variable l-ho drop       \ the object list: the newest object
 variable l-hn drop       \ the payload size asked for
 variable l-ht drop       \ the type of the block being allocated
 variable l-hb drop       \ the block being handled
@@ -119,6 +119,21 @@ variable l-ha1 drop      \ the first address of a comparison
 variable l-ha2 drop      \ the second address of a comparison
 variable l-hn1 drop      \ the first length of a comparison
 variable l-hn2 drop      \ the second length of a comparison
+variable l-hused drop    \ the cells in use: the live blocks with their headers
+variable l-gc? drop      \ the flag of the collector: 0 is off, -1 is on
+variable l-gcfloor drop  \ the cells in use at the end of the last collection
+variable l-gcp drop      \ the cursor of a walk over the bytecode or the blocks
+variable l-gcf drop      \ the block that is being freed
+variable l-gpf drop      \ the tail of the free list that the sweep builds
+variable l-gpn drop      \ the head of the free list that the sweep builds
+variable l-gct drop      \ the payload of the table that is marked
+variable l-gcs drop      \ the slot array of the table that is marked
+variable l-gcc drop      \ the capacity of the table that is marked
+variable l-gci drop      \ the index of a slot
+variable l-gci2 drop     \ the index of a slot, in a table that is marked
+variable l-gslot drop    \ the slot that is marked
+variable l-gop drop      \ the opcode that is read
+variable l-gmb drop      \ the xt of gc-mark-block
 
 : hget ( addr -- x ) HEAP-SEG seg-base! es@ IO-SEG seg-base! ;
 : hset ( x addr -- ) HEAP-SEG seg-base! es! IO-SEG seg-base! ;
@@ -135,22 +150,27 @@ variable l-hn2 drop      \ the second length of a comparison
   IO-SEG seg-base! ;
 : hfill ( addr n x -- ) l-hx ! 0 ?do l-hx @ over i + hset loop drop ;
 
-\ A block is a four-cell header [next][size][mark][type] and a payload.
-\ The header's first cell links the object list (newest first); a free
-\ block keeps the free list link in the first cell of its payload.
+\ A block is a four-cell header [next][size][mark][type] and a payload,
+\ the same header the host's collector uses.  The first cell held the
+\ link of the object list and is free now: the blocks tile the room from
+\ 0 to the bump pointer, so the next block is at the end of this one; a
+\ free block keeps the free list link in the first cell of its payload.
 : h-size@ ( header -- n ) 1 + hget ;
 : h-size! ( n header -- ) 1 + hset ;
 : h-type@ ( header -- n ) 3 + hget ;
 : h-type! ( n header -- ) 3 + hset ;
 : h-mark@ ( header -- n ) 2 + hget ;
 : h-mark! ( n header -- ) 2 + hset ;
-: h-next@ ( header -- n ) hget ;
-: h-next! ( n header -- ) hset ;
 : h-free-next@ ( header -- n ) 4 + hget ;
 : h-free-next! ( n header -- ) 4 + hset ;
 
 \ The heap starts empty: the bump pointer is the first free header.
-: h-init ( -- ) 0 l-hp ! NIL-BLOCK l-hf ! NIL-BLOCK l-ho ! ;
+\ The globals go with it: a value that points into the heap would point
+\ at nothing after the reset.
+: h-init ( -- )
+  0 l-hp ! NIL-BLOCK l-hf !
+  0 l-hused ! 0 l-gcfloor !
+  l-vars 48 0 fill ;
 
 \ Is there RAM in the heap segment?  Write a word and read it back.
 : h-probe ( -- f )
@@ -198,6 +218,7 @@ variable l-hn2 drop      \ the second length of a comparison
     then
   then
   0 l-hb @ 4 + hset
+  0 l-hb @ h-mark!
   l-hb @ 4 + ;
 
 \ No free block fits: take the next block from the bump pointer.  The
@@ -210,24 +231,28 @@ variable l-hn2 drop      \ the second length of a comparison
   l-hp @ 4 + l-hn @ + l-hp !
   l-hn @ l-hb @ h-size!
   0 l-hb @ h-mark!
-  l-ho @ l-hb @ h-next!
-  l-hb @ l-ho !
   l-hb @ 4 + ;
 
 \ The payload address of a block of n cells; -34 when the heap is full.
+\ A block that is a little too big is used as it is: the room that is
+\ left over stays with it, so the blocks keep on tiling the heap.
 : halloc ( cells type -- payload )
   l-ht ! l-hn !
   l-hn @ 0= if 0 exit then
   h-find if h-take else h-bump then
-  l-hb @ 3 + l-ht @ swap hset ;
+  l-hb @ 3 + l-ht @ swap hset
+  l-hb @ h-size@ 4 + l-hused +! ;
 
 \ Give a block back.  The address is the payload, as halloc returned it.
-\ The block stays in the object list, but its type says it is free.
+\ The block goes onto the free list, where the next request for room
+\ takes it again.
 : hfree ( payload -- )
   4 - l-hb !
   0 l-hb @ h-type!
+  0 l-hb @ h-mark!
   l-hf @ l-hb @ h-free-next!
-  l-hb @ l-hf ! ;
+  l-hb @ l-hf !
+  l-hused @ l-hb @ h-size@ 4 + - l-hused ! ;
 
 \ --- strings in the heap ---
 \ A string is a heap block whose payload is the length followed by the bytes:
@@ -363,12 +388,19 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   l-want ;
 
 \ bytecode emission
-: code, ( x -- ) l-cp @ l-code + ! 1 l-cp +! ;
+\ The bytecode of a line has a room of its own: a line that asks for
+\ more than the buffer holds is refused with -37, because a bytecode
+\ that runs past the buffer would write over the symbol table.
+: code, ( x -- ) l-cp @ 1024 u< 0= if -37 throw then l-cp @ l-code + ! 1 l-cp +! ;
 : code2, ( x op -- ) code, code, ;
 : here-cp ( -- i ) l-cp @ ;
 : l-patch ( slot -- ) here-cp swap l-code + ! ;
-: l-jz ( -- slot ) OP-JZ code, here-cp 1 l-cp +! ;
-: l-jmp ( -- slot ) OP-JMP code, here-cp 1 l-cp +! ;
+\ A jump reserves a cell for its target, and that cell has to be in the
+\ buffer as well: the check of code, alone would let a jump at the end
+\ of the buffer point past it.
+: l-jslot ( -- slot ) l-cp @ 1024 u< 0= if -37 throw then l-cp @ 1 l-cp +! ;
+: l-jz ( -- slot ) OP-JZ code, l-jslot ;
+: l-jmp ( -- slot ) OP-JMP code, l-jslot ;
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -838,7 +870,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-block
   k-end 3 -18 l-want ;             \ -23 at the end, -18 for anything else
 
-: l-stmt ( -- )
+: l-stmt0 ( -- )
   l-eof? if -23 throw then
   l-kind@ 2 <> if -13 throw then
   k-if    2 l-cur= if l-if-stmt exit then
@@ -846,6 +878,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   k-do    2 l-cur= if l-do-stmt exit then
   k-print 5 l-cur= if l-print exit then
   l-assign ;
+
+\ Every statement ends with a collection point.  The stack is empty there,
+\ so the collector can mark the roots without looking at it.
+: l-stmt ( -- ) l-stmt0 OP-COLLECT code, ;
 
 : l-program ( -- )
   begin l-pos @ l-ntok @ < while l-stmt repeat
@@ -1001,6 +1037,156 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-tz @ t-find 0= until
   l-k1 @ 1- ;
 
+\ --- the collector ---
+\ The collector is the host's mark and sweep with one change: the roots are
+\ known exactly.  At a statement boundary the data stack is empty, so the
+\ roots are the globals of the session and the string literals of the line
+\ that is running.  A value says what it points at: a string points at its
+\ bytes, a table at its payload.
+\
+\ The mark is precise: a block is marked when a value points at it, and a
+\ table is scanned when it is marked.  The sweep walks the heap by
+\ address, gives the blocks that were not marked back to the free list and
+\ clears the marks of the ones that stay.
+\
+\ The collector runs between the statements of a line, so a value that is
+\ still on the stack is never lost: the stack is empty there.
+
+\ Mark a value: a string points at its bytes, a table at its payload.
+: gc-mark-value ( v1 v2 tag -- )
+  dup 3 = if drop drop 5 - l-gmb @ execute exit then
+  dup 4 = if drop drop 4 - l-gmb @ execute exit then
+  drop drop drop ;
+
+\ Mark a table: its slot array is a block of its own, and every slot that
+\ is taken holds a key and a value that may point at a block.  A slot may
+\ hold a table, and marking that table marks its slots in turn: the state
+\ of the table that is marked is therefore kept on the return stack while
+\ the slots are walked.
+: gc-mark-table ( header -- )
+  dup 4 + l-gct !           \ the payload of the table
+  l-gct @ 1+ hget l-gcs !  \ the slot array
+  l-gcs @ 4 - l-gmb @ execute
+  l-gct @ hget l-gcc !     \ the capacity
+  0 l-gci2 !
+  begin l-gci2 @ l-gcc @ < while
+    l-gcs @ l-gci2 @ 7 * + l-gslot !
+    l-gslot @ 6 + hget if
+      l-gct @ >r l-gcs @ >r l-gcc @ >r l-gci2 @ >r l-gslot @ >r
+      r@ hget r@ 1+ hget r@ 2 + hget gc-mark-value
+      r@ 3 + hget r@ 4 + hget r@ 5 + hget gc-mark-value
+      r> l-gslot ! r> l-gci2 ! r> l-gcc ! r> l-gcs ! r> l-gct !
+    then
+    1 l-gci2 +!
+  repeat
+  drop ;
+
+\ Mark a block.  A block that is marked already is left alone: that is what
+\ keeps a table that holds itself from running in circles.  A header that
+\ is not inside the heap is not a block: the mark phase does not follow
+\ it.
+: gc-mark-block ( header -- )
+  dup l-hp @ u< 0= if drop exit then
+  dup h-mark@ if drop exit then
+  1 over h-mark!
+  dup h-type@ HT-TABLE = if gc-mark-table else drop then ;
+
+' gc-mark-block l-gmb !
+
+\ The globals of the session are the roots.
+: gc-mark-globals ( -- )
+  0 l-gci !
+  begin l-gci @ 16 < while
+    l-vars l-gci @ 3 * + @
+    l-vars l-gci @ 3 * + 1+ @
+    l-vars l-gci @ 3 * + 2 + @
+    gc-mark-value
+    1 l-gci +!
+  repeat ;
+
+\ The size of an opcode: the cells that follow it.  The table has one
+\ entry per opcode, and the walk of the bytecode needs it to find the
+\ operands of the opcodes that have them.
+create l-opsz
+2 c, 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+1 c, 1 c, 0 c, 0 c, 0 c, 1 c, 0 c, 0 c, 0 c, 2 c, 0 c, 0 c, 0 c,
+0 c, 0 c, 0 c, 0 c, 0 c,
+
+\ The string literals of the line are the other roots.  They live in the
+\ bytecode as the operand of OP-PUSHS, so the bytecode is walked with the
+\ table of the opcode sizes.
+: gc-mark-code ( -- )
+  0 l-gcp !
+  begin l-gcp @ l-cp @ < while
+    l-code l-gcp @ + @ l-gop !
+    l-gop @ OP-PUSHS = if
+      l-code l-gcp @ 1+ + @ 4 - l-gmb @ execute
+    then
+    l-gcp @ 1+ l-gop @ l-opsz + c@ + l-gcp !
+  repeat ;
+
+\ Put the block in l-gcf on the free list that the sweep builds.  The list is
+\ built in address order: l-gpn is its head and l-gpf its tail, so a block
+\ that follows the tail can be merged into it.  Two blocks that follow each
+\ other are merged into one: the room of a heap that is used again has to
+\ stay in one piece, or the strings that grow in a loop never fit again.
+: gc-free ( -- )
+  l-gpf @ NIL-BLOCK = if
+    NIL-BLOCK l-gcf @ h-free-next!
+    l-gcf @ l-gpn !
+    l-gcf @ l-gpf !
+  else
+    l-gpf @ l-gpf @ h-size@ 4 + + l-gcf @ = if
+      l-gpf @ h-size@ l-gcf @ h-size@ 4 + + l-gpf @ h-size!
+    else
+      NIL-BLOCK l-gcf @ h-free-next!
+      l-gcf @ l-gpf @ h-free-next!
+      l-gcf @ l-gpf !
+    then
+  then
+  0 l-gcf @ h-mark!
+  0 l-gcf @ h-type! ;
+
+\ The sweep: the blocks that were not marked go back to the free list, the
+\ others lose their mark.  The heap is walked by address: the blocks tile
+\ the room from 0 to the bump pointer, so the next block is at the end of
+\ this one.
+: gc-sweep ( -- )
+  0 l-gcp !
+  NIL-BLOCK l-gpf !
+  NIL-BLOCK l-gpn !
+  begin
+    l-gcp @ l-hp @ u< 0= if l-gpn @ l-hf ! exit then
+    l-gcp @ h-type@ 0= if
+      l-gcp @ l-gcf ! gc-free
+    else
+      l-gcp @ h-mark@ if
+        0 l-gcp @ h-mark!
+      else
+        l-hused @ l-gcp @ h-size@ 4 + - l-hused !
+        l-gcp @ l-gcf ! gc-free
+      then
+    then
+    l-gcp @ l-gcp @ h-size@ 4 + + l-gcp !
+  again ;
+
+\ One collection: mark the roots, then sweep.
+: gc-collect ( -- )
+  gc-mark-globals
+  gc-mark-code
+  gc-sweep
+  l-hused @ l-gcfloor ! ;
+
+\ The collection runs when the heap is three quarters full.  The second
+\ test keeps a heap that is full of live data from being swept again and
+\ again: after a collection the heap has to grow by a quarter before the
+\ next one.  The cells in use are compared unsigned: a heap of more than
+\ 32 K cells has a negative number in a signed cell.
+: gc-maybe ( -- )
+  l-hused @ 49152 u< if exit then
+  l-hused @ l-gcfloor @ - 16384 u< if exit then
+  gc-collect ;
+
 \ --- floats ---
 \ A float is a pair of cells, the low half of the IEEE single first.  The
 \ operands of a binary operator are A (m-alo m-ahi, tag l-plo) and B
@@ -1141,6 +1327,10 @@ create l-icmp ' d= , ' d< ,
   1 l-pc +! ;
 : op-halt ;
 
+\ The collector runs between the statements.  The flag turns it off for a
+\ program that wants the heap to grow without a sweep.
+: op-collect l-gc? @ if gc-maybe then 1 l-pc +! ;
+
 \ --- the table opcodes ---
 \ A new table takes a block from the heap and a slot array of eight
 \ slots.  The value of a table is (block 0 table).
@@ -1209,7 +1399,7 @@ create l-ops
 ' op-arith , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp ,
 ' op-jmp , ' op-jz , ' op-print , ' op-tab , ' op-eol , ' op-pushs ,
 ' op-concat , ' op-halt , ' op-neg , ' op-pushf , ' op-pow , ' op-idiv ,
-' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len ,
+' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len , ' op-collect ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
@@ -1231,8 +1421,9 @@ create l-ops
 
 \ Compile and run the pending source.  The flag is true when the source
 \ ended in the middle of a statement.  A failed compile gives the symbol
-\ table back; the strings it made stay in the heap, because there is no
-\ collector yet.  A failed run keeps the symbol table.
+\ table back; the strings it made stay in the heap, because the collector
+\ does not run while a line is compiled.  A failed run keeps the symbol
+\ table.
 : l-pending ( -- f )
   l-nsym @ l-save-nsym !
   ['] l-compile catch ?dup if
@@ -1263,6 +1454,28 @@ create l-ops
     then
     l-pending drop
   again ;
+
+\ --- the flag of the collector ---
+\ The collector is part of the profile, but it can be turned off.  The
+\ flag is set at the DeepForth prompt before a session starts:
+\   lila-gc off      the heap grows, nothing is reclaimed
+\   lila-gc on       the collector runs between the statements
+\ The word takes the name of the flag and runs it, so `on` and `off` are
+\ the two names and `true` and `false` work as well.  The flag stays as
+\ it is until it is set again.
+: on ( -- ) -1 ;
+: off ( -- ) 0 ;
+: lila-gc ( -- )
+  bl word
+  dup @
+  dup 0= if drop drop exit then
+  swap 1+ swap
+  evaluate
+  l-gc? ! ;
+
+\ The collector is on by default, and the heap starts empty.
+-1 l-gc? !
+h-init
 
 : lila ( -- )
   cr

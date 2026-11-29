@@ -79,7 +79,7 @@ room to grow without changing the layout.
 | 0 | nil | 0 | 0 | missing field, no value |
 | 1 | number | low half | high half | signed 32-bit, two's complement |
 | 2 | boolean | 0 or `0xFFFF` | 0 | false / true |
-| 3 | string | `c-addr` | `u` | immutable bytes, GC-managed; the native profile keeps the bytes in the heap of segment `0xB000`, without a collector yet |
+| 3 | string | `c-addr` | `u` | immutable bytes, GC-managed; the native profile keeps the bytes in the heap of segment `0xB000`, collected by its own mark and sweep |
 | 4 | table | header pointer | 0 | GC-managed; the native profile uses the payload address of a heap block instead |
 | 5 | float | low word | high word | IEEE 754 single; high word on top, as `FLOATIMPL.md`; used by the native profile |
 | 6 | function | closure pointer | 0 | GC closure `[seg][off][env]` |
@@ -315,9 +315,13 @@ payloads are compared by value for numbers and strings, by their flag for
 booleans, and by their payload for tables and floats, which gives tables
 identity semantics. A nil key is rejected.
 
-The heap is reset when a new session starts. Nothing is reclaimed before that:
-a table that is dropped keeps its block, so a session that creates hundreds of
-tables exhausts the heap and is told so with `-34`.
+The heap is reset when a new session starts. Inside a session the collector
+reclaims the blocks that nothing points at: it runs at a statement boundary,
+where the data stack is empty, when the heap is three quarters full, and it is
+on by default (`lila-gc off` turns it off before a session). A table that is
+dropped keeps its block until the next collection, so a session that creates
+hundreds of tables may still exhaust the heap between two collections and is
+told so with `-34` (`LUAHEAP.md` §4.4).
 
 ### The native profile's strings
 

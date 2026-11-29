@@ -45,12 +45,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 10.8k dictionary cells after the kernel
-boots, leaving about 24.0k free.
+depth 0. The compiler takes about 11.7k dictionary cells after the kernel
+boots, leaving about 23.1k free.
 
 ## On the device
 
-The compiler is 36,614 characters, so it needs nineteen source slices. It is
+The compiler is 44,961 characters, so it needs twenty-three source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -68,10 +68,10 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is nineteen slices long, but the loader has no length
-cap and keeps no copy of the source in the dictionary, so the compiler's text
-costs no dictionary cells. A board with an older boot loader needs
-`npm run flash:tile` for the new loader.
+line by line. The chain is twenty-three slices long, but the loader has no
+length cap and keeps no copy of the source in the dictionary, so the
+compiler's text costs no dictionary cells. A board with an older boot loader
+needs `npm run flash:tile` for the new loader.
 
 The dictionary and the data stack share one region in the D16SEG map. The old
 loader reserved a 22,528-cell `text-buf` for the source text and took that
@@ -80,7 +80,7 @@ and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 34,772. The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 36,614. The stack
+its `text-buf` holds 22,528 characters and the source is 44,961. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -204,10 +204,12 @@ an absolute target. Every other opcode has no operand.
 | 12 | `GT` | 25 | `MOD` |
 | 26 | `TNEW` | 27 | `TGET` |
 | 28 | `TSET` | 29 | `LEN` |
+| 30 | `COLLECT` | | |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
-answers the length of a string or the border of a table. None of them has an
-operand.
+answers the length of a string or the border of a table. `COLLECT` is the
+collection point: the compiler emits one after every statement, and the
+collector runs there if the flag is on. None of them has an operand.
 
 ## Limits
 
@@ -225,17 +227,31 @@ operand.
 
 The global names and the globals themselves live as long as the session does: a
 string assigned on one line is still there on the next. The strings live in the
-heap, and the heap is emptied at the start of every session, so nothing is
-reclaimed inside a session: a session that keeps concatenating eventually
-exhausts the heap and gets `-34`.
+heap, and the heap is emptied at the start of every session. Inside a session
+the collector reclaims what nothing points at: it runs at a statement
+boundary, where the data stack is empty, when the heap is three quarters full.
+A session that keeps concatenating therefore gets its memory back, until the
+live data alone does not fit: then it exhausts the heap and gets `-34`.
 
 The tables live in the same heap: a table starts
 with eight slots and doubles them when three quarters of them are taken, so
-it grows until the memory runs out. A table that is dropped keeps its block, so
-a session that creates hundreds of tables exhausts the heap and gets `-34`. A
+it grows until the memory runs out. A table that is dropped keeps its block
+until the next collection, so a session that creates hundreds of tables may
+still exhaust the heap between two collections and get `-34`. A
 board without RAM in that segment cannot have tables or strings at all: the
 session reports `-35` and does not start. A new `lila` call starts a new
 session with an empty heap and nil globals.
+
+The collector is on by default and can be turned off at the DeepForth prompt,
+before a session:
+
+```text
+> lila-gc off      the heap grows, nothing is reclaimed
+> lila-gc on       the collector runs between the statements
+```
+
+`lila-gc true` and `lila-gc false` work as well; `on` and `off` are the
+profile's own words, the kernel has only `true` and `false`.
 
 ## Error codes
 
@@ -281,6 +297,7 @@ statement, and the session waits for the next line.
 | -34 | the heap is full |
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
+| -37 | the bytecode of the line does not fit in the buffer |
 
 ## Verified
 
@@ -296,6 +313,12 @@ alloc, free, reuse and split of a block, the float path through the heap, the
 FPU with a stray ES, the depth, the console, the full heap (`-34`), the
 strings of a session, the strings as table keys, the refusal of a
 concatenation that is not between two strings (`-36`) and the full heap with a
-string in it.
+string in it. It covers the collector as well: a block that nothing points at
+comes back, a table that is still in use stays, what a table holds stays, a
+dropped table is reclaimed, every free block stays on the free list, two free
+blocks that follow each other are merged into one, the flag turns the collector
+off, and the collector runs between the statements of a line — the loop that
+grows a string fifty times over runs with the collector on and reports `-34`
+with it off.
 `tests/native-lila-noram.test.js` covers the board without RAM in the heap
 segment (`-35`).

@@ -75,6 +75,12 @@ arenas are gone: a string takes as much room as it needs, and a session that
 exhausts the heap is told so with `-34`. A concatenation needs two strings,
 as on the host, and refuses anything else with `-36`.
 
+The heap of a session is collected: a collector gives the room of the tables
+and the strings that nothing points at back, so a session that drops what it
+built does not fill up. It runs at a statement boundary, where the data stack
+is empty, and it can be turned off with `lila-gc off` at the DeepForth prompt
+before a session starts (`LUAHEAP.md` §4.4).
+
 ## Values
 
 Every LILA value is three cells. On the Forth stack the order is
