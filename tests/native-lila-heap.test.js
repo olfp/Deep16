@@ -33,10 +33,12 @@ test('the compiler loads from the flash', () => {
 
 test('the heap starts empty', () => {
   // The bump pointer is the first free header, and the free list is empty:
-  // its end is the -1 of NIL-BLOCK, not the 0 of the first block.
+  // its end is the -1 of NIL-BLOCK, not the 0 of the first block.  No
+  // cell is in use, and the collector has not run yet.
   assert.equal(forth('h-init l-hp @ .'), '0');
   assert.equal(forth('l-hf @ .'), '-1');
-  assert.equal(forth('l-ho @ .'), '-1');
+  assert.equal(forth('l-hused @ .'), '0');
+  assert.equal(forth('l-gcfloor @ .'), '0');
 });
 
 test('a table grows with its content', () => {
@@ -136,11 +138,15 @@ test('the heap is full: the allocator throws -34', () => {
 test('the heap is full in a session: the compiler reports -34', () => {
   // The tables of a session live in the heap, and a session that asks for
   // more than the segment holds is told so instead of running out of room.
+  // The collector is off here: with it on, the tables that the loop drops
+  // are reclaimed as they are dropped.
+  forth('lila-gc off');
   h.type('lila', 2_000_000, false);
   h.type('i = 0', 4_000_000, false);
   const out = h.type('while i < 1200 do t = {} i = i + 1 end', 120_000_000, false);
   assert.match(out, /LERR -34/, out.replace(/\r/g, ''));
   h.type('', 4_000_000, true);       // the blank line ends the session
+  forth('lila-gc on');
   // The machine is still alive.
   assert.equal(forth('1 2 + .'), '3');
   assert.ok(h.sim.running);
@@ -198,6 +204,9 @@ test('a concatenation of something else is refused', () => {
 test('the heap is full: a string reports -34', () => {
   // Every concatenation allocates a new block, so a string that grows in a
   // loop fills the segment.  The old arenas were too small to get here.
+  // The collector is off here: with it on, the strings that the loop drops
+  // are reclaimed as they are dropped.
+  forth('lila-gc off');
   const chunk = 'c'.repeat(50);
   const out = h.runSource([
     'x = ""',
@@ -205,5 +214,147 @@ test('the heap is full: a string reports -34', () => {
     `while i < 100 do x = x .. "${chunk}" i = i + 1 end`,
   ].join('\n'));
   assert.match(out, /LERR -34/, out.replace(/\r/g, ''));
+  forth('lila-gc on');
   assert.ok(h.sim.running);
+});
+
+// The collector of the profile.  It is the host's mark and sweep with one
+// change: the roots are known exactly, because the collector runs between
+// the statements of a line, where the data stack is empty.  The roots are
+// the globals of the session and the string literals of the line.
+test('the collector gives a block that nothing points at back', () => {
+  // A block of a hundred cells: the payload follows the four-cell header.
+  assert.equal(forth('h-init 100 1 halloc drop l-hused @ .'), '104');
+  assert.equal(forth('gc-collect l-hused @ .'), '0');
+  // The block is on the free list now, and the next request takes it.
+  assert.equal(forth('l-hf @ h-size@ .'), '100');
+  assert.equal(forth('100 1 halloc dup . drop'), '4');
+});
+
+test('the collector keeps the table that is still in use', () => {
+  // The table and its slots are in the heap, and the global points at the
+  // table: the sweep may not take them away.
+  assert.equal(h.runProgram(['t = {}', 't["x"] = 1', 'print(t["x"])']), '1');
+  const before = Number(forth('l-hused @ .'));
+  const after = Number(forth('gc-collect l-hused @ .'));
+  // Everything in the heap is still reachable: the table, its key and the
+  // literal of the last line.
+  assert.equal(after, before);
+  assert.ok(after > 0, 'the table should still be there');
+  assert.equal(forth('l-tb @ t-count@ .'), '1');
+  assert.equal(forth('l-tb @ t-cap@ .'), '8');
+});
+
+test('the collector keeps what a table holds', () => {
+  // The value of a slot may be a string or another table: the collector
+  // has to follow the table into its slots, or the string and the second
+  // table are taken away while the first one still points at them.
+  assert.equal(h.runProgram([
+    't = {}',
+    'u = {}',
+    'u["k"] = "v"',
+    't["u"] = u',
+    't["s"] = "text"',
+    'print(t["s"])',
+  ]), 'text');
+  const before = Number(forth('l-hused @ .'));
+  assert.equal(Number(forth('gc-collect l-hused @ .')), before);
+});
+
+test('the collector reclaims a table that was dropped', () => {
+  // The second table replaces the first one in the global, so the first
+  // one is garbage: the sweep gives its two blocks back.
+  assert.equal(h.runProgram(['t = {}', 't = {}']), '');
+  const before = Number(forth('l-hused @ .'));
+  const after = Number(forth('gc-collect l-hused @ .'));
+  assert.ok(after < before, `the dropped table should be gone: ${before} -> ${after}`);
+  assert.ok(after > 0, 'the table that is in use should stay');
+});
+
+test('the collector keeps every free block', () => {
+  // Three blocks in the heap, the one in the middle kept alive by a global:
+  // the sweep puts the two dead blocks on the free list again, and both of
+  // them have to be there - a list that holds only the last one would lose
+  // the room of the first one for good.
+  forth('h-init');
+  forth('variable pa drop variable pb drop variable pc drop');
+  forth('10 1 halloc pa !');                       // dead
+  forth('5 h-str pb !');                            // alive: a string in a global
+  forth('pb @ 1+ l-vars ! 5 l-vars 1+ ! 3 l-vars 2 + !');
+  forth('10 1 halloc pc !');                       // dead
+  assert.equal(forth('l-hp @ .'), '38');
+  forth('gc-collect');
+  // The free list is the two dead blocks, in address order.
+  assert.equal(forth('l-hf @ .'), '0');
+  assert.equal(forth('l-hf @ h-free-next@ .'), '24');
+  // And both of them can be taken again, without moving the bump pointer.
+  assert.equal(forth('10 1 halloc dup . drop'), '4');
+  assert.equal(forth('10 1 halloc dup . drop'), '28');
+  assert.equal(forth('l-hp @ .'), '38');
+  forth('h-init');
+});
+
+test('the collector merges the free blocks that follow each other', () => {
+  // Two dead blocks that follow each other are one block of twice the
+  // size: the room has to stay in one piece, or the strings that grow in a
+  // loop never fit again.
+  forth('h-init');
+  forth('10 1 halloc drop');
+  forth('10 1 halloc drop');
+  forth('gc-collect');
+  assert.equal(forth('l-hf @ h-size@ .'), '24');
+  assert.equal(forth('l-hf @ h-free-next@ .'), '-1');
+  assert.equal(forth('l-hused @ .'), '0');
+  forth('h-init');
+});
+
+test('the flag turns the collector off', () => {
+  assert.equal(forth('lila-gc off l-gc? @ .'), '0');
+  assert.equal(forth('lila-gc on l-gc? @ .'), '-1');
+  // The flag is what the runtime looks at: the collection point of the
+  // bytecode does nothing when the flag is off.  The heap is filled to
+  // the threshold by hand, because the flag has to be seen at the
+  // collection point and not at the sweep.
+  forth('h-init 100 1 halloc drop');
+  forth('49152 l-hused ! 0 l-gcfloor !');
+  forth('lila-gc off op-collect');
+  assert.equal(forth('l-hused @ 49152 - .'), '0');       // no collection
+  forth('lila-gc on op-collect');
+  assert.equal(forth('l-hused @ 49152 - .'), '-104');    // the block was swept
+  forth('h-init');
+});
+
+test('the collector runs between the statements of a line', () => {
+  // Every concatenation allocates a new block and drops the old one.  The
+  // loop leaves more than half the segment behind, so without the
+  // collector the heap fills up; with it, the strings that are dropped
+  // are reclaimed as they are dropped.
+  const chunk = 'c'.repeat(70);
+  const out = h.runSource([
+    'x = ""',
+    'i = 0',
+    `while i < 50 do x = x .. "${chunk}" i = i + 1 end`,
+    'print(#x)',
+  ].join('\n'), 60_000_000);
+  assert.doesNotMatch(out, /LERR/, out.replace(/\r/g, ''));
+  assert.match(out, /\n3500/, out.replace(/\r/g, ''));
+  // The heap holds the string that is in use and the literals of the line,
+  // not the fifty strings that were dropped.
+  assert.ok(Number(forth('l-hused @ .')) < 10_000);
+  assert.ok(h.sim.running);
+});
+
+test('the bytecode of a line cannot run past the buffer', () => {
+  // The check is a safety net: the 255-token cap keeps the bytecode of a
+  // line inside the buffer today (three cells per token at the most and
+  // one per statement: 1,020 cells), but the buffer is checked anyway,
+  // because a bytecode that runs past it would write over the symbol
+  // table.
+  forth(": bc1 1024 l-cp ! 0 ['] code, catch . drop ;");
+  assert.equal(forth('bc1'), '-37');
+  // A jump reserves a cell for its target, and that cell has to be in
+  // the buffer as well.
+  forth(": bc2 1023 l-cp ! 0 ['] code, catch drop 1023 l-cp ! ['] l-jz catch . ;");
+  assert.equal(forth('bc2'), '-37');  forth('0 l-cp !');
+  assert.equal(h.depth(), 0);
 });

@@ -1,9 +1,10 @@
 # LILASTATUS — state of the on-device LILA work
 
 Written at the tables batch (2026-11-27) and refreshed at the heap batch
-(2026-11-28), which also took the strings onto the heap. It says where the
-work stands, what was measured, and what the next batch has to do. The tables
-batch and the heap batch are done. The figures are refreshed after the phase 5
+(2026-11-28), which also took the strings onto the heap, and again at the
+collector batch (2026-11-29). It says where the work stands, what was
+measured, and what the next batch has to do. The tables batch, the heap batch
+and the collector batch are done. The figures are refreshed after the phase 5
 memory rework, which moved the dictionary and the stacks in the D16SEG map.
 
 ## Where the work stands
@@ -15,8 +16,9 @@ memory rework, which moved the dictionary and the stacks in the D16SEG map.
 | strings (escape decoder, `\n`, `\x41`, `\u{20ac}`) | done, pushed | `2aaea83` |
 | loader rewrite (no source buffer) | done, pushed | `7a22c8c` |
 | tables (tag 4, `{}`, `t[k]`, `t[k]=v`, `#t`) | done, pushed | `1574d80` |
-| heap (the tables grow, in segment `0xB000`) | done, on `exp/heap` | — |
-| heap, second half (the strings move onto it) | done, on `exp/heap` | — |
+| heap (the tables grow, in segment `0xB000`) | done, on `exp/heap` | `86a145d`, `7d44494` |
+| heap, second half (the strings move onto it) | done, on `exp/heap` | `d8b946e` |
+| collector (the heap gives the room of dropped objects back) | done, on `exp/heap` | — |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -125,36 +127,38 @@ The old loader cannot load the compiler at all now: its `text-buf` holds
 the flash, the new loader leaves 24,016 cells free.
 
 With the tables batch on top of the new loader, and the heap batch on top of
-that, and the strings on the heap after that:
+that, and the strings on the heap after that, and the collector after that:
 
-| | after the loader | after the tables | after the heap | after the strings |
-|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 |
-| data stack depth after the load | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) |
-| longest source line | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector |
+|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | **23,071** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | **11,701** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | **44,961 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | **23 (48–70)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is 67 slices / 268 KB now.
+image is **71 slices / 284 KB** now.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
-and costs no boot time at all.
+and costs no boot time at all. The collector costs dictionary cells and the
+time of a collection, nothing else.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
 44,998 cells, and the free cells measured above are what is left of that
 gap after the boot.
 
-Tests: the whole suite is green on this tree (1055 tests: 1035 after the
-phase 5 rework and the twenty the heap and the strings added). The segmented
-group has a test of its own for the failed load: a source slice with a bad
-word in the middle must run the line before it, report the error, leave the
-line after it unrun, and leave the console usable.
+Tests: the whole suite is green on this tree (1064 tests: 1035 after the
+phase 5 rework, the twenty the heap and the strings added, and the nine the
+collector added). The segmented group has a test of its own for the failed
+load: a source slice with a bad word in the middle must run the line before
+it, report the error, leave the line after it unrun, and leave the console
+usable.
 
 ## Known limits of the current loader
 
@@ -245,7 +249,9 @@ What it does:
 - **The allocator** is a bump pointer with a first-fit free list. Every block
   carries the host's four-cell header `[next][size][mark][type]`, so a
   collector can be added later without changing the representation; `mark` is
-  unused until then. A block that is much bigger than needed is split.
+  used by the collector now. A block that is much bigger than needed is split.
+  The blocks tile the room from 0 to the bump pointer, so the collector can
+  walk the heap by address (the collector batch below).
 - **The access layer is plain Forth** — no kernel word was needed. `seg-base!`
   points ES at the segment, the kernel's `es@` and `es!` do the work, and ES
   goes back to the I/O window. `LDS`/`STS` cannot name an arbitrary segment
@@ -268,8 +274,9 @@ What it does:
   when it is taken. That is seven times less work than clearing the whole
   array.
 - **The heap is emptied at the start of every session.** A table or a string
-  that is dropped keeps its block: without a collector, nothing can tell a
-  dropped object from a live one.
+  that is dropped keeps its block until the collector runs (the collector batch
+  below): without a collector, nothing can tell a dropped object from a live
+  one.
 
 Two new error codes: **-34** (the heap is full) and **-35** (the segment has
 no RAM at all — the session probes it and refuses to start). A third came
@@ -298,7 +305,70 @@ strings (`-36`) and the full heap with a string in it) and
 `tests/native-lila-noram.test.js` (two tests: `-35` and the console). The
 table programs still agree with `lua5.4` 5.4.8.
 
-## What the tables and heap batches left open
+## The collector batch
+
+The heap of a session gave the room of a dropped table or a dropped string
+back only when the session ended. The collector reclaims it while the session
+runs: it is the host's mark and sweep (`lila/gc.fs`) with one change - the
+roots are known exactly, because the collector runs at a **statement
+boundary**, where the data stack is empty.
+
+What it does:
+
+- **The compiler emits a collection point after every statement** (the new
+  opcode `COLLECT`, 30), the same place the host emits `lila-gc-maybe`
+  (`lila/compiler.fs:2032`). The data stack is empty there, so nothing that is
+  still in use can be lost.
+- **The roots are the globals of the session and the string literals of the
+  line that is running.** The literals live in the bytecode as the operand of
+  `PUSHS`, so the bytecode is walked with a table of the opcode sizes (31
+  entries, one per opcode).
+- **The mark is precise.** A value says what it points at: a string (tag 3)
+  at its bytes, a table (tag 4) at its payload. A table that is marked has its
+  slot array marked and its *occupied* slots scanned, so a deleted key does
+  not keep its value alive. A table may hold a table, so the state of the
+  table that is marked is kept on the return stack while its slots are
+  walked.
+- **The sweep walks the heap by address** and gives the blocks that were not
+  marked back to the free list. The list is built in address order, so a block
+  that follows the tail can be merged into it: two free blocks that follow
+  each other are merged into one. Without that, the strings that grow in a
+  loop never fit again and the heap fills up anyway.
+- **It runs when the heap is three quarters full** (49,152 of the 65,536
+  cells), the same threshold as the table growth. A quarter of the segment
+  (16,384 cells) has to be used again before the next collection, so a heap
+  that is full of live data is not swept again and again. The cells in use
+  are counted unsigned: a heap of more than 32 K cells has a negative number
+  in a signed cell.
+- **The flag.** `lila-gc off` and `lila-gc on` at the DeepForth prompt, before
+  a session. The collector is **on** by default; the flag makes it optional.
+  The word takes the name of the flag and runs it, so `true` and `false` work
+  as well.
+
+What it costs, measured on the simulator: an empty collection is ~22 k steps,
+the sweep is ~3.8 k steps per block in the heap and the mark is ~4.0 k steps
+per occupied table slot. A collection over a heap with a hundred-entry table
+costs ~465 k steps, about ten lines; a LILA line itself costs ~41 k steps.
+The collector itself is 927 dictionary cells and one opcode.
+
+One new error code came with it: **-37**, the refusal of a line whose
+bytecode does not fit in the 1,024-cell buffer. The collection point costs a
+cell per statement, and the check keeps a long line from writing over the
+symbol table. The check is a safety net: the 255-token cap keeps the bytecode
+of a line inside the buffer today (three cells per token at the most and one
+per statement: 1,020 cells), but the buffer is checked anyway, and a jump
+reserves a cell for its target as well.
+
+Verification: nine more tests in `tests/native-lila-heap.test.js` (a block
+that nothing points at comes back, a table that is still in use stays, what a
+table holds stays, a dropped table is reclaimed, every free block stays on the
+free list, two free blocks that follow each other are merged, the flag turns
+the collector off, the collector runs between the statements of a line - a
+loop that grows a string fifty times over runs with the collector on and
+reports `-34` with it off - and the bytecode of a line cannot run past the
+buffer).
+
+## What the tables, heap and collector batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is on the host.
@@ -307,11 +377,13 @@ table programs still agree with `lua5.4` 5.4.8.
   and no `table` library. The host has all of them.
 - **A table is not equal to another table** by value; there is no `==` for
   tables, and comparisons are numeric only, as before.
-- **Nothing is reclaimed.** The heap is reset when a new session starts, and
-  until then a dropped table or string keeps its block.
+- **The collector is precise, not conservative.** It cannot see a pointer that
+  is not in a global, in a table slot or in the bytecode, and it runs only at a
+  statement boundary. A value that is only on the data stack when the
+  collection happens would be lost - but the stack is empty there.
 
-The budgets are still inside: 23,998 free cells after the load, the source
-is 36,614 characters in 19 slices, and the longest line is 127 characters.
+The budgets are still inside: 23,071 free cells after the load, the source
+is 44,961 characters in 23 slices, and the longest line is 127 characters.
 
 ## The next batch
 
@@ -321,13 +393,12 @@ bitwise operators, `for` loops - and the library gaps, which are larger
 because the profile has no library at all. The table batch cost 1,475
 dictionary cells, the heap batch 548 more and the strings gave 530 back, so
 functions with their frames would cost more again, and the dictionary
-headroom is 23,998 cells.
+headroom is 23,071 cells. The collector took 927 of them.
 
-The heap itself has one open end left, in `LUAHEAP.md`: a **collector** would
-give the memory of dropped tables and dropped strings back. It is a separate
-batch, and it is not needed for the profile to be useful: the heap is emptied
-at the start of every session, and a session that runs out of memory is told
-so with `-34`.
+The heap itself has no open end left: the **collector** gives the memory of
+dropped tables and dropped strings back. It is on by default and can be
+turned off with `lila-gc off`; the heap is emptied at the start of every
+session, and a session that runs out of memory is told so with `-34`.
 
 Every batch keeps `lila/README.md`, `LUAPARITY.md`, `TYPEPLAN.md`,
 `lila/LILANATIVE.md` and `lila/native/README.md` in step with the code, and

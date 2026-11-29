@@ -77,6 +77,17 @@ strings live in the heap of segment `0xB000`, and the heap is emptied at the
 start of a session, so a string assigned on one line is still there on the
 next.
 
+The collector that reclaims the room of the objects nothing points at is on
+by default. It can be turned off at the DeepForth prompt, before a session:
+
+```text
+> lila-gc off
+> lila
+```
+
+`lila-gc on` turns it on again, and `lila-gc true` and `lila-gc false` work
+as well.
+
 The regression test does the same thing in the JS simulator and needs no host
 Lua:
 
@@ -90,7 +101,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 36,614 characters, so it does not fit in one source slice
+The compiler is 44,961 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -108,7 +119,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is nineteen slices long, but the loader
+interprets it line by line. The chain is twenty-three slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -122,23 +133,23 @@ packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
 the old loader left 12,257 of them free and the new one leaves 34,772.
 
-After the load the compiler has taken about 10.8k cells, leaving about 24.0k
+After the load the compiler has taken about 11.7k cells, leaving about 23.1k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
 the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
-keeps the received text in the dictionary, so it wants roughly 19k free
-cells for the 36,614 characters and another 11k for the compiler itself:
+keeps the received text in the dictionary, so it wants roughly 23k free
+cells for the 44,961 characters and another 12k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the nineteen slices of the
-compiler hold 38,760 characters. The slice type table already has
+A source slice stores one character per cell, so the twenty-three slices of the
+compiler hold 46,920 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to ten slices. It does not work yet:
+would halve the compiler to twelve slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -585,7 +596,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x67ac`: the boot loader keeps no copy of the
 source text in the dictionary, and 34,772 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 10,774 cells, leaving 23,998 free; typing
+the compiler from the flash takes 11,701 cells, leaving 23,071 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -594,10 +605,12 @@ The tables and the strings of a session live in a heap in the PSRAM of segment
 `0xB000`: 65,536
 cells that the rest of the system does not use. A block in the heap carries
 the host's four-cell header `[next][size][mark][type]`, so a collector can be
-added later without changing the representation; `mark` is unused until then.
-The allocator is a bump pointer with a first-fit free list: `halloc` takes a
-block from the free list or from the bump pointer, `hfree` gives it back, and
-a block that is much bigger than needed is split.
+added later without changing the representation; `mark` is used by the
+collector now. The allocator is a bump pointer with a first-fit free list:
+`halloc` takes a block from the free list or from the bump pointer, `hfree`
+gives it back, and a block that is much bigger than needed is split. The
+blocks tile the room from 0 to the bump pointer, so the collector can walk the
+heap by address.
 
 A table is two blocks: a four-cell payload `[capacity][slots][count][flags]`
 and a slot array of seven cells per slot (`[k1][k2][ktag][v1][v2][vtag]
@@ -619,11 +632,54 @@ The access layer is plain Forth: `hget` and `hset` point ES at the heap
 segment with `seg-base!`, use the kernel's `es@` and `es!`, and point ES back
 at the I/O window. No kernel word was needed for the heap.
 
-The heap is emptied at the start of every session, and a table or a string
-that is dropped keeps its block: without a collector, nothing can tell a
-dropped object from a live one. A session that creates hundreds of tables, or
-that keeps concatenating, exhausts the heap and is told so with `-34`; a board
-without RAM in the segment is told `-35` and cannot start a session at all.
+The heap is emptied at the start of every session. A table or a string that is
+dropped keeps its block until the collector runs: the collector is the host's
+mark and sweep, and it reclaims the blocks that nothing points at. A session
+that creates hundreds of tables, or that keeps concatenating, exhausts the
+heap between two collections and is told so with `-34`; a board without RAM in
+the segment is told `-35` and cannot start a session at all.
+
+### The collector
+
+The collector is the host's mark and sweep (`lila/gc.fs`) with one change:
+the roots are known exactly, because it runs at a **statement boundary**,
+where the data stack is empty.
+
+- The compiler emits a collection point after every statement (the opcode
+  `COLLECT`, 30), the same place the host emits `lila-gc-maybe` after every
+  statement. A statement inside a loop body gets one for every iteration.
+- The roots are the globals of the session and the string literals of the line
+  that is running. The literals live in the bytecode as the operand of
+  `PUSHS`, so the bytecode is walked with a table of the opcode sizes.
+- The mark is precise: a string (tag 3) points at its bytes, a table (tag 4)
+  at its payload. A table that is marked has its slot array marked and its
+  occupied slots scanned, so a deleted key does not keep its value alive. A
+  table may hold a table, so the state of the table that is marked is kept on
+  the return stack while its slots are walked.
+- The sweep walks the heap by address, gives the blocks that were not marked
+  back to the free list and merges two free blocks that follow each other —
+  without that, the strings that grow in a loop never fit again.
+- It runs when the heap is three quarters full (49,152 of the 65,536 cells),
+  the same threshold as the table growth. A quarter of the segment has to be
+  used again before the next collection, so a heap that is full of live data
+  is not swept again and again. The cells in use are counted unsigned: a heap
+  of more than 32 K cells has a negative number in a signed cell.
+
+The collector is **on by default** and can be turned off at the DeepForth
+prompt, before a session:
+
+```
+lila-gc off      the heap grows, nothing is reclaimed
+lila-gc on       the collector runs between the statements
+```
+
+The word takes the name of the flag and runs it, so `lila-gc true` and
+`lila-gc false` work as well. `on` and `off` are the profile's own words: the
+kernel has `true` and `false` but no `on` and `off`.
+
+The collector costs 927 dictionary cells and one opcode. A collection is
+~22 k steps with an empty heap, ~3.8 k steps per block in the heap and
+~4.0 k steps per occupied table slot; a LILA line itself costs ~41 k steps.
 
 ### Input
 
@@ -898,8 +954,9 @@ the first pass counts the bytes and the second writes them. The first pass
 writes nothing, so the heap is only touched once, by the allocation.
 
 The heap of the segment is the only limit now: the old compile-time arena of
-500 cells and its `-7` are gone. The blocks are not reused inside a session,
-because there is no collector yet; the heap is emptied at the start of the
+500 cells and its `-7` are gone. The blocks are reused inside a session: the
+collector gives the room of the strings and the tables that nothing points at
+back (see "The collector" above), and the heap is emptied at the start of the
 next session.
 
 ### String escapes
@@ -949,7 +1006,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 30 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 31 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -984,11 +1041,13 @@ is 16 bits on the target.
 | 27 | `TGET` | 0 | pop a key and a table, push the value |
 | 28 | `TSET` | 0 | pop a value, a key and a table, write the entry |
 | 29 | `LEN` | 0 | pop a string or a table, push its length or border |
+| 30 | `COLLECT` | 0 | run the collector, if the flag is on |
 
 Every opcode except `PUSH` and `PUSHF` has at most one operand, and those two
 are the only ones that push a literal payload directly. Branches are absolute,
-so patching is a single cell store. There is no explicit code-size check: the
-256-token cap keeps emission inside the 1024-cell buffer.
+so patching is a single cell store. The emission checks the buffer: a line
+whose bytecode does not fit in the 1024 cells is refused with `-37`, because
+a bytecode that runs past the buffer would write over the symbol table.
 
 The comparison opcodes are packed: an odd opcode negates the answer, an opcode
 above 10 swaps the operands, and an opcode above 8 is a less-test rather than
@@ -1112,8 +1171,9 @@ the pending source as well, but keeps the symbol table and the globals: the
 program may have stored values before it stopped. A compile that ends in the
 middle of a statement is not an error at all: it throws `-23`, the pending
 source stays, and the session reads another line. A failed compile cannot give
-the strings of the heap back, because there is no collector yet: the blocks it
-made stay until the next session empties the heap.
+the strings of the heap back right away, because the collector does not run
+while a line is compiled: the blocks it made stay until the next collection,
+which the next session's `h-init` makes unnecessary.
 
 `catch` restores the data stack, so a rejected line does not leave temporary
 values behind. A successful program must also be balanced by construction;
@@ -1162,6 +1222,7 @@ every `print` ends with a newline.
 | -34 | the heap is full |
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
+| -37 | the bytecode of the line does not fit in the buffer |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1187,7 +1248,8 @@ string nor a table. `-34` is thrown by the heap when there is no room left
 for a table, for a bigger slot array or for a string, and `-35` is reported by
 the session
 when the segment the heap lives in has no RAM at all. `-36` is thrown by the
-concatenation when an operand is not a string.
+concatenation when an operand is not a string. `-37` is thrown by the code
+emission when the bytecode of a line does not fit in the 1024-cell buffer.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1218,9 +1280,10 @@ during compilation, apart from the strings and the tables, which come from the
 heap: every array is reserved when the Forth file is loaded, and
 the limits that matter — source length, token count, name count and name
 length — are checked before anything is written. The bytecode
-buffer is the one exception; it relies on the token cap to stay inside 1024
-cells. That is what makes it possible to run the whole pipeline in a
-dictionary that already has about 24k cells free.
+buffer is the one exception; it is checked too, and a line whose bytecode does
+not fit is refused with `-37`. That is what makes it possible to run the whole
+pipeline in a
+dictionary that already has about 23k cells free.
 
 The escape decoder is what the profile gave up the most room for before the
 tables. The compiler grew by 762 cells, from 8,519 to 9,281. The loader no
@@ -1231,16 +1294,19 @@ The tables are the next step up in size. The code around them grew from 9,281
 cells to 10,756, and the heap took the pool away: the tables now live in the
 PSRAM of segment `0xB000` instead of in 448 cells of the dictionary, so the
 compiler grew by another 548 cells to 11,304 and the tables are no longer
-bounded. The heap is not reclaimed: a table that is dropped keeps its block
-until the session ends, and a session that creates hundreds of tables
-exhausts the heap and is told so with `-34`.
+bounded.
 
 The strings took the same road. The two arenas — 500 cells for the literals
 of a session and 200 for the concatenations — are gone, and the strings live
 in the heap as well, so the compiler shrank by 530 cells to 10,774 and a
-session is no longer bounded by 700 bytes of text. A string that is dropped
-keeps its block, so a session that keeps concatenating exhausts the heap and
-is told so with `-34`.
+session is no longer bounded by 700 bytes of text.
+
+The collector took 927 cells of that back: the compiler is 11,701 cells and
+23,071 are still free. What the collector buys is the room of the objects
+that nothing points at: a table or a string that is dropped keeps its block
+until the next collection, so a session that creates hundreds of tables, or
+that keeps concatenating, exhausts the heap between two collections and is
+told so with `-34`.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -1300,8 +1366,15 @@ the two ways the heap can say no: `-34` when it is full, at the allocator and
 in a session. It checks the strings as well: more literals and more
 concatenations than the old arenas held, strings as table keys, the refusal of
 a concatenation that is not between two strings (`-36`) and the full heap with
-a string in it. The session that fills the heap asks for a thousand tables in a
-loop, so the test takes a few seconds.
+a string in it. And it checks the collector: a block that nothing points at
+comes back, a table that is still in use stays, what a table holds stays, a
+dropped table is reclaimed, every free block stays on the free list, two free
+blocks that follow each other are merged into one, the flag turns the collector
+off, and the collector runs between the statements of a line — the loop that
+grows a string fifty times over runs with the collector on and reports `-34`
+with it off. The
+session that fills the heap asks for a thousand tables in a loop, so the test
+takes a few seconds.
 
 `tests/native-lila-noram.test.js` is the board without the RAM: it cuts the
 simulator's memory short below the heap segment, so the session cannot probe
@@ -1327,8 +1400,8 @@ places:
   storage beyond the 16 global slots, a frame or heap layout, and a calling
   convention. The host compiler already has designs for both; see
   `TYPEPLAN.md` and `lila/README.md`.
-- **Bigger tables:** the tables grow already; what they need next is a
-  collector, so that a table that is dropped gives its memory back (see
+- **Bigger tables:** the tables grow already, and the collector gives the room
+  of a dropped table back; what they need next is a table library (see
   `LUAHEAP.md` §4.4).
 
 Some DeepForth-specific traps are worth remembering when editing the file:
@@ -1362,7 +1435,7 @@ Some DeepForth-specific traps are worth remembering when editing the file:
 | `lila/LILANATIVE.md` | this guide |
 | `tests/native-lila.test.js` | boot, compile, fixture, depth and rejection tests |
 | `tests/native-lila-slice.test.js` | the same, loading the compiler from the flash |
-| `tests/native-lila-heap.test.js` | the heap: growth, alloc/free/reuse, the split, the strings, `-34`, `-36` |
+| `tests/native-lila-heap.test.js` | the heap: growth, alloc/free/reuse, the split, the strings, the collector, `-34`, `-36`, `-37` |
 | `tests/native-lila-noram.test.js` | the heap without RAM: `-35` |
 | `tests/native-lila-harness.js` | the shared boot and console harness |
 | `scripts/make_slices.mjs` | the slice catalog, including the `lila` object |
