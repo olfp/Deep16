@@ -466,8 +466,9 @@ layer is plain Forth, with no new kernel word (§4.1).
 
 ## 6. The stages
 
-On a branch (`exp/heap`), in a worktree, one commit each. `main` is touched
-only by the documentation of the last stage.
+One commit each, on the branch `exp/heap`, merged into `main` by pull request
+#4 (`a767d37` the heap and the tables, `c80c0be` the strings, `fdb2172` the
+collector).
 
 | stage | work | acceptance | state |
 |---|---|---|---|
