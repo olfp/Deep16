@@ -18,7 +18,7 @@ memory rework, which moved the dictionary and the stacks in the D16SEG map.
 | tables (tag 4, `{}`, `t[k]`, `t[k]=v`, `#t`) | done, pushed | `1574d80` |
 | heap (the tables grow, in segment `0xB000`) | done, on `exp/heap` | `86a145d`, `7d44494` |
 | heap, second half (the strings move onto it) | done, on `exp/heap` | `d8b946e` |
-| collector (the heap gives the room of dropped objects back) | done, on `exp/heap` | — |
+| collector (the heap gives the room of dropped objects back) | done, on `exp/heap` | `e1bf4af` |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
