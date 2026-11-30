@@ -77,6 +77,10 @@ bottom.
   menu or at `s" games" need` / `game-run`. Update the hand-written docs;
   `openwiki/` regenerates on its own.
 
-## New entres by the user
-- we need a forth word to hide all sprites. Additionally it needs to be run on reset (now after frogger the frog sprite is still visible after pressing the reset button)
-- after running pacman, flappy and frogger, "dir" does not work, reports a stack underflow
+## New entries by the user
+- [x] **A Forth word to hide all sprites, run on reset** — `2ffca2b`.
+  `sprites-off` clears all 64 OAM descriptors (128 words); the boot path runs
+  the same clear, so a reset no longer leaves the Frogger sprite visible.
+- [x] **`dir` reports a stack underflow after a game** — `2ffca2b`.
+  The games use R13/SP as scratch. `call-far` now parks and restores SP with
+  `>IN`, `TIB` and the PSW.
