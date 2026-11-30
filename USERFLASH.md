@@ -41,10 +41,10 @@ does not call it.
 
   The boot image stages only the BDOS read-slice core (entry, dispatch,
   `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
-  chapter is the type-4 `bdos` slice at 73; `bdos-code` at 74 defines
-  `bdos-load`, which reads it once after `start` and copies it over segment
-  `0x4000`. The core is replaced in place, so the flash header no longer
-  grows when BDOS gains functions.
+  chapter is the type-4 `bdos` slice at 73; `bd` in essentials reads it
+  once after `essentials` and copies it over segment `0x4000`. The core is
+  replaced in place, so the flash header no longer grows when BDOS gains
+  functions.
 
 ## Boot loader
 
@@ -75,8 +75,8 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 75 slices / 300 KB: directory 0, start 1,
-essentials 2–5 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
+The current image is 74 slices / 296 KB: directory 0, start 1,
+essentials 2–4 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
 edit 5–12, graphics 13–14 (SIC/raster, scene, palettes, I2S, sprites),
 audio 15–16 (μ-law player), games 17–18, sd 19–21, the text editor 22,
 Pac-Man 23–26, Flappy 27–34, Frogger 35–39, hello 40, the demo `ping`

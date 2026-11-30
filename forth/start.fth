@@ -41,3 +41,4 @@ unused 0x4000 u> constant psram?
     ."   UART F0040-F004F      boot ROM FFFF0-FFFFF (16 words)" cr
   then
   cr ;
+

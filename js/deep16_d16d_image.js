@@ -49,7 +49,7 @@ class Deep16D16DImage {
     const unknown = sym.bdos_unknown ?? 0x2D;
     const count = sym.BDOS_FN_COUNT ?? 30;
     // Everything except version (0) and read-slice (11) returns the BDOS
-    // error result until bdos-load replaces this core with the full chapter.
+    // error result until bd replaces this core with the full chapter.
     for (let fn = 0; fn < count; fn++) {
       if (fn !== 0 && fn !== 11) words[table + fn] = unknown;
     }

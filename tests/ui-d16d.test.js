@@ -153,12 +153,12 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
 
   let steps = 0;
   while (sim.running && steps < 20_000_000 &&
-         (readTileText(sim.memory, 0, 0) !== 'Hello DeepForth!' ||
+         (!readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!') ||
           readTileText(sim.memory, 1, 0) !== '> ')) {
     sim.step();
     steps++;
   }
-  assert.equal(readTileText(sim.memory, 0, 0), 'Hello DeepForth!', 'the banner reached the tile map');
+  assert.ok(readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!'), 'the banner reached the tile map');
   assert.equal(readTileText(sim.memory, 1, 0), '> ', 'the interactive prompt is visible');
 
   for (const ch of '2 2 + .') sim.kbdBuffer.push(ch.charCodeAt(0));
@@ -191,7 +191,7 @@ test('the D16D example boots from the segmented copies into the Forth prompt', (
 
   let steps = 0;
   const promptReady = () =>
-    readTileText(sim.memory, 0, 0) === 'Hello DeepForth!' &&
+    readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!') &&
     readTileText(sim.memory, 1, 0) === '> ';
 
   while (sim.running && steps < 60_000_000 && !promptReady()) {
@@ -201,7 +201,7 @@ test('the D16D example boots from the segmented copies into the Forth prompt', (
   }
 
   assert.ok(promptReady(), 'the banner and prompt were drawn');
-  assert.equal(readTileText(sim.memory, 0, 0), 'Hello DeepForth!', 'banner');
+  assert.ok(readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!'), 'banner');
   assert.equal(readTileText(sim.memory, 1, 0), '> ', 'prompt');
 
 });

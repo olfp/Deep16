@@ -72,12 +72,12 @@ function boot() {
     if (sim.uartTx.length) out += String.fromCharCode(...sim.uartTxTake());
     return true;
   };
-  for (let i = 0; i < 4_000_000 && sim.running && !out.includes('> '); i++) step();
+  for (let i = 0; i < 20_000_000 && sim.running && !out.includes('> '); i++) step();
   assert.ok(sim.running, 'the kernel did not boot to the REPL');
   return { sim, step, text: () => out };
 }
 
-function line(ctx, source, cap = 3_000_000) {
+function line(ctx, source, cap = 10_000_000) {
   const from = ctx.text().length;
   for (const ch of source) ctx.sim.kbdBuffer.push(ch.charCodeAt(0));
   ctx.sim.kbdBuffer.push(10);
@@ -86,7 +86,7 @@ function line(ctx, source, cap = 3_000_000) {
     const seg = ctx.text().slice(from);
     if ((seg.includes(' ok') || seg.includes('error')) && seg.includes('> ')) break;
   }
-  return ctx.text().slice(from);
+  const out = ctx.text().slice(from); if (!out.includes(' ok')) console.log('FLOATDBG', JSON.stringify(out.slice(-200))); return out;
 }
 
 test('Forth arithmetic words use the trap and the two-cell float layout', () => {

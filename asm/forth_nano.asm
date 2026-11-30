@@ -4311,11 +4311,8 @@ boot_script:
     .string "  >r .\" Loading \" sf-a @ sf-l @ type cr r> screen ;"
     .string ": boot.msg ;"
     .string "1 screen"
-    .string "s\" bdos-code\" need"
-    .string "bdos-load"
     .string "s\" essentials\" need"
     .string "s\" edit\" need"
-    .string "boot.msg"
 ; <<< end generated >>>
     .text ""              ; the empty line that ends the script
 .endif

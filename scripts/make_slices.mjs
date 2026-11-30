@@ -206,7 +206,6 @@ export function buildSlices(options = {}) {
   const games = read('screens/flash/games.fth');
   const sd = read('screens/flash/sd.fth');
   const hello = read('screens/flash/hello.fth');
-  const bdosCode = read('forth/bdos.fth');
   // The on-device LILA compiler. It is long enough to need eight TEXT
   // slices; a packed source (type 8) would halve that, but the packed
   // loader is one slice at a time - see lila/LILANATIVE.md.
@@ -275,7 +274,7 @@ export function buildSlices(options = {}) {
   }
 
   // The full BDOS chapter is a loadable module now. The boot image stages
-  // only read-slice; bdos-load reads this slice into slice-buf and copies it
+  // only read-slice; bd reads this slice into slice-buf and copies it
   // over 0x4000. It goes last so every existing object keeps its slice number.
   const bdosAsm = new (loadAssembler())().assemble(read('asm/bdos_block.asm'), {
     defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1, D16BOARD: 1 },
@@ -286,8 +285,6 @@ export function buildSlices(options = {}) {
   const bdosSize = bdosWords.reduce((m, [a]) => Math.max(m, a), 0) + 1;
   const bdosFirst = poleBenchFirst + poleBenchSlices.length;
   const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1, true);
-  const bdosCodeFirst = bdosFirst + bdosSlices.length;
-  const bdosCodeSlices = sourceSlices(bdosCode, bdosCodeFirst, 'bdos-code');
 
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
@@ -308,10 +305,9 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.BINARY, flags: 1, first: bdosFirst, name: 'bdos' }),
-    entry({ type: TYPES.TEXT, first: bdosCodeFirst, name: 'bdos-code' }),
   ]), ...startSlices, ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...editorSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices, ...bdosSlices, ...bdosCodeSlices];
+     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices, ...bdosSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -349,7 +345,6 @@ export function buildSlices(options = {}) {
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
               segment: '0x4000' },
-      bdosCode: { first: bdosCodeFirst, count: bdosCodeSlices.length, chars: bdosCode.length },
     },
   };
   return { words, bytes, manifest };

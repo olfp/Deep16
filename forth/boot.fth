@@ -126,8 +126,5 @@ create slice-write-prim 0x4988 ,
 : boot.msg ;
 
 1 screen
-s" bdos-code" need
-bdos-load
 s" essentials" need
 s" edit" need
-boot.msg

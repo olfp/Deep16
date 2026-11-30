@@ -70,7 +70,7 @@ function scattered() {
 
 // The boot image stages only the read-slice core. Patch the dispatch table
 // the same way the image builder does, so a call to anything else before
-// bdos-load returns the BDOS error result instead of running erased words.
+// bd returns the BDOS error result instead of running erased words.
 function placeBdosCore(mem) {
   // buildMemory already drops the full chapter at 0x40000; erase it so this
   // harness really starts with only the boot core.

@@ -18,6 +18,12 @@
   s" : spi-ctrl! ( control div -- ) spi-div es! spi-ctrl es! ;" evaluate
   s" : spi-xfer ( c -- c ) spi-data es! begin spi-stat es@ 1 and 0= until spi-data es@ 0xff and ;" evaluate ;
 spi-install
+\ The flat/nano tile build has no tile-row, but the editor source uses it.
+\ Define a no-op there so `s" edit" need` compiles instead of stopping boot.
+: row-install ( -- )
+  0xFFC0 @ 0xD16C = if exit then
+  s" : tile-row 2drop 2drop ;" evaluate ;
+row-install
 variable spi-ctrl-val drop
 variable spi-div-val drop
 : spi-program ( -- ) spi-ctrl-val @ spi-div-val @ spi-ctrl! ;
@@ -43,7 +49,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C19 constant text-attr
+0x3C2D constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop
@@ -101,6 +107,26 @@ variable sn-l drop
     then 2drop
   loop drop ;
 : find ( addr len -- n ) slice-find ;
+
+\ The boot image stages only read-slice. Replace that core with the full BDOS
+\ from its binary slice. edit.fth calls this on its last line, so the source
+\ slice being interpreted is already consumed; save/restore its link because
+\ slice-find and slice reuse slice-buf.
+variable bd-link drop
+: bd ( -- )
+  slice-buf 1 cells + @ bd-link !
+  0xFFC0 @ 0xD16C <> if bd-link @ slice-buf 1 cells + ! exit then
+  0x4000 seg-base! 0x12 es@ 0x2D = 0= if
+    0xF000 seg-base! bd-link @ slice-buf 1 cells + ! exit then
+  0xF000 seg-base!
+  s" bdos" slice-find dup 0xffff = if
+    drop bd-link @ slice-buf 1 cells + ! exit then
+  slice 8 cells + dup @ 0xD16B <> if
+    drop bd-link @ slice-buf 1 cells + ! exit then
+  dup 3 cells + @ 2040 min 0x4000 seg-base!
+  over 5 cells + swap 0 do dup @ i es! cell+ loop 2drop
+  0xF000 seg-base!
+  bd-link @ slice-buf 1 cells + ! ;
 
 0xFFFF constant no-link
 5 constant game-hdr

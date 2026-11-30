@@ -155,13 +155,13 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
-  assert.equal(img.build, 'abc13fa5968b33f2', 'build id changed');
+  assert.equal(img.build, 'afe23fafa4f89751', 'build id changed');
   // The CRC moved with the FPU's f2i far-return stub: the stub now points ES
   // at segment 0 itself, so it reads the saved return PC from the kernel
   // whatever segment the caller left behind (the LILA heap in segment 0xB000
   // does exactly that).  The stub is still nine words long, so the chapter
   // keeps its place in the flat image.
-  assert.equal(crc16(img.words), 0xe79f, 'image bytes changed');
+  assert.equal(crc16(img.words), 0xc46e, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 8848);
 });
