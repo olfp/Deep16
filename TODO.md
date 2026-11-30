@@ -1,10 +1,74 @@
-* make free not push to tos but print the value
-* where is echo_flag used and do we need it
-* Are there still gaps i the image and why do they need to be?
-* remove start menu, boot to forth
-* Augment "dir" word to show slice type as text
-* in forth: "run" word i.e. "run flappy" for startng games and other binary slices
-* in forth: "load" word, i.e. "load editor" for reading forth source slices (don'nt we have that already?)
-* forth: possibility to save/load pre-compiled dictionaries/word-lists?
-* in forth: commands for slice-dos
-  
+# TODO
+
+Working document. Completed items stay here for history; new items are at the
+bottom.
+
+## Done
+
+- [x] **`free` prints instead of pushing a double** — `5228e5a`.
+  `free` now prints `unused` and leaves the stack alone; `unused` remains the
+  value-returning word.
+- [x] **Remove the start menu and boot to Forth** — `5228e5a`.
+  The kernel no longer enters the showcase menu at reset; `gfx` was removed.
+  Games are started with `run <name>`.
+- [x] **`dir` shows slice types as text** — `5228e5a`.
+  `TEXT`, `BINARY`, `ULAW`, `SCREEN`, etc.
+- [x] **`run <name>` for binary/game slices** — `5228e5a`.
+  `run flappy`, `run pacman`, `run editor`; `nedit` remains.
+- [x] **`load <name>` for Forth source slices** — `5228e5a`.
+  `load editor`, `load essentials`, `load hello`.
+- [x] **Drop the obsolete PSRAM boot-script test** — `5228e5a`.
+  The archived flat/PSRAM path is no longer the working build.
+- [x] **Where is `echo_flag`, and do we need it?** — investigated.
+  It is `ES:0x0064`, used by `echo`/`echo?`, keyboard input echo, and the UART
+  mirror bit 7. Keep it; see the new bit-7 item below.
+- [x] **Image gaps** — investigated.
+  The remaining gaps are between fixed `.org` BIOS/BDOS/FPU blocks and are
+  flat `CS=0` code, not dictionary space; reclaiming them is not worth the
+  relocation risk. Details are in `TODOPLAN.md`.
+
+## Open
+
+- [ ] **Slice loading/compiling is noticeably slower.**
+  The boot loader evaluates one line at a time because `evaluate` rejects
+  inputs over 128 characters. Benchmark boot/`need`, then either raise that
+  limit or add a bulk evaluator so a whole slice can be compiled per call.
+- [ ] **Save/load precompiled dictionaries/wordlists.**
+  Feasible but image-coupled: compiled words contain absolute xts and thread
+  addresses. Defer until the loader and slice-DOS work is done.
+- [ ] **Slice-DOS commands.**
+  Add user-facing new/delete/copy/rename/size commands over the existing
+  `dir-add`/`dir-remove`/`slice-create`/`slice-flush` machinery.
+- [ ] **Archive format 1.**
+  Format 2 is now required for chapter/header staging; keep format 1 only as
+  the legacy flat/BIOS path until no release needs it, then archive it.
+
+## New entries found during the quick-win pass
+
+- [ ] **`echo` must preserve the serial-mirror bit.**
+  `word_echo` stores the whole `ES:0x0064` cell, so calling `echo` while the
+  UART mirror is on clears bit 7. Either preserve bit 7 in `echo` or split the
+  keyboard-echo and serial-mirror flags into documented bits.
+- [ ] **Remove the dead showcase BIOS entry/showcase block.**
+  The boot menu and `gfx` Command are gone. The BIOS `gfx` function and the
+  baked showcase menu block are now unreachable; remove them or explicitly
+  document them as a future standalone renderer.
+- [ ] **`games.fth` is now a no-op slice.**
+  Decide whether to keep it as a compatibility stub for older boot scripts,
+  remove it from the directory, or make it the place for game-specific helpers.
+- [ ] **Assembler `include` directive** (`NEXT.md`).
+  Preprocess another source file at the current point so `forth.asm` no longer
+  has to cut its own source.
+- [ ] **Factor the BIOS out of `forth_nano.asm`** (`NEXT.md`).
+  Move `bios_entry` and the BIOS dispatch into `asm/bios.asm` and pull it in
+  with the assembler include.
+- [ ] **Keep the catalog `text-attr` literal in sync.**
+  `screens/flash/essentials.fth` now uses `0x3C18`; the test pins it to the
+  kernel symbol. Consider generating the constant from the linker output
+  rather than maintaining a literal.
+- [ ] **Docs still describe the boot menu and the `gfx` command.**
+  `README.md`, `TILESIM.md` (type `gfx`), `FORTH.md`, `USERFLASH.md`,
+  `EDITPLAN.md`, `POLEPLAN.md`, `TILE256B.md`, `MEMMAP.md`, `MEMLAYOUT.md`,
+  `PS2LAYOUT.md`, `PS2PLAN.md` and `MEMFIXPLAN.md` still point at the removed
+  menu or at `s" games" need` / `game-run`. Update the hand-written docs;
+  `openwiki/` regenerates on its own.
