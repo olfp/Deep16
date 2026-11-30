@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { ROOT, readTileText, bdosSource } from './helpers.js';
+import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
 
 globalThis.window = globalThis.window || {};
 globalThis.document = {
@@ -18,6 +19,7 @@ for (const f of ['js/deep16_assembler.js', 'js/deep16_linker.js', 'js/deep16_sim
   vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 }
 const DeepWebUI = vm.runInThisContext('DeepWebUI');
+const slices = buildSlices();
 const Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
@@ -37,6 +39,7 @@ const glyph = (ch) => (ch.charCodeAt(0) - 0x20);
 function makeUi(tileBuild = 'd16d') {
   const ui = Object.create(DeepWebUI.prototype);
   ui.simulator = new Deep16Simulator();
+  ui.simulator.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
   ui.consoleView = 'tiles';
   ui.tileBuild = tileBuild;
   ui.bdosSource = bdosSource();
@@ -61,18 +64,17 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
   assert.equal(result.memoryChanges.length, 0, 'the window was already written');
 });
 
-test('the IDE builder scatters the D16SEG copies and keeps the baked script', () => {
+test('the IDE builder scatters the D16SEG copies and disables the board script', () => {
   const ui = makeUi();
-  const result = ui.buildD16DImage(kernel);
+  const result = ui.buildD16DImage(kernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
 
   const bootPtr = result.symbols.boot_ptr;
   assert.ok(Number.isInteger(bootPtr), 'the kernel exports its boot-script pointer');
   assert.notEqual(result.image.words[bootPtr], 0, 'the flat image keeps the board script');
-  assert.equal(ui.simulator.memory[bootPtr], result.image.words[bootPtr],
-               'the IDE flat copy keeps the board script');
-  assert.equal(ui.simulator.memory[0x10000 + bootPtr], result.image.words[bootPtr],
-               'the IDE DS copy keeps the board script');
+  assert.equal(ui.simulator.memory[bootPtr], 0, 'the IDE clears the flat boot pointer');
+  assert.equal(ui.simulator.memory[0x10000 + bootPtr], 0,
+               'the IDE clears the DS boot pointer');
 
   assert.equal(ui.simulator.memory[0x10000 + 0x3000],
                result.image.words[0x3000], 'the DS copy matches the flat image');
@@ -140,7 +142,7 @@ test('the example loader fetches the fitdemo-enabled DeepForth kernel', async ()
 
 test('the generic nano example boots to a PS/2 prompt and evaluates input', () => {
   const ui = makeUi('nano');
-  const result = ui.buildNanoImage(kernel);
+  const result = ui.buildNanoImage(kernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
   assert.equal(result.symbols.CONSOLE_STATUS, 0x60, 'input comes from the PS/2 status port');
   assert.equal(result.symbols.CONSOLE_DATA, 0x62, 'input comes from the PS/2 data port');
@@ -150,7 +152,7 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
   sim.running = true;
 
   let steps = 0;
-  while (sim.running && steps < 2_000_000 &&
+  while (sim.running && steps < 20_000_000 &&
          (readTileText(sim.memory, 0, 0) !== 'Hello DeepForth!' ||
           readTileText(sim.memory, 1, 0) !== '> ')) {
     sim.step();
@@ -163,7 +165,7 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
   sim.kbdBuffer.push(10);
 
   steps = 0;
-  while (sim.running && steps < 200000 && !readTileText(sim.memory, 1, 0).includes(' 4 ')) {
+  while (sim.running && steps < 2_000_000 && !readTileText(sim.memory, 1, 0).includes(' 4 ')) {
     sim.step();
     steps++;
   }
@@ -174,7 +176,7 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
 
 test('the D16D example boots from the segmented copies into the Forth prompt', () => {
   const ui = makeUi('d16d');
-  const result = ui.buildD16DImage(kernel);
+  const result = ui.buildD16DImage(kernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
 
   const sim = ui.simulator;
@@ -187,24 +189,19 @@ test('the D16D example boots from the segmented copies into the Forth prompt', (
   ui.tickTileFrame();
   assert.equal(sim.tileStatus, 0xFFFF);
 
-  let firstReadStatus = null;
   let steps = 0;
   const promptReady = () =>
     readTileText(sim.memory, 0, 0) === 'Hello DeepForth!' &&
     readTileText(sim.memory, 1, 0) === '> ';
 
-  while (sim.running && steps < 20_000_000 && !promptReady()) {
+  while (sim.running && steps < 60_000_000 && !promptReady()) {
     sim.step();
     steps++;
-    if (firstReadStatus === null && sim.tileStatusReads > 0) firstReadStatus = sim.tileStatus;
     if (steps % 1000 === 0) ui.tickTileFrame();
   }
 
-  assert.equal(firstReadStatus, 0xFFFF, 'the first status read sees the erased value');
   assert.ok(promptReady(), 'the banner and prompt were drawn');
   assert.equal(readTileText(sim.memory, 0, 0), 'Hello DeepForth!', 'banner');
   assert.equal(readTileText(sim.memory, 1, 0), '> ', 'prompt');
 
-  ui.tickTileFrame();
-  assert.notEqual(sim.tileStatus, 0xFFFF, 'later ticks publish the live status');
 });

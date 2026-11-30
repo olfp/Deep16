@@ -19,29 +19,44 @@
  * makes.
  */
 const SYS_STAGE_BASE = 0x4A00;
-// The BDOS chapter is dense after Phase 4a. These free flat-image runs carry
-// its words to the board: the RTL windows in flash_boot.sv use the same six
-// (source, destination, length) triples.
+// The boot image carries only the BDOS read-slice core. These free flat-image
+// runs carry its words to the board: the RTL windows in flash_boot.sv use the
+// same four (source, destination, length) triples.
 const BDOS_IMAGE_WORDS = 0x71D;
+// Boot-only BDOS subset: entry/table/spi/slice_read, bdos_abort and its
+// cells, bdos_read_slice, and bd_src_ds/es/dest. The full chapter is loaded
+// from the `bdos` config slice after start.fth, so these four windows are all
+// the boot image has to carry.
 const BDOS_STAGE_WINDOWS = [
-  { src: 0x0000, dst: 0x0000, len: 256 },
-  { src: 0x2E05, dst: 0x0100, len: 293 },
-  { src: 0x40E8, dst: 0x0225, len: 149 },
-  { src: 0x6C90, dst: 0x02BA, len: 880 },
-  { src: 0x6A85, dst: 0x062A, len: 11 },
-  { src: 0x688B, dst: 0x0635, len: 117 },
-  { src: 0x67D5, dst: 0x06AA, len: 43 },
-  { src: 0x5FE3, dst: 0x06D5, len: 29 },
-  { src: 0x2D49, dst: 0x06F2, len: 64 },
+  { src: 0x0000, dst: 0x0000, len: 0xBB },
+  { src: 0x2EE5, dst: 0x01E0, len: 0x1D },
+  { src: 0x6F5E, dst: 0x0588, len: 0x3F },
+  { src: 0x67FD, dst: 0x06D2, len: 3 },
 ];
 
 class Deep16D16DImage {
   // Stage the two segment-relative chapters into free flat-image words. The
   // system chapter is placed at 0x4A00 + offset so the existing BIOS window
-  // copies it to CS=0x3000; BDOS is packed into free runs and copied by the
-  // dedicated 0x4000 windows. The chapter images themselves stay separate for
-  // the manifest and the JS scatter.
-  static stageChapters(words, { bdos = null, sys = null } = {}) {
+  // copies it to CS=0x3000; the BDOS core is packed into free runs and copied
+  // by the dedicated 0x4000 windows. The full chapter is a config slice; the
+  // chapter images themselves stay separate for the manifest and the JS
+  // scatter.
+  static bdosCore(bdos) {
+    if (!bdos || !bdos.words) return null;
+    const words = Array.from(bdos.words, (w) => w & 0xFFFF);
+    const sym = bdos.symbols ?? {};
+    const table = sym.BDOS_JTABLE ?? 0x0F;
+    const unknown = sym.bdos_unknown ?? 0x2D;
+    const count = sym.BDOS_FN_COUNT ?? 30;
+    // Everything except version (0) and read-slice (11) returns the BDOS
+    // error result until bdos-load replaces this core with the full chapter.
+    for (let fn = 0; fn < count; fn++) {
+      if (fn !== 0 && fn !== 11) words[table + fn] = unknown;
+    }
+    return { ...bdos, words };
+  }
+
+  static stageChapters(words, { bdos = null, bdosCore = null, sys = null } = {}) {
     if (!words || typeof words.length !== 'number') throw new Error('stageChapters needs the flat image');
     if (sys && sys.words) {
       for (let offset = 0; offset < sys.words.length; offset++) {
@@ -54,7 +69,8 @@ class Deep16D16DImage {
         words[address] = sys.words[offset];
       }
     }
-    if (bdos && bdos.words) {
+    const core = bdosCore ?? this.bdosCore(bdos);
+    if (core && core.words) {
       for (const win of BDOS_STAGE_WINDOWS) {
         for (let i = 0; i < win.len; i++) {
           const address = win.src + i;
@@ -62,7 +78,7 @@ class Deep16D16DImage {
           if (words[address] !== 0xFFFF) {
             throw new Error(`BDOS staging collides at 0x${address.toString(16)}`);
           }
-          words[address] = bdos.words[win.dst + i];
+          words[address] = core.words[win.dst + i];
         }
       }
       let last = 0;
@@ -71,7 +87,7 @@ class Deep16D16DImage {
         throw new Error(`BDOS chapter is ${last} words, past the ${BDOS_IMAGE_WORDS}-word staging plan`);
       }
     }
-    return { bdosWindows: BDOS_STAGE_WINDOWS.slice() };
+    return { bdosWindows: BDOS_STAGE_WINDOWS.slice(), bdosCore: core };
   }
 
   // Assemble one nano kernel into the flat 24K image window. When softfloat is
@@ -159,7 +175,7 @@ class Deep16D16DImage {
       result,
       words: linked.flatView.words,
       outOfWindow: linked.flatView.outOfWindow,
-      bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow } : null,
+      bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
       sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow } : null,
       headerRanges: relocated.headerRanges,
       headerMap: relocated.headerMap,
@@ -505,7 +521,7 @@ class Deep16D16DImage {
     // see the final image.
     const staged = defines.D16SEG !== 0
       ? this.stageChapters(words, { bdos: kernelImage.bdos, sys: kernelImage.sys })
-      : { bdosWindows: [] };
+      : { bdosWindows: [], bdosCore: null };
 
     const block = (res, seg, pack, spritePack) => res === null ? null : (() => {
       const blockWords = res.memoryChanges.map((c) => [c.address, c.value & 0xFFFF])
@@ -528,6 +544,7 @@ class Deep16D16DImage {
       words,
       outOfWindow: [...outOfWindow].sort((a, b) => a - b),
       bdos: kernelImage.bdos,
+      bdosCore: staged.bdosCore,
       sys: kernelImage.sys,
       bdosWindows: staged.bdosWindows,
       headerRanges: kernelImage.headerRanges,

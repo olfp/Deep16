@@ -312,9 +312,11 @@ export function buildImage() {
   // Phase 4a: stage the system and BDOS chapter payloads in free flat words.
   // The RTL windows use the same source ranges as Deep16D16DImage.stageChapters.
   let bdosWindows = null;
+  let bdosCore = null;
   if (D16D) {
     const staged = loadD16DImage().stageChapters(words, { bdos, sys });
     bdosWindows = staged.bdosWindows;
+    bdosCore = staged.bdosCore;
   }
 
   const build = crypto.createHash('sha256')
@@ -332,7 +334,8 @@ export function buildImage() {
     headerRanges: relocated.headerRanges, headerMap: relocated.headerMap,
     dictLimit: relocated.dictLimit,
     fpu: FPU, fpuWords: FPU, showcase, pacman,
-    bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow } : null,
+    bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
+    bdosCore,
     sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow } : null,
     bdosWindows,
     format: D16D ? FLASH_FORMAT_CHAPTERS : FLASH_FORMAT,

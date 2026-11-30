@@ -19,6 +19,7 @@
 // (flags bits11:8), word1 first slice, cells 2..7 name.
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor } from './make_showcase.mjs';
 import { buildSamples } from './make_samples.mjs';
@@ -35,6 +36,14 @@ export const TYPES = {
   PCM: 0x05, FONT: 0x06, DIRECTORY: 0x07, PACKED: 0x08, RLL: 0x09,
   ULAW: 0x0A, CHUNK: 0x0B, SCREEN: 0x0C,
 };
+
+function loadAssembler() {
+  globalThis.window = globalThis.window || {};
+  try { return vm.runInThisContext('Deep16Assembler'); } catch { /* not yet */ }
+  const file = path.join(ROOT, 'js', 'deep16_assembler.js');
+  vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: 'deep16_assembler.js' });
+  return vm.runInThisContext('Deep16Assembler');
+}
 
 function packName(name = '') {
   const cells = new Uint16Array(6);
@@ -123,7 +132,7 @@ export const BINARY_MAGIC = 0xd16b;
 export const BINARY_VERSION = 1;
 
 function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
-                      segment = 0x2000, flags = 0) {
+                      segment = 0x2000, flags = 0, wp = false) {
   const max = sparse.reduce((m, [a]) => Math.max(m, a), -1);
   const dense = new Array(Math.max(0, max + 1)).fill(0xffff);
   for (const [a, v] of sparse) dense[a] = v & 0xffff;
@@ -136,6 +145,7 @@ function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
     words.set(header({
       type: i === 0 ? TYPES.BINARY : TYPES.EMPTY,
       flags,
+      wp: i === 0 && wp,
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
       name: i === 0 ? baseName : `${baseName}${i + 1}`,
     }), 0);
@@ -196,6 +206,7 @@ export function buildSlices(options = {}) {
   const games = read('screens/flash/games.fth');
   const sd = read('screens/flash/sd.fth');
   const hello = read('screens/flash/hello.fth');
+  const bdosCode = read('forth/bdos.fth');
   // The on-device LILA compiler. It is long enough to need eight TEXT
   // slices; a packed source (type 8) would halve that, but the packed
   // loader is one slice at a time - see lila/LILANATIVE.md.
@@ -263,6 +274,21 @@ export function buildSlices(options = {}) {
                                    poleBench.seg, 1);
   }
 
+  // The full BDOS chapter is a loadable module now. The boot image stages
+  // only read-slice; bdos-load reads this slice into slice-buf and copies it
+  // over 0x4000. It goes last so every existing object keeps its slice number.
+  const bdosAsm = new (loadAssembler())().assemble(read('asm/bdos_block.asm'), {
+    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1, D16BOARD: 1 },
+  });
+  if (!bdosAsm.success) throw new Error('bdos_block.asm: ' + bdosAsm.errors.join('; '));
+  const bdosWords = bdosAsm.memoryChanges.map((c) => [c.address, c.value & 0xffff])
+    .sort((a, b) => a[0] - b[0]);
+  const bdosSize = bdosWords.reduce((m, [a]) => Math.max(m, a), 0) + 1;
+  const bdosFirst = poleBenchFirst + poleBenchSlices.length;
+  const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1, true);
+  const bdosCodeFirst = bdosFirst + bdosSlices.length;
+  const bdosCodeSlices = sourceSlices(bdosCode, bdosCodeFirst, 'bdos-code');
+
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.TEXT, first: essFirst, name: 'essentials' }),
@@ -281,9 +307,11 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
+    entry({ type: TYPES.BINARY, flags: 1, first: bdosFirst, name: 'bdos' }),
+    entry({ type: TYPES.TEXT, first: bdosCodeFirst, name: 'bdos-code' }),
   ]), ...startSlices, ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...editorSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices];
+     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices, ...bdosSlices, ...bdosCodeSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -319,6 +347,9 @@ export function buildSlices(options = {}) {
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
+      bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
+              segment: '0x4000' },
+      bdosCode: { first: bdosCodeFirst, count: bdosCodeSlices.length, chars: bdosCode.length },
     },
   };
   return { words, bytes, manifest };

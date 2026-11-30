@@ -16,7 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, loadBrowserScripts, MEM_WORDS, ROOT, placeBdos, placeSys, sysBlockImage } from './helpers.js';
+import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS } from '../scripts/make_slices.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
@@ -63,9 +63,31 @@ function scattered() {
     for (let i = 0; i < r.len; i++) mem[(DS_SEG << 4) + r.dst + i] = img(r.src + i);
   }
   for (let w = BIOS_LO; w <= BIOS_HI; w++) mem[(BIOS_SEG << 4) + (w - BIOS_LO)] = img(w);
-  placeBdos(mem);
+  placeBdosCore(mem);
   placeSys(mem);
   return mem;
+}
+
+// The boot image stages only the read-slice core. Patch the dispatch table
+// the same way the image builder does, so a call to anything else before
+// bdos-load returns the BDOS error result instead of running erased words.
+function placeBdosCore(mem) {
+  // buildMemory already drops the full chapter at 0x40000; erase it so this
+  // harness really starts with only the boot core.
+  for (let a = 0x40000; a < 0x50000; a++) mem[a] = 0xffff;
+  const b = bdosBlockImage();
+  const words = new Array(0x10000).fill(0xffff);
+  for (const c of b.memoryChanges) words[c.address] = c.value & 0xffff;
+  const table = b.symbols.BDOS_JTABLE;
+  const unknown = b.symbols.bdos_unknown;
+  const count = b.symbols.BDOS_FN_COUNT ?? 30;
+  for (let fn = 0; fn < count; fn++) {
+    if (fn !== 0 && fn !== 11) words[table + fn] = unknown;
+  }
+  for (const [from, to] of [[0x0000, 0x00BB],
+                            [0x0588, 0x05C7], [0x06D2, 0x06D5]]) {
+    for (let a = from; a < to; a++) mem[0x40000 + a] = words[a];
+  }
 }
 
 const slices = buildSlices();

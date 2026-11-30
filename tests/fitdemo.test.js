@@ -42,7 +42,7 @@ function makeSimulator() {
 
   const sim = new Deep16Simulator();
   Deep16D16DImage.scatterD16SEG(image.words, {
-    bootPtr: null,
+    bootPtr: image.symbols.boot_ptr,
     bdos: image.bdos,
     sys: image.sys,
     memory: sim.memory,

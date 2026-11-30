@@ -422,7 +422,7 @@ class DeepWebUI {
     // scatterD16SEG() lays them out in the JS memory exactly as the RTL flash
     // loader does. The baked boot script is disabled in the flat and DS
     // copies, so the IDE opens the interactive Forth prompt.
-    buildNanoImage(kernelSource) {
+    buildNanoImage(kernelSource, { bootScript = true } = {}) {
       try {
         if (typeof Deep16D16DImage !== 'function') throw new Error('nano image builder is not loaded');
         const image = Deep16D16DImage.buildNano({
@@ -431,9 +431,9 @@ class DeepWebUI {
           defines: this.assembleDefines(),
         });
         Deep16D16DImage.scatterD16SEG(image.words, {
-          // Keep the baked boot script enabled so essentials/edit load like
-          // the board.
-          bootPtr: null,
+          // The IDE starts at the interactive prompt. The board's baked
+          // script is disabled here; loaded modules come from the slice image.
+          bootPtr: bootScript ? null : image.symbols.boot_ptr,
           bdos: image.bdos,
           sys: image.sys,
           table: image.chapterTable,
@@ -463,7 +463,7 @@ class DeepWebUI {
     // Build the D16D code image from the editor kernel and the cached showcase
     // sources. Graphics are not included; loadTileAssets() writes them from the
     // flash blob immediately afterwards.
-    buildD16DImage(kernelSource) {
+    buildD16DImage(kernelSource, { bootScript = true } = {}) {
       try {
         if (typeof Deep16D16DImage !== 'function') throw new Error('D16D image builder is not loaded');
         if (!this.d16dSources) throw new Error('D16D showcase sources are not loaded');
@@ -481,9 +481,9 @@ class DeepWebUI {
           defines: this.assembleDefines(),
         });
         Deep16D16DImage.scatterD16SEG(image.words, {
-          // Keep the baked boot script enabled so essentials/edit load like
-          // the board.
-          bootPtr: null,
+          // The IDE starts at the interactive prompt. The board's baked
+          // script is disabled here; loaded modules come from the slice image.
+          bootPtr: bootScript ? null : image.symbols.boot_ptr,
           bdos: image.bdos,
           sys: image.sys,
           table: image.chapterTable,

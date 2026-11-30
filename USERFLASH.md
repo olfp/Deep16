@@ -26,7 +26,7 @@ does not call it.
 |---|---|
 | Size | 76 KB = 608 Kbit = `0x13000` bytes |
 | Header | 8 × 32-bit words at image words 0..7 |
-| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 18 table entries, generated header CRC, build id |
+| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 13 table entries, generated header CRC, build id |
 | Flat image | image words 64..14,399; two 16-bit CPU words per 32-bit flash word |
 | Transport | mode-0 SPI `0x03` reads through the shared SPI master |
 
@@ -38,6 +38,13 @@ does not call it.
   and `0xFF`-padded. `npm run flash:tile` writes it at config-flash `0x100000`.
   Format 2 is required for chapter staging; format 1 is the legacy flat/BIOS
   path only.
+
+  The boot image stages only the BDOS read-slice core (entry, dispatch,
+  `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
+  chapter is the type-4 `bdos` slice at 73; `bdos-code` at 74 defines
+  `bdos-load`, which reads it once after `start` and copies it over segment
+  `0x4000`. The core is replaced in place, so the flash header no longer
+  grows when BDOS gains functions.
 
 ## Boot loader
 
@@ -68,8 +75,8 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 73 slices / 292 KB: directory 0, start 1,
-essentials 2–4 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
+The current image is 75 slices / 300 KB: directory 0, start 1,
+essentials 2–5 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
 edit 5–12, graphics 13–14 (SIC/raster, scene, palettes, I2S, sprites),
 audio 15–16 (μ-law player), games 17–18, sd 19–21, the text editor 22,
 Pac-Man 23–26, Flappy 27–34, Frogger 35–39, hello 40, the demo `ping`

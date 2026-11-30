@@ -128,6 +128,7 @@ module flash_boot_tb (
   // flat/BIOS image and does not stage chapters.
   assign exp_bdos_entry = is_format2 ? (flash32[64] & 16'hFFFF) : 16'h0000;
   assign got_bdos_entry = psram[20'h40000];
-  assign exp_bdos_tail  = is_format2 ? (flash32[64 + 16'h16A4] >> 16) : 16'h0000;
-  assign got_bdos_tail  = psram[20'h406F2];
+  // The boot image stages only the read-slice core; word 0xB5 is its tail.
+  assign exp_bdos_tail  = is_format2 ? (flash32[64 + 16'h5A] >> 16) : 16'h0000;
+  assign got_bdos_tail  = psram[20'h400B5];
 endmodule
