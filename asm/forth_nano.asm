@@ -10712,6 +10712,8 @@ word_callfar:               ; call-far ( seg -- )  JML to seg:0, return here
     MOV R10, R0             ; the far return pair: CS = 0 (the kernel)
     LDI callfar_back
     MOV R11, R0             ; PC = callfar_back
+    LSI R9, 0               ; start mode: 0 = play (games read R9; the old
+                            ; menu passed it, and R9 is otherwise a scratch)
     MOV R0, R1              ; target CS
     LSI R1, 0               ; target PC
     JML R0

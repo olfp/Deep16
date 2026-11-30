@@ -974,6 +974,33 @@ test('game-load copies the pacman binary slice into its segment', () => {
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES is the I/O segment again');
 });
 
+test('art-pack copies a game tile pack into the tile bank', () => {
+  // The boot menu used to copy the slice's pack at 0x1000 into the tile bank
+  // before entering the game; `run` does it through art-pack now. Without it
+  // Pac-Man's maze and Flappy's pipes stay blank.
+  for (const name of ['pacman', 'flappy']) {
+    const man = slices.manifest.objects[name];
+    const packWord = (i) => {
+      const p = 5 + 0x1000 + i;            // payload: 5 header words, then block
+      const n = Math.floor(p / 2040);
+      const o = p % 2040;
+      return slices.words[(man.first + n) * SLICE_WORDS + 8 + o];
+    };
+    assert.equal(packWord(0), 0x0a57, `${name} pack magic`);
+    const count = packWord(1);
+    assert.ok(count > 0 && count < 80, `${name} tile count ${count}`);
+    line(`s" ${name}" game-load art-pack`);
+    let at = 2;
+    for (let t = 0; t < count; t++) {
+      const index = packWord(at++);
+      for (let w = 0; w < 32; w++) {
+        assert.equal(sim.memory[0xf3000 + index * 32 + w], packWord(at++),
+                     `${name} tile ${index} word ${w}`);
+      }
+    }
+  }
+});
+
 test('call-far enters a segment and returns to the interpreter', () => {
   // A one-word stub at segment 0x6000 offset 0 (0x3000 holds the BIOS,
   // 0x4000 the BDOS chapter):
@@ -1023,6 +1050,33 @@ test('run starts pacman from flash and returns to the prompt', () => {
   assert.ok(tiles > 1000, `the maze was drawn (${tiles} tiles)`);
   assert.ok(state(0x1905) < 250, 'the maze was drawn and dots were eaten');
   assert.ok(state(0x1900) > 17, `Pac-Man moved right (column ${state(0x9a0)})`);
+  assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
+  assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
+  assert.ok(sim.running);
+});
+
+test('run flappy starts in play mode and returns to the prompt', () => {
+  // Flappy reads R9 as the start mode: 0 = play, 1 = attract. The old menu
+  // passed 0; `run` must too, or the bird starts on autopilot.
+  const SEG = 0x5000;
+  const state = (a) => sim.memory[(SEG << 4) + a];
+  const from = out.length;
+  for (const ch of 'run flappy\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  let frame = 0, at = -1, sent = 0, mode = null;
+  for (let i = 0; i < 40_000_000; i++) {
+    step(1);
+    if (at < 0 && sim.segmentRegisters.CS === SEG) at = i;
+    if (at >= 0 && (i - at) % 0x400 === 0) {
+      frame++;
+      if (frame === 40 && !sent) { mode = state(0x04d6); sim.kbdBuffer.push(0x71); sent = 1; }  // q
+      sim.memory[0xF0066] = ((frame & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
+    }
+    if (out.indexOf('\r\n> ', from) >= 0) break;
+  }
+  assert.equal(mode, 1, 'the slice runs in play mode, not attract');
+  assert.equal(state(0x1000), 0x0a57, 'the art pack is in the slice segment');
+  assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
   assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
