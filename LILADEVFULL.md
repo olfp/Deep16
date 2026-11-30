@@ -1,0 +1,861 @@
+# LILADEVFULL — the plan for the full LILA language on the device
+
+Status: plan of record, 30 Nov 2026. The on-device profile
+(`lila/native/lila-native.fth`) is the reference implementation of LILA; the
+gforth host prototype in `archive/lila-host/` is the design reference for the
+parts the device does not have yet, not a second implementation to maintain.
+
+This note plans the work that closes the remaining language gaps of the
+profile: the functions, the locals, the loops, the logical and bitwise
+operators, the varargs, the multiple values, the iteration over a table, the
+table constructors with contents and the nested assignment. It fixes the
+design decisions the batches share, the order the batches run in, what each
+batch costs and what proves it done.
+
+Companions: `LUAPARITY.md` (the gap audit against Lua 5.4 — its §8 lists the
+same work in a coarser order), `lila/native/README.md` (the short reference
+for the profile), `lila/LILANATIVE.md` (how the compiler and the VM work),
+`LUAHEAP.md` (the heap and the collector), `TYPEPLAN.md` (the value ABI),
+`LILASTATUS` (the measurements and the batch history) and
+`archive/lila-host/README.md` (the semantics of the parts the device lacks).
+
+## 1. The request
+
+The request lists fifteen entries. Three are already on the device (the
+language batch of 30 Nov 2026, `1d31a87`); twelve are missing.
+
+| # | entry | state | the batch that closes it |
+|---|-------|-------|---------------------------|
+| 1 | functions | missing | B3 |
+| 2 | `local` | missing | B3 |
+| 3 | `elseif` | **done** (`1d31a87`) | — |
+| 4 | `for` | missing | B4 |
+| 5 | `repeat` | missing | B2 |
+| 6 | `break` | missing | B2 |
+| 7 | `and` / `or` / `not` | missing | B2 |
+| 8 | the bitwise operators | missing | B2 |
+| 9 | varargs | missing | B5 |
+| 10 | multiple values | missing | B5 |
+| 11 | iteration over a table | missing | B6 |
+| 12 | string comparison | **done** (`1d31a87`) | — |
+| 13 | `length()` | **done** (`1d31a87`) | — |
+| 14 | table constructors with contents | missing | B7 |
+| 15 | nested assignment | missing | B7 |
+
+Three things come with the entries and are named here so that they are not
+lost in the batches: `return` (a function without it), the native functions
+`next`, `pairs`, `ipairs` and `select`, and the generic `for ... in` loop
+that the iteration runs on.
+
+## 2. Where the profile stands
+
+### 2.1 The facts the plan rests on
+
+Measured at `c3a5e59` (the figures move with the kernel; each batch
+refreshes them):
+
+- the compiler is `lila/native/lila-native.fth`: 1,592 lines, 48,626
+  characters, 25 source slices (49–73), 12,290 dictionary cells;
+- 32 opcodes (0–31), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+  number 1, boolean 2, string 3, table 4, float 5;
+- the bytecode of one line is 1,024 cells in `l-code`; the session has 16
+  global names and 16 three-cell global slots;
+- the heap is 65,536 cells in the PSRAM segment `0xB000`; the collector is
+  precise and runs at a statement boundary;
+- **the VM's value stack is the Forth data stack** — the values sit on the
+  kernel's stack in `(value1 value2 tag)` order;
+- the error codes run from -1 to -37;
+- 21,556 dictionary cells are free after `s" lila" need`; the image is 75
+  slices of the 512 the config flash holds; the suite is 1,060 tests, green.
+
+### 2.2 What is missing, and why the order is not free
+
+The profile has no call, no local, no loop variable and no iterator. Three
+things stand in the way of the naive order:
+
+1. **The collector's premise dies with the first call.** The collector is
+   precise because it runs at a statement boundary, where the data stack is
+   empty — so the roots are the globals, the string literals of the line and
+   nothing else. A call breaks that: in `print(f(1), g(2))` the pending
+   arguments of `print` sit on the data stack while `f` runs, and the kernel
+   has no `sp@` (`lila/VIOLATIONS.md`), so the collector cannot see them and
+   would reclaim a string that is still live. The profile therefore needs its
+   own value stack before it needs its first function.
+2. **The value stack is a rewrite of every handler.** The arithmetic, the
+   comparison, the tables and the strings all take their operands off the
+   data stack today. Doing that rewrite once, before the new features land,
+   is cheaper than doing it twice — once for the old handlers and once for the
+   new ones.
+3. **The numeric `for` needs `local`.** The control variable of a `for` is a
+   local of the loop body, so the numeric `for` cannot land before the
+   locals do.
+
+The order that follows is B1 (the value stack), B2 (the operators, `break`,
+`repeat`), B3 (the functions, `local`, `return`), B4 (the numeric `for`),
+B5 (the multiple values and the varargs), B6 (the iteration over a table),
+B7 (the table constructors and the nested assignment), and B8 (the closures)
+as the optional extra that the request does not ask for.
+
+## 3. The decisions every batch rests on
+
+### D1 — The value stack leaves the Forth data stack
+
+The profile gets its own value stack in the dictionary:
+
+```
+create l-vstk 1024 allot     \ 1,024 cells: 341 values
+variable l-vsp drop          \ the index of the top of the stack
+variable l-fp drop           \ the base of the current frame, -1 at the top level
+```
+
+Every value lives in three cells, so a value stack of 1,024 cells holds 341
+values and a frame. The stack grows up, like the dictionary. The VM's
+handlers stop using the data stack for values; the compiler keeps using it
+for its own temporaries, which is safe because the collector never runs
+while a line is being compiled.
+
+Why this is the foundation and not a nicety:
+
+- the collector can mark the value stack exactly, so the pending operands of
+  a caller stay alive across a call;
+- the call depth and the stack use become bounded and known, which the
+  kernel's stack cannot give (there is no `sp@`);
+- the frames have a home that the collector can walk.
+
+The cost is 1,024 dictionary cells plus the churn in every handler, and the
+loss of the Forth stack's free space. The size is a choice: 1,024 cells
+allows about 60 nested calls with four locals each, and 2,048 would allow
+twice that at the price of another 1,024 of the 21,556 free cells. The plan
+takes 1,024 and keeps the limit visible as the error -46.
+
+### D2 — The code of a function body lives in the heap
+
+A function body has to outlive the line that defines it, and the line buffer
+(`l-code`, 1,024 cells) is reused by the next line. The body therefore goes
+into the heap as a code block, a new block type:
+
+```
+4 constant HT-CODE
+```
+
+The payload of a code block is `[cells][opcode and operand cells...]`, and
+the function value carries its address.
+
+The emitter is not retargeted at the heap. The body is compiled into the
+tail of the line buffer, exactly as the top-level code is compiled into its
+head, and is copied into the heap block when the body ends; the write pointer
+goes back to where the body started. Two consequences:
+
+- the jump targets inside a body are indices into `l-code`, so the copy
+  rebases them: the pass that copies the body walks it with `l-opsz` and
+  subtracts the body's start from the operand of every `JMP` and `JZ`;
+- the line buffer holds the bodies of the functions that are being compiled,
+  so a body is capped at about 1,000 cells (-37) while the nesting chain
+  that is being compiled has to fit in the buffer as well. A later batch may
+  retarget the emitter at the heap to lift the cap; the plan does not
+  promise it.
+
+The VM executes a body out of the heap, so the fetch has two cases: the code
+of the top level is in the dictionary and is read with `@`, the code of a body
+is in the heap and is read with `hget` (which points ES at the segment and
+puts it back). The VM keeps the base of the current code in `l-cb` and a flag
+in `l-chheap?` that says which of the two it is:
+
+```
+: c-fetch ( off -- x )
+  l-chheap? @ if l-cb @ swap + hget else l-cb @ + @ then ;
+```
+
+The ES juggling is the riskiest part of the plan (§6). The heap words always
+put ES back at the I/O window before they return, because the console and
+the FPU far-return stubs break when ES points at the heap.
+
+### D3 — The frame
+
+A frame is a region of the value stack. Its header is five cells (B5 adds a
+sixth, for the count of the varargs):
+
+| cell | holds |
+|------|-------|
+| 0 | the return pc: the offset in the caller's code |
+| 1 | the return code base: the `l-cb` of the caller |
+| 2 | the code block of this frame |
+| 3 | the base of the caller's frame, -1 at the top level |
+| 4 | the number of the locals of this frame |
+
+The locals follow the header, three cells each. The operands of the current
+expression are pushed above them. The operand base of a frame is its base
+plus 5 plus 3 times the number of its locals.
+
+The top level has no frame: its operands start at cell 0 of the value stack.
+
+The call protocol:
+
+```
+OP-CALL n keep
+```
+
+The stack holds the callee and then the `n` arguments. The handler takes the
+callee off the stack and checks that it is a function (-41); it takes the
+arguments off; it builds the frame at the current top of the value stack
+(the header, the arguments as the first locals, the other locals zeroed);
+it sets `l-cb` to the code block, `l-pc` to 0 and `l-fp` to the new frame.
+When the frame does not fit in the value stack the call is -46.
+
+The return protocol:
+
+```
+OP-RET n
+```
+
+The `n` values are on the top of the stack. The handler reads the header,
+moves the values down over the frame, restores `l-cb`, `l-pc` and `l-fp`
+from the header and pops the frame. A function that falls off its end
+returns nothing, which is nil in a single-value context.
+
+### D4 — The new tag: 6 is a function
+
+```
+| 6 | function | the address of the code block | the native id, 0 for a LILA function |
+```
+
+The function value is `(code-block, native-id, 6)`. A native function has the
+code block 0 and a native id instead, so the two kinds share one tag and one
+call opcode.
+
+The collector marks a function value by marking its code block, and a code
+block by walking its cells with `l-opsz` and marking the string literals
+that the `PUSHS` operands point at — the same walk the line's bytecode gets
+today (`gc-mark-code`).
+
+Two functions are the same function when they have the same code block. Two
+functions compiled from the same source are two different functions, as in
+Lua, where the identity is the closure.
+
+A function prints as `<function>`, the way a table prints as `<table>`.
+
+There is **no multi-value tag**. A group of values is a run of cells on the
+value stack with a count, not an object (§D9).
+
+### D5 — The native functions
+
+A native function is a function value with the code block 0 and a native id.
+The ids:
+
+| id | name | arguments | results |
+|----|------|-----------|---------|
+| 1 | `next` | `t, k` | the next key and value of `t` after `k` |
+| 2 | `pairs` | `t` | `next`, `t`, nil |
+| 3 | `ipairs` | `t` | `nexti`, `t`, 0 |
+| 4 | `nexti` | `t, i` | the value at the key `i+1` and `i+1` |
+| 5 | `select` | `n, ...` | the varargs from the n-th on, or their number for `"#"` |
+
+The natives are resolved by name at the name-resolution step: a local of that
+name wins, then a global of that name wins, and only then is the native
+used. So a program can shadow `pairs` with a global of its own, and the
+natives cost none of the 16 global slots.
+
+`next` walks the slots of the table in the order of the slot array, not the
+order of the insertion. Lua does not define the order of `pairs` either, but
+the device should say which one it uses.
+
+### D6 — The precedence order
+
+Lua 5.4's order, from the loosest to the tightest:
+
+| precedence | operators | notes |
+|-----------|-----------|-------|
+| 1 | `or` | short-circuit, right-associative in Lua but the result is the same |
+| 2 | `and` | short-circuit |
+| 3 | `==` `~=` `<` `>` `<=` `>=` | |
+| 4 | `\|` | bitwise or |
+| 5 | `~` | bitwise xor |
+| 6 | `&` | bitwise and |
+| 7 | `<<` `>>` | shift, the count modulo 32 |
+| 8 | `..` | right-associative |
+| 9 | `+` `-` | |
+| 10 | `*` `/` `//` `%` | |
+| 11 | the unary operators: `not` `#` `-` | |
+| 12 | `^` | right-associative, binds tighter than the unary minus |
+
+The profile's precedence numbers (1 to 7 today) are renumbered to this
+table. The renumbering touches `l-binop` and `l-operand` only; the numbers
+are internal.
+
+Two consequences the tests must pin down: `not a == b` is `(not a) == b`,
+and `-2^2` is `-(2^2)`, as it is today.
+
+### D7 — The reserved words and the call syntax
+
+`function`, `local`, `return`, `for`, `in`, `repeat`, `until`, `break`,
+`and`, `or`, `not` and `...` become reserved words: a name that is one of
+them is -54. The device has no namespaces, so a reserved word cannot be a
+global.
+
+`length` stays a name that is only a call when a `(` follows it: a global
+named `length` is still a global, and `length` on its own is that global.
+The natives of D5 are different: they are values, so `next` on its own is
+the native iterator and `pairs` can be passed around — but a local or a
+global of that name shadows the native.
+
+A call is a name and a `(` directly after it, with no space: `f(1)`, not
+`f (1)`. This is the rule of the archived host prototype and it keeps the
+tokenizer's job small.
+
+The argument list is `( expr, expr, ... )`; a trailing comma is not allowed.
+`f()` is a call with no arguments.
+
+### D8 — The new error codes
+
+The codes -1 to -37 keep their meaning. The new ones:
+
+| code | meaning | the batch |
+|------|---------|-----------|
+| -38 | expected `(` after a function name | B3 |
+| -39 | expected `,` or `)` in an argument list | B3 |
+| -40 | expected `end` after a function body | B3 |
+| -41 | the value is not a function | B3 |
+| -42 | `return` outside a function | B3 |
+| -43 | `break` outside a loop | B2 |
+| -44 | `local` outside a function | B3 |
+| -45 | too many locals | B3 |
+| -46 | the value stack is full | B3 |
+| -47 | `...` outside a vararg function | B5 |
+| -48 | `select`: the index is out of range | B5 |
+| -49 | `next`: the value is not a table | B6 |
+| -50 | `next`: the key is not in the table | B6 |
+| -51 | `for`: the bounds are not numbers | B4 |
+| -52 | `for`: the step is zero | B4 |
+| -53 | expected `=` or `,` in a table constructor | B7 |
+| -54 | a reserved word cannot be a name | B2 |
+
+A batch may renumber a code that has not landed yet; the table above is the
+plan of record for the codes that are assigned.
+
+### D9 — The groups of values, and the collector's roots
+
+A call that produces several values, and the varargs, are a *group*: a run
+of cells on the value stack with a count. The count lives in `l-nres`, which
+the call handler sets to the number of the results.
+
+- a call in a single-value context is adjusted to its first value: the
+  compiler emits the call with the "keep one" flag;
+- a call in a multi-value context keeps all of its results;
+- the last expression of a value list keeps all of its results, the earlier
+  ones are adjusted to one, as in Lua;
+- `...` in a single-value context is the first vararg, in a multi-value
+  context it is the whole group.
+
+There is no multi-value object and no new tag: a group never leaves the
+value stack, so the collector never has to mark one.
+
+The roots of the collector become:
+
+1. the 16 global slots of the session;
+2. the value stack: the frame chain (the code block of each frame, then its
+   locals as values) and the operands between the frames;
+3. the bytecode of the line that is running (`l-code`, 0 to `l-cp`), for the
+   string literals;
+4. the code blocks that the function values point at.
+
+The "the data stack is empty" premise of today becomes "the value stack holds
+nothing but the frames and their pending operands", and the profile can see
+all of it.
+
+## 4. The batches
+
+Every batch ends the same way: the suite is green, the figures are measured
+again, the six documents are refreshed, the batch is committed and pushed on
+its own. The user's own work in the tree is never part of a commit.
+
+### B1 — The value stack
+
+**What it adds.** Nothing a program can see. The VM's values move from the
+Forth data stack to `l-vstk`.
+
+**The implementation.**
+
+- `l-vstk` (1,024 cells), `l-vsp` (the top), `l-fp` (the frame base, -1 at
+  the top level);
+- the helpers `v-push` (three cells), `v-pop` (three cells), `v-peek` (the
+  top three cells, without taking them) and `v-drop` (one value);
+- every handler that pushes or pops a value is rewritten; the arithmetic
+  helpers (`v-take`, `v-fa`, `v-fb`, `v-i2f`) read the operands in place
+  instead of taking them off the data stack;
+- the compiler's own temporaries stay on the data stack — the collector does
+  not run while a line is compiled;
+- the collector's root list is not touched yet: at a statement boundary the
+  value stack is empty, so the collector still sees the same roots as today.
+  The change is that the stack it walks is now the profile's own.
+
+**The cost.** About 1,024 cells for the stack and about 600 for the churn;
+about 3 source slices; no new opcode.
+
+**The tests.** The whole existing suite stays green — that is the test. On
+top of it: the depth-0 assertion still holds; a program that pushes a lot
+of values (a long concatenation, a deep expression) still works; a line
+that overflows the value stack is -46 rather than a crash.
+
+**Done when.** The suite is green, the compiler costs no more than the
+estimate, and the value stack is the only place a VM value lives.
+
+### B2 — The operators, `break` and `repeat`
+
+**What it adds.** `and`, `or`, `not`, the bitwise operators `&`, `|`, `~`,
+`<<`, `>>`, `break`, and `repeat ... until cond`.
+
+**The semantics.** Lua 5.4's:
+
+- `a and b` is `a` when `a` is falsy and `b` otherwise; `a or b` is `a` when
+  `a` is truthy and `b` otherwise; the unused operand is not evaluated, so
+  `false and 1/0` is `false`. `not` is a boolean.
+- the bitwise operators work on integers only; a float operand is -26. The
+  shift count is taken modulo 32, as in Lua 5.4. The result wraps around
+  the 32 bits.
+- `break` leaves the innermost loop of the same function. A `break` in a
+  function that was called from a loop does not leave that loop: it is -43.
+- `repeat ... until cond` runs the body at least once and repeats while the
+  condition is falsy. The condition sees the locals of the body.
+
+**The implementation.**
+
+- the tokenizer: `~` alone is the xor operator and `~=` stays the
+  inequality; `&` (38) and `|` (124) are new single-character operators;
+  `<<` and `>>` are two-character operators, which the tokenizer's pair
+  handling already knows;
+- `and`, `or` and `not` are words, so they are reserved (D7);
+- the precedence numbers are renumbered (D6);
+- the new opcodes:
+
+| op | word | operands | what it does |
+|----|------|----------|--------------|
+| 32 | `JFALSY` | the target | jumps when the top value is falsy, keeping it |
+| 33 | `JTRUTHY` | the target | jumps when the top value is truthy, keeping it |
+| 34 | `POP1` | — | drops the top value |
+| 35 | `NOT` | — | pushes the boolean that is the negation of the top value |
+| 36 | `BAND` | — | the bitwise and of two integers |
+| 37 | `BOR` | — | the bitwise or |
+| 38 | `BXOR` | — | the bitwise xor |
+| 39 | `BNOT` | — | the bitwise complement of one integer |
+| 40 | `SHL` | — | the left shift |
+| 41 | `SHR` | — | the right shift |
+
+- `and` compiles to `<a>; JFALSY L; POP1; <b>; L:` and `or` to
+  `<a>; JTRUTHY L; POP1; <b>; L:`. The value stack makes the peek easy: the
+  handler looks at the top three cells without taking them.
+- the bitwise handlers work on the 32-bit pair: the kernel's `and`, `or` and
+  `xor` are cell words, so the low and the high half are combined apart.
+  The complement is `-x-1` (`dnegate` and `d+`), the shift is the low and
+  the high half moved apart with the carry between them, and the count is
+  masked with 31.
+- `break` needs no opcode: the compiler keeps a stack of the jump slots of
+  the loops it is inside and emits a `JMP` that it patches when the loop
+  ends. The stack is per function, so a function body resets it and a
+  `break` outside a loop is -43.
+- `repeat` compiles to the body, then the condition, then a `JZ` back to the
+  top of the body. The condition is parsed with the body's scope still
+  open, so it sees the body's locals.
+
+**The cost.** About 700 cells, about 2 source slices, 10 new opcodes.
+
+**The tests.** The truthiness rules (0 is true, nil and false are false);
+the short-circuit (a division by zero in the unused operand is not
+evaluated); `not` on every tag; the bitwise operators on the 32-bit
+boundary (0x7FFFFFFF + 1 wraps, a shift by 33 is a shift by 1, a shift by
+-1 is a shift by 31); a float operand is -26; `break` in a `while`, in a
+`for` and in a `repeat`; `break` in a nested `if`; `break` outside a loop is
+-43; `repeat` runs its body once; `repeat` with a condition that sees a
+local of the body.
+
+**Done when.** `lua5.4` and the device agree on every one of those lines,
+and the whole suite is green.
+
+### B3 — The functions, `local` and `return`
+
+**What it adds.** `function name(...) ... end`, `local function name(...)
+... end`, the anonymous function `function(...) ... end` as a value,
+`local x = expr`, `local x`, and `return`.
+
+**The semantics.** The host prototype's, which is Lua's:
+
+- a function is a first-class value: it can be stored, passed, returned and
+  compared with `==` (the identity is the code block);
+- the parameters are the first locals of the call; assigning to a parameter
+  changes this call's copy;
+- a name that is not declared `local` is a global, as in Lua;
+- `local x = expr` evaluates the expression before `x` becomes visible, so
+  `local x = x + 1` reads the outer `x`;
+- a block (`if`, `while`, `for`, `do`, `repeat`, the body of a function)
+  opens a scope, and the locals of a block die with it;
+- `return` may appear anywhere in a function, including inside a block; a
+  function without a `return` gives nil;
+- a call with fewer arguments than the parameters fills the missing ones
+  with nil; a call with more arguments drops the extra ones (B5 keeps them
+  as the varargs);
+- the parenthesis follows the name directly (D7).
+
+**The implementation.**
+
+- the name table of the locals: `l-lsym` (32 names of 16 bytes), the
+  lengths, and the slot of each name in the frame;
+- the scope stack: 16 entries of (the name base, the slot base, the loop
+  depth);
+- the name resolution: the locals of the innermost scope first, then the
+  outer scopes, then the globals, then the natives of D5;
+- the compiler keeps a context per function: the frame's slot count, the
+  scope stack, the loop stack and the code base. A nested function's
+  context is saved and restored around its body;
+- the new opcodes:
+
+| op | word | operands | what it does |
+|----|------|----------|--------------|
+| 42 | `CALL` | the argument count, the keep flag | calls a function value |
+| 43 | `RET` | the number of the values | returns from a function |
+| 44 | `LGET` | the slot | pushes a local of the frame |
+| 45 | `LSET` | the slot | stores into a local of the frame |
+| 46 | `FUNC` | the code block, the native id | pushes a function value |
+
+- `FUNC` carries the address of the code block, which the compiler knows
+  when it has copied the body into the heap;
+- the body of a function is compiled into the tail of the line buffer and
+  copied into a code block when the body ends (D2); the copy rebases the
+  jump targets;
+- the collector gains the roots of D9: the value stack, the frame chain and
+  the code blocks.
+
+**The cost.** About 2,600 cells (the value stack is in B1), about 6 source
+slices, 5 new opcodes.
+
+**The tests.** A function that returns a value; a function that returns
+nothing; recursion (the factorial); a function value in a table; a function
+as an argument; two calls of the same function are the same value; a local
+that shadows a global; a local in a block that dies with the block; a local
+that shadows an outer local; `local x = x + 1` reads the outer `x`; a
+parameter that is assigned; a call with too few and too many arguments; a
+call of a value that is not a function is -41; `return` outside a function
+is -42; a function body that does not fit in the line buffer is -37; the
+collector keeps a function value that is only in a local and reclaims one
+that is dropped; the data stack is at depth 0 after a run.
+
+**Done when.** the factorial, the shadowing rules and the collector's
+behaviour are right, and the suite is green.
+
+### B4 — The numeric `for`
+
+**What it adds.** `for i = a, b do ... end` and `for i = a, b, s do ... end`.
+
+**The semantics.** Lua's:
+
+- the bounds and the step are evaluated once;
+- the loop is inclusive: it runs for `a`, `a+s`, ... while the control
+  variable is `<= b` when the step is positive and `>= b` when it is
+  negative;
+- a step of 0 is an error (-52);
+- the bounds and the step have to be integers: a float bound is -51. This is
+  a deviation from Lua, where a float bound makes the control variable a
+  float; the device's loop variable is an integer;
+- the control variable is a local of the loop body; assigning to it inside
+  the body changes the next iteration, and the name is not visible after the
+  loop;
+- `break` leaves the loop.
+
+**The implementation.** The loop keeps three locals: the control variable
+(the visible one) and the limit and the step (hidden, right after it). The
+compiler emits the initialisation, then:
+
+```
+L_top:
+  FORCHK <the target> <the slot of the control variable>
+  <the body>
+  <the control variable> = <the control variable> + <the step>
+  JMP L_top
+L_end:
+```
+
+`FORCHK` (47) reads the three locals, refuses a step of 0 (-52) and jumps
+when the loop is over. The bounds that are not numbers are -51.
+
+**The cost.** About 350 cells, about 1 source slice, 1 new opcode.
+
+**The tests.** The three forms; a negative step; a step of 0 is -52; a
+float bound is -51; the control variable is a local (it is gone after the
+loop, and it does not touch a global of the same name); assigning to the
+control variable inside the body; `break` inside the loop; an empty body;
+a loop that runs 1,000 times.
+
+**Done when.** `lua5.4` and the device agree on the output of every form.
+
+### B5 — The multiple values and the varargs
+
+**What it adds.** `return a, b`, the multiple assignment `a, b = ...`, the
+varargs `...` and the native `select`.
+
+**The semantics.** The host prototype's, which is Lua's:
+
+- a function can return several values; a call in a single-value context is
+  adjusted to its first value, a call in a multi-value context keeps them
+  all;
+- the last expression of a value list keeps all of its values, the earlier
+  ones are adjusted to one, so `a, b, c = pair(), pair()` gives 1, 1, 2;
+- the targets of a multiple assignment may mix names, locals and indexed
+  places; every target's table and key expressions are evaluated before any
+  store, so `i, t[i] = 2, 3` uses the old `i`;
+- a target that gets no value is nil; the values that no target takes are
+  dropped;
+- `...` is the list of the arguments beyond the declared parameters; it is
+  the first vararg in a single-value context and the whole list in a
+  multi-value context; it may be returned (`return ...`) or passed on as
+  the whole argument list (`f(...)`);
+- `select("#", ...)` is the number of the varargs, `select(n, ...)` is the
+  varargs from the n-th on; a negative index counts from the end; an index
+  of 0 is -48.
+
+**The implementation.** A group of values is a run of cells on the value
+stack with a count in `l-nres` (D9). The new opcodes:
+
+| op | word | operands | what it does |
+|----|------|----------|--------------|
+| 48 | `ONE` | — | adjusts the last group to its first value |
+| 49 | `PRINTA` | — | prints the whole last group, back to back |
+| 50 | `ASSIGN` | the number of the targets, the size of the descriptor region, the number of the fixed values, the count of the last group | the multiple assignment |
+| 51 | `VARARGS` | — | pushes the varargs as a group |
+| 52 | `VARARG1` | — | pushes the first vararg, or nil |
+
+`CALL`'s keep flag (0 or 1) says whether the results are adjusted to one;
+the count of the results is left in `l-nres`. `RET`'s operand is -1 when
+the count is the runtime one (`return ...`).
+
+The multiple assignment compiles to the descriptors of the targets (the slot
+of a global or a local, or the table and the key of an indexed place),
+then the values, then `ASSIGN`. `ASSIGN` takes the values from the top of
+the stack, one per target, fills the missing ones with nil, drops the extra
+ones and pops the descriptors.
+
+The varargs live in the frame: the call handler copies the arguments beyond
+the declared parameters into the frame's vararg area, which follows the
+locals, and the header's sixth cell holds the count. A function that is not
+a vararg function has no vararg area, and `...` in it is -47.
+
+**The cost.** About 900 cells, about 3 source slices, 5 new opcodes.
+
+**The tests.** A function that returns two values; `a, b = pair()`; `c =
+pair()`; the swap `a, b = b, a`; `a, b = pair(), pair()`; a mixed target
+list `t["a"], b = pair()`; `i, t[i] = 2, 3` and the order of the
+evaluation; a target that gets nil; `return f()` forwards the values;
+`print(f())` prints them all; a vararg function and `...`; `select("#", ...)`;
+`select(2, ...)`; a negative index; an index of 0 is -48; `f(...)` passes
+the whole list; `...` outside a vararg function is -47.
+
+**Done when.** `lua5.4` and the device agree on every line, including the
+order of the evaluation of the targets.
+
+### B6 — The iteration over a table
+
+**What it adds.** The natives `next`, `pairs`, `ipairs` and the generic
+`for k, v in ... do ... end`.
+
+**The semantics.** Lua's generic `for`:
+
+- the expression list after `in` is evaluated once and gives four values:
+  the iterator function, the state, the initial control and a closing value.
+  The device uses the first three; the closing value is not needed and is
+  dropped;
+- each iteration calls the iterator with the state and the control; the
+  first result replaces the control and the results are the values of the
+  loop variables; the loop stops when the first result is nil;
+- the loop variables are locals of the loop.
+
+`pairs(t)` gives `next, t, nil` and `ipairs(t)` gives `nexti, t, 0`, so the
+device needs no closure: the state is the table itself and the control is
+the key (or the index).
+
+**The implementation.** The new opcode:
+
+| op | word | operands | what it does |
+|----|------|----------|--------------|
+| 53 | `FORSTEP` | the target, the first slot, the number of the loop variables | the step of a generic `for` |
+
+The compiler emits:
+
+```
+L_top:
+  <the iterator> <the state> <the control>
+  CALL 2 keep-all
+  FORSTEP <the target> <the first slot> <the number of the loop variables>
+  <the body>
+  JMP L_top
+L_end:
+```
+
+`FORSTEP` looks at the first result: nil means the loop is over and it
+jumps; otherwise it stores the results into the loop's locals (the control
+first, then the loop variables) and continues.
+
+The native handlers live in a table of execution tokens like `l-ops`, and
+the native id selects the word.
+
+**The cost.** About 800 cells, about 2 source slices, 1 new opcode.
+
+**The tests.** `for k, v in pairs(t)` over a table with three entries;
+`for i, v in ipairs(t)` over an array part; a table with a hole; a table
+that is empty; the loop variables are locals; `break` inside the loop; a
+nested loop over two tables; `next` on a value that is not a table is -49;
+`next` with a key that is not in the table is -50; the order of the
+iteration is the order of the slots.
+
+**Done when.** the iteration visits every entry exactly once and the
+results match `lua5.4` for the same program (the order may differ, and the
+test says so).
+
+### B7 — The table constructors and the nested assignment
+
+**What it adds.** `{1, 2}`, `{name = "x"}` and `t[a][b] = v`.
+
+**The semantics.**
+
+- the array form `{1, 2, 3}` builds a table with the keys 1, 2 and 3 and the
+  same values, as in Lua;
+- the record form `{name = "x"}` builds a table with the key `"name"` and
+  the value `"x"`; a name is a string key;
+- the constructors may be mixed: `{1, name = "x"}`;
+- the nested assignment assigns into the table that the chain leads to; the
+  base and the keys are evaluated first, then the value, and then the store
+  happens. The order is the device's own and is documented: Lua leaves it
+  unspecified.
+
+**The implementation.** The constructor compiles to `TNEW`, then for every
+entry the key and the value and `TSET`. The key of the record form is a
+string literal, which the compiler materialises in the heap the way it
+materialises a string literal today.
+
+The nested assignment compiles to the base expression, then for every key
+but the last a `TGET`, then the last key, then the value, then `TSET`. The
+opcodes are the ones that exist; only the parser changes: `l-assign` has to
+walk a chain of keys instead of one.
+
+The bracketed key form `{[expr] = value}` is not in this batch; it is a
+later extra (see §7).
+
+**The cost.** About 600 cells, about 2 source slices, no new opcode.
+
+**The tests.** `{1, 2, 3}` and its border; `{name = "x"}` and the read back;
+a mixed constructor; a constructor with a nested table; `{1,2}` is no longer
+-27; a nested assignment `t["a"]["b"] = 1` and the read back; a nested
+assignment through a missing table is -29, the value is not a table; the
+evaluation order of the keys.
+
+**Done when.** the constructors and the nested assignment work and the
+suite is green.
+
+### B8 — The closures (optional, not in the request)
+
+The host prototype has them: a nested function captures the locals of the
+function it was defined in, and the captured frame stays alive after that
+function returns. On the device this needs a closure object (a heap block
+that holds the code block and the captured frame), a second level of the
+collector (the captured frames are roots), and a way to read and write the
+captured locals, which today are frame slots of a frame that is gone.
+
+The plan does not promise B8. The batches are ordered so that it can be
+added at the end without touching them: a closure is a function value whose
+code block carries a list of captured slots, and the `LGET`/`LSET` opcodes
+grow an "upvalue" form.
+
+## 5. The budgets
+
+The figures below are the ones the plan starts from (measured at `c3a5e59`):
+
+| item | now | the rule |
+|------|-----|----------|
+| free dictionary cells after `s" lila" need` | 21,556 | every batch lands with at least 12,000 free |
+| the compiler's own cells | 12,290 | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | the longest line stays under 128 |
+| the source slices | 25 (49–73) | under 60 (the flash holds 512) |
+| the image | 75 slices | no limit of its own |
+| the tests | 1,060 | every batch adds tests, none are removed |
+
+The estimate of the batches:
+
+| batch | dictionary cells | source slices | new opcodes |
+|-------|------------------|---------------|-------------|
+| B1 the value stack | about 1,600 | 3 | 0 |
+| B2 the operators | about 700 | 2 | 10 |
+| B3 the functions | about 2,600 | 6 | 5 |
+| B4 the numeric `for` | about 350 | 1 | 1 |
+| B5 the multiple values | about 900 | 3 | 5 |
+| B6 the iteration | about 800 | 2 | 1 |
+| B7 the constructors | about 600 | 2 | 0 |
+| **the total** | **about 7,600** | **about 19** | **22** |
+
+With the total, about 14,000 cells stay free and the source is about 44
+slices. The estimates are rough: the tables batch cost 1,475 cells and the
+collector 927, so the rule is that a batch that goes over its estimate by
+half stops and is measured before it goes on.
+
+The boot does not move: the profile is loaded from the flash, so its cells
+are dictionary cells and not boot time. The heap is in the PSRAM and costs
+no boot time either.
+
+## 6. The risks and the fallbacks
+
+| risk | what it costs | the fallback |
+|------|---------------|-------------|
+| the heap's ES juggling breaks the console or the FPU | the fetch of a body is the riskiest part of B3 | keep the bodies in a dictionary arena with a cap on the total code, or copy the body into the frame on entry (the value stack pays for it) |
+| the value stack of 1,024 cells is too small | a deep recursion is -46 | make the stack 2,048 cells, at the price of 1,024 of the free cells |
+| the function body does not fit in the line buffer | a body over about 1,000 cells is -37 | retarget the emitter at the heap, so a body is as big as the heap holds |
+| the local name table of 32 names is too small | -45 | put the names in the heap instead of the dictionary |
+| the collector's roots grow with the frames | a missed root is a lost value | mark the locals and the operand regions conservatively (every three-cell group as a value) instead of precisely |
+| the bitwise operators on the 32-bit pair | a mistake in the shift's carry | the tests pin the 32-bit boundary cases; the kernel's `um*` and the shifts on the halves are enough |
+| the estimate of a batch is too low | the dictionary runs out | the batches are committed one at a time, so a batch that does not fit is reworked on its own |
+| the line buffer is the limit of a body's size | -37 for a long function | as above |
+
+## 7. Out of scope
+
+The plan covers the request and stops there. The following are not in it:
+
+- the closures (B8 is optional and later);
+- the metatables and the operator metamethods;
+- the string, the table and the math libraries;
+- the `goto`, the coroutines and the weak tables;
+- the bracketed key in a table constructor (`{[k] = v}`) — a small extra that
+  can follow B7;
+- the tail calls (a `return f()` is a copy, not a jump);
+- the integer subtype of Lua 5.4 (`math.maxinteger`, `1 // 0.0`, the
+  `//` and `%` on the float boundary);
+- the packing of the arguments of a call into a table;
+- the `__tostring` of the tables.
+
+## 8. The order of the work
+
+1. **B1** — the value stack. The suite green, the figures measured, the
+   documents refreshed, the commit pushed.
+2. **B2** — the operators, `break` and `repeat`.
+3. **B3** — the functions, `local` and `return`. The biggest batch; it may
+   be split into two commits (the frames and the call first, the locals and
+   the scope second), but it lands as one batch.
+4. **B4** — the numeric `for`.
+5. **B5** — the multiple values and the varargs.
+6. **B6** — the iteration over a table.
+7. **B7** — the table constructors and the nested assignment.
+8. **B8** — the closures, if they are wanted.
+
+After every batch:
+
+- the whole suite runs (`node --test tests/native-lila.test.js` and the
+  other LILA files);
+- the figures are measured again and `LILASTATUS`, `LUAHEAP.md` and
+  `USERFLASH.md` are refreshed;
+- `LILATUTORIAL.md`, `lila/README.md`, `lila/native/README.md`,
+  `lila/LILANATIVE.md`, `LUAPARITY.md` and `TYPEPLAN.md` follow the
+  behaviour that landed;
+- the batch is committed on its own and pushed. The user's own work in the
+  tree is never part of a commit.
+
+`LUAPARITY.md` §8 lists the same work in a coarser order: its step 1 (the
+functions) and its step 2 (`local`) are B3, its step 3 (the logical
+operators) is B2, its step 4 (the iteration) is B6, its step 6 (`for`,
+`repeat`, `break`) is B2 and B4, its step 7 (the constructors) and its step
+8 (the nested assignment) are B7. The plan puts the value stack and the
+operators before the functions, because the collector needs the first and
+the short-circuit operators are cheapest on the second. When the plan is
+done, §8 of `LUAPARITY.md` is replaced by the state of the batches.
