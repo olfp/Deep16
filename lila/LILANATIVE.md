@@ -14,22 +14,25 @@ is the executable specification.
 
 ## Where it fits
 
-The repository has two LILA implementations:
+The profile is the reference implementation of LILA. The gforth host
+prototype — the whole language, with functions, closures, `local`, metatables
+and a library — is archived in `archive/lila-host/`; it is not built and not
+tested any more, and it is the design reference for the parts the device does
+not have yet.
 
-| | host prototype | native profile |
+| | host prototype (archived) | native profile |
 |---|---|---|
-| entry point | `lila/lila.fs`, `lila-load`, `lila-eval` | `lila/native/lila-native.fth`, the `lila` word |
+| entry point | `archive/lila-host/lila.fs`, `lila-load`, `lila-eval` | `lila/native/lila-native.fth`, the `lila` word |
 | runs on | gforth on the host | DeepForth on Deep16 |
 | input | source files or `s" ..."` | console lines |
 | output | Forth, executed by gforth | bytecode, executed by the native VM |
 | language | large Lua subset: tables, closures, libraries | small conformance subset |
-| tests | `gforth lila/test.fs` | `node --test tests/native-lila.test.js` |
+| tests | none any more (`gforth archive/lila-host/test.fs` used to) | `node --test tests/native-lila.test.js` |
 
 The native profile exists to prove that the target can compile and run LILA
-without a host, and to pin the value ABI on 16-bit cells. It is not a
-replacement for the host compiler, and it does not try to accept the whole
-language. Unsupported syntax is rejected with a negative code rather than
-being given a different meaning.
+without a host, and to pin the value ABI on 16-bit cells. It is not a port of
+the whole language. Unsupported syntax is rejected with a negative code rather
+than being given a different meaning.
 
 ## Running it
 
@@ -102,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 48,552 characters, so it does not fit in one source slice
+The compiler is 48,626 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -142,7 +145,7 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, so it wants roughly 23k free
-cells for the 48,552 characters and another 12k for the compiler itself:
+cells for the 48,626 characters and another 12k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
@@ -207,7 +210,7 @@ cannot be the target of an assignment, so `true = 1` is `-21`.
 
 ### Values
 
-Every value is three cells, `( value1 value2 tag )`, matching `lila/value.fs`:
+Every value is three cells, `( value1 value2 tag )`, matching `archive/lila-host/value.fs`:
 
 | tag | kind | `value1` | `value2` |
 |---:|---|---|---|
@@ -306,8 +309,8 @@ precedence would change how the *outer* expression is parsed.
 `#` is a unary operator with the same precedence as the unary minus, so it
 takes an operand at precedence 7. On a string it is the length in bytes; on a
 table it is the *border* — the largest `n` for which the keys `1..n` are all
-present — which is what the host compiler answers, not the count of the
-entries. On anything else it is `-33`.
+present — which is what the archived host prototype answered, not the count of
+the entries. On anything else it is `-33`.
 
 **The numeric tower.** Integers and floats are distinct types, as in Lua 5.4:
 
@@ -323,7 +326,8 @@ entries. On anything else it is `-33`.
 
 Arithmetic and comparison reject a non-numeric operand with `-26`, so
 `"a" + 1` is an error instead of a number built from the payload cells. `..`
-needs two strings and rejects anything else with `-36`, as the host does.
+needs two strings and rejects anything else with `-36`, as the archived host
+prototype did.
 
 `//` and `%` are computed in floating point and then rounded, because the
 kernel has no 32-bit division: the quotient has to fit in a signed cell (`-25`
@@ -558,13 +562,13 @@ exceptions:
   many entries as the memory allows. The heap holds about 960 tables, and a
   session that asks for more gets `-34`. A board without RAM in that segment
   cannot have tables at all: the session reports `-35` and does not start.
-  The host compiler's tables grow as well, but it has a collector and a
-  different memory.
+  The archived host prototype's tables grew as well, but it had a collector
+  and a different memory.
 - **A table constructor has no contents.** Only `{}`; `{1, 2, 3}` and
-  `{name = "x"}` are rejected with `-27`. The host rejects them too, but with
-  a different message.
-- **Nested assignment is rejected.** `t["a"]["b"] = 1` is `-21`, as on the
-  host. Nested reads work.
+  `{name = "x"}` are rejected with `-27`. The archived host prototype rejected
+  them too, but with a different message.
+- **Nested assignment is rejected.** `t["a"]["b"] = 1` is `-21`, as the
+  archived host prototype did. Nested reads work.
 - **A table prints as `<table>`.** Lua prints its address.
 - **There is no `local`, function, bitwise operator, `and`/`or`/`not`,
   `break`, `return`, `repeat`, `for`, vararg, multiple return, multiple
@@ -634,9 +638,9 @@ it in takes the same number of cells.
 The tables and the strings of a session live in a heap in the PSRAM of segment
 `0xB000`: 65,536
 cells that the rest of the system does not use. A block in the heap carries
-the host's four-cell header `[next][size][mark][type]`, so a collector can be
-added later without changing the representation; `mark` is used by the
-collector now. The allocator is a bump pointer with a first-fit free list:
+the archived host prototype's four-cell header `[next][size][mark][type]`, so a
+collector can be added later without changing the representation; `mark` is
+used by the collector now. The allocator is a bump pointer with a first-fit free list:
 `halloc` takes a block from the free list or from the bump pointer, `hfree`
 gives it back, and a block that is much bigger than needed is split. The
 blocks tile the room from 0 to the bump pointer, so the collector can walk the
@@ -649,9 +653,10 @@ capacity starts at eight and doubles when three quarters of the slots are
 taken, so a table grows until the memory runs out.
 
 A string is one block: a payload of `[length][bytes...]`. The value of a
-string is the address of the bytes and their length, as on the host
-(`lila/value.fs`), and the bytecode carries the address of the payload, so the
-runtime reads the length from the first cell of the block. The literal is
+string is the address of the bytes and their length, as in the archived host
+prototype (`archive/lila-host/value.fs`), and the bytecode carries the address
+of the payload, so the runtime reads the length from the first cell of the
+block. The literal is
 compiled in two passes: the first counts the bytes, so the block is exactly
 the size of the string, and the second writes them. A concatenation allocates
 a new block and copies the two operands into it. The kernel's `type` and
@@ -663,21 +668,24 @@ segment with `seg-base!`, use the kernel's `es@` and `es!`, and point ES back
 at the I/O window. No kernel word was needed for the heap.
 
 The heap is emptied at the start of every session. A table or a string that is
-dropped keeps its block until the collector runs: the collector is the host's
-mark and sweep, and it reclaims the blocks that nothing points at. A session
+dropped keeps its block until the collector runs: the collector is the
+archived host prototype's mark and sweep, and it reclaims the blocks that
+nothing points at. A session
 that creates hundreds of tables, or that keeps concatenating, exhausts the
 heap between two collections and is told so with `-34`; a board without RAM in
 the segment is told `-35` and cannot start a session at all.
 
 ### The collector
 
-The collector is the host's mark and sweep (`lila/gc.fs`) with one change:
+The collector is the archived host prototype's mark and sweep
+(`archive/lila-host/gc.fs`) with one change:
 the roots are known exactly, because it runs at a **statement boundary**,
 where the data stack is empty.
 
 - The compiler emits a collection point after every statement (the opcode
-  `COLLECT`, 30), the same place the host emits `lila-gc-maybe` after every
-  statement. A statement inside a loop body gets one for every iteration.
+  `COLLECT`, 30), the same place the archived host prototype emitted
+  `lila-gc-maybe` after every statement. A statement inside a loop body gets
+  one for every iteration.
 - The roots are the globals of the session and the string literals of the line
   that is running. The literals live in the bytecode as the operand of
   `PUSHS`, so the bytecode is walked with a table of the opcode sizes.
@@ -991,8 +999,8 @@ next session.
 
 ### String escapes
 
-A string literal carries the same escapes as the host compiler in
-`lila/compiler.fs`:
+A string literal carries the same escapes as the archived host prototype in
+`archive/lila-host/compiler.fs`:
 
 | escape | result |
 |---|---|
@@ -1024,12 +1032,12 @@ the table. `\x`, `\z`, `\u` and `\ddd` have their own branches.
 point is at most `0xFFFF`, because the profile has no surrogate pairs and no
 code point above the basic multilingual plane; a larger one is `-4`. The
 emitter `l-u8` writes the leading byte first and then the continuation bytes,
-the same order as the host's `utf8-emit`.
+the same order as the archived host prototype's `utf8-emit`.
 
 `\z` skips a space, a tab, a line feed, a vertical tab, a form feed and a
-carriage return, the same set as the host's `space-char?`. The native source
-is line-based, so the line feed is rejected by the tokenizer before the
-decoder ever sees it: `\z` cannot skip a line feed here.
+carriage return, the same set as the archived host prototype's `space-char?`.
+The native source is line-based, so the line feed is rejected by the tokenizer
+before the decoder ever sees it: `\z` cannot skip a line feed here.
 
 Two limits come from the 16-bit cell. A code point above `0xFFFF` does not
 fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
@@ -1179,8 +1187,9 @@ in the heap is `-34`.
 
 `v-concat` takes a block out of the heap, copies both inputs into it as
 `[total length][bytes...]`, and pushes `(address+1 length 3)`. Both operands
-have to be strings: the host raises "cannot concatenate these values" for
-anything else, and the native profile says `-36`. Nothing is reclaimed, so a
+have to be strings: the archived host prototype raised "cannot concatenate
+these values" for anything else, and the native profile says `-36`. Nothing is
+reclaimed, so a
 loop that concatenates forever exhausts the heap and fails with `-34`; a fixed
 number of concatenations is fine.
 
@@ -1389,8 +1398,10 @@ to `rejected`; to add a source that may be continued, append `[name, source]`
 to `unfinished` and expect `-23`. The test embeds the expected output, so it
 does not need Lua installed.
 
-`gforth lila/test.fs` is the separate host-compiler suite; it does not load
-the native profile.
+The archived host prototype had its own test suite,
+`archive/lila-host/test.fs`, run with `gforth`. It is not built and not run
+any more: the prototype is retired, and the profile is the reference. The
+suite is kept for its history and for the semantics it pins down.
 
 `tests/native-lila-slice.test.js` is the device-faithful twin: it loads the
 same compiler from the config flash with `s" lila" need` instead of typing it
@@ -1439,8 +1450,8 @@ places:
   at three cells.
 - **Locals or functions:** these need more than a parser hook. They need
   storage beyond the 16 global slots, a frame or heap layout, and a calling
-  convention. The host compiler already has designs for both; see
-  `TYPEPLAN.md` and `lila/README.md`.
+  convention. The archived host prototype has designs for both; see
+  `TYPEPLAN.md` and `archive/lila-host/README.md`.
 - **Bigger tables:** the tables grow already, and the collector gives the room
   of a dropped table back; what they need next is a table library (see
   `LUAHEAP.md` §4.4).
@@ -1480,7 +1491,8 @@ Some DeepForth-specific traps are worth remembering when editing the file:
 | `tests/native-lila-noram.test.js` | the heap without RAM: `-35` |
 | `tests/native-lila-harness.js` | the shared boot and console harness |
 | `scripts/make_slices.mjs` | the slice catalog, including the `lila` object |
-| `lila/value.fs` | normative tag constants and three-cell helpers |
+| `archive/lila-host/value.fs` | normative tag constants and three-cell helpers |
+| `archive/lila-host/` | the retired gforth prototype: the design reference for what the device does not have yet |
 | `TYPEPLAN.md` | value ABI, numeric payload and migration record |
-| `LILATUTORIAL.md` | the tutorial for the language, host and device |
-| `LUAPARITY.md` | intended differences from Lua 5.4 |
+| `LILATUTORIAL.md` | the tutorial for the language, on the device |
+| `LUAPARITY.md` | the gaps of the profile against Lua 5.4 |

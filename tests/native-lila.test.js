@@ -106,8 +106,9 @@ test('a float run leaves the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
 });
 
-// The string escapes.  The native profile decodes the same set as the host
-// compiler in lila/compiler.fs: the simple escapes, the identity escapes,
+// The string escapes.  The native profile decodes the same set as the
+// archived host prototype in archive/lila-host/compiler.fs: the simple
+// escapes, the identity escapes,
 // \ddd, \xXX, \z and \u{...}.  The console is a byte pipe, so the expected
 // values are bytes and a UTF-8 escape is compared as its bytes.
 const escapes = [
@@ -170,7 +171,7 @@ test('a \\u escape is UTF-8', () => {
 
 // An escape outside the profile is rejected with -4.  A backslash that
 // swallows the closing quote leaves the string unterminated, which is -5,
-// the same diagnosis the host compiler gives.
+// the same diagnosis the archived host prototype gave.
 const badEscapes = [
   ['an unknown letter', 'print("\\q")', -4],
   ['a \\x with one digit', 'print("\\x4")', -4],
@@ -193,11 +194,12 @@ test('an invalid escape is rejected with a code', () => {
   }
 });
 
-// The tables.  The native profile has the same table semantics as the host
-// compiler in lila/compiler.fs: a table is a block of slots, a key that is
+// The tables.  The native profile has the same table semantics as the
+// archived host prototype in archive/lila-host/compiler.fs: a table is a
+// block of slots, a key that is
 // not there reads as nil, a nil value deletes the key, and # is the border of
 // a table or the length of a string.  A table prints as <table>, not as the
-// host's address.
+// archived host prototype's address.
 const tables = [
   ['an empty table', ['t = {}', 'print(t["x"])'], 'nil'],
   ['a string key', ['t = {}', 't["x"] = 1', 'print(t["x"])'], '1'],
@@ -229,7 +231,8 @@ test('a table run leaves the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
 });
 
-// The table errors.  The codes are the native ones; the host compiler gives
+// The table errors.  The codes are the native ones; the archived host
+// prototype gave
 // the same diagnoses in words.
 const tableErrors = [
   ['a table constructor with contents', 't = {1, 2}', -27],

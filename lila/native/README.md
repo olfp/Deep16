@@ -53,7 +53,7 @@ boots, leaving about 22.5k free.
 
 ## On the device
 
-The compiler is 48,552 characters, so it needs twenty-five source slices. It is
+The compiler is 48,626 characters, so it needs twenty-five source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -83,7 +83,7 @@ and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 34,772. The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 48,552. The stack
+its `text-buf` holds 22,528 characters and the source is 48,626. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -100,7 +100,7 @@ across two calls. Packed sources are future work; see `lila/LILANATIVE.md`.
 
 ## Values
 
-Values use the three-cell ABI from `lila/value.fs`, `( value1 value2 tag )`:
+Values use the three-cell ABI from `archive/lila-host/value.fs`, `( value1 value2 tag )`:
 
 | tag | kind | `value1` | `value2` |
 |-----|------|----------|----------|
@@ -143,7 +143,7 @@ A string is a block in the heap whose payload is `[length][bytes...]`, so the
 value carries the address of the bytes and their length. The kernel's `type`
 reads the dictionary and cannot print a string in another segment, so the
 profile prints the bytes itself, one at a time. The concatenation `..` needs
-two strings, as on the host: anything else is `-36`.
+two strings, as the archived host prototype did: anything else is `-36`.
 
 A table is two heap blocks: a payload of `[capacity][slots][count][flags]`
 and an array of slots, and the value carries the address of the payload. A
@@ -161,12 +161,13 @@ Supported today:
 - global variables and assignment
 - decimal integer and float literals, unary minus
 - the boolean literals `true` and `false`
-- string literals with the escape set of the host compiler: `\a \b \f \n \r
+- string literals with the escape set of the archived host prototype: `\a \b \f \n \r
   \t \v \\ \" \' \ddd \xXX \z \u{...}`. A `\u` code point is at most
   `0xFFFF`; an escape that is not in the set is `-4`
 - `+`, `-`, `*`, `/`, `//`, `%`, `^`, `==`, `~=`, `<`, `>`, `<=`, `>=`, `..`.
-  `=` is the assignment sign here, not a comparison: the host accepts `=` for
-  both, this profile needs `==`, and `if x = 1 then` is a parse error (`-14`)
+  `=` is the assignment sign here, not a comparison: the archived host
+  prototype accepted `=` for both, this profile needs `==`, and
+  `if x = 1 then` is a parse error (`-14`)
 - parentheses; `..` is right-associative, `^` is right-associative and binds
   tighter than the unary minus
 - the Lua 5.4 numeric tower: `+`, `-` and `*` keep the operand type, `/` and
@@ -188,8 +189,8 @@ Supported today:
   missing), `t[key] = value` writes it, and assigning nil deletes the key.
   The key is a whole expression, and the index may be chained: `t[a][b]`
 - `#` on a string gives its length, and `#` on a table gives its *border* —
-  the largest `n` for which the keys `1..n` are all present, as in the host
-  compiler. It is not the count of the entries.
+  the largest `n` for which the keys `1..n` are all present, as the archived
+  host prototype answered. It is not the count of the entries.
 - `length(x)` is the same as `#x`: the length of a string and the border of a
   table. The name is only a call when a `(` follows it, so a global named
   `length` is still a global
@@ -199,10 +200,12 @@ Everything else is rejected with a negative code rather than given a new
 meaning. In particular this profile has no functions, locals, bitwise
 operators, `and`/`or`/`not`, varargs, multiple values, or libraries. A table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
-assignment (`t[a][b] = v`) is rejected with `-21`, as on the host. Arithmetic
+assignment (`t[a][b] = v`) is rejected with `-21`, as the archived host
+prototype did. Arithmetic
 rejects a non-numeric operand with `-26`, and a comparison rejects an operand
 that is neither a number nor a string with `-26`; only `..` concatenates, and
-it needs two strings — anything else is `-36`, as on the host.
+it needs two strings — anything else is `-36`, as the archived host prototype
+did.
 
 ## Bytecode
 

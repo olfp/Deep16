@@ -174,7 +174,8 @@ Completed work, newest first:
   `PUSHB` (31), which carries the flag of the boolean in one cell.
 - **A collector for the native profile:** the heap of a session gave the room
   of a dropped table or a dropped string back only when the session ended.
-  The profile now has the host's mark and sweep with one change: the roots
+  The profile now has the archived host prototype's mark and sweep with one
+  change: the roots
   are known exactly, because the collector runs at a statement boundary, where
   the data stack is empty. The compiler emits a collection point after every
   statement (the opcode `COLLECT`, 30); the roots are the globals of the
@@ -204,11 +205,12 @@ Completed work, newest first:
 - **A heap for the profile:** the tables of a session live in a heap in the
   PSRAM of segment `0xB000` — 65,536 cells that the rest of the system does
   not use. The allocator is a bump pointer with a first-fit free list and the
-  host's four-cell block header. The access layer is plain Forth:
+  archived host prototype's four-cell block header. The access layer is plain
+  Forth:
   `seg-base!` points ES at the segment and the kernel's `es@`/`es!` do the
   work, so the heap costs no kernel code (`LUAHEAP.md`).
-- **String escapes:** the profile decodes the escape set of the host
-  compiler: `\a \b \f \n \r \t \v`, the identity escapes `\\ \" \'`, one to
+- **String escapes:** the profile decodes the escape set of the archived host
+  prototype: `\a \b \f \n \r \t \v`, the identity escapes `\\ \" \'`, one to
   three decimal digits, two hexadecimal digits, `\z` and `\u{...}` as UTF-8.
   A `\u` codepoint may be at most `0xFFFF`; an escape that is not in the set
   is rejected with `-4`.
@@ -253,7 +255,8 @@ these in Forth, so each one is a port rather than a design.
    rejected with `-27` today.
 8. **Nested assignment.** `t["a"]["b"] = 1` needs an lvalue path beyond the
    current single-index form.
-9. **Metatables.** A large feature, and the host's implementation is the
+9. **Metatables.** A large feature, and the archived host prototype's
+   implementation is the
    reference.
 10. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which

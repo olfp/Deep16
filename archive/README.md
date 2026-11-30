@@ -36,3 +36,9 @@ Moved here 2026-11-17.
 | file | was | why archived |
 |---|---|---|
 | `forth.asm` | `asm/forth.asm`, the former standalone D16MINI UART kernel | superseded by the canonical `asm/forth_nano.asm`. `asm/forth.asm` is now a compatibility symlink to that kernel; the legacy image and regression tests deliberately use this archived copy |
+
+Moved here 2026-11-30.
+
+| directory | was | why archived |
+|---|---|---|
+| `lila-host/` | the gforth host prototype of LILA: the whole language — functions, closures, `local`, metatables, the library, iteration — in Forth on gforth (`lila/*.fs`, `lila/test.lila`, `lila/examples/`, `lila/README.md`) | the on-device profile in `lila/native/lila-native.fth` is the reference implementation now. The prototype is not built and not tested any more. It is the design reference for the parts the device does not have yet, and it is where the five gaps the device closed last were found: the boolean literals, the semicolon, the `elseif` chain, the string comparison and `length()`. `lila/VIOLATIONS.md` stays where it is: it records what the DeepForth kernel cannot do, not what the host did |

@@ -10,7 +10,7 @@
 \ relationals, == ~=, .., parentheses, assignment, print(...), if / elseif /
 \ else / end, while / do / end, `;` between the statements, length(...), and
 \ -- comments.  A value is three cells ( value1 value2 tag ), tagged as in
-\ lila/value.fs.  The long form of this design lives in lila/LILANATIVE.md.
+\ archive/lila-host/value.fs.  The long form of this design lives in lila/LILANATIVE.md.
 
 \ --- bytecode ---
  0 constant OP-PUSH
@@ -153,10 +153,11 @@ variable l-gmb drop      \ the xt of gc-mark-block
 : hfill ( addr n x -- ) l-hx ! 0 ?do l-hx @ over i + hset loop drop ;
 
 \ A block is a four-cell header [next][size][mark][type] and a payload,
-\ the same header the host's collector uses.  The first cell held the
-\ link of the object list and is free now: the blocks tile the room from
-\ 0 to the bump pointer, so the next block is at the end of this one; a
-\ free block keeps the free list link in the first cell of its payload.
+\ the same header the archived host prototype's collector used.  The first
+\ cell held the link of the object list and is free now: the blocks tile the
+\ room from 0 to the bump pointer, so the next block is at the end of this
+\ one; a free block keeps the free list link in the first cell of its
+\ payload.
 : h-size@ ( header -- n ) 1 + hget ;
 : h-size! ( n header -- ) 1 + hset ;
 : h-type@ ( header -- n ) 3 + hget ;
@@ -1006,8 +1007,9 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ the cells after it.
 : vpushs ( a -- a+1 len 3 ) dup hget swap 1+ swap 3 ;
 \ The concatenation of two strings is a new block in the heap.  Both
-\ operands have to be strings: the host raises "cannot concatenate these
-\ values" for anything else, and the native profile says so with -36.
+\ operands have to be strings: the archived host prototype raised "cannot
+\ concatenate these values" for anything else, and the native profile says
+\ so with -36.
 : v-concat ( a1 n1 t1 a2 n2 t2 -- a n 3 )
   dup l-ct2 ! drop
   l-ct2 @ 3 <> if -36 throw then
@@ -1118,11 +1120,11 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-k1 @ 1- ;
 
 \ --- the collector ---
-\ The collector is the host's mark and sweep with one change: the roots are
-\ known exactly.  At a statement boundary the data stack is empty, so the
-\ roots are the globals of the session and the string literals of the line
-\ that is running.  A value says what it points at: a string points at its
-\ bytes, a table at its payload.
+\ The collector is the archived host prototype's mark and sweep with one
+\ change: the roots are known exactly.  At a statement boundary the data
+\ stack is empty, so the roots are the globals of the session and the
+\ string literals of the line that is running.  A value says what it points
+\ at: a string points at its bytes, a table at its payload.
 \
 \ The mark is precise: a block is marked when a value points at it, and a
 \ table is scanned when it is marked.  The sweep walks the heap by

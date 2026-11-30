@@ -139,7 +139,7 @@ and the language batch after that:
 | free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | **22,482** |
 | cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | **12,290** |
 | data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | **48,552 chars** |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | **48,626 chars** |
 | source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | **25 (48–72)** |
 | longest source line | 127 | 127 | 127 | 127 | 127 | 127 |
 
@@ -194,8 +194,10 @@ usable.
 
 ## The tables batch
 
-The host compiler (`lila/compiler.fs`, `lila/value.fs`, `lila/hash.fs`,
-`lila/tablelib.fs`) has the tables; the native profile now has them too.
+The archived host prototype (`archive/lila-host/compiler.fs`,
+`archive/lila-host/value.fs`, `archive/lila-host/hash.fs`,
+`archive/lila-host/tablelib.fs`) had the tables; the native profile now has
+them too.
 
 What it does:
 
@@ -204,18 +206,23 @@ What it does:
 - `{}` builds an empty table; `t[k]` reads (nil when the key is missing);
   `t[k] = v` inserts or updates; assigning nil deletes the key.
 - `#t` is the *border* (the largest `n` with `1..n` all present), not the
-  count, and it follows the host. `#s` is the length of a string.
+  count, and it follows the archived host prototype. `#s` is the length of a
+  string.
 - Keys are full tagged values - a number, a string, a boolean, a table or a
   float - and a nil key is rejected. Two keys match when their tags and their
-  payloads are equal, which gives tables identity semantics, as on the host.
+  payloads are equal, which gives tables identity semantics, as the archived
+  host prototype had.
 - Nested assignment (`t[k][j] = v`) is not supported on the native side
-  either, as on the host; nested *reads* work.
-- A table prints as `<table>`, where the host prints an address.
+  either, as the archived host prototype did not support it either; nested
+  *reads* work.
+- A table prints as `<table>`, where the archived host prototype printed an
+  address.
 
 How it is built:
 
 - **The pool was fixed.** `l-tslot` was 448 cells: eight tables of eight slots
-  of seven cells each (`[k1][k2][ktag][v1][v2][vtag][occupied]`). The host
+  of seven cells each (`[k1][k2][ktag][v1][v2][vtag][occupied]`). The archived
+  host prototype
   uses a 4-cell header, open addressing with linear probing, growth at 75%
   and a rebuild on delete; the native version drops the header and the hash
   and scans the eight slots in order, which is enough for the fixed size.
@@ -254,7 +261,8 @@ the 500-byte and 200-byte string arenas are gone with it. The plan is in
 What it does:
 
 - **The allocator** is a bump pointer with a first-fit free list. Every block
-  carries the host's four-cell header `[next][size][mark][type]`, so a
+  carries the archived host prototype's four-cell header
+  `[next][size][mark][type]`, so a
   collector can be added later without changing the representation; `mark` is
   used by the collector now. A block that is much bigger than needed is split.
   The blocks tile the room from 0 to the bump pointer, so the collector can
@@ -268,8 +276,9 @@ What it does:
   [flags]` and a slot array of seven cells per slot. The table's value is the
   payload address of its own block.
 - **A string is one block**: a payload of `[length][bytes...]`. The value of
-  a string is the address of the bytes and their length, as on the host
-  (`lila/value.fs`), and the bytecode carries the address of the payload, so
+  a string is the address of the bytes and their length, as in the archived
+  host prototype
+  (`archive/lila-host/value.fs`), and the bytecode carries the address of the payload, so
   the runtime reads the length from the first cell of the block. A second
   operand cell would not fit: the bytecode buffer is 1,024 cells.
 - **A literal is decoded in two passes**: the first counts the decoded bytes
@@ -288,7 +297,8 @@ What it does:
 Two new error codes: **-34** (the heap is full) and **-35** (the segment has
 no RAM at all — the session probes it and refuses to start). A third came
 with the strings: **-36**, the refusal of a concatenation whose operand is
-not a string. The host raises "cannot concatenate these values" for the same
+not a string. The archived host prototype raised "cannot concatenate these
+values" for the same
 case; the native profile used to print whatever was in the arena. The old
 **-7** (the literal arena is full) and **-11** (the concatenation arena is
 full) are gone with the arenas.
@@ -316,19 +326,21 @@ table programs still agree with `lua5.4` 5.4.8.
 
 The heap of a session gave the room of a dropped table or a dropped string
 back only when the session ended. The collector reclaims it while the session
-runs: it is the host's mark and sweep (`lila/gc.fs`) with one change - the
+runs: it is the archived host prototype's mark and sweep
+(`archive/lila-host/gc.fs`) with one change - the
 roots are known exactly, because the collector runs at a **statement
 boundary**, where the data stack is empty.
 
 What it does:
 
 - **The compiler emits a collection point after every statement** (the new
-  opcode `COLLECT`, 30), the same place the host emits `lila-gc-maybe`
-  (`lila/compiler.fs:2032`). The data stack is empty there, so nothing that is
+  opcode `COLLECT`, 30), the same place the archived host prototype emitted
+  `lila-gc-maybe`
+  (`archive/lila-host/compiler.fs:2032`). The data stack is empty there, so nothing that is
   still in use can be lost.
 - **The roots are the globals of the session and the string literals of the
   line that is running.** The literals live in the bytecode as the operand of
-  `PUSHS`, so the bytecode is walked with a table of the opcode sizes (31
+  `PUSHS`, so the bytecode is walked with a table of the opcode sizes (32
   entries, one per opcode).
 - **The mark is precise.** A value says what it points at: a string (tag 3)
   at its bytes, a table (tag 4) at its payload. A table that is marked has its
@@ -377,9 +389,9 @@ buffer).
 
 ## The language batch
 
-The host prototype found five gaps in the device profile: the boolean
+The archived host prototype found five gaps in the device profile: the boolean
 literals, the semicolon between the statements, the `elseif` chain, the
-comparison of two strings and the `length()` call. The host is now archived,
+comparison of two strings and the `length()` call. The host is retired now,
 so the device is the reference implementation and the profile grew the five.
 
 What it does:
@@ -434,10 +446,10 @@ the rejection cases and the depth-0 assertion), 31 tests in all.
 ## What the tables, heap, collector and language batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
-  is on the host.
+  is in the archived host prototype.
 - **Nested assignment is still rejected.** `t[k][j] = v` is `-21`.
 - **There is no iteration over a table** - no `pairs`, no `ipairs`, no `next`,
-  and no `table` library. The host has all of them.
+  and no `table` library. The archived host prototype had all of them.
 - **A table is not equal to another table** by value; there is no `==` for
   tables, and a comparison with a table is `-26`.
 - **The collector is precise, not conservative.** It cannot see a pointer that
@@ -446,7 +458,7 @@ the rejection cases and the depth-0 assertion), 31 tests in all.
   collection happens would be lost - but the stack is empty there.
 
 The budgets are still inside: 22,482 free cells after the load, the source
-is 48,552 characters in 25 slices, and the longest line is 127 characters.
+is 48,626 characters in 25 slices, and the longest line is 127 characters.
 
 ## The next batch
 

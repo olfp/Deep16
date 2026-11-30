@@ -17,8 +17,8 @@ The gforth host prototype, which carried the whole language — functions,
 closures, `local`, metatables, the library, iteration — is archived in
 `archive/lila-host/`. It is the design reference for the parts the device does
 not have yet, and it is where the ABI was first proved; it is not shipped and
-not maintained. Its `lila/value.fs` holds the normative tag constants and the
-three-cell helpers, and its `lila/test.fs` holds the at/! checks, the boolean
+not maintained. Its `value.fs` holds the normative tag constants and the
+three-cell helpers, and its `test.fs` holds the at/! checks, the boolean
 results, nil for missing keys, Lua truthiness, `nil` deleting a table key,
 mixed-tag tables, dynamically retyped variables, arbitrary non-nil keys,
 sequences and `#`, `next`/`pairs`/`ipairs`, generic `for ... in`,
@@ -28,11 +28,11 @@ library, and tables with 100 keys.
 
 Companions: `LILATUTORIAL.md` (the tutorial for the language),
 `lila/native/README.md` (the reference for the profile),
-`lila/LILANATIVE.md` (how the device compiler works), `lila/value.fs` in the
-archive (the tag constants and the three-cell helpers), `lila/compiler.fs`
-(type stack and code generation), `lila/hash.fs` (table layout),
-`lila/tablelib.fs` (iteration and table library), `lila/meta.fs`
-(metatables and metamethods), `lila/gc.fs` (roots and scanning),
+`lila/LILANATIVE.md` (how the device compiler works), the archived host's
+`value.fs` (the tag constants and the three-cell helpers), `compiler.fs`
+(type stack and code generation), `hash.fs` (table layout),
+`tablelib.fs` (iteration and table library), `meta.fs`
+(metatables and metamethods), `gc.fs` (roots and scanning),
 `FORTH.md` (Deep16 double-cell words), `FLOATIMPL.md`
 (the float pair layout) and `D16MINI.md` (stack and memory budget).
 
@@ -147,7 +147,8 @@ two's-complement integer. Putting the high half in `value2` means the pair is
 
 Literal emission must not use `s>d`. On Deep16 `s>d` sign-extends a single
 16-bit cell, which is wrong for every value outside `-32768…32767`. The
-compiler already runs on the host, so it can split a literal into two raw cells
+compiler already ran on the host, so it could split a literal into two raw
+cells
 and emit them directly:
 
 ```text
@@ -174,10 +175,10 @@ Deep16 provides `d+`, `d-`, `dnegate`, `d=`, `d0=`, `d<`, `dmax`, `dmin`,
   another software divide); there is no `d/` in the Deep16 word set;
 * printing: `d.` for numbers.
 
-The host prototype has 64-bit gforth cells, while the target has 16-bit cells.
+The host prototype had 64-bit gforth cells, while the target has 16-bit cells.
 The normative value layer must therefore reconstruct a 32-bit value from the
 two halves and mask/sign-extend after arithmetic instead of relying on the
-host's own `d+` signedness. Otherwise host-only tests will pass values that the
+host's own `d+` signedness. Otherwise host-only tests pass values that the
 target cannot represent. The interim host layer may use one host cell for a
 32-bit intermediate, but the stored ABI remains two 16-bit halves.
 
@@ -292,7 +293,7 @@ tag stored in the slot. The compiler's `table-reg-names`, `table-reg-types`,
 away once table reads are treated as dynamically tagged.
 
 The fourth header cell holds the metatable payload pointer, or zero when the
-table has no metatable. `lila/meta.fs` stores it, and the table scanner marks
+table has no metatable. `archive/lila-host/meta.fs` stores it, and the table scanner marks
 it alongside the bucket array. The low-level `table-get`/`table-set` remain the
 raw primitives; `lila-table-get`/`lila-table-set` are redefined in `meta.fs` to
 honour `__index` and `__newindex`.
@@ -314,7 +315,8 @@ slot:   [key1][key2][keytag][value1][value2][valuetag][occupied]
 There is no hash and no bucket array: the slots of a table are scanned in
 order, and the table doubles them when three quarters of them are taken, so
 the scan stays short. The keys are the same full three-cell values as the
-host's, and the matching rule is the same — the tags have to be equal, and the
+archived host prototype's, and the matching rule is the same — the tags have to
+be equal, and the
 payloads are compared by value for numbers and strings, by their flag for
 booleans, and by their payload for tables and floats, which gives tables
 identity semantics. A nil key is rejected.
@@ -330,7 +332,8 @@ told so with `-34` (`LUAHEAP.md` §4.4).
 ### The native profile's strings
 
 The strings live in the same heap, in a block whose payload is the length
-followed by the bytes. The value keeps the host's shape — the address of the
+followed by the bytes. The value keeps the archived host prototype's shape —
+the address of the
 bytes and their length — and the bytecode carries the address of the payload
 in one cell, so the runtime reads the length from the first cell of the block.
 
@@ -343,7 +346,8 @@ and 200 for the concatenations) are gone, and so are the limits `-7` and
 `-11` they imposed: a string takes as much room as it needs, and a session
 that exhausts the heap is told so with `-34`. A concatenation allocates a new
 block and copies the two operands into it. An operand that is not a string is
-refused with `-36`, where the host raises "cannot concatenate these values".
+refused with `-36`, where the archived host prototype raised "cannot
+concatenate these values".
 
 ## 6. Compiler impact
 
@@ -510,7 +514,8 @@ runnable.
 
 ## 9. Tests
 
-The current `lila/test.fs` reads variable and table internals directly, so most
+The archived `archive/lila-host/test.fs` reads variable and table internals
+directly, so most
 of it needs an ABI update rather than a semantic change. Add coverage for:
 
 * **Value layout:** `lila-value@`/`lila-value!` round-trips for every tag;
@@ -519,7 +524,7 @@ of it needs an ABI update rather than a semantic change. Add coverage for:
 * **Numbers:** `32767`, `32768`, `-32768`, `-32769`, `0x7FFFFFFF`,
   `-0x80000000`, addition/subtraction/negation, product truncation, signed
   division, division by zero, and comparisons across the sign boundary.
-  Run the boundary cases on both the host layer and the target.
+  Run the boundary cases on both the archived host layer and the target.
 * **Tags and errors:** string `+` number, string `..` number, `nil + 1`, table
   arithmetic, `length(number)`, a non-string table key, and wrong-tag returns.
 * **Heterogeneous tables:** numbers, strings, tables, booleans and nil in one
@@ -592,7 +597,8 @@ through a table or a variable still loses its tag. Rejected.
 
 ## 11. Resolved semantics and remaining questions
 
-The representation decisions below are implemented in the host prototype.
+The representation decisions below are implemented in the archived host
+prototype.
 Items marked resolved are part of the current language behaviour.
 
 1. **Missing table fields and no-return functions.** Resolved: a missing key is
@@ -636,8 +642,8 @@ does not change the rule that a table's bucket array is growable and never
 freed. That is a separate problem. Function parameters are now re-entrant; see
 §13.
 
-The implementation and the updated host test suite live in `lila/`; future
-stages are target porting and performance measurement.
+The implementation and the updated host test suite live in `archive/lila-host/`;
+future stages are the device port and performance measurement.
 
 ## 13. Lexical frames and closures (implemented)
 

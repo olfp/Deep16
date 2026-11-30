@@ -28,11 +28,12 @@ so that a table grows until the memory runs out and no further. The table pool
 is gone as of E2 (§4.2) and the string pools are gone as of E3 (§4.3): the
 strings live in the heap as well, and `-7` and `-11` are gone with them.
 
-The host compiler does not have this problem: it allocates strings, table
-headers, bucket arrays, frames and closures with `allocate` and reclaims them
-with a conservative mark-sweep collector (`lila/gc.fs`). DeepForth has neither
+The archived host prototype did not have this problem: it allocated strings,
+table headers, bucket arrays, frames and closures with `allocate` and
+reclaimed them
+with a conservative mark-sweep collector (`archive/lila-host/gc.fs`). DeepForth has neither
 `allocate` nor `sp@` (`lila/VIOLATIONS.md` items 1 and 4), so the native
-profile cannot simply copy the host's design.
+profile cannot simply copy the archived host prototype's design.
 
 ## 2. The target
 
@@ -99,7 +100,8 @@ Three consequences:
 1. **The stack needs tens of cells, not 24,016.** Give it 1,000 (67× the
    measured peak, and enough for the kernel's `1000 deep` test) and the rest
    of the gap — about 23,000 cells — is the heap's or the dictionary's.
-2. **Hashing is not needed yet.** The host hashes because its per-operation cost
+2. **Hashing is not needed yet.** The archived host prototype hashed because
+   its per-operation cost
    is negligible. Here a lookup scans the slots at ~1.7 k steps each, so a
    lookup in a table of a thousand entries costs ~1.7 M steps — forty lines.
    That is worth a hash eventually, but the tables on the device are small (a
@@ -128,8 +130,9 @@ An address is the 16-bit offset inside the segment. The value ABI has no room
 for a segment number, so the segment is implicit: every access goes through
 the heap's own segment (§5.3).
 
-Every object carries the host's four-cell header, `[next][size][mark][type]`
-(`lila/gc.fs:9-12`), so the object list is already there and a collector can
+Every object carries the archived host prototype's four-cell header,
+`[next][size][mark][type]`
+(`archive/lila-host/gc.fs:9-12`), so the object list is already there and a collector can
 be added later without changing the representation. `mark` is unused until
 then; the heap keeps the object list anyway, because a free list needs the
 size and the link. The type cell says what a block is: `1` a table, `2` a slot
@@ -142,7 +145,8 @@ the blocks **tile the room from 0 to the bump pointer** instead: the next
 block is at the end of this one, so the heap can be walked by address. The
 first cell of the header, which held the link of the object list, is free
 now; a free block keeps the link of the free list in the first cell of its
-payload. The header is still four cells, and still the host's header, so the
+payload. The header is still four cells, and still the archived host
+prototype's header, so the
 representation did not change — only the way the blocks are linked.
 
 **No kernel word was needed.** §5.2 assumed that the heap would need a new
@@ -174,8 +178,9 @@ explicit free is safe. What is *not* safe is freeing a table when it is
 dropped: `a = b` aliases one table under two names, so freeing on overwrite
 would free a live table. A dropped table therefore **leaks its four-cell
 header** until a collector says otherwise — and the collector of §4.4 is now
-there: it reclaims the blocks that nothing points at, and the host's
-non-moving mark-sweep (`lila/gc.fs`) ports directly: stable addresses, no
+there: it reclaims the blocks that nothing points at, and the archived host
+prototype's
+non-moving mark-sweep (`archive/lila-host/gc.fs`) ports directly: stable addresses, no
 pointer fix-ups, and the tagged `(value1 value2 tag)` ABI untouched. The
 collector is **optional** (`lila-gc off`), because a program that knows what
 it drops may want the heap to grow without a sweep.
@@ -183,7 +188,8 @@ it drops may want the heap to grow without a sweep.
 ### 4.2 Growing tables
 
 The table value stays `(address, 0, tag 4)`, but the address is now the
-*payload* of a heap block, and the block carries the host's four-cell header:
+*payload* of a heap block, and the block carries the archived host prototype's
+four-cell header:
 
 ```
 header:  [ next ][ size ][ mark ][ type ]                   4 cells
@@ -197,11 +203,12 @@ slot:    [ k1 ][ k2 ][ ktag ][ v1 ][ v2 ][ vtag ][ occupied ] 7 cells
 - `op-tget` reads the payload to find the slots.
 - `op-tset` inserts; when the table is 75 % full it **grows**: allocate twice
   the capacity, copy the occupied slots, free the old array. The 75 % threshold
-  is the host's (`lila/hash.fs:173`). The capacity starts at eight slots and
+  is the archived host prototype's (`archive/lila-host/hash.fs:173`). The capacity starts at eight slots and
   doubles: the seventh entry grows the table to sixteen slots, the thirteenth
   to thirty-two.
-- Assigning nil clears the `occupied` flag. The host rebuilds the whole
-  bucket array on a delete (`lila/hash.fs:139-154`) because open addressing
+- Assigning nil clears the `occupied` flag. The archived host prototype rebuilt
+  the whole
+  bucket array on a delete (`archive/lila-host/hash.fs:139-154`) because open addressing
   breaks its probe chains; a linear scan has no chains, so the native side
   does not rebuild.
 - `t-find`, `t-free` and `t-border` walk the capacity instead of a constant.
@@ -237,8 +244,9 @@ header:  [ next ][ size ][ mark ][ type ]                   4 cells
 payload: [ length ][ bytes ... ]                       1 + n cells
 ```
 
-- The value of a string is the address of the bytes and their length, as on
-  the host (`lila/value.fs`), so the bytes are one cell past the length.
+- The value of a string is the address of the bytes and their length, as in
+  the archived host prototype
+  (`archive/lila-host/value.fs`), so the bytes are one cell past the length.
 - The bytecode operand is the address of the *payload*, so the runtime reads
   the length from the first cell of the block. A second operand cell would
   not fit: the bytecode buffer is 1,024 cells and the token cap is 256.
@@ -247,7 +255,8 @@ payload: [ length ][ bytes ... ]                       1 + n cells
 - The kernel's `type` and `compare` read the dictionary and cannot reach the
   heap, so the profile prints and compares the bytes itself (`h-print`,
   `h-compare`).
-- A concatenation needs two strings. The host raises "cannot concatenate
+- A concatenation needs two strings. The archived host prototype raised
+  "cannot concatenate
   these values" for anything else, and the native profile says **`-36`**. The
   old profile had no type check at all: it copied whatever the two operands
   pointed at, so a concatenation of a number and a string produced garbage.
@@ -256,7 +265,8 @@ payload: [ length ][ bytes ... ]                       1 + n cells
 
 ### 4.4 The collector (E5)
 
-The collector is the host's mark and sweep with three changes — the first two
+The collector is the archived host prototype's mark and sweep with three
+changes — the first two
 were planned, the third was not:
 
 - `sp@` does not exist; the live stack range is `depth` cells below
@@ -265,13 +275,14 @@ were planned, the third was not:
   is empty, so the roots are known exactly;
 - `defer` does not exist (`lila/VIOLATIONS.md` item 2), so the object-type
   dispatch is nested `if`s on the type cell — as planned;
-- the host's `gc-mark-cell` walks the whole object list for every candidate
+- the archived host prototype's `gc-mark-cell` walks the whole object list for every candidate
   cell — O(objects × stack cells) — **not needed**: the mark is *precise*, so
   a candidate is marked in O(1).
 
 **Where it runs.** The compiler emits a collection point after every
-statement (the opcode `COLLECT`, 30), the same place the host emits
-`lila-gc-maybe` after every statement (`lila/compiler.fs:2032`). The data
+statement (the opcode `COLLECT`, 30), the same place the archived host
+prototype emitted
+`lila-gc-maybe` after every statement (`archive/lila-host/compiler.fs:2032`). The data
 stack is empty there, so nothing that is still in use can be lost. A
 collection point inside a loop body is emitted for every iteration of the
 loop.
@@ -486,8 +497,9 @@ collector).
   itself, like the `i2f` stub already did (§5.3). The stub is still nine
   words long, so the chapter keeps its place in the flat image; the CRC pin in
   `tests/linker.test.js` moved with the words.
-- **The profile grew by 451 lines** (1,034 → 1,485) and the table pool and the
-  two string pools are gone. `here` after `s" lila" need` is `0x97AE` and
+- **The profile grew by 559 lines** (1,034 → 1,593) and the table pool and the
+  two string pools are gone. The heap batch took 451 of the lines and the
+  language batch the other 108. `here` after `s" lila" need` is `0x97AE` and
   **22,482 cells** of the dictionary are still free (§2); the language batch
   took 589 of them for the boolean literals, the semicolon, the elseif chain,
   the string comparison and `length()`.
@@ -546,7 +558,8 @@ collector).
    dictionary keeps the whole 44,998-cell gap.
 3. **Strings**: a **separate batch** after the tables (§4.3) — done, and the
    strings live in the same heap.
-4. **Growth threshold**: **75 %**, host parity (`lila/hash.fs:173`).
+4. **Growth threshold**: **75 %**, parity with the archived host prototype
+   (`archive/lila-host/hash.fs:173`).
 5. **Dropped tables may leak their header**: yes — the collector stays
    optional (§4.4), and it is on by default. A session that creates thousands
    of tables exhausts the 64 K heap between two collections; that is the
@@ -557,8 +570,9 @@ collector).
 - the profile: `lila/native/lila-native.fth` (the heap `:92-291`, the
   collector `:1036-1185`, the tables `:941-1034`, the strings `:257-310`,
   the table opcodes `:1330-1390`, the session `:1410-1453`)
-- the host: `lila/gc.fs` (the collector), `lila/hash.fs:116-176` (growth and
-  delete), `lila/value.fs` (the value ABI)
+- the archived host prototype: `archive/lila-host/gc.fs` (the collector),
+  `archive/lila-host/hash.fs:116-176` (growth and
+  delete), `archive/lila-host/value.fs` (the value ABI)
 - the kernel: `asm/forth_nano.asm` (segments `:136-139`, the PSRAM probe
   `:581-606`, `seg-base!` `:10796`, `es@`/`es!` `:10873-10913`,
   `depth` `:6104`, `unused` `:9258`)
