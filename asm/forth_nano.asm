@@ -2483,7 +2483,7 @@ boot_quiet:
     .word 0
 .endif
 hello_msg:
-    .text "Hello DeepForth!"
+    .text "Hello DeepForth! 261130-1607 b46fedb"
 
 tib_kbd:
     .word 0

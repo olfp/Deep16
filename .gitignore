@@ -15,7 +15,11 @@ Thumbs.db
 .idea/
 
 # Screenshots from scripts/ui-shot.mjs (npm run ui:shot)
-artifacts/
+artifacts/*
+!artifacts/image/
+artifacts/image/*
+!artifacts/image/slices.bin
+!artifacts/image/slices.manifest.json
 
 # The compiled WASM core in wasm/pkg/ is intentionally NOT ignored:
 # index.html loads wasm/pkg/deep16_wasm.js and wasm/pkg/deep16_wasm_bg.wasm

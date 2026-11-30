@@ -65,7 +65,7 @@ function repl(input, maxSteps = 800000) {
 
 test('the UART kernel boots to the banner and the prompt', () => {
   const { rows, stream } = repl('');
-  assert.equal(rows[0], 'Hello DeepForth!', `terminal was:\n${rows.join('\n')}`);
+  assert.match(rows[0], /^Hello DeepForth!/, `terminal was:\n${rows.join('\n')}`);
   assert.equal(rows[1], '>');
   // binit homes (ESC[H), erases the display (ESC[2J) and the scrollback
   // (ESC[3J), so the banner is the first thing on an empty screen.

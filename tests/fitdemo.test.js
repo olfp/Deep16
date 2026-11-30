@@ -81,7 +81,7 @@ test('fitdemo is a built-in word that paints the FiT tile and sprite windows', (
   const { sim, engine } = makeSimulator();
 
   runUntil(sim, () =>
-    readTileText(sim.memory, 0, 0) === 'Hello DeepForth!' &&
+    readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!') &&
     readTileText(sim.memory, 1, 0) === '> ');
 
   typeLine(sim, 'fitdemo');

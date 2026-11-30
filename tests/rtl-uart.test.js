@@ -34,7 +34,7 @@ async function boot(input, maxSteps = 60000) {
 
 test('the RTL core runs the serial kernel to the banner', async () => {
   const { rows } = await boot('');
-  assert.equal(rows[0], 'Hello DeepForth!', `terminal was:\n${rows.join('\n')}`);
+  assert.match(rows[0], /^Hello DeepForth!/, `terminal was:\n${rows.join('\n')}`);
   assert.equal(rows[1], '>');
 });
 
@@ -61,8 +61,8 @@ test('the serial kernel prints in free-run, the mode the board uses', async () =
     r.run_cycles(50);
     const bytes = r.uart_tx_take();
     if (bytes.length) term.writeBytes(bytes);
-    if (rows()[0] === 'Hello DeepForth!' && rows()[1] === '>') break;
+    if (/^Hello DeepForth!/.test(rows()[0]) && rows()[1] === '>') break;
   }
-  assert.equal(rows()[0], 'Hello DeepForth!', `terminal was:\n${term.text().join('\n')}`);
+  assert.match(rows()[0], /^Hello DeepForth!/, `terminal was:\n${term.text().join('\n')}`);
   assert.equal(rows()[1], '>', `terminal was:\n${term.text().join('\n')}`);
 });

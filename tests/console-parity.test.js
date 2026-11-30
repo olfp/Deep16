@@ -110,7 +110,7 @@ async function threeWay(input, expect) {
 
 test('the banner and the prompt are byte-identical on all three cores', async () => {
   const { js, wa, rtl } = await threeWay('', '>');
-  assert.equal(js.rows[0], 'Hello DeepForth!');
+  assert.match(js.rows[0], /^Hello DeepForth!/);
   assert.equal(js.rows[1], '>');
   assert.deepEqual(wa.rows, js.rows, 'WASM terminal diverges');
   assert.deepEqual(rtl.rows, js.rows, 'RTL terminal diverges');

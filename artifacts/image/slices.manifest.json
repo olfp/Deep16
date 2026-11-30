@@ -1,0 +1,85 @@
+{
+  "base": "0x200000",
+  "slice_bytes": 4096,
+  "slices": 62,
+  "objects": {
+    "start": {
+      "first": 1,
+      "count": 1,
+      "chars": 1729
+    },
+    "essentials": {
+      "first": 2,
+      "count": 3,
+      "chars": 5341
+    },
+    "edit": {
+      "first": 5,
+      "count": 8,
+      "chars": 15076
+    },
+    "graphics": {
+      "first": 13,
+      "count": 2,
+      "chars": 3048
+    },
+    "audio": {
+      "first": 15,
+      "count": 2,
+      "chars": 3527
+    },
+    "games": {
+      "first": 17,
+      "count": 2,
+      "chars": 2450
+    },
+    "sd": {
+      "first": 19,
+      "count": 3,
+      "chars": 4689
+    },
+    "editor": {
+      "first": 22,
+      "count": 1,
+      "words": 1990,
+      "segment": "0x800"
+    },
+    "pacman": {
+      "first": 23,
+      "count": 4,
+      "words": 7808
+    },
+    "flappy": {
+      "first": 27,
+      "count": 8,
+      "words": 14336
+    },
+    "frogger": {
+      "first": 35,
+      "count": 5,
+      "words": 9993
+    },
+    "hello": {
+      "first": 40,
+      "count": 1,
+      "chars": 366
+    },
+    "ping": {
+      "first": 41,
+      "count": 1,
+      "samples": 2442,
+      "rate": 2
+    },
+    "swoosh": {
+      "first": 42,
+      "count": 6,
+      "samples": 22311,
+      "rate": 2
+    },
+    "lila": {
+      "first": 48,
+      "count": 14,
+      "chars": 27482
+    }
+  }
+}

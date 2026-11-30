@@ -509,7 +509,7 @@ function typeThroughPump(file, { stepsPerTick = 200, maxSteps = 12000000, run = 
 test('an uploaded file is typed into the kernel and its definitions work', () => {
   // The whole point: a file goes in as if typed, and what it defines is callable.
   const { ui, rows } = typeThroughPump(': foo 41 ;\n42 foo + .\n');
-  assert.equal(rows[0], 'Hello DeepForth!');
+  assert.match(rows[0], /^Hello DeepForth!/);
   assert.equal(rows[1], '> : foo 41 ; ok', `screen was:\n${rows.join('\n')}`);
   assert.equal(rows[2], '> 42 foo + . 83  ok', `screen was:\n${rows.join('\n')}`);
   assert.equal(ui.fileUpload.done, true, 'the pump must mark the file as fully typed');
