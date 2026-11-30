@@ -143,39 +143,6 @@ variable gentry drop
   repeat
   io-seg seg-base!
   gseg @ ;
-\ A game slice carries its art pack at offset 0x1000 in its segment:
-\   word 0  magic 0x0A57
-\   word 1  tile count
-\   then per tile: the tile-bank index and its 32 words.
-\ The old boot menu copied the chosen pack into the tile bank (0xF300) before
-\ entering the game. `run` has to do the same or the maze/pipes stay blank.
-0x0A57 constant art-magic
-0xF300 constant art-seg
-variable art-base drop
-variable art-src drop
-variable art-dst drop
-variable art-left drop
-: art-pack ( seg -- )
-  dup art-base !
-  seg-base!
-  0x1000 es@ art-magic <> if io-seg seg-base! exit then
-  0x1001 es@ dup 0= if drop io-seg seg-base! exit then
-  art-left !
-  0x1002 art-src !
-  art-left @ 0 do
-    art-base @ seg-base!
-    art-src @ es@ 5 lshift art-dst !
-    art-src @ 1+ art-src !
-    32 0 do
-      art-base @ seg-base!
-      art-src @ es@
-      art-seg seg-base!
-      art-dst @ es!
-      art-src @ 1+ art-src !
-      art-dst @ 1+ art-dst !
-    loop
-  loop
-  io-seg seg-base! ;
 
 \ Hide every sprite: OAM holds 64 descriptors of two words each at 0xF600.
 \ The boot path also clears OAM, so a reset cannot leave a game sprite behind.
@@ -186,7 +153,7 @@ variable art-left drop
   io-seg seg-base! ;
 : slice-run ( a u -- )
   game-load dup 0= if drop exit then
-  dup art-pack call-far ;
+  call-far ;
 : run ( "name" -- ) bl word count slice-run ;
 : nedit ( -- ) s" editor" slice-run ;
 : load ( "name" -- ) bl word count need ;

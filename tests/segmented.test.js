@@ -76,6 +76,14 @@ const editFirst = slices.manifest.objects.edit.first;
 // flush over a game, sample or source slice.
 const SCRATCH_FIRST = slices.words.length / SLICE_WORDS;
 const scratch = (n = 0) => SCRATCH_FIRST + n;
+// One word of a game block, addressed by its offset in the loaded segment.
+function blockWord(name, off) {
+  const man = slices.manifest.objects[name];
+  const p = 5 + off;                       // payload: 5 header words, then block
+  const n = Math.floor(p / 2040);
+  const o = p % 2040;
+  return slices.words[(man.first + n) * SLICE_WORDS + 8 + o];
+}
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(scattered());
 sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
@@ -991,33 +999,6 @@ test('game-load copies the pacman binary slice into its segment', () => {
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES is the I/O segment again');
 });
 
-test('art-pack copies a game tile pack into the tile bank', () => {
-  // The boot menu used to copy the slice's pack at 0x1000 into the tile bank
-  // before entering the game; `run` does it through art-pack now. Without it
-  // Pac-Man's maze and Flappy's pipes stay blank.
-  for (const name of ['pacman', 'flappy']) {
-    const man = slices.manifest.objects[name];
-    const packWord = (i) => {
-      const p = 5 + 0x1000 + i;            // payload: 5 header words, then block
-      const n = Math.floor(p / 2040);
-      const o = p % 2040;
-      return slices.words[(man.first + n) * SLICE_WORDS + 8 + o];
-    };
-    assert.equal(packWord(0), 0x0a57, `${name} pack magic`);
-    const count = packWord(1);
-    assert.ok(count > 0 && count < 80, `${name} tile count ${count}`);
-    line(`s" ${name}" game-load art-pack`);
-    let at = 2;
-    for (let t = 0; t < count; t++) {
-      const index = packWord(at++);
-      for (let w = 0; w < 32; w++) {
-        assert.equal(sim.memory[0xf3000 + index * 32 + w], packWord(at++),
-                     `${name} tile ${index} word ${w}`);
-      }
-    }
-  }
-});
-
 test('call-far enters a segment and returns to the interpreter', () => {
   // The stub clobbers SP as well as doing `JML R10`, the far return pair that
   // call-far leaves in R10/R11. A game may use R13/SP as scratch, so the
@@ -1070,6 +1051,10 @@ test('run starts pacman from flash and returns to the prompt', () => {
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
   assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
+  // The game itself copied its tile pack into the tile bank on entry.
+  assert.equal(blockWord('pacman', 0x1000), 0x0a57, 'the slice carries a pack');
+  assert.equal(sim.memory[0xf3000 + 49 * 32 + 1], blockWord('pacman', 0x1004),
+               'Pac-Man copied its own art');
   assert.ok(sim.running);
 });
 
@@ -1093,6 +1078,8 @@ test('run flappy starts in play mode and returns to the prompt', () => {
   }
   assert.equal(mode, 1, 'the slice runs in play mode, not attract');
   assert.equal(state(0x1000), 0x0a57, 'the art pack is in the slice segment');
+  assert.equal(sim.memory[0xf3000 + 96 * 32 + 1], blockWord('flappy', 0x1004),
+               'Flappy copied its own art');
   assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
   assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');

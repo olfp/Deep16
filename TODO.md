@@ -5,10 +5,11 @@ bottom.
 
 ## Done
 
-- [x] **`run` copies the game tile pack** — `4653bb6`.
+- [x] **Games load their own tile art** — `4653bb6`, follow-up.
   The removed boot menu used to copy the slice's pack at 0x1000 into the tile
-  bank. `art-pack` in `essentials.fth` now does it, and `call-far` passes
-  R9=0 so Flappy starts in play mode.
+  bank. Pac-Man, Flappy and Frogger now copy their own pack at entry; `run`
+  stays a plain slice runner. `call-far` passes R9=0 so Flappy starts in
+  play mode.
 - [x] **`free` prints instead of pushing a double** — `5228e5a`.
   `free` now prints `unused` and leaves the stack alone; `unused` remains the
   value-returning word.
@@ -84,3 +85,4 @@ bottom.
 - [x] **`dir` reports a stack underflow after a game** — `2ffca2b`.
   The games use R13/SP as scratch. `call-far` now parks and restores SP with
   `>IN`, `TIB` and the PSW.
+- [ ] **Games need to clean up after themselves: sprites-off, clear screen, ???**

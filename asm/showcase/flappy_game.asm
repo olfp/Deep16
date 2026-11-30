@@ -32,6 +32,45 @@ flappy_start:
     MOV R2, R0
     ST R9, R2, 0
 
+    ; The game owns its art: copy the pack at 0x1000 in this slice's
+    ; segment into the tile bank. The format is magic, count, then
+    ; (bank index, 32 words) per tile.
+    LDI 0x1000
+    MOV R2, R0
+    LDS R3, DS, R2            ; pack magic
+    LDI 0x0A57
+    MOV R6, R0
+    CMP R3, R6
+    JNZ flappy_art_done
+    NOP
+    ADD R2, 1
+    LDS R4, DS, R2            ; tile count
+    ADD R2, 1
+    LDI 0x7980
+    SL R0, 1
+    MVS ES, R0                ; 0xF300: the tile bank
+flappy_art_tile:
+    LDS R5, DS, R2            ; bank index
+    ADD R2, 1
+    SL R5, 5                  ; index * 32 words
+    LDI 32
+    MOV R7, R0
+flappy_art_word:
+    LDS R3, DS, R2
+    STS R3, ES, R5
+    ADD R2, 1
+    ADD R5, 1
+    SUB R7, 1
+    JNZ flappy_art_word
+    NOP
+    SUB R4, 1
+    JNZ flappy_art_tile
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; back to the I/O segment
+flappy_art_done:
+
     ; Install one bird page. The three source pages stay in the slice; only
     ; the selected 2,048-word page lives in the sprite bank. A reset picks the
     ; colour and copies that page again.

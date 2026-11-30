@@ -13,5 +13,5 @@
 \   cell 5+ the block words
 \ Continuations are a raw payload and linked, so a game may span any number of
 \ 4 KB slices. game-load copies the block into its segment and answers the
-\ segment; slice-run copies the slice's art pack into the tile bank (see
-\ art-pack) and far-calls the entry, returning to the interpreter.
+\ segment; slice-run far-calls the entry and returns to the interpreter. The
+\ game itself copies the tile pack at 0x1000 into the tile bank on entry.
