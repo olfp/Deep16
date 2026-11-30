@@ -266,6 +266,130 @@ test('a session holds more than eight tables', () => {
   assert.equal(h.runProgram(many), '3');
 });
 
+// The boolean literals.  `true` and `false` are values now, not names: a
+// name that is not in the symbol table reads as nil.
+const booleans = [
+  ['the literal true', 'print(true)', 'true'],
+  ['the literal false', 'print(false)', 'false'],
+  ['a boolean in a global', 'x = true print(x)', 'true'],
+  ['false in a global', 'x = false print(x)', 'false'],
+  ['a boolean is true in a condition', 'if true then print("yes") else print("no") end', 'yes'],
+  ['false is false in a condition', 'if false then print("yes") else print("no") end', 'no'],
+  ['two booleans are equal', 'print(true == true)', 'true'],
+  ['two booleans are not equal', 'print(true == false)', 'false'],
+  ['the not-equal test', 'print(true ~= false)', 'true'],
+  ['a boolean as a table key', 't = {} t[true] = 1 print(t[true])', '1'],
+];
+
+test('the boolean literals work', () => {
+  for (const [name, src, expected] of booleans) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+// A semicolon separates the statements of a line.  It is optional: the
+// statements of a line may follow each other without one.
+const separators = [
+  ['two statements', 'print(1); print(2)', '1\n2'],
+  ['three statements', 'x = 1; y = 2; print(x + y)', '3'],
+  ['a semicolon at the end', 'print(1);', '1'],
+  ['an empty statement', 'print(1);; print(2)', '1\n2'],
+  ['a semicolon in a block', 'if 1 then print("a"); print("b") end', 'a\nb'],
+  ['a semicolon in a loop', 'i = 0 while i < 2 do i = i + 1; end print(i)', '2'],
+];
+
+test('a semicolon separates the statements', () => {
+  for (const [name, src, expected] of separators) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+// The elseif chain: the first arm whose test is true runs, and the arms
+// after it do not.
+const chains = [
+  ['the first arm', 'if true then print("a") elseif true then print("b") end', 'a'],
+  ['the second arm', 'if false then print("a") elseif true then print("b") end', 'b'],
+  ['the third arm',
+   'if false then print("a") elseif false then print("b") elseif true then print("c") end', 'c'],
+  ['the else arm', 'if false then print("a") elseif false then print("b") else print("c") end', 'c'],
+  ['no arm at all', 'if false then print("a") elseif false then print("b") end', ''],
+  ['a chain in an else block',
+   'if false then print("a") else if false then print("b") elseif true then print("c") end end', 'c'],
+  ['a chain in a loop',
+   'i = 0 while i < 3 do if i == 1 then print("one") elseif i == 2 then print("two") end i = i + 1 end',
+   'one\ntwo'],
+];
+
+test('an elseif chain runs the first arm that is true', () => {
+  for (const [name, src, expected] of chains) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+// The strings compare by their bytes, as in Lua: the order is the order of
+// the bytes, and a prefix is the smaller string.
+const stringOrder = [
+  ['equal strings', 'print("a" == "a")', 'true'],
+  ['different strings', 'print("a" == "b")', 'false'],
+  ['the not-equal test', 'print("a" ~= "b")', 'true'],
+  ['the smaller string', 'print("a" < "b")', 'true'],
+  ['the greater string', 'print("b" < "a")', 'false'],
+  ['the smaller or equal', 'print("a" <= "a")', 'true'],
+  ['the greater or equal', 'print("b" >= "a")', 'true'],
+  ['the greater string', 'print("b" > "a")', 'true'],
+  ['a prefix is the smaller one', 'print("ab" < "abc")', 'true'],
+  ['the longer one is the greater one', 'print("abc" > "ab")', 'true'],
+  ['the bytes decide', 'print("abc" < "abd")', 'true'],
+  ['the empty string is the smallest', 'print("" < "a")', 'true'],
+];
+
+test('two strings compare by their bytes', () => {
+  for (const [name, src, expected] of stringOrder) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+// The length() call is the same as the # operator: the length of a string
+// and the border of a table.
+const lengths = [
+  ['a string', 'print(length("hello"))', '5'],
+  ['an empty string', 'print(length(""))', '0'],
+  ['a table', 't = {} t[1] = 1 t[2] = 2 print(length(t))', '2'],
+  ['the border of a table', 't = {} t[1] = 1 t[3] = 3 print(length(t))', '1'],
+  ['a length of an expression', 'print(length("a" .. "bc"))', '3'],
+];
+
+test('length() gives the length of a string and the border of a table', () => {
+  for (const [name, src, expected] of lengths) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+// The errors of the new features.
+const newErrors = [
+  ['a string and a number', 'print("a" == 1)', -26],
+  ['a number and a string', 'print(1 < "a")', -26],
+  ['two booleans in order', 'print(true < false)', -26],
+  ['a boolean as the target of an assignment', 'true = 1', -21],
+  ['the length of a number', 'print(length(1))', -33],
+];
+
+test('a new feature outside the profile is rejected with a code', () => {
+  for (const [name, src, code] of newErrors) {
+    const text = h.runSource(src);
+    const m = text.match(/LERR (-?\d+)/);
+    assert.ok(m, `${name}: no LERR in ${JSON.stringify(text)}`);
+    assert.equal(Number(m[1]), code, name);
+  }
+});
+
+test('the new features leave the data stack at depth 0', () => {
+  h.runProgram(['x = true print(x)', 'print("a" < "b")', 'print(length("abc"))',
+                'print(1); print(2)',
+                'if false then print("a") elseif true then print("b") end']);
+  assert.equal(h.depth(), 0);
+});
+
 // Syntax outside the profile must be rejected with a code, not reinterpreted.
 const rejected = [
   ['and', 'if 1 and 2 then print(1) end', -14],
@@ -280,7 +404,6 @@ const rejected = [
   ['division by zero', 'print(1 / 0)', -24],
   ['quotient out of range', 'print(100000 // 1)', -25],
   ['string in an arithmetic operator', 'print("a" + 1)', -26],
-  ['string in a comparison', 'print("a" == "a")', -26],
 ];
 
 test('syntax outside the profile is rejected with a code', () => {

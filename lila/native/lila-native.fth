@@ -5,9 +5,10 @@
 \ VM.  The globals and the symbol table carry from line to line; an unfinished
 \ statement asks for another line.
 \
-\ The profile is a Lua subset: globals, int and float literals, string
-\ literals with escapes, unary minus, + - * / // % ^, relationals, == ~=, ..,
-\ parentheses, assignment, print(...), if / else / end, while / do / end,
+\ The profile is a Lua subset: globals, int and float literals, boolean
+\ literals, string literals with escapes, unary minus, + - * / // % ^,
+\ relationals, == ~=, .., parentheses, assignment, print(...), if / elseif /
+\ else / end, while / do / end, `;` between the statements, length(...), and
 \ -- comments.  A value is three cells ( value1 value2 tag ), tagged as in
 \ lila/value.fs.  The long form of this design lives in lila/LILANATIVE.md.
 
@@ -43,6 +44,7 @@
 28 constant OP-TSET
 29 constant OP-LEN
 30 constant OP-COLLECT
+31 constant OP-PUSHB
 
 \ --- storage ---
 create l-src 768 allot
@@ -289,6 +291,24 @@ variable l-gmb drop      \ the xt of gc-mark-block
   l-hn1 @ l-hn2 @ -
   IO-SEG seg-base! ;
 
+\ The order of two strings in the heap: the answer is negative when the
+\ first is the smaller one, zero when they are the same and positive when
+\ the first is the greater one.  The bytes are compared one by one, as
+\ `compare` does, and the length decides when the bytes are the same.
+: h-order ( a1 n1 a2 n2 -- n )
+  l-hn2 ! l-ha2 ! l-hn1 ! l-ha1 !
+  HEAP-SEG seg-base!
+  l-hn1 @ l-hn2 @ u< if l-hn1 @ else l-hn2 @ then
+  0 ?do
+    l-ha1 @ i + es@ l-ha2 @ i + es@ 2dup <> if
+      - 0< if unloop -1 IO-SEG seg-base! exit then
+      unloop 1 IO-SEG seg-base! exit
+    then
+    2drop
+  loop
+  l-hn1 @ l-hn2 @ -
+  IO-SEG seg-base! ;
+
 \ --- tables ---
 \ A table is a heap block whose payload is four cells: the capacity, the
 \ address of the slot array, the number of entries and the flags.  The
@@ -312,6 +332,7 @@ variable l-ct2 drop      \ the tag of the second operand
 create k-if    105 c, 102 c,
 create k-then  116 c, 104 c, 101 c, 110 c,
 create k-else  101 c, 108 c, 115 c, 101 c,
+create k-elseif 101 c, 108 c, 115 c, 101 c, 105 c, 102 c,
 create k-end   101 c, 110 c, 100 c,
 create k-while 119 c, 104 c, 105 c, 108 c, 101 c,
 create k-do    100 c, 111 c,
@@ -335,6 +356,7 @@ create p-lp    40 c,
 create p-rp    41 c,
 create p-comma 44 c,
 create p-hash  35 c,
+create p-semi  59 c,
 create p-lb    91 c,
 create p-rb    93 c,
 create p-lc    123 c,
@@ -342,6 +364,7 @@ create p-rc    125 c,
 create m-lerr  76 c, 69 c, 82 c, 82 c,
 create s-true  116 c, 114 c, 117 c, 101 c,
 create s-false 102 c, 97 c, 108 c, 115 c, 101 c,
+create s-length 108 c, 101 c, 110 c, 103 c, 116 c, 104 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 
@@ -373,6 +396,12 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   l-eof? if 2drop false exit then
   l-pos @ l-tok-k + @ 4 <> if 2drop false exit then
   l-cur= ;
+\ The token after the current one, when it is an operator: the `length`
+\ call looks at the parenthesis that follows its name.
+: l-next-op? ( ca cn -- f )
+  l-pos @ 1+ l-ntok @ u< 0= if 2drop false exit then
+  l-pos @ 1+ l-tok-k + @ 4 <> if 2drop false exit then
+  l-pos @ 1+ l-tstart l-pos @ 1+ l-tlen compare 0= ;
 : l-kind@ ( -- k ) l-pos @ l-tok-k + @ ;
 
 \ l-want: the current token has to be the keyword; -23 at the end.
@@ -713,7 +742,26 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-pos @ l-tstart l-pos @ l-tlen l-astr
     OP-PUSHS code2, 1 l-pos +! exit then
   dup 2 = if drop
-    l-pos @ l-tstart l-pos @ l-tlen l-slot
+    l-pos @ l-tstart l-pos @ l-tlen
+    dup 4 = if                  \ the literal `true`
+      2dup s-true 4 compare 0= if
+        2drop -1 OP-PUSHB code2, 1 l-pos +! exit then
+    then
+    dup 5 = if                  \ the literal `false`
+      2dup s-false 5 compare 0= if
+        2drop 0 OP-PUSHB code2, 1 l-pos +! exit then
+    then
+    dup 6 = if                  \ the call `length(x)`
+      2dup s-length 6 compare 0= if
+        p-lp 1 l-next-op? if
+          2drop 2 l-pos +!
+          l-expr0
+          p-rp 1 -10 l-op!
+          OP-LEN code,
+          exit then
+      then
+    then
+    l-slot
     OP-LOAD code2, 1 l-pos +! exit then
   drop
   p-lc 1 l-op? if                \ the table constructor
@@ -798,8 +846,15 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 ' l-expr l-expr-xt !
 
 \ --- statements ---
+\ A literal is not a name: it cannot be the target of an assignment.
+: l-notlit? ( a n -- a n f )
+  2dup s-true 4 compare 0= if drop drop false exit then
+  2dup s-false 5 compare 0= if drop drop false exit then
+  true ;
+
 : l-assign ( -- )
-  l-pos @ l-tstart l-pos @ l-tlen l-slot l-aslot !
+  l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
+  l-slot l-aslot !
   1 l-pos +!
   p-lb 1 l-op? if                \ a table slot: t[key] = value
     l-aslot @ OP-LOAD code2,
@@ -829,27 +884,52 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   p-rp 1 -20 l-op!                 \ -23 at the end, -20 for anything else
   OP-EOL code, ;
 
+\ A semicolon separates the statements of a line.  It is skipped before
+\ every statement, so an empty statement is not an error.
+: l-skip-semi ( -- )
+  begin
+    p-semi 1 l-op? 0= if exit then
+    1 l-pos +!
+  again ;
+
 : l-block ( -- )
   begin
+    l-skip-semi
     l-pos @ l-ntok @ < 0= if exit then
     k-end 3 l-cur= if exit then
     k-else 4 l-cur= if exit then
+    k-elseif 6 l-cur= if exit then
     l-stmt-xt @ execute
   again ;
 
-: l-if-stmt ( -- )
-  1 l-pos +!
+\ One arm of an if chain: the condition, the `then`, the block, and then
+\ either the next arm or the `else` block.  The false jump of an arm goes
+\ to the next test, and the jump over the arm goes to the end of the
+\ chain.
+: l-if-part ( -- )
   l-expr0
   l-jz
   k-then 4 -14 l-want              \ -23 at the end, -14 for anything else
   l-block
-  k-else 4 l-cur= if
+  k-elseif 6 l-cur= if
     1 l-pos +!
     l-jmp
     swap l-patch
-    l-block
+    l-if-part
     l-patch
-  else l-patch then
+  else
+    k-else 4 l-cur= if
+      1 l-pos +!
+      l-jmp
+      swap l-patch
+      l-block
+      l-patch
+    else l-patch then
+  then ;
+
+: l-if-stmt ( -- )
+  1 l-pos +!
+  l-if-part
   k-end 3 -15 l-want ;             \ -23 at the end, -15 for anything else
 
 : l-while-stmt ( -- )
@@ -884,7 +964,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-stmt ( -- ) l-stmt0 OP-COLLECT code, ;
 
 : l-program ( -- )
-  begin l-pos @ l-ntok @ < while l-stmt repeat
+  begin l-skip-semi l-pos @ l-ntok @ < while l-stmt repeat
   OP-HALT code, ;
 
 ' l-stmt l-stmt-xt !
@@ -1110,7 +1190,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 create l-opsz
 2 c, 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
 1 c, 1 c, 0 c, 0 c, 0 c, 1 c, 0 c, 0 c, 0 c, 2 c, 0 c, 0 c, 0 c,
-0 c, 0 c, 0 c, 0 c, 0 c,
+0 c, 0 c, 0 c, 0 c, 0 c, 1 c,
 
 \ The string literals of the line are the other roots.  They live in the
 \ bytecode as the operand of OP-PUSHS, so the bytecode is walked with the
@@ -1207,8 +1287,10 @@ create l-opsz
   m-blo @ m-bhi @ l-phi @ 5 = if exit then v-i2f ;
 
 \ Take the two operands off the value stack and check that both are numbers.
+: v-take-any ( a1 a2 atag b1 b2 btag -- )
+  >r m-bhi ! m-blo ! l-plo ! m-ahi ! m-alo ! r> l-phi ! ;
 : v-take ( a1 a2 atag b1 b2 btag -- )
-  >r m-bhi ! m-blo ! l-plo ! m-ahi ! m-alo ! r> l-phi !
+  v-take-any
   l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then ;
 
 \ The floor of a float: f>s truncates toward zero, so one is taken off.
@@ -1245,12 +1327,31 @@ create l-iops ' d+ , ' d- , ' d* ,
   1 l-pc +! ;
 
 \ The six comparisons share a word: the opcode picks the test and whether
-\ to swap the operands.
+\ to swap the operands.  Two strings are compared by their bytes: the
+\ order is a signed number and zero is the other operand, so the same
+\ test answers the question.  Two booleans are equal or they are not,
+\ and only the equality is defined, as in Lua.
 create l-fcmp ' f= , ' f< ,
 create l-icmp ' d= , ' d< ,
 : op-cmp
-  v-take
+  v-take-any
   l-code l-pc @ + @ l-qlo !
+  l-plo @ 3 = l-phi @ 3 = and if
+    m-alo @ m-ahi @ m-blo @ m-bhi @ h-order
+    m-alo !
+    m-alo @ 0< if -1 else 0 then m-ahi !
+    0 m-blo ! 0 m-bhi !
+    1 l-plo ! 1 l-phi !
+  else
+    l-plo @ 2 = l-phi @ 2 = and if
+      l-qlo @ 8 > if -26 throw then
+      m-alo @ 0< if -1 else 0 then m-ahi !
+      m-blo @ 0< if -1 else 0 then m-bhi !
+      1 l-plo ! 1 l-phi !
+    else
+      l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
+    then
+  then
   l-plo @ 5 = l-phi @ 5 = or l-qhi !
   l-qlo @ 8 > if 1 else 0 then c-tot !
   l-qhi @ if v-fa v-fb else m-alo @ m-ahi @ m-blo @ m-bhi @ then
@@ -1306,6 +1407,10 @@ create l-icmp ' d= , ' d< ,
   l-code l-pc @ 1+ + @
   l-code l-pc @ 2 + + @
   1 3 l-pc +! ;
+\ A boolean literal: the operand is the flag, and the value is a boolean.
+: op-pushb
+  l-code l-pc @ 1+ + @ if -1 else 0 then 0 2
+  2 l-pc +! ;
 : op-load  l-code l-pc @ 1+ + @ v-load 2 l-pc +! ;
 : op-store l-code l-pc @ 1+ + @ v-store 2 l-pc +! ;
 : op-jmp l-code l-pc @ 1+ + @ l-pc ! ;
@@ -1400,6 +1505,7 @@ create l-ops
 ' op-jmp , ' op-jz , ' op-print , ' op-tab , ' op-eol , ' op-pushs ,
 ' op-concat , ' op-halt , ' op-neg , ' op-pushf , ' op-pow , ' op-idiv ,
 ' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len , ' op-collect ,
+' op-pushb ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
