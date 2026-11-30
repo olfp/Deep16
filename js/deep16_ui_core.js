@@ -790,7 +790,12 @@ class DeepWebUI {
         const code = this.keyEventToCode(e);
         // One place decides where a keystroke goes: the keyboard FIFO for the
         // screen build, the UART RX for the serial build (kbdPushCode).
-        if (code) this.kbdPushCode(code);
+        if (code) {
+            const nav = e.key === 'ArrowUp' || e.key === 'ArrowDown' ||
+                        e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+            if (nav) e.preventDefault();
+            this.kbdPushCode(code);
+        }
     }
 
     kbdPushCode(code) {
@@ -2629,6 +2634,10 @@ class DeepWebUI {
         if (e.key === 'Enter') return 10;
         if (e.key === 'Backspace') return 8;
         if (e.key === 'Tab') return 9;
+        if (e.key === 'ArrowUp') return 0x10;    // Ctrl-P / PS/2 decoded up
+        if (e.key === 'ArrowDown') return 0x0E;  // Ctrl-N / PS/2 decoded down
+        if (e.key === 'ArrowLeft') return 0x02;  // Ctrl-B / PS/2 decoded left
+        if (e.key === 'ArrowRight') return 0x06; // Ctrl-F / PS/2 decoded right
         if (e.key.length === 1) return e.key.charCodeAt(0);
         return 0;
     }

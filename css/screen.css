@@ -49,6 +49,7 @@
 
 /* The tile display: one 640x360 canvas, painted by the FiT engine. */
 .screen-display {
+    position: relative;
     background: #000000;
     border: 1px solid #3e3e42;
     border-radius: 2px;
@@ -102,6 +103,30 @@
 @media (max-width: 700px) {
     .screen-info-full { display: none; }
     .screen-info-short { display: inline; }
+    .screen-menu {
+        width: min(640px, 100%);
+    }
+    .screen-display {
+        width: min(640px, 100%);
+        height: auto;
+        aspect-ratio: 16 / 9;
+    }
+    .screen-canvas,
+    .screen-canvas.visible,
+    .screen-display.tile-view .screen-canvas {
+        width: 100%;
+        height: 100%;
+    }
+    .screen-dpad {
+        width: 110px;
+        height: 110px;
+        left: 6px;
+        bottom: 6px;
+        gap: 4px;
+        opacity: 0.5;
+    }
+    .screen-dpad-btn { font-size: 16px; border-radius: 6px; }
+    .screen-fullscreen-btn { width: 32px; height: 32px; font-size: 18px; top: 6px; right: 6px; }
 }
 
 /* Typing a file in. The button looks like the other screen controls, and the
@@ -156,6 +181,174 @@
     background-size: 100% 2px;
     pointer-events: none;
     border-radius: 1px;
+}
+
+/* Screen overlay: D-pad for touch/mobile and fullscreen toggle. */
+.screen-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.screen-overlay-btn {
+    pointer-events: auto;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(30, 30, 30, 0.35);
+    color: rgba(255, 255, 255, 0.9);
+    font-family: 'Courier New', monospace;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.screen-overlay-btn:active,
+.screen-overlay-btn.active {
+    background: rgba(14, 99, 156, 0.65);
+    border-color: rgba(120, 190, 255, 0.9);
+}
+
+.screen-fullscreen-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+    line-height: 1;
+    padding: 0;
+}
+
+.screen-dpad {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    width: 138px;
+    height: 138px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 6px;
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+
+.screen-display:hover .screen-dpad,
+.screen-display:focus-within .screen-dpad,
+.screen-dpad:active {
+    opacity: 0.85;
+}
+
+.screen-dpad-btn {
+    width: 100%;
+    height: 100%;
+    font-size: 20px;
+    padding: 0;
+}
+
+.screen-dpad-up { grid-column: 2; grid-row: 1; }
+.screen-dpad-left { grid-column: 1; grid-row: 2; }
+.screen-dpad-right { grid-column: 3; grid-row: 2; }
+.screen-dpad-down { grid-column: 2; grid-row: 3; }
+
+/* Show D-pad primarily on touch/mobile, but keep it available in fullscreen. */
+@media (hover: hover) and (pointer: fine) and (min-width: 901px) {
+    body:not(.screen-fullscreen) .screen-dpad {
+        opacity: 0.18;
+    }
+    body:not(.screen-fullscreen) .screen-display:hover .screen-dpad {
+        opacity: 0.55;
+    }
+}
+
+/* Fullscreen: hide all UI except the screen. */
+body.screen-fullscreen { overflow: hidden; }
+body.screen-fullscreen .header-container,
+body.screen-fullscreen #mobile-controls,
+body.screen-fullscreen .container > .editor-panel > .tab-container > .tab-buttons,
+body.screen-fullscreen .container > .editor-panel > .tab-container > .tab-content:not(#screen-tab),
+body.screen-fullscreen .memory-panel,
+body.screen-fullscreen #status-bar,
+body.screen-fullscreen .doc-overlay {
+    display: none !important;
+}
+
+body.screen-fullscreen .container {
+    display: block;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+}
+
+body.screen-fullscreen .editor-panel,
+body.screen-fullscreen .tab-container,
+body.screen-fullscreen #screen-tab,
+body.screen-fullscreen .screen-tab {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: #000;
+}
+
+body.screen-fullscreen .screen-menu,
+body.screen-fullscreen .screen-info {
+    display: none !important;
+}
+
+body.screen-fullscreen #screen-display,
+#screen-display:fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+}
+
+body.screen-fullscreen #screen-display .screen-canvas,
+#screen-display:fullscreen .screen-canvas {
+    width: min(100vw, calc(100vh * 16 / 9));
+    width: min(100vw, calc(100dvh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    height: min(100dvh, calc(100vw * 9 / 16));
+    max-width: 100vw;
+    max-height: 100vh;
+    max-height: 100dvh;
+}
+
+body.screen-fullscreen .screen-overlay,
+#screen-display:fullscreen .screen-overlay {
+    inset: 0;
+    z-index: 10000;
+}
+
+body.screen-fullscreen .screen-fullscreen-btn,
+#screen-display:fullscreen .screen-fullscreen-btn {
+    top: 12px;
+    right: 12px;
+}
+
+body.screen-fullscreen .screen-dpad,
+#screen-display:fullscreen .screen-dpad {
+    opacity: 0.65;
+    width: min(28vw, 180px);
+    height: min(28vw, 180px);
+    left: 16px;
+    bottom: 16px;
 }
 
 /* Minimal glow effect */
