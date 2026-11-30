@@ -141,6 +141,23 @@ test('the dictionary is the PSRAM segment and reports its free count', () => {
   assert.ok(here() >= sym.dict_free && here() < limit(), 'here is inside the dictionary range');
 });
 
+test('boot hides every sprite', () => {
+  // A reset does not reset the sprite engine, so the boot path clears all 64
+  // OAM descriptors. Without it a game sprite (the Frogger frog) survives a
+  // reset above the console.
+  for (let i = 0; i < 128; i++) {
+    assert.equal(sim.memory[0xf6000 + i] & 0xffff, 0, `OAM word ${i}`);
+  }
+});
+
+test('sprites-off clears every OAM descriptor', () => {
+  for (let i = 0; i < 128; i++) sim.memory[0xf6000 + i] = 0xbeef;
+  const t = line('sprites-off');
+  assert.match(t, / ok/);
+  for (let i = 0; i < 128; i++) assert.equal(sim.memory[0xf6000 + i], 0, `OAM word ${i}`);
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES is the I/O segment again');
+});
+
 test('the config flash identifies and the directory is readable', () => {
   // The boot loader brings up start, essentials and edit from the config
   // flash; the directory lists every object.
@@ -1002,14 +1019,14 @@ test('art-pack copies a game tile pack into the tile bank', () => {
 });
 
 test('call-far enters a segment and returns to the interpreter', () => {
-  // A one-word stub at segment 0x6000 offset 0 (0x3000 holds the BIOS,
-  // 0x4000 the BDOS chapter):
-  // `JML R10`, the far return pair
-  // that call-far leaves in R10/R11. The delay slot is a NOP. Coming back must
-  // restore DS/SS/ES and carry on with the next word in the caller's thread.
+  // The stub clobbers SP as well as doing `JML R10`, the far return pair that
+  // call-far leaves in R10/R11. A game may use R13/SP as scratch, so the
+  // kernel must restore its own stack pointer and carry on with the next word.
   const seg = 0x6000;
-  sim.memory[(seg << 4) + 0] = 0xffea;   // JML R10
-  sim.memory[(seg << 4) + 1] = 0x0000;   // NOP (delay slot)
+  const stub = assemble('.org 0\n  LSI R3, 0\n  MOV SP, R3\n  JML R10\n  NOP\n');
+  assert.equal(stub.success, true, stub.errors?.join('; '));
+  for (let a = 0; a < 32; a++) sim.memory[(seg << 4) + a] = 0;
+  for (const c of stub.memoryChanges) sim.memory[(seg << 4) + c.address] = c.value & 0xffff;
   const t = line('0x6000 call-far depth . cr');
   assert.equal(number(t, '0x6000 call-far depth . cr'), 0);
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS');

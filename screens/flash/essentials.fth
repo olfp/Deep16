@@ -43,7 +43,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C18 constant text-attr
+0x3C19 constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop
@@ -175,6 +175,14 @@ variable art-left drop
       art-dst @ 1+ art-dst !
     loop
   loop
+  io-seg seg-base! ;
+
+\ Hide every sprite: OAM holds 64 descriptors of two words each at 0xF600.
+\ The boot path also clears OAM, so a reset cannot leave a game sprite behind.
+0xF600 constant oam-seg
+: sprites-off ( -- )
+  oam-seg seg-base!
+  128 0 do 0 i es! loop
   io-seg seg-base! ;
 : slice-run ( a u -- )
   game-load dup 0= if drop exit then

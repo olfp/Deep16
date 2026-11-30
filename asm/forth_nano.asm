@@ -288,6 +288,27 @@ ps2_init_back:
     LDI 0x1000
     MOV SCR, R0
     LSI R9, 0
+    ; Reset leaves the sprite engine's OAM latched, so Frogger's frog can
+    ; survive a reset. The old boot menu cleared the scene on entry; hide all
+    ; 64 descriptors here, then put ES and SCR back for the tile console.
+    LDI 0x7B00
+    SL R0, 1
+    MVS ES, R0               ; 0xF600: OAM descriptors (64 x 2 words)
+    LSI R2, 0
+    LSI R3, 0
+    LDI 128
+    MOV R4, R0
+d16d_oam_clear:
+    STS R3, ES, R2
+    ADD R2, 1
+    SUB R4, 1
+    JNZ d16d_oam_clear
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0               ; back to the I/O segment
+    LDI 0x1000
+    MOV SCR, R0
     ; Boot straight to the Forth console. The showcase menu is no longer a
     ; boot step and the old gfx Forth word is gone; games are started from the
     ; prompt with `run <name>`.
@@ -3869,12 +3890,16 @@ line_out:
 ; >IN and R6 is TIB; the block may use both as scratch, so they have to come
 ; back. PSW comes back too: the far call runs with interrupts off (the block
 ; owns the machine, and an IRQ handler would run with the block's DS), and the
-; caller's I flag is restored on return.
+; caller's I flag is restored on return. SP is saved as well: the games treat
+; R13 as scratch, and a clobbered SP makes the first `dir` after a game report
+; a stack underflow.
 far_r5:
     .word 0
 far_r6:
     .word 0
 far_psw:
+    .word 0
+far_sp:
     .word 0
 
 ; ILL handler: the interrupted PC (the word after the trapped DIV/DIV32).
@@ -10700,6 +10725,7 @@ word_callfar:               ; call-far ( seg -- )  JML to seg:0, return here
     MOV R2, R0
     ST R5, R2, 0            ; >IN
     ST R6, R2, 1            ; TIB
+    ST SP, R2, 3            ; a block may use R13/SP as scratch
     LPSW R3
     ST R3, R2, 2            ; the caller's PSW, I included
     LDI 0
@@ -10743,6 +10769,7 @@ callfar_back:
     LD R5, R2, 0             ; >IN
     LD R6, R2, 1             ; TIB
     LD R3, R2, 2
+    LD SP, R2, 3             ; the block may have left SP as scratch
     SPSW R3                  ; the caller's PSW and its I flag
     LDI next
     MOV PC, R0
