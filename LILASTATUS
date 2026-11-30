@@ -2,10 +2,13 @@
 
 Written at the tables batch (2026-11-27) and refreshed at the heap batch
 (2026-11-28), which also took the strings onto the heap, and again at the
-collector batch (2026-11-29). It says where the work stands, what was
-measured, and what the next batch has to do. The tables batch, the heap batch
-and the collector batch are done. The figures are refreshed after the phase 5
-memory rework, which moved the dictionary and the stacks in the D16SEG map.
+collector batch (2026-11-29), and again at the language batch (2026-11-30),
+which gave the device the boolean literals, the semicolon, the elseif chain,
+the string comparison and `length()`. It says where the work stands, what was
+measured, and what the next batch has to do. The tables batch, the heap batch,
+the collector batch and the language batch are done. The figures are refreshed
+after the phase 5 memory rework, which moved the dictionary and the stacks in
+the D16SEG map.
 
 ## Where the work stands
 
@@ -19,6 +22,7 @@ memory rework, which moved the dictionary and the stacks in the D16SEG map.
 | heap (the tables grow, in segment `0xB000`) | done, merged | `a767d37` |
 | heap, second half (the strings move onto it) | done, merged | `c80c0be` |
 | collector (the heap gives the room of dropped objects back) | done, merged | `fdb2172` |
+| language (boolean literals, `;`, `elseif`, string comparison, `length()`) | done, pushed | `1d31a87` |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -127,35 +131,38 @@ The old loader cannot load the compiler at all now: its `text-buf` holds
 the flash, the new loader leaves 24,016 cells free.
 
 With the tables batch on top of the new loader, and the heap batch on top of
-that, and the strings on the heap after that, and the collector after that:
+that, and the strings on the heap after that, and the collector after that,
+and the language batch after that:
 
-| | after the loader | after the tables | after the heap | after the strings | after the collector |
-|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | **23,071** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | **11,701** |
-| data stack depth after the load | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | **44,961 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | **23 (48–70)** |
-| longest source line | 127 | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language |
+|---|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | **22,482** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | **12,290** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | **48,552 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | **25 (48–72)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is **71 slices / 284 KB** now.
+image is **73 slices / 292 KB** now.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
 and costs no boot time at all. The collector costs dictionary cells and the
-time of a collection, nothing else.
+time of a collection, nothing else. The language batch costs dictionary cells
+as well: 589 of them, and two more source slices.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
 44,998 cells, and the free cells measured above are what is left of that
 gap after the boot.
 
-Tests: the whole suite is green on this tree (1064 tests: 1035 after the
-phase 5 rework, the twenty the heap and the strings added, and the nine the
-collector added). The segmented group has a test of its own for the failed
+Tests: the whole suite is green on this tree (1071 tests: 1035 after the
+phase 5 rework, the twenty the heap and the strings added, the nine the
+collector added, and the seven the language batch added). The segmented group
+has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before
 it, report the error, leave the line after it unrun, and leave the console
 usable.
@@ -368,7 +375,63 @@ loop that grows a string fifty times over runs with the collector on and
 reports `-34` with it off - and the bytecode of a line cannot run past the
 buffer).
 
-## What the tables, heap and collector batches left open
+## The language batch
+
+The host prototype found five gaps in the device profile: the boolean
+literals, the semicolon between the statements, the `elseif` chain, the
+comparison of two strings and the `length()` call. The host is now archived,
+so the device is the reference implementation and the profile grew the five.
+
+What it does:
+
+- **`true` and `false` are literals.** They are the booleans, not names, so
+  `x = true` assigns the boolean true and `print(false)` prints `false`. A
+  literal is not a name, so `true = 1` is `-21`. Two booleans compare with
+  `==` and `~=`, as in Lua; the ordering comparisons are not defined for them
+  and are `-26`.
+- **A semicolon separates the statements of a line.** It is optional, so the
+  statements of a line may follow each other without one, and an empty
+  statement (`;;`) is not an error. The semicolon is a token of its own and is
+  skipped before every statement, in a block as well as at the top level.
+- **`elseif` chains.** The first arm whose test is true runs, and the others
+  do not. The chain is compiled by recursion: `l-if-part` compiles one arm
+  and then either the next arm or the `else` block. The false jump of an arm
+  goes to the next test, and the jump over the arm goes to the end of the
+  chain.
+- **Two strings compare by their bytes.** The order is the order of the bytes,
+  and a prefix is the smaller string, as in Lua. The comparison is done in
+  the heap, byte by byte, because the kernel's `compare` reads the dictionary
+  and cannot reach the heap.
+- **`length(x)`** is the same as `#x`: the length of a string and the border
+  of a table. The name is only a call when a `(` follows it, so a global
+  named `length` is still a global.
+
+How it is built:
+
+- **One new opcode**: `PUSHB` (31), which carries the flag of the boolean in
+  one cell. `PUSH` could not grow a third operand: the bytecode of a line is
+  1,024 cells, and the operand of a number is already two cells.
+- **The comparison handler takes the operands first and decides afterwards.**
+  Two numbers are compared with `d=` and `d<` (or their float twins). Two
+  strings are compared by their bytes: the order is a signed number and zero
+  is the other operand, so the same test answers the question. Two booleans
+  are compared by their flag, and only the equality opcodes are allowed for
+  them. Anything else is `-26`.
+- **The `if` chain is a recursion.** `l-if-part` compiles one arm; the false
+  jump of the arm is patched to the next test, and the jump over the arm is
+  patched to the end of the chain when the recursion returns.
+- **The semicolon is skipped, not parsed.** `l-skip-semi` runs before every
+  statement, in a block and at the top level.
+
+What it costs, measured on the simulator: 589 dictionary cells, one opcode and
+two more source slices. The compiler is 12,290 cells now and 22,482 are still
+free.
+
+Verification: seven more tests in `tests/native-lila.test.js` (the boolean
+literals, the semicolon, the elseif chain, the string comparison, `length()`,
+the rejection cases and the depth-0 assertion), 31 tests in all.
+
+## What the tables, heap, collector and language batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is on the host.
@@ -376,14 +439,14 @@ buffer).
 - **There is no iteration over a table** - no `pairs`, no `ipairs`, no `next`,
   and no `table` library. The host has all of them.
 - **A table is not equal to another table** by value; there is no `==` for
-  tables, and comparisons are numeric only, as before.
+  tables, and a comparison with a table is `-26`.
 - **The collector is precise, not conservative.** It cannot see a pointer that
   is not in a global, in a table slot or in the bytecode, and it runs only at a
   statement boundary. A value that is only on the data stack when the
   collection happens would be lost - but the stack is empty there.
 
-The budgets are still inside: 23,071 free cells after the load, the source
-is 44,961 characters in 23 slices, and the longest line is 127 characters.
+The budgets are still inside: 22,482 free cells after the load, the source
+is 48,552 characters in 25 slices, and the longest line is 127 characters.
 
 ## The next batch
 
@@ -393,7 +456,8 @@ bitwise operators, `for` loops - and the library gaps, which are larger
 because the profile has no library at all. The table batch cost 1,475
 dictionary cells, the heap batch 548 more and the strings gave 530 back, so
 functions with their frames would cost more again, and the dictionary
-headroom is 23,071 cells. The collector took 927 of them.
+headroom is 22,482 cells. The collector took 927 of them and the language
+batch 589.
 
 The heap itself has no open end left: the **collector** gives the memory of
 dropped tables and dropped strings back. It is on by default and can be

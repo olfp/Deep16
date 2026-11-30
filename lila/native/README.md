@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 11.7k dictionary cells after the kernel
-boots, leaving about 23.1k free.
+depth 0. The compiler takes about 12.3k dictionary cells after the kernel
+boots, leaving about 22.5k free.
 
 ## On the device
 
-The compiler is 44,961 characters, so it needs twenty-three source slices. It is
+The compiler is 48,552 characters, so it needs twenty-five source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is twenty-three slices long, but the loader has no
+line by line. The chain is twenty-five slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -83,7 +83,7 @@ and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 34,772. The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 44,961. The stack
+its `text-buf` holds 22,528 characters and the source is 48,552. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -133,9 +133,11 @@ where Lua prints its address. Conditions use Lua truthiness: only nil and
 false are falsy, so `if 0 then` runs. Arithmetic and comparison reject a
 non-numeric operand with code `-26`.
 
-There are **no boolean literals**: `true` and `false` are ordinary names, so
-`x = true` assigns nil. A boolean comes out of a comparison, and `true` is
-what a comparison prints.
+**`true` and `false` are literals**: they are the booleans, not names, so
+`x = true` assigns the boolean true and `print(false)` prints `false`. A
+literal is not a name, so `true = 1` is rejected with `-21`. Two booleans
+compare with `==` and `~=`, as in Lua; the ordering comparisons are not
+defined for them and are rejected with `-26`.
 
 A string is a block in the heap whose payload is `[length][bytes...]`, so the
 value carries the address of the bytes and their length. The kernel's `type`
@@ -158,6 +160,7 @@ Supported today:
 
 - global variables and assignment
 - decimal integer and float literals, unary minus
+- the boolean literals `true` and `false`
 - string literals with the escape set of the host compiler: `\a \b \f \n \r
   \t \v \\ \" \' \ddd \xXX \z \u{...}`. A `\u` code point is at most
   `0xFFFF`; an escape that is not in the set is `-4`
@@ -169,16 +172,27 @@ Supported today:
 - the Lua 5.4 numeric tower: `+`, `-` and `*` keep the operand type, `/` and
   `^` always give a float, `//` and `%` keep the operand type, and an integer
   and a float compare by value
+- two strings compare by their bytes, as in Lua: the order is the order of
+  the bytes, and a prefix is the smaller string
+- two booleans compare with `==` and `~=`; the ordering comparisons are not
+  defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
-- `if ... then ... else ... end`
+- `if ... then ... elseif ... then ... else ... end`: the first arm whose
+  test is true runs, and the others do not
 - `while ... do ... end`
 - `do ... end`
+- a semicolon separates the statements of a line. It is optional: the
+  statements of a line may follow each other without one, and an empty
+  statement (`;;`) is not an error
 - tables: `{}` builds an empty table, `t[key]` reads it (nil when the key is
   missing), `t[key] = value` writes it, and assigning nil deletes the key.
   The key is a whole expression, and the index may be chained: `t[a][b]`
 - `#` on a string gives its length, and `#` on a table gives its *border* —
   the largest `n` for which the keys `1..n` are all present, as in the host
   compiler. It is not the count of the entries.
+- `length(x)` is the same as `#x`: the length of a string and the border of a
+  table. The name is only a call when a `(` follows it, so a global named
+  `length` is still a global
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
@@ -186,15 +200,16 @@ meaning. In particular this profile has no functions, locals, bitwise
 operators, `and`/`or`/`not`, varargs, multiple values, or libraries. A table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
 assignment (`t[a][b] = v`) is rejected with `-21`, as on the host. Arithmetic
-and comparison reject a non-numeric operand with `-26`; only `..`
-concatenates, and it needs two strings — anything else is `-36`, as on the
-host.
+rejects a non-numeric operand with `-26`, and a comparison rejects an operand
+that is neither a number nor a string with `-26`; only `..` concatenates, and
+it needs two strings — anything else is `-36`, as on the host.
 
 ## Bytecode
 
 Operands follow the opcode inline. `PUSH` and `PUSHF` store the low cell then
-the high cell; `LOAD`, `STORE` and `PUSHS` store one cell; `JMP` and `JZ` store
-an absolute target. Every other opcode has no operand.
+the high cell; `LOAD`, `STORE` and `PUSHS` store one cell; `PUSHB` stores one
+cell, the flag of the boolean; `JMP` and `JZ` store an absolute target. Every
+other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -213,12 +228,13 @@ an absolute target. Every other opcode has no operand.
 | 12 | `GT` | 25 | `MOD` |
 | 26 | `TNEW` | 27 | `TGET` |
 | 28 | `TSET` | 29 | `LEN` |
-| 30 | `COLLECT` | | |
+| 30 | `COLLECT` | 31 | `PUSHB` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
 collection point: the compiler emits one after every statement, and the
-collector runs there if the flag is on. None of them has an operand.
+collector runs there if the flag is on. `PUSHB` pushes a boolean. None of
+them has an operand, except `PUSHB`, which carries the flag.
 
 ## Limits
 
@@ -290,12 +306,12 @@ statement, and the session waits for the next line.
 | -18 | expected `end` after `do` |
 | -19 | expected `(` after `print` |
 | -20 | expected `)` or an operator after an expression |
-| -21 | expected `=` in an assignment |
+| -21 | expected `=` in an assignment; a literal is not a name |
 | -22 | integer literal outside the signed 32-bit range |
 | -23 | the source ended in the middle of a statement |
 | -24 | division by zero |
 | -25 | the quotient does not fit in a signed cell |
-| -26 | a non-numeric operand |
+| -26 | an operand that is not a number (and not a string, in a comparison) |
 | -27 | expected `}` after `{` |
 | -28 | expected `]` after the key |
 | -29 | the value is not a table |
@@ -312,8 +328,9 @@ statement, and the session waits for the next line.
 
 `tests/native-lila.test.js` covers compilation, the 32-bit payload in
 arithmetic, comparisons and printing, the float profile, the table profile,
-nil for an unassigned global, Lua truthiness for 0, the rejection cases
-above, the state carrying from one line to the next, a block spread over
+the boolean literals, the semicolon, the elseif chain, the string comparison,
+`length()`, nil for an unassigned global, Lua truthiness for 0, the rejection
+cases above, the state carrying from one line to the next, a block spread over
 several lines, and the depth-0 assertion. `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

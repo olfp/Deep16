@@ -102,7 +102,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 44,961 characters, so it does not fit in one source slice
+The compiler is 48,552 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -120,7 +120,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is twenty-three slices long, but the loader
+interprets it line by line. The chain is twenty-five slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -134,7 +134,7 @@ packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
 the old loader left 12,257 of them free and the new one leaves 34,772.
 
-After the load the compiler has taken about 11.7k cells, leaving about 23.1k
+After the load the compiler has taken about 12.3k cells, leaving about 22.5k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -142,15 +142,15 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, so it wants roughly 23k free
-cells for the 44,961 characters and another 12k for the compiler itself:
+cells for the 48,552 characters and another 12k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the twenty-three slices of the
-compiler hold 46,920 characters. The slice type table already has
+A source slice stores one character per cell, so the twenty-five slices of the
+compiler hold 51,000 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to twelve slices. It does not work yet:
+would halve the compiler to thirteen slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -193,12 +193,17 @@ The recognized operators and punctuation are:
 
 ```text
 +  -  *  /  //  %  ^  ==  ~=  <  >  <=  >=  ..  (  )  ,  =
-[  ]  {  }  #
+[  ]  {  }  #  ;
 ```
 
 `=` is assignment. It is not an equality operator; `==` is equality. There is
 no `!=`, `&`, `|`, `<<`, or `>>`. The brackets and braces belong to the table
-syntax, and `#` is the length or border operator.
+syntax, `#` is the length or border operator, and `;` separates the statements
+of a line.
+
+Two names are literals rather than names: `true` and `false`. The parser
+recognizes them where a value is expected and emits a boolean; a literal
+cannot be the target of an assignment, so `true = 1` is `-21`.
 
 ### Values
 
@@ -263,12 +268,19 @@ An expression is a primary, optionally negated with unary `-` or measured
 with `#`, combined with binary operators:
 
 ```text
-primary   := number | float | string | name | table | "(" expression ")"
+primary   := number | float | string | boolean | name | table | "(" expression ")"
             | primary "[" expression "]"
 table     := "{" "}"
+boolean   := "true" | "false"
+length    := "length" "(" expression ")"
 unary     := "-" unary | "#" unary | primary
 binary    := unary ( binop unary )*
 ```
+
+`length(x)` is the same as `#x`: the length of a string and the border of a
+table. The name is only a call when a `(` follows it, so a global named
+`length` is still a global. It is compiled as the `LEN` opcode, so it costs
+no bytecode of its own.
 
 Precedence, from tightest to loosest:
 
@@ -321,8 +333,10 @@ single-precision floats. `7 % 3` is exact, but a quotient that needs more than
 
 Comparisons operate on the two payload cells as a signed 32-bit double when
 both operands are integers, and on the float pair when either is a float.
-Strings, booleans and nil are not comparable and are rejected with `-26`.
-Ordering is meaningful for numbers only.
+Two strings compare by their bytes: the order is the order of the bytes, and a
+prefix is the smaller string, as in Lua. Two booleans compare with `==` and
+`~=`, as in Lua, but the ordering comparisons are not defined for them. Nil
+and a mixture of types are not comparable and are rejected with `-26`.
 
 ### Statements
 
@@ -332,14 +346,24 @@ The statement forms are:
 assignment := name "=" expression
             | name "[" expression "]" "=" expression
 print      := "print" "(" expression ( "," expression )* ")"
-if         := "if" expression "then" block ( "else" block )? "end"
+if         := "if" expression "then" block
+              ( "elseif" expression "then" block )*
+              ( "else" block )?
+              "end"
 while      := "while" expression "do" block "end"
 do         := "do" block "end"
 ```
 
-`block` is a sequence of statements and stops at `end` or `else`. A program is
-a sequence of statements. `print` needs at least one argument; `print()` is an
-error. Assignment creates the global on first use.
+`block` is a sequence of statements and stops at `end`, `else` or `elseif`. A
+program is a sequence of statements; the statements may be separated by `;`,
+which is optional and may also be empty (`;;`). `print` needs at least one
+argument; `print()` is an error. Assignment creates the global on first use.
+
+An `if` chain is compiled by recursion: `l-if-part` compiles one arm — the
+test, the `then`, the block — and then either the next arm or the `else`
+block. The false jump of an arm goes to the next test, and the jump over the
+arm goes to the end of the chain. The first arm whose test is true runs, and
+the others do not.
 
 An assignment to `t[key]` writes the table's entry instead of a global.
 Assigning nil deletes the key, as in Lua. The target may not be chained:
@@ -484,7 +508,10 @@ only far enough to reject them:
 | a float with a malformed exponent | `print(1.5e)` | -20 |
 | division by zero | `print(1 / 0)` | -24 |
 | a quotient that does not fit in a cell | `print(100000 // 1)` | -25 |
-| a non-numeric operand | `print("a" + 1)`, `print("a" == "a")` | -26 |
+| a non-numeric operand | `print("a" + 1)` | -26 |
+| a string and a number in a comparison | `print("a" == 1)` | -26 |
+| two booleans in order | `print(true < false)` | -26 |
+| a literal as the target of an assignment | `true = 1` | -21 |
 
 A source that ends in the middle of a statement is not in this table: it is
 `-23`, and the session asks for another line instead of rejecting the
@@ -507,9 +534,11 @@ exceptions:
 - **`//` and `%` go through the float path.** The quotient has to fit in a
   signed cell and the operands have to be exactly representable as
   single-precision floats.
-- **Comparisons are numeric only.** `==` and the relationals reject a string,
-  a boolean or nil with `-26`; Lua compares strings and answers `false` for
-  values of different types.
+- **Comparisons answer for strings and booleans.** `==` and the relationals
+  compare two strings by their bytes and two booleans by their flag, as Lua
+  does; the ordering comparisons are not defined for booleans and are
+  rejected with `-26`. A value of a different type on either side, and nil,
+  are rejected with `-26`; Lua answers `false` for values of different types.
 - **Literals are range-checked.** `2147483648` is rejected with `-22` instead
   of wrapping to `-2147483648`, and `-2147483648` therefore has to be written
   as `-2147483647 - 1`. Runtime arithmetic still wraps, and it wraps at 32
@@ -597,7 +626,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x67ac`: the boot loader keeps no copy of the
 source text in the dictionary, and 34,772 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 11,701 cells, leaving 23,071 free; typing
+the compiler from the flash takes 12,290 cells, leaving 22,482 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -1007,7 +1036,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 31 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 32 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1043,6 +1072,7 @@ is 16 bits on the target.
 | 28 | `TSET` | 0 | pop a value, a key and a table, write the entry |
 | 29 | `LEN` | 0 | pop a string or a table, push its length or border |
 | 30 | `COLLECT` | 0 | run the collector, if the flag is on |
+| 31 | `PUSHB` | 1 | push `(flag 0 2)`, the boolean |
 
 Every opcode except `PUSH` and `PUSHF` has at most one operand, and those two
 are the only ones that push a literal payload directly. Branches are absolute,
@@ -1054,6 +1084,12 @@ The comparison opcodes are packed: an odd opcode negates the answer, an opcode
 above 10 swaps the operands, and an opcode above 8 is a less-test rather than
 an equality test. So `NE`, `GE` and `LE` negate, `LE` and `GT` swap, and
 `GE`, `LT`, `LE` and `GT` use the less-test. One handler covers all six.
+
+The handler takes the two operands off the value stack first. Two numbers are
+compared with `d=` and `d<` (or their float twins). Two strings are compared
+by their bytes: the order is a signed number, and zero is the other operand,
+so the same test answers the question. Two booleans are compared by their
+flag, and only the equality opcodes are allowed for them.
 
 ### VM
 
@@ -1302,12 +1338,16 @@ of a session and 200 for the concatenations — are gone, and the strings live
 in the heap as well, so the compiler shrank by 530 cells to 10,774 and a
 session is no longer bounded by 700 bytes of text.
 
-The collector took 927 cells of that back: the compiler is 11,701 cells and
-23,071 are still free. What the collector buys is the room of the objects
+The collector took 927 cells of that back: the compiler was 11,701 cells and
+23,071 were still free. What the collector buys is the room of the objects
 that nothing points at: a table or a string that is dropped keeps its block
 until the next collection, so a session that creates hundreds of tables, or
 that keeps concatenating, exhausts the heap between two collections and is
 told so with `-34`.
+
+The boolean literals, the semicolon, the elseif chain, the string comparison
+and `length()` took 589 cells of that headroom: the compiler is 12,290 cells
+and 22,482 are still free.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and

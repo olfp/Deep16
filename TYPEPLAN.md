@@ -1,31 +1,35 @@
 # TYPEPLAN — three-cell tagged values for LILA
 
-Status: **implemented in the host prototype, 4 Nov 2026.** This records the
-three-cell tagged-value ABI used by `lila/value.fs`, `lila/hash.fs`,
-`lila/meta.fs`, `lila/gc.fs` and `lila/compiler.fs`. `TYPEPLAN.md` is kept as the design and
-migration record; the source and tests are authoritative.
+Status: **implemented, 4 Nov 2026; the device profile is the reference since
+30 Nov 2026.** This records the three-cell tagged-value ABI that LILA uses.
+`TYPEPLAN.md` is kept as the design and migration record; the source and the
+tests are authoritative.
 
-An on-device conformance profile, `lila/native/lila-native.fth`, implements the
-ABI for tags 0–5 (nil, number, boolean, string, table, float) in a small
-Lua subset. It is verified by `node --test tests/native-lila.test.js`, which
-boots the segmented image with the soft-float library, runs a compiled program
-against a `lua5.4` fixture, and checks that the data stack returns to depth 0.
-On the device it is a config-flash object:
-`s" lila" need` loads it from the slice image, which
-`tests/native-lila-slice.test.js` reproduces in the simulator. It is a profile
-of the ABI, not a port of the full host compiler.
+The on-device profile, `lila/native/lila-native.fth`, implements the ABI for
+tags 0–5 (nil, number, boolean, string, table, float) in a small Lua subset.
+It is verified by `node --test tests/native-lila.test.js`, which boots the
+segmented image with the soft-float library, runs a compiled program against
+a `lua5.4` fixture, and checks that the data stack returns to depth 0. On the
+device it is a config-flash object: `s" lila" need` loads it from the slice
+image, which `tests/native-lila-slice.test.js` reproduces in the simulator.
 
-Verification: `gforth lila/test.fs` passes, including three-cell at/! checks,
-boolean results, nil for missing keys and no-return functions, Lua truthiness,
-`nil` deleting a table key, mixed-tag tables, dynamically retyped variables,
-arbitrary non-nil keys, sequences and `#`, `next`/`pairs`/`ipairs`, generic
-`for ... in`, `repeat ... until`, standalone `do ... end`, mixed
-table/index multiple assignment, final-list multi-value expansion, full
-`select`, the table library, and tables with 100 keys. It also exercises a
-121-local frame across forced collections to verify dynamic frame sizing and
-GC reachability. The original `lila/test.lila` program loads and runs.
+The gforth host prototype, which carried the whole language — functions,
+closures, `local`, metatables, the library, iteration — is archived in
+`archive/lila-host/`. It is the design reference for the parts the device does
+not have yet, and it is where the ABI was first proved; it is not shipped and
+not maintained. Its `lila/value.fs` holds the normative tag constants and the
+three-cell helpers, and its `lila/test.fs` holds the at/! checks, the boolean
+results, nil for missing keys, Lua truthiness, `nil` deleting a table key,
+mixed-tag tables, dynamically retyped variables, arbitrary non-nil keys,
+sequences and `#`, `next`/`pairs`/`ipairs`, generic `for ... in`,
+`repeat ... until`, standalone `do ... end`, mixed table/index multiple
+assignment, final-list multi-value expansion, the full `select`, the table
+library, and tables with 100 keys.
 
-Companions: `lila/README.md` (current language semantics), `lila/compiler.fs`
+Companions: `LILATUTORIAL.md` (the tutorial for the language),
+`lila/native/README.md` (the reference for the profile),
+`lila/LILANATIVE.md` (how the device compiler works), `lila/value.fs` in the
+archive (the tag constants and the three-cell helpers), `lila/compiler.fs`
 (type stack and code generation), `lila/hash.fs` (table layout),
 `lila/tablelib.fs` (iteration and table library), `lila/meta.fs`
 (metatables and metamethods), `lila/gc.fs` (roots and scanning),
