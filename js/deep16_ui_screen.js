@@ -128,12 +128,26 @@ class Deep16ScreenUI {
         else this.enterFullscreen();
     }
 
+    setTerminalHookSuppressed(suppressed) {
+        const hook = document.getElementById('terminal-kbd-hook');
+        if (!hook) return;
+        hook.readOnly = !!suppressed;
+        if (suppressed) {
+            hook.setAttribute('inputmode', 'none');
+            if (document.activeElement === hook) hook.blur();
+        } else {
+            hook.removeAttribute('readonly');
+            hook.removeAttribute('inputmode');
+        }
+    }
+
     async enterFullscreen() {
         const display = document.getElementById('screen-display');
         if (!display) return;
         this.fullscreenActive = true;
         document.body.classList.add('screen-fullscreen');
         this.syncFullscreenButton();
+        this.setTerminalHookSuppressed(true);
         try {
             const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
             const req = display.requestFullscreen || display.webkitRequestFullscreen;
@@ -148,6 +162,7 @@ class Deep16ScreenUI {
         this.fullscreenActive = false;
         document.body.classList.remove('screen-fullscreen');
         this.syncFullscreenButton();
+        this.setTerminalHookSuppressed(false);
         try {
             const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
             const exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -164,6 +179,7 @@ class Deep16ScreenUI {
             this.fullscreenActive = false;
             document.body.classList.remove('screen-fullscreen');
             this.syncFullscreenButton();
+            this.setTerminalHookSuppressed(false);
             this.refreshLayout();
         }
     }

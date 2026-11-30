@@ -104,8 +104,11 @@ class DeepWebUI {
         if (screenDisplay && this.screenUI && typeof this.screenUI.setActive === 'function') {
             // Tapping the terminal on a touch device summons the iOS soft
             // keyboard: focus the hidden hook input inside the tap gesture.
-            screenDisplay.addEventListener('click', () => {
+            screenDisplay.addEventListener('click', (e) => {
                 this.screenUI.setActive(true);
+                if (this.screenUI.fullscreenActive) return;
+                const target = e.target;
+                if (target && target.closest && target.closest('.screen-overlay-btn')) return;
                 if (terminalHook && document.activeElement !== terminalHook) {
                     terminalHook.focus({ preventScroll: true });
                 }
