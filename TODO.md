@@ -5,6 +5,10 @@ bottom.
 
 ## Done
 
+- [x] **`run` copies the game tile pack** — `4653bb6`.
+  The removed boot menu used to copy the slice's pack at 0x1000 into the tile
+  bank. `art-pack` in `essentials.fth` now does it, and `call-far` passes
+  R9=0 so Flappy starts in play mode.
 - [x] **`free` prints instead of pushing a double** — `5228e5a`.
   `free` now prints `unused` and leaves the stack alone; `unused` remains the
   value-returning word.
@@ -72,3 +76,7 @@ bottom.
   `PS2LAYOUT.md`, `PS2PLAN.md` and `MEMFIXPLAN.md` still point at the removed
   menu or at `s" games" need` / `game-run`. Update the hand-written docs;
   `openwiki/` regenerates on its own.
+
+## New entres by the user
+- we need a forth word to hide all sprites. Additionally it needs to be run on reset (now after frogger the frog sprite is still visible after pressing the reset button)
+- after running pacman, flappy and frogger, "dir" does not work, reports a stack underflow
