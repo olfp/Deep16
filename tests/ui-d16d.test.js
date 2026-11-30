@@ -172,7 +172,7 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
   assert.equal(sim.uartRx.length, 0, 'the serial RX FIFO stayed unused');
 });
 
-test('the D16D example boots from the segmented copies into the showcase menu', () => {
+test('the D16D example boots from the segmented copies into the Forth prompt', () => {
   const ui = makeUi('d16d');
   const result = ui.buildD16DImage(kernel);
   assert.equal(result.success, true, result.errors.join('; '));
@@ -189,12 +189,11 @@ test('the D16D example boots from the segmented copies into the showcase menu', 
 
   let firstReadStatus = null;
   let steps = 0;
-  const menuReady = () =>
-    (sim.memory[cell(5, 34)] & 0x0FFF) === glyph('D') &&
-    (sim.memory[cell(12, 30)] & 0x0FFF) === glyph('Q') &&
-    (sim.memory[cell(19, 29)] & 0x0FFF) === glyph('A');
+  const promptReady = () =>
+    readTileText(sim.memory, 0, 0) === 'Hello DeepForth!' &&
+    readTileText(sim.memory, 1, 0) === '> ';
 
-  while (sim.running && steps < 20_000_000 && !menuReady()) {
+  while (sim.running && steps < 20_000_000 && !promptReady()) {
     sim.step();
     steps++;
     if (firstReadStatus === null && sim.tileStatusReads > 0) firstReadStatus = sim.tileStatus;
@@ -202,11 +201,9 @@ test('the D16D example boots from the segmented copies into the showcase menu', 
   }
 
   assert.equal(firstReadStatus, 0xFFFF, 'the first status read sees the erased value');
-  assert.ok(menuReady(), 'the showcase menu was drawn');
-  assert.equal(sim.memory[cell(5, 34)] & 0x0FFF, glyph('D'), 'D16 title');
-  assert.equal(sim.memory[cell(10, 30)] & 0x0FFF, glyph('F'), 'F FLAPPY');
-  assert.equal(sim.memory[cell(12, 30)] & 0x0FFF, glyph('Q'), 'Q FORTH');
-  assert.equal(sim.memory[cell(19, 29)] & 0x0FFF, glyph('A'), 'AUTORUN');
+  assert.ok(promptReady(), 'the banner and prompt were drawn');
+  assert.equal(readTileText(sim.memory, 0, 0), 'Hello DeepForth!', 'banner');
+  assert.equal(readTileText(sim.memory, 1, 0), '> ', 'prompt');
 
   ui.tickTileFrame();
   assert.notEqual(sim.tileStatus, 0xFFFF, 'later ticks publish the live status');

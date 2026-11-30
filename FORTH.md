@@ -904,7 +904,7 @@ remains the raw streaming primitive for the slice editor and tests:
 
 ```text
 s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
-s" games" need        \ game-run, nedit (the native editor)
+s" games" need        \ slice-run, run, nedit (the native editor)
 s" sd-card" need      \ sd, block, include
 30 screen             \ hello.fth
 hello                 \ hello from the user flash
@@ -1137,5 +1137,5 @@ irq-on rate irq-off
 The **delta** should be about 15 times the millisecond figure. Reading
 `ticks` without subtracting its starting value includes the console time
 before the loop, which looks like a few percent extra. Flappy is
-unaffected: it runs inside the `gfx` SWI with `I=0`, so the timer IRQ is off
+unaffected: it runs inside the BIOS gfx call with `I=0`, so the timer IRQ is off
 for the whole game.

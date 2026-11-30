@@ -152,6 +152,15 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /essentials/);
   assert.match(d, /graphics/);
   assert.match(d, /sd-card/);
+  assert.match(d, /TEXT/);
+  assert.match(d, /BINARY/);
+});
+
+test('load reads a source slice by name', () => {
+  const t = line('load hello');
+  assert.match(t, /Loading hello/);
+  assert.match(line('hello'), /hello from the user flash/);
+  assert.ok(sim.running);
 });
 
 test('the assembly block reader streams a whole slice', () => {
@@ -936,7 +945,7 @@ test('need games loads the flash game loader', () => {
 
 // Phase 2: the Pac-Man block is no longer baked into the image. `game-load`
 // finds the type-4 slice, copies its chain into the load segment (0x2000) and
-// returns the segment; `game-run` then far-calls it.
+// returns the segment; `slice-run` then far-calls it.
 test('game-load copies the pacman binary slice into its segment', () => {
   const man = slices.manifest.objects.pacman;
   const base = man.first * SLICE_WORDS;
@@ -982,14 +991,14 @@ test('call-far enters a segment and returns to the interpreter', () => {
   assert.ok(sim.running);
 });
 
-test('game-run starts pacman from flash and returns to the prompt', () => {
+test('run starts pacman from flash and returns to the prompt', () => {
   // The far call leaves the kernel's thread and Pac-Man takes over segment
   // 0x2000 with its own DS. It waits for the frame toggle in the status word,
   // and `q` far-returns to the loader. The status bit 3 marks a queued key.
   const SEG = 0x2000;
   const state = (a) => sim.memory[(SEG << 4) + a];
   const from = out.length;
-  for (const ch of 's" pacman" game-run\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  for (const ch of 'run pacman\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   let frame = 0, at = -1, sent = 0;
   for (let i = 0; i < 40_000_000; i++) {
     step(1);

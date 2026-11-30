@@ -288,109 +288,10 @@ ps2_init_back:
     LDI 0x1000
     MOV SCR, R0
     LSI R9, 0
-    ; The menu runs in the BIOS shadow bank.  When it wants a game it returns
-    ; the segment/entry/mode in its own cells (DS 0x04A0, offsets 0x4E1/0x4E2/
-    ; 0x4E0); this loop, in the normal bank, loads and far-calls the game. That
-    ; keeps the games in the normal bank, which is what lets them use SWI for
-    ; the BIOS sound calls.  Q leaves the request clear and falls through to
-    ; the console banner.
-d16d_menu:
-    ; Clear the menu's game-request cell first. If the image has no showcase
-    ; block, gfx returns without touching it (or it could hold erased 0xFFFF)
-    ; and the boot must still fall through to the banner.
-    MVS R7, DS
-    LDI 0x04A0
-    MVS DS, R0
-    LDI 0x4E1
-    MOV R2, R0
-    LSI R3, 0
-    ST R3, R2, 0
-    MVS DS, R7
-    LDI 6
-    SWI
-    ; Park the kernel's PSW/R5/R6 in the menu's free cells (DS=0x04A0,
-    ; 0x4F9..0x4FB) and read the request in the same DS window. The game must
-    ; run with a pristine PSW: the kernel's ER=8/DE=1 makes R8/R9
-    ; extra-segment registers, which breaks Pac-Man's column registers and its
-    ; map reads.
-    LPSW R7
-    MVS R3, DS
-    LDI 0x04A0
-    MVS DS, R0
-    LDI 0x4F9
-    MOV R2, R0
-    ST R7, R2, 0               ; kernel PSW
-    ST R5, R2, 1               ; kernel R5
-    ST R6, R2, 2               ; kernel R6
-    LDI 0x4E1
-    MOV R2, R0
-    LD R4, R2, 0               ; game segment
-    LDI 0x4E2
-    MOV R2, R0
-    LD R5, R2, 0               ; game entry
-    LDI 0x4E0
-    MOV R2, R0
-    LD R9, R2, 0               ; start mode
-    MVS DS, R3
-    AND R4, R4
-    JZ d16d_menu_done
-    NOP
-    LSI R10, 0                 ; return CS = kernel
-    LDI d16d_game_ret
-    MOV R11, R0
-    LSI R7, 0
-    SPSW R7                    ; pristine PSW for the game
-    LDI d16d_sp                ; a game may use R13/SP as scratch
-    MOV R1, R0
-    STS SP, CS, R1
-    MOV R2, R4                 ; game CS
-    MOV R3, R5                 ; game PC
-    JML R2
-d16d_game_ret:
-.ifdef D16SEG
-    LDI 0x1000
-    MVS DS, R0
-    LDI 0x2000
-    MVS SS, R0
-.else
-    LSI R0, 0
-    MVS DS, R0
-    MVS SS, R0
-.endif
-    LDI 0x0FFF
-    INV R0
-    MVS ES, R0
-    LDI d16d_sp
-    MOV R1, R0
-    LDS SP, CS, R1             ; R13 belongs to the Forth, not the game
-    ; Recover the kernel's PSW/R5/R6 from the menu cells.
-    MVS R3, DS
-    LDI 0x04A0
-    MVS DS, R0
-    LDI 0x4F9
-    MOV R2, R0
-    LD R7, R2, 0
-    LD R5, R2, 1
-    LD R6, R2, 2
-    MVS DS, R3
-    SPSW R7
-    LDI d16d_menu
-    MOV PC, R0
-    NOP
-d16d_menu_done:
-    ; The request cells reused R5/R6 for the entry/mode. Put the Forth's
-    ; >IN and TIB back before Q hands control anywhere outside the loop.
-    MVS R3, DS
-    LDI 0x04A0
-    MVS DS, R0
-    LDI 0x4FA
-    MOV R2, R0
-    LD R5, R2, 0
-    LD R6, R2, 1
-    MVS DS, R3
-    LDI d16d_exit
-    MOV R2, R0
-    LDS R0, CS, R2
+    ; Boot straight to the Forth console. The showcase menu is no longer a
+    ; boot step and the old gfx Forth word is gone; games are started from the
+    ; prompt with `run <name>`.
+    LDI d16d_menu_boot
     MOV PC, R0
     NOP
 d16d_menu_boot:
@@ -2911,13 +2812,6 @@ h_minus:
 ; links into the vocabulary chain below and forth_wl names the newest.
 ;
 ; scr@ and scr! are newer still, and sit above them for the same reason.
-.ifdef D16D
-h_gfx:
-    .word h_keyq
-    .word 3
-    .text "gfx"
-    .word word_gfx
-.endif
 h_keyq:
     .word h_cls
     .word 4
@@ -3907,11 +3801,7 @@ h_fetch:
 ; --- wordlists: a vocabulary is identified by the address of its head cell,
 ; --- which chains its definitions newest-first and ends in 0.
 h_divtest:
-.ifdef D16D
-    .word h_gfx
-.else
     .word h_keyq
-.endif
     .word 7
     .text "divtest"
     .word word_divtest
@@ -5060,20 +4950,6 @@ sq_buf:
     .word 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .word 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .word 0, 0
-.ifdef D16D
-word_gfx:
-    ; gfx ( -- )  run the D16D showcase menu and return to a restored console.
-    ; The boot menu loop also launches the game the menu asks for, so enter it
-    ; with the exit target set to the interpreter rather than the banner.
-    LDI next
-    MOV R2, R0
-    LDI d16d_exit
-    MOV R3, R0
-    STS R2, CS, R3
-    LDI d16d_menu
-    MOV PC, R0
-    NOP
-.endif
 
 word_key:
     ; BIOS getch is non-blocking (0xFFFF means idle). Poll it here, in the
@@ -12451,16 +12327,6 @@ cc_loop:
     JMP LR
     NOP
 
-.ifdef D16D
-.org 0x1F3C
-; Where Q in the gfx menu resumes: the boot falls through to the console,
-; while the Forth word returns to its interpreter loop. CS-relative so the
-; DS data layout (and the catalog's text_attr literal) stays put.
-d16d_exit:
-    .word d16d_menu_boot
-d16d_sp:
-    .word 0
-.endif
 
 .ifdef D16D
 .org 0x1F40

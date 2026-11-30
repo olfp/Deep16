@@ -152,7 +152,7 @@ class Deep16D16DImage {
 
     const bdos = linked.chapters.find((c) => c.id === 'bdos') ?? null;
     const sys = linked.chapters.find((c) => c.id === 'sys') ?? null;
-    const relocated = defs.D16D
+    const relocated = defs.D16BOARD
       ? this.relocateHeaders(linked.flatView.words, result)
       : { headerRanges: [], headerMap: {}, headerBase: 0, dictLimit: 0 };
     return {

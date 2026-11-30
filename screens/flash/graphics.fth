@@ -3,7 +3,7 @@
 
 : sprite-slice ( n -- )
   slice 8 cells + 0x4200 1536 gfx-cp ;
-: slice-run ( n -- )
+: slice-show ( n -- )
   dup slice slice-type
   dup 3 = if drop screen exit then
   dup 8 = if drop 0 p-screen exit then

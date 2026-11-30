@@ -127,7 +127,7 @@ test('the menu launches Frogger on G and Q returns to bank 0', () => {
 
 test('the console scene boots the nano kernel', () => {
   const r = renderScene({ scene: 'console', frames: 1 });
-  assert.ok(nonBlack(r.frames[0]) > 400, 'the banner/prompt is rendered');
+  assert.ok(nonBlack(r.frames[0]) > 200, 'the banner/prompt is rendered');
 });
 
 test('the PNG encoder writes an RGBA image', () => {

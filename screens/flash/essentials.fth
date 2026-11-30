@@ -43,7 +43,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C1F constant text-attr
+0x3C18 constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop
@@ -75,15 +75,79 @@ variable sn-l drop
     dup 0xff and dup 32 127 within if emit else drop then
     8 rshift dup 32 127 within if emit else drop then
   loop drop ;
+: .slice-type ( n -- )
+  case
+    0  of ." EMPTY  " endof
+    1  of ." TEST   " endof
+    2  of ." SPRITE " endof
+    3  of ." TEXT   " endof
+    4  of ." BINARY " endof
+    5  of ." PCM    " endof
+    6  of ." FONT   " endof
+    7  of ." DIR    " endof
+    8  of ." PACKED " endof
+    9  of ." RLL    " endof
+    10 of ." ULAW   " endof
+    11 of ." CHUNK  " endof
+    12 of ." SCREEN " endof
+    ." ?      "
+  endcase ;
 : dir ( -- )
-  cr ." type slice  name" cr
+  cr ." type    slice  name" cr
   0 slice 255 0 do
     dup i 8 * cells +  ( a e )
     dup 1 cells + @ dup 0xffff <> if
-      ."   " over @ 0xff and 4 u.r  ."  " dup 5 u.r  ."  " over .name cr
+      ."   " over @ 0xff and .slice-type ."  " dup 5 u.r  ."  " over .name cr
     then 2drop
   loop drop ;
 : find ( addr len -- n ) slice-find ;
+
+0xFFFF constant no-link
+5 constant game-hdr
+0xF000 constant io-seg
+variable gnext drop
+variable goff drop
+variable gleft drop
+variable gseg drop
+variable gentry drop
+: gcopy ( a n -- )              \ copy n words from DS:a to ES:goff
+  gseg @ seg-base!
+  0 do
+    dup @  goff @ es!
+    goff @ 1+ goff !
+    cell+
+  loop drop
+  io-seg seg-base! ;
+: game-load ( a n -- seg )
+  find dup no-link = if drop ." slice: not found" cr 0 exit then
+  gnext !
+  io-seg seg-base!
+  gnext @ slice 8 cells +                    ( payload )
+  dup @ 0xD16B <> if drop ." slice: bad header" cr 0 exit then
+  dup 2 cells + @ gentry !
+  dup 3 cells + @ gleft !
+  dup 4 cells + @ gseg !
+  0 goff !
+  game-hdr cells +  gleft @ 2035 min          ( src n )
+  dup gleft @ swap - gleft !
+  gcopy
+  gnext @ slice 1 cells + @ gnext !
+  begin
+    gleft @ 0>  gnext @ no-link <>  and
+  while
+    gnext @ slice 8 cells +                  ( src )
+    2040 gleft @ min                         ( src n )
+    dup gleft @ swap - gleft !
+    gcopy
+    gnext @ slice 1 cells + @ gnext !
+  repeat
+  io-seg seg-base!
+  gseg @ ;
+: slice-run ( a u -- ) game-load call-far ;
+: run ( "name" -- ) bl word count slice-run ;
+: nedit ( -- ) s" editor" slice-run ;
+: load ( "name" -- ) bl word count need ;
+
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop
   0 slice slice-force 255 0 do

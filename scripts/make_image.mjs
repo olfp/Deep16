@@ -39,12 +39,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const NANO = !!process.env.D16NANO;
 // D16D is the user-flash Flappy showcase: the kernel gains the gfx BIOS call
-// and word, and the showcase menu/game block rides in the BIOS segment. The
+// and the showcase menu/game block rides in the BIOS segment. The boot path
+// now goes straight to Forth; games are started with `run <name>`. The
 // packed BSRAM console is built without it (the tile kernel already fills the
 // 16-block budget).
 export const D16D = !!process.env.D16D;
 // Pac-Man is a config-flash slice, not image content: the block is loaded into
-// segment 0x2000 at run time (`s" pacman" game-run` in games.fth). The 0x4330
+// segment 0x2000 at run time (`run pacman` in essentials.fth). The 0x4330
 // gap it used to occupy stays free; there is no baked-image path.
 // The Pac-Man block uses the free gap that only the segmented (tile) map has;
 // without D16SEG that gap is still kernel data.  Every D16D image is a tile
