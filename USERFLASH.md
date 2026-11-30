@@ -92,7 +92,8 @@ The packed loader's own buffer is taken from the dictionary the first time a
 packed slice is loaded, so a board that never loads one does not pay for it.
 That gives the data stack back the room the old `text-buf` took: in the
 D16SEG map the gap between the dictionary and the stack is 44,998 cells,
-where the old loader left 12,257 of them free and the new one leaves 34,772.
+where the old loader left 12,257 of them free and the new one leaves 34,125.
+(The old figure was measured before the kernel grew by 647 cells.)
 
 The baked boot loader does `1 screen` (start), then `need essentials`
 and `need edit`, so `dir`, `find`, the editor and the start words are

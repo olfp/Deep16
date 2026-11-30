@@ -126,9 +126,15 @@ own words and variables cost 13 cells more than the old loader's. The
 packed loader's 2,040-cell buffer is not in this number: it is taken from
 the dictionary only when a packed slice is loaded, and a boot loads none.
 
+Those two columns were measured at the loader-cut batch. The kernel has
+grown since — the quick-win words of `forth/start.fth` and
+`screens/flash/essentials.fth` — by 647 cells and about 704 k boot steps.
+The current boot is **8,463,616 steps**, the dictionary after the boot is at
+**`0x6a33`**, and **34,125 cells** are free.
+
 The old loader cannot load the compiler at all now: its `text-buf` holds
 22,528 characters and the source is 36,614. With the compiler loaded from
-the flash, the new loader leaves 24,016 cells free.
+the flash, the new loader left 24,016 cells free at that batch.
 
 With the tables batch on top of the new loader, and the heap batch on top of
 that, and the strings on the heap after that, and the collector after that,
@@ -136,7 +142,7 @@ and the language batch after that:
 
 | | after the loader | after the tables | after the heap | after the strings | after the collector | after the language |
 |---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | **22,482** |
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | **21,835** |
 | cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | **12,290** |
 | data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 |
 | source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | **48,626 chars** |
@@ -146,7 +152,9 @@ and the language batch after that:
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is **73 slices / 292 KB** now.
+image is **73 slices / 292 KB** now. The columns up to the collector were
+measured before the kernel grew by 647 cells; the last column is the
+current tree.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -159,9 +167,10 @@ gap between the dictionary base `0x3fba` and the stack top `0xef80` is
 44,998 cells, and the free cells measured above are what is left of that
 gap after the boot.
 
-Tests: the whole suite is green on this tree (1071 tests: 1035 after the
+Tests: the whole suite is green on this tree (1057 tests: 1035 after the
 phase 5 rework, the twenty the heap and the strings added, the nine the
-collector added, and the seven the language batch added). The segmented group
+collector added, and the seven the language batch added; the quick-win
+batch of the kernel removed fourteen of them). The segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before
 it, report the error, leave the line after it unrun, and leave the console
@@ -436,7 +445,7 @@ How it is built:
   statement, in a block and at the top level.
 
 What it costs, measured on the simulator: 589 dictionary cells, one opcode and
-two more source slices. The compiler is 12,290 cells now and 22,482 are still
+two more source slices. The compiler is 12,290 cells now and 21,835 are still
 free.
 
 Verification: seven more tests in `tests/native-lila.test.js` (the boolean
@@ -457,7 +466,7 @@ the rejection cases and the depth-0 assertion), 31 tests in all.
   statement boundary. A value that is only on the data stack when the
   collection happens would be lost - but the stack is empty there.
 
-The budgets are still inside: 22,482 free cells after the load, the source
+The budgets are still inside: 21,835 free cells after the load, the source
 is 48,626 characters in 25 slices, and the longest line is 127 characters.
 
 ## The next batch
@@ -468,7 +477,7 @@ bitwise operators, `for` loops - and the library gaps, which are larger
 because the profile has no library at all. The table batch cost 1,475
 dictionary cells, the heap batch 548 more and the strings gave 530 back, so
 functions with their frames would cost more again, and the dictionary
-headroom is 22,482 cells. The collector took 927 of them and the language
+headroom is 21,835 cells. The collector took 927 of them and the language
 batch 589.
 
 The heap itself has no open end left: the **collector** gives the memory of
