@@ -30,7 +30,7 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 - **No functions.** There is no `function`, no call, no `return` and no
   `local`: every name is a global, and a program is a sequence of statements.
   A function would need a frame, a call opcode and a return opcode, and the
-  dictionary has 21,835 free cells.
+  dictionary has 21,556 free cells.
 - **No logical operators.** `and`, `or` and `not` are not parsed; a condition
   uses Lua truthiness, so `if x then` is the test.
 - **No `for`, `repeat`, `break` or `return`.** The loops are `while` and `do`.

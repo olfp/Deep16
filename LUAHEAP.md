@@ -55,13 +55,16 @@ ceiling, so the figures below are the board's:
 | dictionary ceiling | `0xEF80` |
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
-| `here` after the boot | `0x6A33` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, **`0x9A35` with the language batch** |
-| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, **21,835 after the language batch** |
+| `here` after the boot | `0x6B4A` |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, **`0x9B54` with the language batch** |
+| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, **21,556 after the language batch** |
 
-> The E3 and E5 figures were measured before the kernel grew by 647 cells
-> (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`).
+> The E3 and E5 figures were measured before the kernel grew by 926 cells
+> (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`,
+> and the staged BDOS chapter).
 > They are kept as they were measured; the last column is the current tree.
+> The kernel grows from time to time, and the figures of this table move with
+> it; the last column was measured at `c3a5e59`.
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower
@@ -503,8 +506,8 @@ collector).
   `tests/linker.test.js` moved with the words.
 - **The profile grew by 559 lines** (1,034 → 1,593) and the table pool and the
   two string pools are gone. The heap batch took 451 of the lines and the
-  language batch the other 108. `here` after `s" lila" need` is `0x9A35` and
-  **21,835 cells** of the dictionary are still free (§2); the language batch
+  language batch the other 108. `here` after `s" lila" need` is `0x9B54` and
+  **21,556 cells** of the dictionary are still free (§2); the language batch
   took 589 of them for the boolean literals, the semicolon, the elseif chain,
   the string comparison and `length()`.
 - **The costs of the heap, measured:** a table of eight slots takes ~54 k

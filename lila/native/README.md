@@ -49,7 +49,7 @@ It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
 depth 0. The compiler takes about 12.3k dictionary cells after the kernel
-boots, leaving about 21.8k free.
+boots, leaving about 21.5k free.
 
 ## On the device
 
@@ -82,8 +82,8 @@ room out of the stack; the new loader keeps only the 2,048-cell `slice-buf` -
 and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
-new one leaves 34,125. (The old figure was measured before the kernel grew
-by 647 cells.) The old loader cannot load the compiler at all now:
+new one leaves 33,846. (The old figure was measured before the kernel grew
+by 926 cells.) The old loader cannot load the compiler at all now:
 its `text-buf` holds 22,528 characters and the source is 48,626. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.

@@ -75,14 +75,14 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 74 slices / 296 KB: directory 0, start 1,
-essentials 2–4 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
-edit 5–12, graphics 13–14 (SIC/raster, scene, palettes, I2S, sprites),
-audio 15–16 (μ-law player), games 17–18, sd 19–21, the text editor 22,
-Pac-Man 23–26, Flappy 27–34, Frogger 35–39, hello 40, the demo `ping`
-sample 41 and the 2-second `swoosh` sample 42–47, and the on-device LILA
-compiler 48–72. The Pole harness is only in the `--with-pole` image, which the
-default build leaves out.
+The current image is 75 slices / 300 KB: directory 0, start 1,
+essentials 2–6 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
+edit 7–14, graphics 15–16 (SIC/raster, scene, palettes, I2S, sprites),
+audio 17–18 (μ-law player), games 19, sd 20–22, the text editor 23,
+Pac-Man 24–27, Flappy 28–35, Frogger 36–40, hello 41, the demo `ping`
+sample 42 and the 2-second `swoosh` sample 43–48, the on-device LILA
+compiler 49–73 and the BDOS chapter 74. The Pole harness is only in the
+`--with-pole` image, which the default build leaves out.
 
 The LILA compiler is a TEXT object, twenty-five slices long. The boot loader's
 `screen` reads the chain one slice at a time and interprets it line by line,
@@ -99,8 +99,8 @@ The packed loader's own buffer is taken from the dictionary the first time a
 packed slice is loaded, so a board that never loads one does not pay for it.
 That gives the data stack back the room the old `text-buf` took: in the
 D16SEG map the gap between the dictionary and the stack is 44,998 cells,
-where the old loader left 12,257 of them free and the new one leaves 34,125.
-(The old figure was measured before the kernel grew by 647 cells.)
+where the old loader left 12,257 of them free and the new one leaves 33,846.
+(The old figure was measured before the kernel grew by 926 cells.)
 
 The baked boot loader does `1 screen` (start), then `need essentials`
 and `need edit`, so `dir`, `find`, the editor and the start words are

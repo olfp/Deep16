@@ -135,11 +135,11 @@ reserved a 22,528-cell `text-buf` for the source text and took that room out
 of the stack; the new loader keeps only the 2,048-cell `slice-buf` - and the
 packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
-the old loader left 12,257 of them free and the new one leaves 34,125. (The
-old figure was measured before the kernel grew by 647 cells; the difference
+the old loader left 12,257 of them free and the new one leaves 33,846. (The
+old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 12.3k cells, leaving about 21.8k
+After the load the compiler has taken about 12.3k cells, leaving about 21.5k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -629,10 +629,10 @@ heap of segment `0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
-booted kernel has `here = 0x6a33`: the boot loader keeps no copy of the
-source text in the dictionary, and 34,125 of the 44,998 cells between the
+booted kernel has `here = 0x6b4a`: the boot loader keeps no copy of the
+source text in the dictionary, and 33,846 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 12,290 cells, leaving 21,835 free; typing
+the compiler from the flash takes 12,290 cells, leaving 21,556 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -1358,7 +1358,7 @@ told so with `-34`.
 
 The boolean literals, the semicolon, the elseif chain, the string comparison
 and `length()` took 589 cells of that headroom: the compiler is 12,290 cells
-and 21,835 are still free.
+and 21,556 are still free.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
