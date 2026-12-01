@@ -1,5 +1,5 @@
 {
-  "build_id": "261201-1518 00bfd7b8",
+  "build_id": "261201-1518 4eb0c813",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 70,
@@ -18,7 +18,7 @@
     "essentials": {
       "first": 3,
       "count": 5,
-      "chars": 8523
+      "chars": 8806
     },
     "edit": {
       "first": 8,

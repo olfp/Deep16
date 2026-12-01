@@ -40,13 +40,14 @@ bottom.
 
 ## Open
 
-- [ ] **Slice loading/compiling is noticeably slower.**
-  Measured baseline: boot 10.9 M steps, essentials 3.3 M, edit 4.7 M, LILA
-  13.6 M. The loader evaluates one line at a time because `evaluate` rejects
-  inputs over 128 characters. Dropping LILA's whole-line comments from the
-  device slice took LILA to 11.1 M steps and the image to 70 slices; the
-  remaining cost is the interpreter/compiler itself. Next: bulk line
-  evaluation or a precompiled dictionary.
+- [x] **Slice loading/compiling is noticeably slower.**
+  `screen` now hands a whole slice to the kernel's `evaluate-slice`, one
+  native call per slice instead of one `evaluate` copy per line. With LILA's
+  whole-line comments dropped from the device slice (70-slice image), the
+  same measurements are: boot 10.9 M -> 7.2 M steps, essentials 3.3 M ->
+  1.5 M, edit 4.7 M -> 3.1 M, LILA 13.6 M -> 8.7 M. The remaining cost is
+  the interpreter/compiler itself; a precompiled dictionary is the next
+  order of magnitude.
 - [ ] **Save/load precompiled dictionaries/wordlists.**
   Feasible but image-coupled: compiled words contain absolute xts and thread
   addresses. Defer until the loader and slice-DOS work is done.

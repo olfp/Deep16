@@ -727,10 +727,19 @@ interpret_loop:
     MOV PC, R0
     NOP
 not_eol:
+    LDI 10
+    CMP R2, R0
+    JZ skip_ws
+    NOP
+    LDI 13
+    CMP R2, R0
+    JZ skip_ws
+    NOP
     LDI ' '
     CMP R2, R0
     JNZ token_start
     NOP
+skip_ws:
     ADD >IN, 1
     LDI interpret_loop
     MOV PC, R0
@@ -953,6 +962,14 @@ comment_eol_next:
     CMP R2, R0
     JZ comment_done
     NOP
+    LDI 10
+    CMP R2, R0
+    JZ comment_done
+    NOP
+    LDI 13
+    CMP R2, R0
+    JZ comment_done
+    NOP
     ADD >IN, 1
     ADD R1, 1
     LDI comment_eol_next
@@ -966,6 +983,14 @@ paren_next:
     LDI 0
     CMP R2, R0
     JZ comment_done          ; no ')' on this line: see the note above
+    NOP
+    LDI 10
+    CMP R2, R0
+    JZ comment_done
+    NOP
+    LDI 13
+    CMP R2, R0
+    JZ comment_done
     NOP
     LDI ')'
     CMP R2, R0
@@ -1019,6 +1044,14 @@ parse_word:
     CMP R4, R0
     JZ parse_word_none
     NOP
+    LDI 10
+    CMP R4, R0
+    JZ parse_word_none
+    NOP
+    LDI 13
+    CMP R4, R0
+    JZ parse_word_none
+    NOP
     LDI ' '
     CMP R4, R0
     JZ parse_word_none
@@ -1030,6 +1063,14 @@ parse_word:
 word_len_loop:
     LD R4, R3, 0
     LDI 0
+    CMP R4, R0
+    JZ word_len_done
+    NOP
+    LDI 10
+    CMP R4, R0
+    JZ word_len_done
+    NOP
+    LDI 13
     CMP R4, R0
     JZ word_len_done
     NOP
@@ -3259,10 +3300,16 @@ h_abortq:
     .text "abort\""
     .word word_abortq
 h_evaluate:
-    .word h_dtos
+    .word h_eval_slice
     .word 8
     .text "evaluate"
     .word word_evaluate
+; evaluate-slice is the bulk form: it interprets a whole slice in place.
+h_eval_slice:
+    .word h_dtos
+    .word 14
+    .text "evaluate-slice"
+    .word word_eval_slice
 ; The rest of the double family, chained in at the same place. Only 2literal is
 ; immediate; the others are ordinary words, and d. and d.r print through the hold
 ; area `#` uses.
@@ -4256,12 +4303,12 @@ text_attr:
     .word 0x8000
 boot_script:
 ; >>> generated from forth/boot.fth - do not edit here <<<
-    .string "create slice-buf 2048 cells allot"
+    .string "create slice-buf 2049 cells allot"
     .string "create slice-sec 0 ,"
     .string "create slice-wp 0 ,"
     .string "create sf-a 0 ,"
     .string "create sf-l 0 ,"
-    .string "create ea 0 , create ec 0 , create en 0 , create es 0 , create el 0 , create lfc 10 ,"
+    .string "create en 0 , create es 0 ,"
     .string "create cf-burst-prim 0x2F49 ,"
     .string ": cf-burst ( sector buf -- ) cf-burst-prim execute ;"
     .string ": cf-read-burst ( sector -- ) slice-buf cf-burst ;"
@@ -4279,13 +4326,8 @@ boot_script:
     .string "  es ! 0 en !"
     .string "  begin"
     .string "    en @ 511 > if quit then"
-    .string "    es @ slice dup slice-valid? 0= if drop quit then"
-    .string "    8 cells + ea ! 2040 el !"
-    .string "    begin el @ while"
-    .string "      ea @ el @ lfc 1 search if swap ec ! 1- el ! else 2drop quit then"
-    .string "      ec @ ea @ - ea @ swap evaluate"
-    .string "      ec @ 1+ ea !"
-    .string "    repeat"
+    .string "    es @ slice dup slice-valid? 0= if drop quit then drop"
+    .string "    slice-buf 8 cells + 2040 evaluate-slice"
     .string "    slice-buf slice-link dup es ! 0xffff = if quit then"
     .string "    en @ 1+ en !"
     .string "  again ;"
@@ -10438,6 +10480,14 @@ number_scan_loop:
     CMP R4, R0
     JZ parse_number          ; space ends the token => number
     NOP
+    LDI 10
+    CMP R4, R0
+    JZ parse_number
+    NOP
+    LDI 13
+    CMP R4, R0
+    JZ parse_number
+    NOP
     ; Every character has to be a digit OF THE CURRENT BASE: 'A' is one in hex
     ; and a word character in decimal. The digit itself comes from base_digit,
     ; which knows 0-9 and A-F, and the base decides whether it counts here.
@@ -10842,9 +10892,9 @@ ft_len:
     CMP R4, R0
     JZ ft_have
     NOP
-    LDI ' '
+    LDI 33
     CMP R4, R0
-    JZ ft_have
+    JN ft_have
     NOP
     ADD R3, 1
     ADD R11, 1
@@ -12714,9 +12764,9 @@ colon_len:
     CMP R4, R0
     JZ colon_len_done
     NOP
-    LDI ' '
+    LDI 33
     CMP R4, R0
-    JZ colon_len_done
+    JN colon_len_done
     NOP
     ADD R3, 1
     ADD R11, 1
@@ -13363,16 +13413,7 @@ word_i:
 define_name:
     LDI 0
     MOV R11, R0
-dname_skip:
-    MOV R3, TIB
-    ADD R3, >IN
-    LD R4, R3, 0
-    LDI ' '
-    CMP R4, R0
-    JNZ dname_start
-    NOP
-    ADD >IN, 1
-    LDI dname_skip
+    LDI name_skip
     MOV PC, R0
     NOP
 dname_start:
@@ -13383,9 +13424,9 @@ dname_len:
     CMP R4, R0
     JZ dname_done
     NOP
-    LDI ' '
+    LDI 33
     CMP R4, R0
-    JZ dname_done
+    JN dname_done
     NOP
     ADD R3, 1
     ADD R11, 1
@@ -22841,4 +22882,120 @@ utx_glyph_6:
     LDI 102
     MOV R1, R0
     JMP LR
+    NOP
+
+
+; name_skip advances >IN past any cell <= 32 (space, CR, LF) and stops at NUL,
+; leaving R3 = TIB + >IN and R4 = the cell found. The name parsers share it, so
+; a name may sit at the end of a line - the bulk slice evaluator has LF inside
+; the text, where the single-line interpreter had a NUL.
+.ifdef D16NANO
+.org 0x2D4A
+.else
+.org 0x198B
+.endif
+.code
+name_skip:
+    MOV R3, TIB
+    ADD R3, >IN
+    LD R4, R3, 0
+    LDI 0
+    CMP R4, R0
+    JZ sws_out
+    NOP
+    LDI 33
+    CMP R4, R0
+    JN sws_adv
+    NOP
+sws_out:
+    LDI dname_start
+    MOV PC, R0
+    NOP
+sws_adv:
+    ADD >IN, 1
+    LDI name_skip
+    MOV PC, R0
+    NOP
+
+; evaluate-slice body: the flat BDOS block (0x2D4A/0x2E05) is empty in the
+; nano builds, and the 0x1F3C gap is empty without D16NANO. Both are below
+; 0x4000, so its own labels stay reachable with LDI.
+.ifdef D16NANO
+.org 0x2E05
+.else
+.org 0x1F3C
+.endif
+.code
+; evaluate-slice ( c-addr u -- ): interpret a whole slice without copying it.
+; The tokenizer treats LF and CR as whitespace, so a definition may span lines
+; inside the slice. The caller owns the buffer and must leave room for the NUL
+; the word writes at c-addr + u.
+word_eval_slice:
+    MOV R9, SP
+    ADD R9, 2
+    LDI sp0_base
+    MOV R2, R0
+    LD R1, R2, 0
+    CMP R9, R1
+    JZ wes_ok
+    NOP
+    JN wes_ok
+    NOP
+    LDI stack_underflow_error
+    MOV PC, R0
+    NOP
+wes_ok:
+    LD R1, SP, 1
+    LD R3, SP, 0
+    ADD SP, 2
+    LDI 2040
+    MOV R7, R0
+    CMP R7, R3
+    JC wes_bad
+    NOP
+    LDI eval_depth
+    MOV R2, R0
+    LD R4, R2, 0
+    LDI 2
+    MOV R7, R0
+    CMP R4, R7
+    JC wes_room
+    NOP
+wes_bad:
+    LDI -22
+    MOV R1, R0
+    LDI throw_code
+    MOV PC, R0
+    NOP
+wes_room:
+    LDI eval_tib
+    MOV R7, R0
+    ADD R7, R4
+    MOV R11, TIB
+    ST R11, R7, 0
+    LDI eval_in
+    MOV R7, R0
+    ADD R7, R4
+    MOV R11, >IN
+    ST R11, R7, 0
+    LDI eval_ip
+    MOV R7, R0
+    ADD R7, R4
+    LDI ip_ptr
+    MOV R11, R0
+    LD R11, R11, 0
+    ST R11, R7, 0
+    MOV R2, R1
+    ADD R2, R3
+    LDI 0
+    ST R0, R2, 0
+    MOV TIB, R1
+    LDI 0
+    MOV >IN, R0
+    ADD R4, 1
+    LDI eval_depth
+    MOV R2, R0
+    ST R4, R2, 0
+    LDI interpret_loop
+    MOV PC, R0
     NOP

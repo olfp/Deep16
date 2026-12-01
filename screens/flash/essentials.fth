@@ -49,7 +49,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C2D constant text-attr
+0x3C3F constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop
@@ -114,20 +114,30 @@ variable sn-l drop
 \ slice being interpreted is already consumed; save/restore its link because
 \ slice-find and slice reuse slice-buf.
 variable bd-link drop
+\
+\ bd reads the `bdos` chapter through slice-buf. While a slice is being
+\ evaluated, slice-buf *is* the source, so bd saves the source slice number
+\ and re-reads that slice afterwards: the interpreter's place in the text is
+\ still valid, and the caller's link is back in the header.
+create bd-sec 0 ,
+: bd-keep ( -- )
+  bd-link @ slice-buf 1 cells + !
+  bd-sec @ slice drop ;
 : bd ( -- )
+  slice-sec @ bd-sec !
   slice-buf 1 cells + @ bd-link !
-  0xFFC0 @ 0xD16C <> if bd-link @ slice-buf 1 cells + ! exit then
+  0xFFC0 @ 0xD16C <> if bd-keep exit then
   0x4000 seg-base! 0x12 es@ 0x2D = 0= if
-    0xF000 seg-base! bd-link @ slice-buf 1 cells + ! exit then
+    0xF000 seg-base! bd-keep exit then
   0xF000 seg-base!
   s" bdos" slice-find dup 0xffff = if
-    drop bd-link @ slice-buf 1 cells + ! exit then
+    drop bd-keep exit then
   slice 8 cells + dup @ 0xD16B <> if
-    drop bd-link @ slice-buf 1 cells + ! exit then
+    drop bd-keep exit then
   dup 3 cells + @ 2040 min 0x4000 seg-base!
   over 5 cells + swap 0 do dup @ i es! cell+ loop 2drop
   0xF000 seg-base!
-  bd-link @ slice-buf 1 cells + ! ;
+  bd-keep ;
 
 0xFFFF constant no-link
 5 constant game-hdr

@@ -15,12 +15,12 @@
 \ code starts at 0x3FCD. Every line of this file costs cells, so the loader is
 \ written short.
 
-create slice-buf 2048 cells allot
+create slice-buf 2049 cells allot
 create slice-sec 0 ,
 create slice-wp 0 ,
 create sf-a 0 ,
 create sf-l 0 ,
-create ea 0 , create ec 0 , create en 0 , create es 0 , create el 0 , create lfc 10 ,
+create en 0 , create es 0 ,
 
 \ cf-burst remains the raw 4 KiB streaming primitive (0x2F49), but the boot
 \ loader reads through BDOS function 11 so the copy and bus polling live in
@@ -62,22 +62,14 @@ create slice-write-prim 0x4988 ,
 \ same reason: a `do` loop of ours would put a frame on the return stack too,
 \ where the source's `i` and `unloop` would find it.
 \
-\ ea is the cell the current line starts in, ec the cell the line ends at (the
-\ LF), es the slice to load next and en the number of slices in the chain so
-\ far.  el is the number of cells left in the slice.  All of them live in
-\ variables, not on the stack: the source runs on the same data stack and may
-\ leave values there.
+\ es is the slice to load next and en the number of slices in the chain so far.
+\ Both live in variables, not on the stack: the source runs on the same data
+\ stack and may leave values there.
 \
-\ `search` is a kernel word and it walks the slice natively, so the scan
-\ costs one native call per line instead of one interpreted step per
-\ character; that is the difference between a loader that boots in three
-\ times the steps and one that boots in about the same time as the old
-\ copy-and-include loader.  `search` gives back the address of the match and
-\ the number of cells from the match to the end of the range, so the line is
-\ ec - ea cells long, the next line starts one cell past the LF, and the
-\ range for the next line is one cell shorter than the cells that are left.
-\ The range is the rest of the slice, so a slice that has no LF in it is not
-\ a source slice and the load stops there.
+\ `evaluate-slice` runs the whole slice through the interpreter in one call.
+\ The tokenizer treats LF as whitespace, so definitions may span lines, and
+\ the primitive terminates the text itself. That is one native call per slice
+\ instead of one `evaluate` copy per line.
 \
 \ One trap worth naming: `create` does not reserve the data cell the way
 \ `variable` does - the next definition would land on top of it - so every
@@ -86,13 +78,8 @@ create slice-write-prim 0x4988 ,
   es ! 0 en !
   begin
     en @ 511 > if quit then
-    es @ slice dup slice-valid? 0= if drop quit then
-    8 cells + ea ! 2040 el !
-    begin el @ while
-      ea @ el @ lfc 1 search if swap ec ! 1- el ! else 2drop quit then
-      ec @ ea @ - ea @ swap evaluate
-      ec @ 1+ ea !
-    repeat
+    es @ slice dup slice-valid? 0= if drop quit then drop
+    slice-buf 8 cells + 2040 evaluate-slice
     slice-buf slice-link dup es ! 0xffff = if quit then
     en @ 1+ en !
   again ;

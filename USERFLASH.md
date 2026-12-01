@@ -87,17 +87,20 @@ harness is only in the `--with-pole` image, which the default build leaves
 out.
 
 The LILA compiler is a TEXT object, twenty slices long after its whole-line
-comments are dropped from the device slice. The boot loader's
-`screen` reads the chain one slice at a time and interprets it line by line,
-so there is no length cap and no source buffer in the dictionary: a chain can
-be as long as the flash holds, and the compiler's text costs no dictionary
-cells at all. Packed slices (type 8) would carry two characters per cell and
-halve the slice count, but `p-screen` loads one slice at a time and
-`included` cannot span a definition across two calls, so packed sources are
-future work.
+comments are dropped from the device slice. The boot loader's `screen` reads
+one slice into `slice-buf` and hands the whole 2,040 cells to the kernel's
+`evaluate-slice` in one call; the tokenizer treats LF as whitespace, so a
+definition may span lines inside a slice. There is no line-length cap and no
+copy of the text in the dictionary: a chain can be as long as the flash
+holds. A definition may also span two slices, because `evaluate-slice` is a
+primitive: it saves and restores the outer input, and no Forth call frame is
+pushed between slices to sit above the compiler's control-flow placeholders.
+(`bd` re-reads the caller's slice after it loads the BDOS chapter, because it
+reads through the same buffer.)
 
-The loader's own footprint is the 2,048-cell `slice-buf` and a handful of
-variables; the source text is interpreted out of the buffer as it arrives.
+The loader's own footprint is the 2,049-cell `slice-buf` (one cell of NUL
+room) and a handful of variables; the source text is interpreted out of the
+buffer as it arrives.
 The packed loader's own buffer is taken from the dictionary the first time a
 packed slice is loaded, so a board that never loads one does not pay for it.
 That gives the data stack back the room the old `text-buf` took: in the
