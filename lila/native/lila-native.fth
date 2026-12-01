@@ -58,6 +58,8 @@ variable l-pos drop
 create l-code 1024 allot
 variable l-pc drop
 variable l-cp drop
+create l-vstk 1024 allot      \ the value stack of the VM
+variable l-vsp drop           \ the index of the top of it
 create l-sym 256 allot
 create l-sym-n 16 allot
 variable l-nsym drop
@@ -173,6 +175,7 @@ variable l-gmb drop      \ the xt of gc-mark-block
 : h-init ( -- )
   0 l-hp ! NIL-BLOCK l-hf !
   0 l-hused ! 0 l-gcfloor !
+  0 l-vsp !
   l-vars 48 0 fill ;
 
 \ Is there RAM in the heap segment?  Write a word and read it back.
@@ -971,6 +974,34 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 ' l-stmt l-stmt-xt !
 
 \ --- VM ---
+\ The values of the VM live in the profile's own stack, not on the Forth
+\ data stack.  The collector has to see the values that are alive (the
+\ kernel has no sp@), and the frames of the calls need a home of their
+\ own.  A value is three cells, (value1 value2 tag), with the tag on top.
+: v-push ( v1 v2 tag -- )
+  l-vsp @ 1021 > if -46 throw then
+  >r >r
+  l-vsp @ l-vstk + ! 1 l-vsp +!
+  r> l-vsp @ l-vstk + ! 1 l-vsp +!
+  r> l-vsp @ l-vstk + ! 1 l-vsp +! ;
+
+: v-pop ( -- v1 v2 tag )
+  l-vsp @ 3 < if -46 throw then
+  l-vsp @ 3 - l-vsp !
+  l-vsp @ l-vstk + @
+  l-vsp @ 1+ l-vstk + @
+  l-vsp @ 2 + l-vstk + @ ;
+
+: v-peek ( -- v1 v2 tag )
+  l-vsp @ 3 < if -46 throw then
+  l-vsp @ 3 - l-vstk + @
+  l-vsp @ 2 - l-vstk + @
+  l-vsp @ 1 - l-vstk + @ ;
+
+: v-drop ( -- )
+  l-vsp @ 3 < if -46 throw then
+  l-vsp @ 3 - l-vsp ! ;
+
 : vnum ( lo hi -- lo hi 1 ) 1 ;
 : vbool ( f -- b 0 2 ) if -1 else 0 then 0 2 ;
 
@@ -1010,19 +1041,23 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ operands have to be strings: the archived host prototype raised "cannot
 \ concatenate these values" for anything else, and the native profile says
 \ so with -36.
-: v-concat ( a1 n1 t1 a2 n2 t2 -- a n 3 )
+: v-concat ( -- )
+  v-peek
   dup l-ct2 ! drop
   l-ct2 @ 3 <> if -36 throw then
   c-n2 ! c-a2 !
+  v-drop
+  v-peek
   dup l-ct1 ! drop
   l-ct1 @ 3 <> if -36 throw then
   c-n1 ! c-a1 !
+  v-drop
   c-n1 @ c-n2 @ + c-tot !
   c-tot @ h-str l-sb !
   c-tot @ l-sb @ hset
   c-a1 @ l-sb @ 1+ c-n1 @ hmove
   c-a2 @ l-sb @ 1+ c-n1 @ + c-n2 @ hmove
-  l-sb @ 1+ c-tot @ 3 ;
+  l-sb @ 1+ c-tot @ 3 v-push ;
 
 \ --- tables ---
 \ A key matches a slot when the tags are the same and the payloads are
@@ -1121,7 +1156,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 \ --- the collector ---
 \ The collector is the archived host prototype's mark and sweep with one
-\ change: the roots are known exactly.  At a statement boundary the data
+\ change: the roots are known exactly.  At a statement boundary the value
 \ stack is empty, so the roots are the globals of the session and the
 \ string literals of the line that is running.  A value says what it points
 \ at: a string points at its bytes, a table at its payload.
@@ -1132,7 +1167,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ clears the marks of the ones that stay.
 \
 \ The collector runs between the statements of a line, so a value that is
-\ still on the stack is never lost: the stack is empty there.
+\ still on the value stack is never lost: the stack is empty there.
 
 \ Mark a value: a string points at its bytes, a table at its payload.
 : gc-mark-value ( v1 v2 tag -- )
@@ -1289,9 +1324,18 @@ create l-opsz
   m-blo @ m-bhi @ l-phi @ 5 = if exit then v-i2f ;
 
 \ Take the two operands off the value stack and check that both are numbers.
-: v-take-any ( a1 a2 atag b1 b2 btag -- )
-  >r m-bhi ! m-blo ! l-plo ! m-ahi ! m-alo ! r> l-phi ! ;
-: v-take ( a1 a2 atag b1 b2 btag -- )
+\ The first operand is the deeper one: the compiler emits the left operand
+\ first, so it lies below the right one.
+: v-take-any ( -- )
+  l-vsp @ 6 < if -46 throw then
+  l-vsp @ 6 - l-vstk + @ m-alo !
+  l-vsp @ 5 - l-vstk + @ m-ahi !
+  l-vsp @ 4 - l-vstk + @ l-plo !
+  l-vsp @ 3 - l-vstk + @ m-blo !
+  l-vsp @ 2 - l-vstk + @ m-bhi !
+  l-vsp @ 1 - l-vstk + @ l-phi !
+  l-vsp @ 6 - l-vsp ! ;
+: v-take ( -- )
   v-take-any
   l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then ;
 
@@ -1326,6 +1370,7 @@ create l-iops ' d+ , ' d- , ' d* ,
     r> execute
   then
   l-qhi @ if 5 else 1 then
+  v-push
   1 l-pc +! ;
 
 \ The six comparisons share a word: the opcode picks the test and whether
@@ -1360,7 +1405,7 @@ create l-icmp ' d= , ' d< ,
   l-qlo @ 10 > if 2swap then
   l-qhi @ if l-fcmp else l-icmp then c-tot @ + @ execute
   dup l-qlo @ 1 and if 0= swap drop else drop then
-  vbool 1 l-pc +! ;
+  vbool v-push 1 l-pc +! ;
 
 \ The power is a float in Lua.  An integer exponent up to 64 is a chain
 \ of multiplications; anything else goes through exp and log.
@@ -1376,7 +1421,7 @@ create l-icmp ' d= , ' d< ,
     v-fb f*
     fexp
   then
-  5 1 l-pc +! ;
+  5 v-push 1 l-pc +! ;
 
 : op-idiv
   v-take
@@ -1386,6 +1431,7 @@ create l-icmp ' d= , ' d< ,
   else
     c-a2 @ s>f 5
   then
+  v-push
   1 l-pc +! ;
 
 \ The remainder is the dividend less the floor of the quotient times the divisor.
@@ -1403,35 +1449,38 @@ create l-icmp ' d= , ' d< ,
     v-fb f*
     f- 5
   then
+  v-push
   1 l-pc +! ;
 
 : op-push
   l-code l-pc @ 1+ + @
   l-code l-pc @ 2 + + @
-  1 3 l-pc +! ;
+  1 v-push
+  3 l-pc +! ;
 \ A boolean literal: the operand is the flag, and the value is a boolean.
 : op-pushb
-  l-code l-pc @ 1+ + @ if -1 else 0 then 0 2
+  l-code l-pc @ 1+ + @ if -1 else 0 then 0 2 v-push
   2 l-pc +! ;
-: op-load  l-code l-pc @ 1+ + @ v-load 2 l-pc +! ;
-: op-store l-code l-pc @ 1+ + @ v-store 2 l-pc +! ;
+: op-load  l-code l-pc @ 1+ + @ v-load v-push 2 l-pc +! ;
+: op-store v-pop l-code l-pc @ 1+ + @ v-store 2 l-pc +! ;
 : op-jmp l-code l-pc @ 1+ + @ l-pc ! ;
 : op-jz
-  v-falsy? >r
+  v-peek v-falsy? >r
+  v-drop
   l-code l-pc @ 1+ + @
   r> if l-pc ! else drop 2 l-pc +! then ;
-: op-print v-print 1 l-pc +! ;
+: op-print v-pop v-print 1 l-pc +! ;
 : op-tab 9 emit 1 l-pc +! ;
 : op-eol cr 1 l-pc +! ;
-: op-pushs l-code l-pc @ 1+ + @ vpushs 2 l-pc +! ;
+: op-pushs l-code l-pc @ 1+ + @ vpushs v-push 2 l-pc +! ;
 : op-concat v-concat 1 l-pc +! ;
 : op-pushf
   l-code l-pc @ 1+ + @
   l-code l-pc @ 2 + + @
-  5 3 l-pc +! ;
+  5 v-push 3 l-pc +! ;
 : op-neg
-  dup 5 = if drop fnegate 5 else drop dnegate vnum then
-  1 l-pc +! ;
+  v-pop dup 5 = if drop fnegate 5 else drop dnegate vnum then
+  v-push 1 l-pc +! ;
 : op-halt ;
 
 \ The collector runs between the statements.  The flag turns it off for a
@@ -1449,27 +1498,28 @@ create l-icmp ' d= , ' d< ,
   l-hs @ l-tb @ t-slots!
   0 l-tb @ t-count!
   0 l-tb @ 3 + hset
-  l-tb @ 0 4 1 l-pc +! ;
+  l-tb @ 0 4 v-push
+  1 l-pc +! ;
 
 \ t[key]: the table and the key are on the stack, the value comes back.
 : op-tget
-  l-kt ! l-k2 ! l-k1 !
-  l-tt ! l-tz ! l-tb !
+  v-pop l-kt ! l-k2 ! l-k1 !
+  v-pop l-tt ! l-tz ! l-tb !
   l-tt @ 4 <> if -29 throw then
   l-kt @ 0 = if -30 throw then
   l-tb @ t-find if
     l-ts @ 3 + hget l-w1 ! l-ts @ 4 + hget l-w2 ! l-ts @ 5 + hget l-wt !
-    l-w1 @ l-w2 @ l-wt @
+    l-w1 @ l-w2 @ l-wt @ v-push
   else
-    0 0 0
+    0 0 0 v-push
   then
   1 l-pc +! ;
 
 \ t[key] = value: a nil value deletes the key, as in Lua.
 : op-tset
-  l-wt ! l-w2 ! l-w1 !
-  l-kt ! l-k2 ! l-k1 !
-  l-tt ! l-tz ! l-tb !
+  v-pop l-wt ! l-w2 ! l-w1 !
+  v-pop l-kt ! l-k2 ! l-k1 !
+  v-pop l-tt ! l-tz ! l-tb !
   l-tt @ 4 <> if -29 throw then
   l-kt @ 0 = if -30 throw then
   l-wt @ 0 = if
@@ -1495,9 +1545,9 @@ create l-icmp ' d= , ' d< ,
 
 \ #s is the length of a string, #t the border of a table.
 : op-len
-  dup 3 = if drop nip 0 1 1 l-pc +! exit then
+  v-pop dup 3 = if drop nip 0 1 v-push 1 l-pc +! exit then
   dup 4 = if
-    drop drop t-border 0 1 1 l-pc +! exit
+    drop drop t-border 0 1 v-push 1 l-pc +! exit
   then
   drop 2drop -33 throw ;
 
@@ -1512,7 +1562,7 @@ create l-ops
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
 : l-run ( -- )
-  0 l-pc !
+  0 l-pc ! 0 l-vsp !
   begin
     l-code l-pc @ + @
     dup OP-HALT = if drop exit then

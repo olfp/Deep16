@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 12.3k dictionary cells after the kernel
-boots, leaving about 21.5k free.
+depth 0. The compiler takes about 13.6k dictionary cells after the kernel
+boots, leaving about 20.2k free.
 
 ## On the device
 
-The compiler is 48,626 characters, so it needs twenty-five source slices. It is
+The compiler is 50,075 characters, so it needs twenty-five source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 33,846. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 48,626. The stack
+its `text-buf` holds 22,528 characters and the source is 50,075. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -111,6 +111,25 @@ Values use the three-cell ABI from `archive/lila-host/value.fs`, `( value1 value
 | 3 | string | address of the bytes | length |
 | 4 | table | address of the table's slot block | 0 |
 | 5 | float | low 16 bits | high 16 bits |
+
+The values live in the profile's own stack, not on the Forth data stack. The
+stack is `l-vstk`, 1,024 cells, and `l-vsp` is the index of its top. A value
+is three cells with the tag on top, and the four helpers are:
+
+| word | stack effect | what it does |
+|------|--------------|--------------|
+| `v-push` | `( v1 v2 tag -- )` | puts a value on the stack |
+| `v-pop` | `( -- v1 v2 tag )` | takes the top value off |
+| `v-peek` | `( -- v1 v2 tag )` | reads the top value without taking it |
+| `v-drop` | `( -- )` | drops the top value |
+
+The stack is empty at every statement boundary, which is where the collector
+runs, so the roots of a collection are the globals of the session and the
+string literals of the line that is running. The Forth data stack keeps the
+compiler's own temporaries; the collector does not run while a line is
+compiled, so nothing there has to be marked. A stack that is full is `-46`:
+the guard is in `v-push`, and the helpers refuse to take a value that is not
+there.
 
 Numbers are signed 32-bit two's-complement pairs with the high half on top, so
 they are ordinary DeepForth doubles. Arithmetic uses `d+`, `d-`, `dnegate`,
@@ -248,6 +267,7 @@ them has an operand, except `PUSHB`, which carries the flag.
 | tokens | 256 |
 | global names | 16 |
 | bytecode | 1024 cells |
+| values on the stack | 340 (1,024 cells, three cells a value) |
 | strings | the heap of segment `0xB000` |
 | tables | the heap of segment `0xB000` (about 960 tables) |
 | table entries | as many as the heap holds |
@@ -258,7 +278,7 @@ The global names and the globals themselves live as long as the session does: a
 string assigned on one line is still there on the next. The strings live in the
 heap, and the heap is emptied at the start of every session. Inside a session
 the collector reclaims what nothing points at: it runs at a statement
-boundary, where the data stack is empty, when the heap is three quarters full.
+boundary, where the value stack is empty, when the heap is three quarters full.
 A session that keeps concatenating therefore gets its memory back, until the
 live data alone does not fit: then it exhausts the heap and gets `-34`.
 
@@ -327,6 +347,7 @@ statement, and the session waits for the next line.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -46 | the value stack is full (or a handler asked for a value that is not there) |
 
 ## Verified
 
@@ -335,7 +356,9 @@ arithmetic, comparisons and printing, the float profile, the table profile,
 the boolean literals, the semicolon, the elseif chain, the string comparison,
 `length()`, nil for an unassigned global, Lua truthiness for 0, the rejection
 cases above, the state carrying from one line to the next, a block spread over
-several lines, and the depth-0 assertion. `tests/native-lila-slice.test.js`
+several lines, a deep expression and a long concatenation (the two that keep
+the most values alive at once), and the depth-0 assertion.
+`tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
 `tests/native-lila-heap.test.js` covers the heap: the growth of a table, the

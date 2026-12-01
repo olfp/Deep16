@@ -468,3 +468,33 @@ test('a comment-only or empty source compiles to a halt', () => {
     assert.match(text, /ok\n/, name);
   }
 });
+
+// The values of the VM live in the profile's own stack, not on the Forth
+// data stack.  A right-nested expression keeps every value alive until the
+// operators run, so it is the one that pushes the most of them.  The line
+// has to fit in the console's buffer, which holds 128 characters.
+const deep = 20;
+const deepSrc = `print(${'1+('.repeat(deep)}1${')'.repeat(deep)})`;
+
+test('a deep expression works', () => {
+  assert.equal(h.runProgram([deepSrc]), String(deep + 1));
+});
+
+test('a deep expression leaves the data stack at depth 0', () => {
+  h.runProgram([deepSrc]);
+  assert.equal(h.depth(), 0);
+});
+
+// The same for a chain of concatenations: the strings pile up on the
+// value stack before the concatenations run.
+const parts = 20;
+const concatSrc = `print(${Array.from({ length: parts }, () => '"a"').join('..')})`;
+
+test('a long concatenation works', () => {
+  assert.equal(h.runProgram([concatSrc]), 'a'.repeat(parts));
+});
+
+test('a long concatenation leaves the data stack at depth 0', () => {
+  h.runProgram([concatSrc]);
+  assert.equal(h.depth(), 0);
+});

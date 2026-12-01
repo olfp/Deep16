@@ -307,6 +307,7 @@ gives -21.
 | tokens | 256 per line |
 | global names | 16 |
 | bytecode | 1024 cells per line |
+| values on the stack | 340 |
 | strings and tables | the heap of segment `0xB000` (64 K cells) |
 
 The strings and the tables live in a heap in the PSRAM, so they grow with the

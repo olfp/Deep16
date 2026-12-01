@@ -56,8 +56,8 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x6B4A` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, **`0x9B54` with the language batch** |
-| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, **21,556 after the language batch** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, **`0xA073` with the value stack batch** |
+| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, **20,237 after the value stack batch** |
 
 > The E3 and E5 figures were measured before the kernel grew by 926 cells
 > (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`,
@@ -278,7 +278,7 @@ were planned, the third was not:
 
 - `sp@` does not exist; the live stack range is `depth` cells below
   `sp0_base`, so the scan would need one new kernel word (`sp-base`) — **not
-  needed**: the collector runs at a *statement boundary*, where the data stack
+  needed**: the collector runs at a *statement boundary*, where the value stack
   is empty, so the roots are known exactly;
 - `defer` does not exist (`lila/VIOLATIONS.md` item 2), so the object-type
   dispatch is nested `if`s on the type cell — as planned;
@@ -289,8 +289,8 @@ were planned, the third was not:
 **Where it runs.** The compiler emits a collection point after every
 statement (the opcode `COLLECT`, 30), the same place the archived host
 prototype emitted
-`lila-gc-maybe` after every statement (`archive/lila-host/compiler.fs:2032`). The data
-stack is empty there, so nothing that is still in use can be lost. A
+`lila-gc-maybe` after every statement (`archive/lila-host/compiler.fs:2032`). The
+value stack is empty there, so nothing that is still in use can be lost. A
 collection point inside a loop body is emitted for every iteration of the
 loop.
 
@@ -298,6 +298,11 @@ loop.
 and the string literals of the line that is running. The literals live in
 the bytecode as the operand of `PUSHS`, so the bytecode is walked with a
 table of the opcode sizes — one entry per opcode, 31 of them.
+
+The values of the VM live in the profile's own stack (`l-vstk`, 1,024 cells),
+not on the Forth data stack, so the collector does not have to look at the
+Forth stack at all: the stack is empty where the collector runs, and the
+compiler's own temporaries are gone long before that.
 
 **The mark.** A value says what it points at: a string (tag 3) at its bytes,
 a table (tag 4) at its payload. A block that is marked already is left alone,
@@ -504,12 +509,13 @@ collector).
   itself, like the `i2f` stub already did (§5.3). The stub is still nine
   words long, so the chapter keeps its place in the flat image; the CRC pin in
   `tests/linker.test.js` moved with the words.
-- **The profile grew by 559 lines** (1,034 → 1,593) and the table pool and the
+- **The profile grew by 608 lines** (1,034 → 1,642) and the table pool and the
   two string pools are gone. The heap batch took 451 of the lines and the
-  language batch the other 108. `here` after `s" lila" need` is `0x9B54` and
-  **21,556 cells** of the dictionary are still free (§2); the language batch
+  language batch the other 108, and the value stack the last 49. `here` after
+  `s" lila" need` is `0xA073` and
+  **20,237 cells** of the dictionary are still free (§2); the language batch
   took 589 of them for the boolean literals, the semicolon, the elseif chain,
-  the string comparison and `length()`.
+  the string comparison and `length()`, and the value stack took 1,319 more.
 - **The costs of the heap, measured:** a table of eight slots takes ~54 k
   steps to create, an insert ~95 k, and a lookup ~89 k; a lookup of the last
   key of a hundred-entry table ~260 k, because the scan is linear. A line of

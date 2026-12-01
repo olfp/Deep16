@@ -30,7 +30,7 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 - **No functions.** There is no `function`, no call, no `return` and no
   `local`: every name is a global, and a program is a sequence of statements.
   A function would need a frame, a call opcode and a return opcode, and the
-  dictionary has 21,556 free cells.
+  dictionary has 20,237 free cells.
 - **No logical operators.** `and`, `or` and `not` are not parsed; a condition
   uses Lua truthiness, so `if x then` is the test.
 - **No `for`, `repeat`, `break` or `return`.** The loops are `while` and `do`.
@@ -154,8 +154,13 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
   Forth.
 - **The value ABI is three cells.** `(value1 value2 tag)`, with the tags nil
   0, number 1, boolean 2, string 3, table 4 and float 5 (`TYPEPLAN.md`).
+- **The values live in the profile's own stack**, `l-vstk` (1,024 cells),
+  not on the Forth data stack: the collector has to see the values that are
+  alive, and the kernel has no word that reads the depth of the Forth stack.
+  A value is three cells with the tag on top, and the stack is empty at every
+  statement boundary.
 - **The collector is precise, not conservative.** It runs at a statement
-  boundary, where the data stack is empty, and its roots are the globals of
+  boundary, where the value stack is empty, and its roots are the globals of
   the session and the string literals of the line that is running.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
@@ -166,6 +171,16 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The value stack:** the values of the VM moved from the Forth data stack to
+  the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is the top). The
+  value is the same three cells in the same order, with the tag on top, and
+  the four helpers are `v-push`, `v-pop`, `v-peek` and `v-drop`. Nothing a
+  program can see changed: the collector still runs at a statement boundary,
+  where the stack is empty, and a run still leaves the Forth data stack at
+  depth 0. The stack that is full is `-46`; with the 120-character input
+  line and the 1,024-cell bytecode buffer a program cannot fill it yet, so
+  the guard is a safety net for the batches that add frames.
 
 - **The language batch:** the boolean literals, the semicolon between the
   statements, the `elseif` chain, the comparison of two strings and the
@@ -233,28 +248,32 @@ Completed work, newest first:
 
 ## 8. Remaining next steps toward Lua parity
 
-The order below is dependency-driven, not just a wish list. The archived host
-prototype (`archive/lila-host/`) has a working implementation of most of
+The order below is the one of `LILADEVFULL.md`, which is the plan of record
+for the batches; it is dependency-driven, not just a wish list. The archived
+host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **Functions.** A call frame, a call opcode, a return opcode and a way to
-   address a function. This is the biggest single gap: without it there are
-   no closures, no recursion and no `local`.
-2. **`local` and block scope.** It needs the frames of step 1. The host has
-   lexical scoping with upvalues and block shadowing.
-3. **The logical operators.** `and`, `or` and `not` need the short-circuit
-   machinery: a jump over the right operand.
-4. **Iteration over a table.** `next`, `pairs` and `ipairs`, and then a
+1. **The operators.** `and`, `or` and `not`, the bitwise operators `&`, `|`,
+   `~`, `<<` and `>>`, `break`, and `repeat ... until`. They need the
+   short-circuit machinery: a jump over the right operand.
+2. **Functions, `local` and `return`.** A call frame, a call opcode, a return
+   opcode and a way to address a function. This is the biggest single gap:
+   without it there are no closures, no recursion and no `local`.
+3. **The numeric `for`.** The three forms, with the loop variable of the
+   frame.
+4. **The multiple values and the varargs.** A call that returns more than one
+   value, and `...`.
+5. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-5. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+6. **The table constructors with contents and the nested assignment.**
+   `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
+   `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
+   form.
+7. **The closures.** The optional last batch of the plan: a function value
+   that carries its environment.
+8. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-6. **`for` loops.** The numeric `for` first, with its three forms; then
-   `repeat ... until` and `break`.
-7. **Table constructors with contents.** `{1, 2}` and `{name = "x"}` are
-   rejected with `-27` today.
-8. **Nested assignment.** `t["a"]["b"] = 1` needs an lvalue path beyond the
-   current single-index form.
 9. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.

@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 48,626 characters, so it does not fit in one source slice
+The compiler is 50,075 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 33,846. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 12.3k cells, leaving about 21.5k
+After the load the compiler has taken about 13.6k cells, leaving about 20.2k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,7 +147,7 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, so it wants roughly 23k free
-cells for the 48,626 characters and another 12k for the compiler itself:
+cells for the 50,075 characters and another 13.6k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
@@ -222,6 +222,11 @@ Every value is three cells, `( value1 value2 tag )`, matching `archive/lila-host
 | 3 | string | address of the bytes | length |
 | 4 | table | address of the table's slot block | 0 |
 | 5 | float | low 16 bits | high 16 bits |
+
+The values live in the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is
+the top), not on the Forth data stack. The tag is the last cell of the three,
+so a value is pushed as `(value1 value2 tag)` and read back the same way. The
+stack is empty at every statement boundary, which is where the collector runs.
 
 A number is a signed 32-bit two's-complement value split into low and high
 halves, with the high half on top — the same order as a DeepForth double. The
@@ -620,6 +625,7 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-src` | 768 | concatenated source, LF after each line |
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 256 each | token start, length, kind |
 | `l-code` | 1024 | bytecode |
+| `l-vstk` | 1024 | the value stack of the VM |
 | `l-sym` | 256 | 16 name entries of 16 cells |
 | `l-sym-n` | 16 | name lengths |
 | `l-vars` | 48 | 16 three-cell slots |
@@ -632,7 +638,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x6b4a`: the boot loader keeps no copy of the
 source text in the dictionary, and 33,846 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 12,290 cells, leaving 21,556 free; typing
+the compiler from the flash takes 13,609 cells, leaving 20,237 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -682,7 +688,7 @@ the segment is told `-35` and cannot start a session at all.
 The collector is the archived host prototype's mark and sweep
 (`archive/lila-host/gc.fs`) with one change:
 the roots are known exactly, because it runs at a **statement boundary**,
-where the data stack is empty.
+where the value stack is empty.
 
 - The compiler emits a collection point after every statement (the opcode
   `COLLECT`, 30), the same place the archived host prototype emitted
@@ -1118,8 +1124,25 @@ flag, and only the equality opcodes are allowed for them.
 `l-ops` is a table of execution tokens indexed by opcode. `HALT` is
 special-cased before dispatch. Each handler is responsible for advancing
 `l-pc` by its own size, so a mistake in a handler shows up immediately as an
-instruction-boundary error. The VM's value stack is the Forth data stack
-itself; values are left there in `(value1 value2 tag)` order.
+instruction-boundary error. The VM's value stack is the profile's own stack,
+`l-vstk` (1,024 cells, `l-vsp` is the top); a value is three cells there, in
+`(value1 value2 tag)` order, with the tag on top.
+
+The four helpers of the stack are:
+
+```forth
+: v-push ( v1 v2 tag -- ) ... ;
+: v-pop ( -- v1 v2 tag ) ... ;
+: v-peek ( -- v1 v2 tag ) ... ;
+: v-drop ( -- ) ... ;
+```
+
+`v-push` refuses a stack that is full with `-46`, and `v-pop` and `v-peek`
+refuse a stack that is empty with the same code: a handler that asks for a
+value that is not there is a bug in the profile, and the code says so
+instead of reading a cell of the dictionary. The Forth data stack keeps the
+compiler's own temporaries; the collector does not run while a line is
+compiled, so nothing on it has to be marked.
 
 The arithmetic helpers are small:
 
@@ -1271,6 +1294,7 @@ every `print` ends with a newline.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -46 | the value stack is full (or a handler asked for a value that is not there) |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1298,6 +1322,8 @@ the session
 when the segment the heap lives in has no RAM at all. `-36` is thrown by the
 concatenation when an operand is not a string. `-37` is thrown by the code
 emission when the bytecode of a line does not fit in the 1024-cell buffer.
+`-46` is thrown by the helpers of the value stack: the stack is full, or a
+handler asked for a value that is not there.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1317,6 +1343,7 @@ reports `-23` first, so the user learns why the session ended.
 | tokens | 256 | three 256-cell token arrays |
 | global names | 16 names, 15 characters each | 16 name entries in `l-sym` |
 | bytecode | 1024 cells | `l-code` |
+| values on the stack | 340 | `l-vstk` holds 1,024 cells, three cells a value |
 | strings | the heap of segment `0xB000` | 65,536 cells, one cell per byte |
 | `\u` code point | `0xFFFF` | the profile has no surrogate pairs |
 | float quotient | a signed 16-bit cell | the kernel has no 32-bit division |
@@ -1357,8 +1384,15 @@ that keeps concatenating, exhausts the heap between two collections and is
 told so with `-34`.
 
 The boolean literals, the semicolon, the elseif chain, the string comparison
-and `length()` took 589 cells of that headroom: the compiler is 12,290 cells
-and 21,556 are still free.
+and `length()` took 589 cells of that headroom: at that point the compiler was
+12,290 cells and 21,556 were still free.
+
+The value stack took 1,319 more: the compiler is 13,609 cells and 20,237 are
+still free. The stack itself is 1,024 of those cells; the rest is the churn
+of the handlers, which now read and write the stack instead of the Forth
+data stack. Nothing a program can see changed: the values are the same three
+cells in the same order, and a run still leaves the Forth data stack at depth
+0.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -1389,7 +1423,10 @@ globals reclaimed.
 10. checks that the state carries from one line to the next, that a block can
     be spread over several lines, and that a rejected line does not poison the
     next one;
-11. checks that comment-only and empty sources compile to a halt.
+11. checks that comment-only and empty sources compile to a halt;
+12. checks a deep expression and a long concatenation - the two that keep the
+    most values alive at once - and that the Forth data stack is at depth 0
+    after each of them.
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

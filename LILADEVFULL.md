@@ -54,19 +54,24 @@ that the iteration runs on.
 Measured at `c3a5e59` (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 1,592 lines, 48,626
-  characters, 25 source slices (49–73), 12,290 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 1,642 lines, 50,075
+  characters, 25 source slices (49–73), 13,609 dictionary cells;
 - 32 opcodes (0–31), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 16
   global names and 16 three-cell global slots;
 - the heap is 65,536 cells in the PSRAM segment `0xB000`; the collector is
   precise and runs at a statement boundary;
-- **the VM's value stack is the Forth data stack** — the values sit on the
-  kernel's stack in `(value1 value2 tag)` order;
-- the error codes run from -1 to -37;
-- 21,556 dictionary cells are free after `s" lila" need`; the image is 75
-  slices of the 512 the config flash holds; the suite is 1,060 tests, green.
+- **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
+  cells, `l-vsp` is the top, and a value sits there in
+  `(value1 value2 tag)` order;
+- the error codes run from -1 to -37, and -46 is the value stack that is
+  full;
+- 20,237 dictionary cells are free after `s" lila" need`; the image is 75
+  slices of the 512 the config flash holds; the suite is 1,074 tests, and the
+  two that fail are the archived front end's, whose helper file was never
+  committed (they fail the same way at `02548e3`, and `npm test` does not
+  reach them).
 
 ### 2.2 What is missing, and why the order is not free
 
@@ -125,7 +130,7 @@ Why this is the foundation and not a nicety:
 The cost is 1,024 dictionary cells plus the churn in every handler, and the
 loss of the Forth stack's free space. The size is a choice: 1,024 cells
 allows about 60 nested calls with four locals each, and 2,048 would allow
-twice that at the price of another 1,024 of the 21,556 free cells. The plan
+twice that at the price of another 1,024 of the 20,237 free cells. The plan
 takes 1,024 and keeps the limit visible as the error -46.
 
 ### D2 — The code of a function body lives in the heap
@@ -319,7 +324,7 @@ The codes -1 to -37 keep their meaning. The new ones:
 | -43 | `break` outside a loop | B2 |
 | -44 | `local` outside a function | B3 |
 | -45 | too many locals | B3 |
-| -46 | the value stack is full | B3 |
+| -46 | the value stack is full | B1 |
 | -47 | `...` outside a vararg function | B5 |
 | -48 | `select`: the index is out of range | B5 |
 | -49 | `next`: the value is not a table | B6 |
@@ -398,6 +403,27 @@ that overflows the value stack is -46 rather than a crash.
 
 **Done when.** The suite is green, the compiler costs no more than the
 estimate, and the value stack is the only place a VM value lives.
+
+(The suite has two failures that are not the profile's: the archived front
+end's two tests import a `helpers.js` that was never committed, and they fail
+the same way at `02548e3`. `npm test` does not reach them. Every other test
+passes, and the LILA group is 71 tests.)
+
+**What it turned out to be.** The batch landed on 2026-12-01. The stack is
+`l-vstk` (1,024 cells, `l-vsp` is the top) and the helpers are `v-push`,
+`v-pop`, `v-peek` and `v-drop`; every handler that pushed or popped a value
+was rewritten, and the arithmetic helpers read the operands in place. The
+error code -46 came with it, a little earlier than the table above said: it
+is the value stack that is full, and the guard belongs to the stack, not to
+the frames of B3. The compiler is 13,609 cells (1,319 more than before, 1,024
+of them the stack itself) and 20,237 are free; the source is 50,075
+characters in 25 slices, so the batch cost no slice at all.
+
+One thing the plan did not foresee: a program cannot fill the value stack
+today. The input line is 120 characters and the bytecode of a line is 1,024
+cells, and the expression that keeps the most values alive is a right-nested
+one, so the deepest a line can be is about twenty-five levels. The -46 guard
+is a safety net for B3 and the batches after it.
 
 ### B2 — The operators, `break` and `repeat`
 
@@ -763,16 +789,17 @@ grow an "upvalue" form.
 
 ## 5. The budgets
 
-The figures below are the ones the plan starts from (measured at `c3a5e59`):
+The figures below are the ones the plan starts from (measured at `c3a5e59`),
+with the current column filled in after each batch:
 
-| item | now | the rule |
-|------|-----|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | every batch lands with at least 12,000 free |
-| the compiler's own cells | 12,290 | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | the longest line stays under 128 |
-| the source slices | 25 (49–73) | under 60 (the flash holds 512) |
-| the image | 75 slices | no limit of its own |
-| the tests | 1,060 | every batch adds tests, none are removed |
+| item | at `c3a5e59` | now | the rule |
+|------|---------------|-----|----------|
+| free dictionary cells after `s" lila" need` | 21,556 | **20,237** | every batch lands with at least 12,000 free |
+| the compiler's own cells | 12,290 | **13,609** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **50,075 chars, 1,642 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 25 (49–73) | under 60 (the flash holds 512) |
+| the image | 75 slices | 75 slices | no limit of its own |
+| the tests | 1,060 | **1,074** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -828,7 +855,9 @@ The plan covers the request and stops there. The following are not in it:
 ## 8. The order of the work
 
 1. **B1** — the value stack. The suite green, the figures measured, the
-   documents refreshed, the commit pushed.
+   documents refreshed, the commit pushed. **Done** (2026-12-01): the
+   compiler is 13,609 cells, 20,237 are free, the source is 50,075
+   characters in 25 slices, and the batch cost 1,319 cells.
 2. **B2** — the operators, `break` and `repeat`.
 3. **B3** — the functions, `local` and `return`. The biggest batch; it may
    be split into two commits (the frames and the call first, the locals and
@@ -851,11 +880,8 @@ After every batch:
 - the batch is committed on its own and pushed. The user's own work in the
   tree is never part of a commit.
 
-`LUAPARITY.md` §8 lists the same work in a coarser order: its step 1 (the
-functions) and its step 2 (`local`) are B3, its step 3 (the logical
-operators) is B2, its step 4 (the iteration) is B6, its step 6 (`for`,
-`repeat`, `break`) is B2 and B4, its step 7 (the constructors) and its step
-8 (the nested assignment) are B7. The plan puts the value stack and the
-operators before the functions, because the collector needs the first and
-the short-circuit operators are cheapest on the second. When the plan is
-done, §8 of `LUAPARITY.md` is replaced by the state of the batches.
+`LUAPARITY.md` §8 now lists the batches of this plan in the same order, with
+the value stack and the operators before the functions, because the collector
+needs the first and the short-circuit operators are cheapest on the second.
+When the plan is done, §8 of `LUAPARITY.md` is replaced by the state of the
+batches.

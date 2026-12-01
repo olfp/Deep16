@@ -49,6 +49,15 @@ The tag is part of the value everywhere: on the expression stack, in a
 variable, in a parameter slot, in a return slot and in a table slot. There is no
 place where a LILA value is only two cells.
 
+In the native profile the expression stack is the profile's own stack,
+`l-vstk` (1,024 cells, `l-vsp` is the top), and not the Forth data stack: the
+collector has to see the values that are alive, and the kernel has no word that
+reads the depth of the Forth stack. The Forth data stack keeps the compiler's
+own temporaries; the collector does not run while a line is compiled, so
+nothing there has to be marked. The helpers are `v-push`, `v-pop`, `v-peek`
+and `v-drop`, and the tag is the last cell of the three, so a value is pushed
+as `(value1 value2 tag)` and read back the same way.
+
 The consequences that matter:
 
 * A tag is a whole cell. Nothing is bit-shifted, packed or stolen from the
@@ -323,7 +332,7 @@ identity semantics. A nil key is rejected.
 
 The heap is reset when a new session starts. Inside a session the collector
 reclaims the blocks that nothing points at: it runs at a statement boundary,
-where the data stack is empty, when the heap is three quarters full, and it is
+where the value stack is empty, when the heap is three quarters full, and it is
 on by default (`lila-gc off` turns it off before a session). A table that is
 dropped keeps its block until the next collection, so a session that creates
 hundreds of tables may still exhaust the heap between two collections and is
