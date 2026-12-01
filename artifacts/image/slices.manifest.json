@@ -1,8 +1,8 @@
 {
-  "build_id": "261201-1518 4eb0c813",
+  "build_id": "261201-1742 4f080bb0",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 70,
+  "slices": 72,
   "objects": {
     "start": {
       "first": 1,
@@ -18,7 +18,7 @@
     "essentials": {
       "first": 3,
       "count": 5,
-      "chars": 8806
+      "chars": 9271
     },
     "edit": {
       "first": 8,
@@ -87,6 +87,12 @@
       "first": 50,
       "count": 20,
       "chars": 39885
+    },
+    "dict": {
+      "first": 70,
+      "count": 2,
+      "chars": 2464
     }
-  }
+  },
+  "dicts": []
 }
