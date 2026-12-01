@@ -619,5 +619,4 @@ cr ." xmodem: " x-len @ . ." bytes" cr
 x-buf @ x-len @ included ;
 
 \ The banner prints, then the full BDOS chapter arrives after the source is consumed.
-boot.msg
-bd
+boot-finish

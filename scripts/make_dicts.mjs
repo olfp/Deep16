@@ -1,0 +1,323 @@
+#!/usr/bin/env node
+// scripts/make_dicts.mjs - build a precompiled dictionary snapshot.
+//
+// Boots the real board image in the JS simulator with the source slices, reads
+// the dictionary the compiler produced, and appends it to the slice image as a
+// DICT chain. The boot falls back to the source slices when the snapshot is
+// missing, stale or corrupt (see screens/flash/dict.fth).
+//
+// The snapshot is fixed-address by design: compiled threads hold absolute
+// addresses, so it only applies to the exact kernel image it was captured from.
+// The image build id is stored in the metadata and checked at load time.
+//
+// The board image's console is the tile screen, so the capture boot uses the
+// same kernel with CONSOLE_MIRROR: that only swaps a BIOS mirror block, it does
+// not move a dictionary address (asserted below). The verification boot uses
+// the shipping image with no console and stops when the kernel waits for a key.
+//
+// Usage:
+//   node scripts/make_dicts.mjs                 # writes artifacts/image/slices.dict.bin
+//   node scripts/make_dicts.mjs --out=/tmp/x.bin
+//   node scripts/make_dicts.mjs --check         # build and verify, write nothing
+//
+// The source slices stay canonical; run this after any change to the kernel or
+// to start/essentials/edit/dict.fth and ship the .bin beside the image.
+process.env.D16NANO = '1';
+process.env.D16D = '1';
+process.env.D16SEG = '1';
+
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.dict.bin');
+const MANIFEST = path.join(ROOT, 'artifacts', 'image', 'slices.dict.manifest.json');
+const DS_SEG = 0x1000;
+
+function loadScript(file) {
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), { filename: file });
+}
+globalThis.window = globalThis.window || {};
+loadScript('js/deep16_assembler.js');
+loadScript('js/deep16_linker.js');
+loadScript('js/deep16_simulator.js');
+loadScript('js/deep16_d16d_image.js');
+const Deep16D16DImage = vm.runInThisContext('Deep16D16DImage');
+globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
+
+const { buildImage } = await import('./make_image.mjs');
+const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
+
+const MAGIC = 0xD1C7;
+const VERSION = 1;
+const FLAGS = 0b11;              // init_xt present, and adopt it into snapshot-init
+
+// The two wrapping 16-bit sums the kernel's `dict-sum` computes.
+function sums(words, from, to) {
+  let s1 = 0;
+  let s2 = 0;
+  for (let i = from; i < to; i++) {
+    s1 = (s1 + (words[i] & 0xffff)) & 0xffff;
+    s2 = (s2 + s1) & 0xffff;
+  }
+  return [s1, s2];
+}
+
+function machine(words, slices, { bdos, sys, headerRanges, dictFree }) {
+  const sim = new globalThis.Deep16Simulator();
+  Deep16D16DImage.scatterD16SEG(words, {
+    bdos, sys, memory: sim.memory, headerRanges, dictFree,
+  });
+  sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  sim.d16nano = true;
+  sim.segmentRegisters.CS = 0xffff;
+  sim.running = true;
+  return sim;
+}
+
+// Boot the mirrored image and drive the console over the UART mirror.
+function bootConsole(img, slices, sym) {
+  const sim = machine(img.words, slices, img);
+  let out = '';
+  let steps = 0;
+  const drain = () => {
+    if (sim.uartTx.length) out += String.fromCharCode(...sim.uartTxTake());
+  };
+  const pump = (cap, done) => {
+    for (let i = 0; i < cap && !done(); i++) {
+      sim.step();
+      steps++;
+      drain();
+    }
+    return done();
+  };
+  if (!pump(80_000_000, () => out.endsWith('\n> '))) {
+    throw new Error('the board image did not reach the prompt');
+  }
+  const type = (text) => {
+    const from = out.length;
+    for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    pump(30_000_000, () => out.slice(from).includes('\r\n> '));
+    return out.slice(from);
+  };
+  const number = (text) => {
+    const body = type(text);
+    const m = body.match(/(\d+)\s+ok/);
+    if (!m) throw new Error(`no number from ${JSON.stringify(text)}: ${JSON.stringify(body)}`);
+    return Number(m[1]);
+  };
+  return {
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    number,
+    out: () => out,
+    steps: () => steps,
+    sym,
+  };
+}
+
+// Boot the shipping image (tile console, no mirror) and stop when the kernel
+// polls the keyboard for the next line.
+function bootSilent(img, slices, sym) {
+  const sim = machine(img.words, slices, img);
+  const waiting = () => sim.registers[15] >= sym.rl_getstr &&
+                          sim.registers[15] < sym.rl_no_space;
+  let steps = 0;
+  for (let i = 0; i < 80_000_000; i++) {
+    sim.step();
+    steps++;
+    if (steps > 1000 && waiting()) break;
+    if (!sim.running) throw new Error(`the image stopped at 0x${sim.registers[15].toString(16)}`);
+  }
+  if (!waiting()) throw new Error('the image did not settle in read_line');
+  return {
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    steps: () => steps,
+    sym,
+  };
+}
+
+async function main() {
+  const check = process.argv.includes('--check');
+  const outArg = process.argv.find((a) => a.startsWith('--out='));
+  const outPath = outArg ? path.resolve(outArg.slice(6)) : OUT;
+  const manifestPath = outArg ? outPath.replace(/\.bin$/, '.manifest.json') : MANIFEST;
+
+  // The shipping image, with the build id stamped by make_image.
+  const img = buildImage();
+
+  // The same kernel with the UART mirror, for the capture boot only. Assert it
+  // did not move a dictionary address.
+  const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
+  const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
+  const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
+  const mirror = Deep16D16DImage.assembleNano({
+    kernel, softfloat, forthFloat,
+    bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
+    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
+    defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+  });
+  const sym = mirror.result.symbols;
+  for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',
+                   'forth_wl', 'image_build_id', 'text_attr', 'boot_script',
+                   'rl_getstr', 'rl_no_space']) {
+    if (mirror.words[sym[k]] !== img.words[sym[k]] && sym[k] < 0x3000) {
+      throw new Error(`the mirror changed the flat word at ${k}`);
+    }
+  }
+  if (sym.dict_free !== img.dictFree) {
+    throw new Error(`symbol/image disagreement: dict_free 0x${sym.dict_free.toString(16)} ` +
+                    `vs 0x${img.dictFree.toString(16)}`);
+  }
+  // make_image stamps the Cell; assembleNano does not. Give the mirror image
+  // the shipping build id so the loader's check passes.
+  mirror.words[sym.image_build_id] = img.words[sym.image_build_id];
+  mirror.words[sym.image_build_id + 1] = img.words[sym.image_build_id + 1];
+
+  // Boot the source path and let the compiler build the dictionary.
+  const base = buildSlices();
+  const booted = bootConsole(mirror, base, sym);
+  // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
+  // dict_base_var; the loader compares the metadata with the Forth constant.
+  const dictBase = booted.number('dict-base .');
+  const limit = booted.ds(sym.dict_limit_var);
+  const here = booted.ds(sym.dp_var);
+  const start = booted.number('snapshot-base @ .');
+  const initXt = booted.number('snapshot-init @ .');
+  const headCell = booted.ds(sym.current);
+  const headValue = booted.ds(headCell);
+  const build = ((booted.ds(sym.image_build_id + 1) << 16) |
+                 booted.ds(sym.image_build_id)) >>> 0;
+  if (build !== parseInt(img.build.slice(0, 8), 16)) {
+    throw new Error(`simulated build 0x${build.toString(16)} does not match ${img.build}`);
+  }
+
+  if (!(start < here && here <= limit)) {
+    throw new Error(`bad snapshot range 0x${start.toString(16)}..0x${here.toString(16)}`);
+  }
+  if (!(headValue >= start && headValue < here)) {
+    throw new Error(`wordlist head 0x${headValue.toString(16)} is outside the snapshot`);
+  }
+  if (initXt !== 0 && !(initXt >= dictBase && initXt < here)) {
+    throw new Error(`init xt 0x${initXt.toString(16)} is outside the dictionary`);
+  }
+
+  // prior_head: the head before the snapshot. Walking the wordlist chain from
+  // the newest header ends below `start`, at the loader's own head.
+  let priorHead = booted.ds(headValue);
+  for (let guard = 0; priorHead >= start && guard < 100000; guard++) {
+    priorHead = booted.ds(priorHead);
+  }
+  if (priorHead >= start) throw new Error('the wordlist chain does not leave the snapshot');
+
+  const words = new Uint16Array(here - start);
+  for (let i = 0; i < words.length; i++) words[i] = booted.ds(start + i);
+  const [s1, s2] = sums(words, 0, words.length);
+  if (process.env.DICT_DEBUG) console.error('capture words[0..8]', Array.from(words.slice(0, 8)).map((v) => v.toString(16)).join(' '), 'check', s1, s2);
+  if (process.env.DICT_DEBUG) console.error('capture w2022..', Array.from(words.slice(2022, 2028)).map((v) => v.toString(16)).join(' '));
+
+  const meta = new Array(18).fill(0);
+  meta[0] = MAGIC;
+  meta[1] = VERSION;
+  meta[2] = 0;                   // append
+  meta[3] = FLAGS;
+  meta[4] = dictBase;
+  meta[5] = start;
+  meta[6] = here;
+  meta[7] = words.length;
+  meta[8] = priorHead;
+  meta[9] = headCell;
+  meta[10] = headValue;
+  meta[11] = build & 0xffff;
+  meta[12] = (build >>> 16) & 0xffff;
+  meta[13] = limit;
+  meta[14] = initXt;
+  meta[15] = s1;
+  meta[16] = s2;
+  meta[17] = sums(meta, 0, 17)[1];   // metadata guard over cells 0..16
+
+  const final = buildSlices({ dicts: [{ name: 'boot-dict', meta, data: words }] });
+  const entry = final.manifest.dicts[0];
+
+  // Self-check: the generated slice words must carry the metadata and data
+  // verbatim, or the loader's guard would reject a snapshot we just made.
+  {
+    const { SLICE_WORDS } = await import('./make_slices.mjs');
+    const base = entry.first * SLICE_WORDS;
+    const got = [];
+    for (let i = 0; i < 18; i++) got.push(final.words[base + 8 + i]);
+    let at = 0;
+    let n = Math.min(2040 - 18, words.length);
+    for (let j = 0; j < n; j++) got.push(final.words[base + 8 + 18 + j]);
+    at = n;
+    for (let s = 1; at < words.length; s++) {
+      const b = (entry.first + s) * SLICE_WORDS;
+      const k = Math.min(2040, words.length - at);
+      for (let j = 0; j < k; j++) got.push(final.words[b + 8 + j]);
+      at += k;
+    }
+    for (let i = 0; i < 18; i++) if (got[i] !== meta[i]) throw new Error(`slice meta ${i} differs`);
+    for (let i = 0; i < words.length; i++) if (got[18 + i] !== words[i]) throw new Error(`slice data ${i} differs`);
+    const [q1, q2] = sums(got, 18, 18 + words.length);
+    if (q1 !== meta[15] || q2 !== meta[16]) throw new Error('slice data checksum differs');
+  }
+
+  // Verification on the shipping image: both boots stop at read_line; the
+  // snapshot one must be much faster and end with the same dictionary state.
+  const sourceRun = bootSilent(img, base, sym);
+  const snapRun = bootSilent(img, final, sym);
+  for (const [what, run] of [['source', sourceRun], ['snapshot', snapRun]]) {
+    if (run.ds(sym.dp_var) !== here) {
+      throw new Error(`the ${what} boot ended at 0x${run.ds(sym.dp_var).toString(16)}`);
+    }
+    if (run.ds(headCell) !== headValue) {
+      throw new Error(`the ${what} boot published the wrong wordlist head`);
+    }
+    const bad = [];
+    for (let i = 0; i < words.length; i++) {
+      if (run.ds(start + i) !== words[i]) bad.push([start + i, run.ds(start + i), words[i]]);
+    }
+    if (bad.length) {
+      throw new Error(`the ${what} dictionary differs at ` +
+        bad.slice(0, 8).map(([a, g, w]) => `0x${a.toString(16)}(0x${g.toString(16)}!=0x${w.toString(16)})`).join(' ') +
+        ` (${bad.length} cells)`);
+    }
+  }
+  if (process.env.DICT_DEBUG) console.error({ source: sourceRun.steps(), snapshot: snapRun.steps() });
+  if (snapRun.steps() >= sourceRun.steps() && !process.env.DICT_DEBUG) {
+    throw new Error('the snapshot boot is no faster than the source boot');
+  }
+
+  const report = {
+    image_build: img.build,
+    build,
+    dict_base: dictBase,
+    start,
+    end: here,
+    words: words.length,
+    name: 'boot-dict',
+    first: final.manifest.slices - entry.count,
+    count: entry.count,
+    limit,
+    free_after: limit - here,
+    source_steps: sourceRun.steps(),
+    snapshot_steps: snapRun.steps(),
+  };
+
+  if (!check) {
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, final.bytes);
+    fs.writeFileSync(manifestPath,
+                     JSON.stringify({ ...final.manifest, snapshot: report }, null, 2) + '\n');
+    console.log(`  ${path.relative(ROOT, outPath)}  ${final.bytes.length} bytes, ` +
+                `${final.manifest.slices} slices`);
+    console.log(`  snapshot ${report.name}: ${words.length} words, ${entry.count} slices, ` +
+                `0x${start.toString(16)}..0x${here.toString(16)}, build ${img.build}`);
+    console.log(`  boot steps: source ${report.source_steps}, ` +
+                `snapshot ${report.snapshot_steps}`);
+  }
+  return report;
+}
+
+await main();

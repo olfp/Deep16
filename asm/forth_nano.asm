@@ -3306,10 +3306,20 @@ h_evaluate:
     .word word_evaluate
 ; evaluate-slice is the bulk form: it interprets a whole slice in place.
 h_eval_slice:
-    .word h_dtos
+    .word h_image_id
     .word 14
     .text "evaluate-slice"
     .word word_eval_slice
+h_image_id:
+    .word h_dict_publish
+    .word 8
+    .text "image-id"
+    .word word_image_id
+h_dict_publish:
+    .word h_dtos
+    .word 12
+    .text "dict-publish"
+    .word word_dict_publish
 ; The rest of the double family, chained in at the same place. Only 2literal is
 ; immediate; the others are ordinary words, and d. and d.r print through the hold
 ; area `#` uses.
@@ -3954,6 +3964,12 @@ far_sp:
 ill_pc_save:
     .word 0
 
+; The image build id: two words, low first, patched by scripts/make_image.mjs
+; from the same 32-bit value the flash header carries. A dictionary snapshot
+; stores this value and the loader rejects a snapshot from another build.
+image_build_id:
+    .word 0, 0
+
 ; --- P2 threading state ---
 dp_var:
     .word dict_free      ; next free dictionary cell (grows upwards)
@@ -4309,6 +4325,7 @@ boot_script:
     .string "create sf-a 0 ,"
     .string "create sf-l 0 ,"
     .string "create en 0 , create es 0 ,"
+    .string "create boot-loaded 0 ,"
     .string "create cf-burst-prim 0x2F49 ,"
     .string ": cf-burst ( sector buf -- ) cf-burst-prim execute ;"
     .string ": cf-read-burst ( sector -- ) slice-buf cf-burst ;"
@@ -4349,12 +4366,16 @@ boot_script:
     .string "    then drop"
     .string "  loop drop 0xffff ;"
     .string ": need ( a u -- )"
+    .string "  boot-loaded @ if 2drop exit then"
     .string "  slice-find dup 0xffff = if drop exit then"
     .string "  >r .\" Loading \" sf-a @ sf-l @ type cr r> screen ;"
     .string ": boot.msg ;"
     .string "1 screen"
+    .string "s\" dict\" need"
+    .string "boot-dict"
     .string "s\" essentials\" need"
     .string "s\" edit\" need"
+    .string "0 boot-loaded !"
 ; <<< end generated >>>
     .text ""              ; the empty line that ends the script
 .endif
@@ -22997,5 +23018,57 @@ wes_room:
     MOV R2, R0
     ST R4, R2, 0
     LDI interpret_loop
+    MOV PC, R0
+    NOP
+
+; image-id ( -- lo hi ): the patched build id, high half on top.
+word_image_id:
+    LDI image_build_id
+    MOV R1, R0
+    LD R2, R1, 0
+    LD R3, R1, 1
+    SUB SP, 2
+    ST R2, SP, 1
+    ST R3, SP, 0
+    LDI next
+    MOV PC, R0
+    NOP
+
+; dict-publish ( dp head-cell head -- ): publish a snapshot's end, set the
+; wordlist head, and drop every cached header. One word so the loader needs no
+; separate now/head/cache accessors.
+word_dict_publish:
+    MOV R9, SP
+    ADD R9, 3
+    LDI sp0_base
+    MOV R2, R0
+    LD R1, R2, 0
+    CMP R9, R1
+    JZ wdpub_ok
+    NOP
+    JN wdpub_ok
+    NOP
+    LDI stack_underflow_error
+    MOV PC, R0
+    NOP
+wdpub_ok:
+    LD R1, SP, 2
+    LD R2, SP, 1
+    LD R3, SP, 0
+    ADD SP, 3
+    LDI dp_var
+    MOV R4, R0
+    ST R1, R4, 0
+    ST R3, R2, 0
+    LDI cache_clear
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI next
+    MOV PC, R0
+    NOP
+    NOP
+    LDI next
     MOV PC, R0
     NOP

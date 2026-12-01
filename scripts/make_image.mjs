@@ -328,6 +328,14 @@ export function buildImage() {
     .update(pacman?.build ?? '')
     .digest('hex').slice(0, 16);
 
+  // Stamp the DS cell Forth reads with `image-id`. A compiled dictionary
+  // snapshot records the same value and the loader rejects a mismatch.
+  if (sym.image_build_id !== undefined) {
+    const id = parseInt(build.slice(0, 8), 16);
+    words[sym.image_build_id] = id & 0xFFFF;
+    words[sym.image_build_id + 1] = (id >>> 16) & 0xFFFF;
+  }
+
   return {
     words, outOfWindow: [...outOfWindow].sort((a, b) => a - b), collisions,
     dictFree: sym.dict_free, biosEntry: sym.bios_entry, biosWords, build,

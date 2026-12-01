@@ -21,6 +21,7 @@ create slice-wp 0 ,
 create sf-a 0 ,
 create sf-l 0 ,
 create en 0 , create es 0 ,
+create boot-loaded 0 ,
 
 \ cf-burst remains the raw 4 KiB streaming primitive (0x2F49), but the boot
 \ loader reads through BDOS function 11 so the copy and bus polling live in
@@ -105,7 +106,9 @@ create slice-write-prim 0x4988 ,
   loop drop 0xffff ;
 
 \ A missing module is silent; the banner still comes up without slices.
+\ A successful snapshot sets boot-loaded, so the source loads are no-ops.
 : need ( a u -- )
+  boot-loaded @ if 2drop exit then
   slice-find dup 0xffff = if drop exit then
   >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
 
@@ -113,5 +116,8 @@ create slice-write-prim 0x4988 ,
 : boot.msg ;
 
 1 screen
+s" dict" need
+boot-dict
 s" essentials" need
 s" edit" need
+0 boot-loaded !

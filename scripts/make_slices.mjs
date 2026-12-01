@@ -36,7 +36,7 @@ export const MAGIC = 5;
 export const TYPES = {
   EMPTY: 0x00, TEST: 0x01, SPRITE: 0x02, TEXT: 0x03, BINARY: 0x04,
   PCM: 0x05, FONT: 0x06, DIRECTORY: 0x07, PACKED: 0x08, RLL: 0x09,
-  ULAW: 0x0A, CHUNK: 0x0B, SCREEN: 0x0C, SYSTEM: 0x0D,
+  ULAW: 0x0A, CHUNK: 0x0B, SCREEN: 0x0C, SYSTEM: 0x0D, DICT: 0x0E,
 };
 
 function loadAssembler() {
@@ -106,6 +106,37 @@ function sourceCuts(text) {
     pos = end;
   }
   return cuts;
+}
+
+// Build a DICT chain: 18 metadata cells, then raw dictionary cells. The first
+// slice carries 2022 payload words after the metadata; continuations carry
+// 2040. The loader derives the slice count from the metadata's word count.
+function dictChain(meta, data, firstIndex, name) {
+  const firstCount = Math.min(SLICE_PAYLOAD - 18, data.length);
+  const count = 1 + Math.ceil(Math.max(0, data.length - firstCount) / SLICE_PAYLOAD);
+  const out = [];
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const words = new Uint16Array(SLICE_WORDS);
+    const h = header({
+      type: i === 0 ? TYPES.DICT : TYPES.EMPTY,
+      link: i === count - 1 ? 0xffff : firstIndex + i + 1,
+      name: i === 0 ? name : `${name.slice(0, 9)}${i + 1}`,
+    });
+    words.set(h, 0);
+    if (i === 0) {
+      for (let j = 0; j < 18; j++) words[8 + j] = meta[j] & 0xffff;
+      const n = firstCount;
+      for (let j = 0; j < n; j++) words[8 + 18 + j] = data[j] & 0xffff;
+      at = n;
+    } else {
+      const n = Math.min(SLICE_PAYLOAD, data.length - at);
+      for (let j = 0; j < n; j++) words[8 + j] = data[at + j] & 0xffff;
+      at += n;
+    }
+    out.push(words);
+  }
+  return out;
 }
 
 // Split a text source into 2040-char slices, LF-padded. The first slice is a
@@ -229,6 +260,7 @@ export function buildSlices(options = {}) {
       'screens/flash/games.fth',
       'screens/flash/sd.fth',
       'screens/flash/hello.fth',
+      'screens/flash/dict.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
     ];
@@ -261,6 +293,7 @@ export function buildSlices(options = {}) {
   // slices; a packed source (type 8) would halve that, but the packed
   // loader is one slice at a time - see lila/LILANATIVE.md.
   const lila = stripComments(read('lila/native/lila-native.fth'));
+  const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
     throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
   }
@@ -336,6 +369,32 @@ export function buildSlices(options = {}) {
                                    poleBench.seg, 1);
   }
 
+  const dictFirst = lilaFirst + lilaSlices.length + poleBenchSlices.length;
+  const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
+
+  // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
+  const extraDicts = options.dicts ?? [];
+  let nextDictFirst = dictFirst + dictSlices.length;
+  const dictEntries = [];
+  const dictExtraSlices = [];
+  const dictBuilt = [];
+  for (const d of extraDicts) {
+    const arr = dictChain(d.meta, d.data, nextDictFirst, d.name);
+    dictExtraSlices.push(...arr);
+    dictEntries.push(entry({ type: TYPES.DICT, first: nextDictFirst, name: d.name }));
+    dictBuilt.push({
+      name: d.name,
+      first: nextDictFirst,
+      count: arr.length,
+      words: d.data.length,
+      start: d.meta[5],
+      end: d.meta[6],
+      build: (d.meta[12] << 16) | d.meta[11],
+      check: [d.meta[15], d.meta[16]],
+    });
+    nextDictFirst += arr.length;
+  }
+
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
@@ -355,9 +414,12 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
+    entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
+    ...dictEntries,
   ]), ...startSlices, ...bdosSlices, ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...editorSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices];
+     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices, ...dictSlices,
+     ...dictExtraSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -396,7 +458,9 @@ export function buildSlices(options = {}) {
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
+      dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
     },
+    dicts: dictBuilt,
   };
   return { words, bytes, manifest };
 }

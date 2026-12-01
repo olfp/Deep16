@@ -97,6 +97,7 @@ variable sn-l drop
     11 of ." CHUNK  " endof
     12 of ." SCREEN " endof
     13 of ." SYSTEM " endof
+    14 of ." DICT   " endof
     ." ?      "
   endcase ;
 : dir ( -- )
@@ -138,6 +139,14 @@ create bd-sec 0 ,
   over 5 cells + swap 0 do dup @ i es! cell+ loop 2drop
   0xF000 seg-base!
   bd-keep ;
+
+\ The top-level effects of the source load, callable again after a snapshot
+\ restore. It must not define words or allot: it runs after `here` is published.
+\ On a snapshot restore the source slice is no longer in slice-buf, so put
+\ back the slice number the source load had; bd then saves the same cells it
+\ saved on the source path.
+: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ;
+' boot-finish snapshot-init !
 
 0xFFFF constant no-link
 5 constant game-hdr
