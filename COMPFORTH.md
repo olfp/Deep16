@@ -1,9 +1,10 @@
 # COMPFORTH — precompiled DeepForth dictionaries in flash
 
-Status: **plan only; no code changed.** Measurements are from the JS simulator
-on the current tree (`asm/forth_nano.asm`, D16SEG board scatter). This
-supersedes the “defer” recommendation in `TODOPLAN.md` §9 with a concrete,
-guarded design.
+Status: **phase 1 implemented.** A host-generated `boot-dict` snapshot ships in
+`artifacts/image/slices.bin`; the boot tries it and falls back to the source
+slices on any mismatch. The simulator boots the shipped image in ~4.1 M steps
+against ~10.8 M from source. Measurements below are from the plan; see
+§12 for the implemented numbers and the two corrections to this design.
 
 Goal: compile a body of Forth once, keep the compiled dictionary in the config
 flash, and load it on later boots (or on demand) without re-running the
@@ -652,7 +653,7 @@ source-booted system.
 
 | File | Change |
 |---|---|
-| `scripts/make_slices.mjs` | `TYPES.DICT = 0x0D`; DICT slice builder; staged `buildSlices` so dict entries are added after source objects |
+| `scripts/make_slices.mjs` | `TYPES.DICT = 0x0E` (`0x0D` is SYSTEM); DICT slice builder; `dicts` option appends entries after source objects |
 | `scripts/make_dicts.mjs` (new) | Boot the board image in the JS simulator, capture dictionary ranges, emit DICT slices + manifest |
 | `scripts/make_image.mjs` | Stamp `image_build_id` from `build`; export/assert the symbol |
 | `asm/forth_nano.asm` | `image_build_id` cell + `image-id`, `current-head`, `search-order`, `cache-clear` words; phase 1 `crc-words`; phase 2 `dict-copy` |
@@ -676,3 +677,38 @@ Existing symbols to build on: `dict_free`, `dp_var`, `dict_base_var`,
 `slice-find`, `cf-burst` in `forth/boot.fth`. `slice-create`, `slice-flush`,
 `slice-alloc`, `dir-add`, `dir-remove` and `slice-write` are the phase-3
 write path.
+
+---
+
+## 12. Phase 1 result (implemented)
+
+The prototype is `scripts/make_dicts.mjs` (host generator), `screens/flash/dict.fth`
+(loader, comment-stripped for the device slice) and the kernel words
+`image-id` and `dict-publish`. `npm run build:slices` now builds the source
+slices, boots the real board image in the simulator, captures the dictionary
+and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
+
+Measured on the shipping image, 7,605 dictionary words in 4 DICT slices:
+
+| Boot | Steps |
+|---|---:|
+| Source slices (`build:slices:source`) | 10,835,655 |
+| Shipped `boot-dict` snapshot | **4,137,882** |
+
+The snapshot boot publishes the same `dp` and wordlist head, and every cell in
+`[snapshot-base, here)` matches the source boot. A wrong build id in the
+metadata falls back to the source path and still reaches the same state.
+
+Corrections to the plan as written:
+
+- **`DICT` is `0x0E`**, not `0x0D`: the SYSTEM chapter already owns `0x0D`.
+- **The data guard is the Fletcher-style pair**, not a CRC, per §4.2's
+  allowance. Fields are `data_check 1`/`data_check 2` and `meta_check`;
+  `dict-sum` computes them in Forth. The metadata is copied out of `slice-buf`
+  into a save buffer before the first continuation read — every `slice`
+  overwrites `slice-buf`, and using the payload pointer afterwards silently
+  reads the wrong cells.
+- The loader keeps the `CALL`-frame discipline from the bulk evaluator: it is
+  one colon word, so the compiler's placeholders are never crossed.
+- `bd` remembers the caller's slice number and re-reads it after loading the
+  BDOS chapter, because the boot source now lives in the same buffer.

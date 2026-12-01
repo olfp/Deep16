@@ -48,9 +48,13 @@ bottom.
   1.5 M, edit 4.7 M -> 3.1 M, LILA 13.6 M -> 8.7 M. The remaining cost is
   the interpreter/compiler itself; a precompiled dictionary is the next
   order of magnitude.
-- [ ] **Save/load precompiled dictionaries/wordlists.**
-  Feasible but image-coupled: compiled words contain absolute xts and thread
-  addresses. Defer until the loader and slice-DOS work is done.
+- [x] **Save/load precompiled dictionaries/wordlists.**
+  Phase 1 is in `COMPFORTH.md` §12: a host-generated `boot-dict` DICT chain
+  ships in the slice image and boots in ~4.1 M steps against ~10.8 M from
+  source. Module deltas (`gfx-dict`, `sd-dict`, `lila-dict`), the direct
+  `dict-copy` primitive and on-device `save-dict` are the remaining phases.
+  The `dict` loader object and `boot-loaded` guard stay in the boot path; a
+  missing or stale snapshot is silent and falls back to source.
 - [ ] **Slice-DOS commands.**
   Add user-facing new/delete/copy/rename/size commands over the existing
   `dir-add`/`dir-remove`/`slice-create`/`slice-flush` machinery.

@@ -1,8 +1,8 @@
 {
-  "build_id": "261201-1742 4f080bb0",
+  "build_id": "261201-1742 c22543f8",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 72,
+  "slices": 76,
   "objects": {
     "start": {
       "first": 1,
@@ -91,8 +91,37 @@
     "dict": {
       "first": 70,
       "count": 2,
-      "chars": 2464
+      "chars": 2433
     }
   },
-  "dicts": []
+  "dicts": [
+    {
+      "name": "boot-dict",
+      "first": 72,
+      "count": 4,
+      "words": 7605,
+      "start": 20722,
+      "end": 28327,
+      "build": 369343279,
+      "check": [
+        32573,
+        35905
+      ]
+    }
+  ],
+  "snapshot": {
+    "image_build": "1603bb2f19e3bc70",
+    "build": 369343279,
+    "dict_base": 18952,
+    "start": 20722,
+    "end": 28327,
+    "words": 7605,
+    "name": "boot-dict",
+    "first": 72,
+    "count": 4,
+    "limit": 61312,
+    "free_after": 32985,
+    "source_steps": 10835655,
+    "snapshot_steps": 4137882
+  }
 }

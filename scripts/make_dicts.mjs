@@ -16,7 +16,7 @@
 // the shipping image with no console and stops when the kernel waits for a key.
 //
 // Usage:
-//   node scripts/make_dicts.mjs                 # writes artifacts/image/slices.dict.bin
+//   node scripts/make_dicts.mjs                 # writes artifacts/image/slices.bin
 //   node scripts/make_dicts.mjs --out=/tmp/x.bin
 //   node scripts/make_dicts.mjs --check         # build and verify, write nothing
 //
@@ -32,8 +32,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.dict.bin');
-const MANIFEST = path.join(ROOT, 'artifacts', 'image', 'slices.dict.manifest.json');
+const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
+const MANIFEST = path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json');
 const DS_SEG = 0x1000;
 
 function loadScript(file) {
@@ -176,7 +176,8 @@ async function main() {
   mirror.words[sym.image_build_id + 1] = img.words[sym.image_build_id + 1];
 
   // Boot the source path and let the compiler build the dictionary.
-  const base = buildSlices();
+  const includePole = process.argv.includes('--with-pole');
+  const base = buildSlices({ includePole });
   const booted = bootConsole(mirror, base, sym);
   // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
   // dict_base_var; the loader compares the metadata with the Forth constant.
@@ -237,7 +238,7 @@ async function main() {
   meta[16] = s2;
   meta[17] = sums(meta, 0, 17)[1];   // metadata guard over cells 0..16
 
-  const final = buildSlices({ dicts: [{ name: 'boot-dict', meta, data: words }] });
+  const final = buildSlices({ includePole, dicts: [{ name: 'boot-dict', meta, data: words }] });
   const entry = final.manifest.dicts[0];
 
   // Self-check: the generated slice words must carry the metadata and data

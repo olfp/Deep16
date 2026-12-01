@@ -49,7 +49,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C3F constant text-attr
+0x3C5D constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop

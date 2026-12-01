@@ -3,8 +3,8 @@
 #
 # The slices live in the upper, writable half of the on-board P25Q32U:
 #   slice n at 0x200000 + n * 0x1000     (sector 512 + n)
-# Slice 0 is the master directory; scripts/make_slices.mjs builds the image
-# from screens/flash/*.fth. The lower half (bitstream + boot image at 0x100000)
+# Slice 0 is the master directory; scripts/make_dicts.mjs builds the source
+# image and appends the precompiled `boot-dict` snapshot. The lower half (bitstream + boot image at 0x100000)
 # is untouched, so this is safe with the BP = 0x38 / lower-2-MB block protect
 # in place.
 #
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 
 POLE_FLAG=""
 if [ "${SLICES_WITH_POLE:-}" = "1" ]; then POLE_FLAG="--with-pole"; fi
-node scripts/make_slices.mjs $POLE_FLAG
+node scripts/make_dicts.mjs $POLE_FLAG
 command -v openFPGALoader >/dev/null 2>&1 || { echo "openFPGALoader not found" >&2; exit 1; }
 
 openFPGALoader -f --external-flash --file-type bin \

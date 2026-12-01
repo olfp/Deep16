@@ -20,10 +20,9 @@
 
 create snapshot-init 0 ,
 create dict-err 0 ,
-create dict-s1 0 ,
-create dict-s2 0 ,
 create meta 0 ,
 create m-save 18 cells allot
+create m-data 0 ,
 create ds-left 0 ,
 create ds-dst 0 ,
 create ds-next 0 ,
@@ -71,11 +70,12 @@ create dc2 0 ,
   meta @ 10 cells + @ meta @ 6 cells + @ 1- > if 12 dict-fail exit then
   image-id meta @ 12 cells + @ <> if drop 13 dict-fail exit then
   meta @ 11 cells + @ <> if 14 dict-fail exit then
+  meta @ 18 cells + m-data !
   meta @ m-save 18 move
   m-save meta !
   meta @ 5 cells + @ ds-dst !
   meta @ 7 cells + @ ds-left !
-  meta @ 18 cells + ds-dst @ meta @ 7 cells + @ 2022 min ds-copy
+  m-data @ ds-dst @ meta @ 7 cells + @ 2022 min ds-copy
   begin
     ds-left @ 0>
   while
@@ -86,7 +86,6 @@ create dc2 0 ,
   repeat
   ds-next @ 0xffff <> if 16 dict-fail exit then
   meta @ 5 cells + @ meta @ 7 cells + @ dict-sum
-  over dict-s1 ! dup dict-s2 !
   meta @ 16 cells + @ <> if drop 17 dict-fail exit then
   meta @ 15 cells + @ <> if 18 dict-fail exit then
   meta @ 6 cells + @ meta @ 9 cells + @ meta @ 10 cells + @ dict-publish

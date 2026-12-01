@@ -76,13 +76,14 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 70 slices / 280 KB: directory 0, start 1, the
+The current image is 76 slices / 304 KB: directory 0, start 1, the
 write-protected SYSTEM `bdos` chapter 2, essentials 3–7 (SPI/config flash,
 `dir`/`find`, slice editor, `p-screen`), edit 8–15, graphics 16–17
 (SIC/raster, scene, palettes, I2S, sprites), audio 18–19 (μ-law player),
 games 20, sd 21–23, the text editor 24, Pac-Man 25–28, Flappy 29–36,
 Frogger 37–41, hello 42, the demo `ping` sample 43 and the 2-second
-`swoosh` sample 44–49, and the on-device LILA compiler 50–69. The Pole
+`swoosh` sample 44–49, the on-device LILA compiler 50–69, the snapshot
+loader `dict` 70–71 and the precompiled `boot-dict` chain 72–75. The Pole
 harness is only in the `--with-pole` image, which the default build leaves
 out.
 
@@ -108,9 +109,15 @@ D16SEG map the gap between the dictionary and the stack is 44,998 cells,
 where the old loader left 12,257 of them free and the new one leaves 33,846.
 (The old figure was measured before the kernel grew by 926 cells.)
 
-The baked boot loader does `1 screen` (start), then `need essentials`
-and `need edit`, so `dir`, `find`, the editor and the start words are
-available at power-on. `graphics`, `audio`, `games` and `sd-card` are loaded
+The baked boot loader does `1 screen` (start), then loads the `dict` object
+(the snapshot loader), tries `boot-dict`, and falls back to `need essentials`
+and `need edit`. A good snapshot restores essentials and edit without running
+the compiler; `boot-finish` then prints the banner and loads the BDOS chapter.
+`dict` itself is a small TEXT object at the end of the slice image, so the
+source object numbers do not move. `npm run build:slices` regenerates the
+snapshot with the image; `npm run build:slices:source` writes the source-only
+image for debugging. `dict-err` holds 0 after a restore, or the failing guard
+number when the source path ran. `graphics`, `audio`, `games` and `sd-card` are loaded
 on demand: `s" graphics" need`, `s" games" need`, `s" sd-card" need`, each
 printing `Loading <name>`. `30 screen` (or `s" hello" find screen`) loads
 the hello test source. The sample player is loaded on demand:

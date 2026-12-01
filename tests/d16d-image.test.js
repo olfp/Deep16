@@ -40,7 +40,18 @@ const sources = { kernel, softfloat, forthFloat, bdosBlock, illBlock, showcase, 
 test('browser builder matches the Node D16D image word for word', () => {
   const node = buildImage();
   const browser = Deep16D16DImage.build(sources);
-  assert.deepEqual(Array.from(browser.words), Array.from(node.words));
+  // `image_build_id` is a build stamp: make_image patches it into the DS cell,
+  // the browser builder has no source hash to patch. Everything else must match.
+  const idCell = Deep16D16DImage.assembleNano({
+    kernel, softfloat, forthFloat, bdosBlock, illBlock, defines: { D16D: 1 },
+  }).result.symbols.image_build_id;
+  const a = Array.from(browser.words);
+  const b = Array.from(node.words);
+  for (const [i, cell] of [[idCell, 'lo'], [idCell + 1, 'hi']]) {
+    assert.equal(b[i], node.words[i], `node carries the ${cell} build id`);
+    a[i] = b[i] = 0;
+  }
+  assert.deepEqual(a, b);
   assert.deepEqual(browser.outOfWindow, node.outOfWindow);
   assert.deepEqual(Array.from(browser.bdos.words), Array.from(node.bdos.words),
                    'BDOS chapter matches');

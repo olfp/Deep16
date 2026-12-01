@@ -16,7 +16,7 @@ if [ ! -f scripts/make_slices.mjs ]; then
 fi
 
 echo "pre-push: checking config-flash slices..." >&2
-node scripts/make_slices.mjs --out=artifacts/image/slices.bin >/dev/null
+node scripts/make_dicts.mjs --out=artifacts/image/slices.bin >/dev/null
 
 if ! git diff --quiet -- artifacts/image/slices.bin artifacts/image/slices.manifest.json; then
   echo "pre-push: slices are stale. Rebuilt artifacts/image/slices.bin and slices.manifest.json." >&2
