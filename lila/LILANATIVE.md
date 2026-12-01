@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 57,876 characters, so it does not fit in one source slice
+The compiler is 82,770 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -135,27 +135,27 @@ reserved a 22,528-cell `text-buf` for the source text and took that room out
 of the stack; the new loader keeps only the 2,048-cell `slice-buf` - and the
 packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
-the old loader left 12,257 of them free and the new one leaves 33,846. (The
+the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 15.1k cells, leaving about 18.7k
+After the load the compiler has taken about 19.9k cells, leaving about 14.0k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
 the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
-keeps the received text in the dictionary, so it wants roughly 23k free
-cells for the 57,876 characters and another 15.1k for the compiler itself:
+keeps the received text in the dictionary, so it wants roughly 42k free
+cells for the 82,770 characters and another 19.9k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
 A source slice stores one character per cell, so the twenty-nine slices of the
-compiler hold 59,160 characters. The slice type table already has
+compiler hold 85,680 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to fifteen slices. It does not work yet:
+would halve the compiler to twenty-one slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -226,11 +226,13 @@ Every value is three cells, `( value1 value2 tag )`, matching `archive/lila-host
 | 3 | string | address of the bytes | length |
 | 4 | table | address of the table's slot block | 0 |
 | 5 | float | low 16 bits | high 16 bits |
+| 6 | function | address of the code block | 0 |
 
 The values live in the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is
 the top), not on the Forth data stack. The tag is the last cell of the three,
 so a value is pushed as `(value1 value2 tag)` and read back the same way. The
-stack is empty at every statement boundary, which is where the collector runs.
+stack is empty at every statement boundary, which is where the collector runs
+— apart from the frames of the calls, which live on it as well.
 
 A number is a signed 32-bit two's-complement value split into low and high
 halves, with the high half on top — the same order as a DeepForth double. The
@@ -250,8 +252,14 @@ sees the positive literal `2147483648` before applying unary minus. Write
 `-2147483647 - 1` instead; the runtime result is the minimum value.
 
 A variable is a three-cell slot. Slots are zero-filled at the start of every
-run, so an unassigned global reads as nil. All variables are global; there is
-no `local`, no block scope, and no shadowing.
+run, so an unassigned global reads as nil. A name that is not declared `local`
+is a global; a local lives in the frame of the call that declares it.
+
+A function is a block of the heap whose payload is
+`[locals][parameters][cells][code...]`, and the value carries the address of
+the payload. Two functions are equal when their blocks are the same, so a
+function compared with itself is true and two functions of the same source are
+not. A function prints as `<function>`.
 
 A table is a block of slots, and the value carries the block's address. A
 slot is seven cells:
@@ -287,6 +295,9 @@ primary   := number | float | string | boolean | name | table | "(" expression "
 table     := "{" "}"
 boolean   := "true" | "false"
 length    := "length" "(" expression ")"
+function  := "function" "(" params ")" block "end"
+            | "function" name "(" params ")" block "end"
+params    := name ( "," name )* | (empty)
 unary     := "-" unary | "~" unary | "#" unary | "not" unary | primary
 binary    := unary ( binop unary )*
 ```
@@ -403,6 +414,10 @@ while      := "while" expression "do" block "end"
 repeat     := "repeat" block "until" expression
 break      := "break"
 do         := "do" block "end"
+function   := "function" name "(" params ")" block "end"
+locfunc    := "local" "function" name "(" params ")" block "end"
+local      := "local" name ( "=" expression )?
+return     := "return" expression?
 ```
 
 `block` is a sequence of statements and stops at `end`, `else`, `elseif` or
@@ -437,7 +452,7 @@ back to the top of the body:
 ```
 
 The condition is parsed with the body's scope still open, so it sees the
-locals of the body when the functions arrive. A `repeat` without an `until` is
+locals of the body. A `repeat` without an `until` is
 `-55`.
 
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
@@ -446,14 +461,50 @@ ends. A loop remembers where the list of its breaks starts, so the breaks of
 the inner loop are patched first and the outer ones when the outer loop ends.
 A `break` outside a loop is `-43`.
 
-There is no `return`, numeric `for`, generic `for`,
-`function`, `local`, or method call. There is also no
+**`function`.** Three forms:
+
+```text
+function name(a, b) ... end          a global, as in Lua
+local function name(a, b) ... end     a local
+f = function(a, b) ... end            an anonymous function, a value
+```
+
+A call is a name and a `(` directly after it, with no space: `f(1)`, not
+`f (1)`. This is the rule of the archived host prototype, and it keeps the
+tokenizer's job small.
+
+The parameters are the first locals of the call. A call with fewer arguments
+fills the missing ones with nil, and a call with more drops the extra ones.
+The body is compiled into the tail of the line buffer and copied into a block
+of the heap when it ends, so the code of a function costs the line no room of
+its own. The body is compiled *before* the function is stored, so the body may
+assign to the name of the function that is being defined.
+
+**`local`.** `local x = expr` evaluates the expression before the name
+becomes visible, so `local x = x + 1` reads the outer `x`. `local x` without
+a value declares nil. A block — `if`, `while`, `do`, `repeat`, the body of a
+function — opens a scope, and the locals of a block die with it.
+
+There are **no upvalues**: a nested function does not see the locals of the
+function that holds it, so the name resolves as a global there and is nil.
+For the same reason the name of a `local function` is not visible in its own
+body, and a recursive function has to be the global form.
+
+**`return`.** It may appear anywhere in a function, including inside a block;
+Lua rejects a `return` that is not the last statement of a block, and the
+profile takes it anywhere. A function without a `return` gives nil. A
+`return` outside a function is `-42`, and a `local` outside a function is
+`-44`.
+
+There is no numeric `for`, no generic `for`,
+and no method call. There is also no
 multiple assignment: `a = b = 1` is rejected.
 
 `if` requires `then`; `else` is optional; `end` is required. `while` requires
 `do` and re-evaluates its condition before each iteration. `repeat` requires
 `until` and a condition. `do ... end` groups
-statements without changing scope. Because braces and indentation are not
+statements and opens a scope, like every other block. Because braces and
+indentation are not
 part of the grammar, a one-line program is as valid as a multi-line one:
 
 ```text
@@ -552,6 +603,29 @@ print(-2 ^ 2)
 -4.0000 
 ```
 
+The functions, the locals and the `return`:
+
+```lua
+function fact(n)
+  if n <= 1 then return 1 end
+  return n * fact(n - 1)
+end
+print(fact(5))
+function greet(name) print("hi " .. name) end
+greet("you")
+x = 5
+function show() local x = 10 print(x) end
+show()
+print(x)
+```
+
+```text
+120
+hi you
+10
+5
+```
+
 ### What is rejected
 
 The profile has no fallback interpretation. These constructs are recognized
@@ -559,11 +633,12 @@ only far enough to reject them:
 
 | construct | example | code |
 |---|---|---|
-| `function` statement | `function f() end` | -21 |
-| `local` declaration | `local x = 1` | -21 |
 | a reserved word as a name | `and = 1` | -54 |
 | a `break` outside a loop | `break` | -43 |
 | a `repeat` without an `until` | `repeat print(1) end` | -55 |
+| a `local` outside a function | `local x = 1` | -44 |
+| a `return` outside a function | `return 1` | -42 |
+| a call of a value that is not a function | `x = 5 x(1)` | -41 |
 | a table constructor with contents | `t = {1, 2}` | -27 |
 | a missing `]` | `t["x" = 1` | -28 |
 | a nested assignment | `t["a"]["b"] = 1` | -21 |
@@ -651,7 +726,16 @@ exceptions:
 - **Nested assignment is rejected.** `t["a"]["b"] = 1` is `-21`, as the
   archived host prototype did. Nested reads work.
 - **A table prints as `<table>`.** Lua prints its address.
-- **There is no `local`, function, `return`, `for`, vararg, multiple return,
+- **A function prints as `<function>`.** Lua prints its address.
+- **A nested function does not see the locals of the function that holds it.**
+  There are no upvalues: the name resolves as a global there and is nil, and
+  the name of a `local function` is not visible in its own body. The closures
+  of a later batch are what bring them in.
+- **A call has no space before its parenthesis.** `f(1)` is a call and `f (1)`
+  is not. This is the rule of the archived host prototype.
+- **`return` may appear anywhere in a function.** Lua requires it to be the
+  last statement of a block.
+- **There is no `for`, vararg, multiple return,
   multiple assignment, long string, long comment, or library.** Each is
   rejected with a code.
 
@@ -708,10 +792,10 @@ heap of segment `0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
-booted kernel has `here = 0x6b4a`: the boot loader keeps no copy of the
-source text in the dictionary, and 33,846 of the 44,998 cells between the
+booted kernel has `here = 0x6ea7`: the boot loader keeps no copy of the
+source text in the dictionary, and 32,985 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 15,144 cells, leaving 18,702 free; typing
+the compiler from the flash takes 19,891 cells, leaving 13,094 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -761,17 +845,23 @@ the segment is told `-35` and cannot start a session at all.
 The collector is the archived host prototype's mark and sweep
 (`archive/lila-host/gc.fs`) with one change:
 the roots are known exactly, because it runs at a **statement boundary**,
-where the value stack is empty.
+where the value stack is empty apart from the frames of the calls.
 
 - The compiler emits a collection point after every statement (the opcode
   `COLLECT`, 30), the same place the archived host prototype emitted
   `lila-gc-maybe` after every statement. A statement inside a loop body gets
   one for every iteration.
-- The roots are the globals of the session and the string literals of the line
-  that is running. The literals live in the bytecode as the operand of
-  `PUSHS`, so the bytecode is walked with a table of the opcode sizes.
+- The roots are the globals of the session, the string literals of the line
+  that is running and the chain of the frames of the calls. The literals live
+  in the bytecode as the operand of `PUSHS`, so the bytecode is walked with a
+  table of the opcode sizes. The frames live on the value stack, and the
+  collector walks them from the innermost out: every frame holds the code
+  block of the function that runs and its locals.
+- The code blocks of the functions that the line defines are roots as well:
+  they live in the bytecode as the operand of `FUNC`.
 - The mark is precise: a string (tag 3) points at its bytes, a table (tag 4)
-  at its payload. A table that is marked has its slot array marked and its
+  at its payload, a function (tag 6) at its code block. A table that is marked
+  has its slot array marked and its
   occupied slots scanned, so a deleted key does not keep its value alive. A
   table may hold a table, so the state of the table that is marked is kept on
   the return stack while its slots are walked.
@@ -782,7 +872,9 @@ where the value stack is empty.
   the same threshold as the table growth. A quarter of the segment has to be
   used again before the next collection, so a heap that is full of live data
   is not swept again and again. The cells in use are counted unsigned: a heap
-  of more than 32 K cells has a negative number in a signed cell.
+  of more than 32 K cells has a negative number in a signed cell. The two
+  numbers are variables (`l-gcthresh` and `l-gcgrow`), so that a test can make
+  a collection happen at a chosen moment.
 
 The collector is **on by default** and can be turned off at the DeepForth
 prompt, before a session:
@@ -869,14 +961,15 @@ Tokens are capped at 256 (`-2`). The tokenizer does not classify keywords:
 `if`, `while`, `do`, `print`, `then`, `else` and `end` are ordinary kind 2
 names. The parser compares their text when it needs to.
 
-**The reserved words.** `and`, `or`, `not`, `repeat`, `until` and `break` are
+**The reserved words.** `and`, `or`, `not`, `repeat`, `until`, `break`,
+`local`, `return` and `function` are
 reserved: a name that is one of them is `-54`, and so is an assignment to
 one. `l-reserved?` compares the length first and then the bytes against the
-static fragments `k-and`, `k-or`, `k-not`, `k-repeat`, `k-until` and
-`k-break`. The words that are only structural (`if`, `while`, `do`, `print`)
+static fragments `k-and`, `k-or`, `k-not`, `k-repeat`, `k-until`, `k-break`,
+`k-local`, `k-return` and
+`k-function`. The words that are only structural (`if`, `while`, `do`, `print`)
 are not in the list: they are read as the start of a statement and never as a
-name. `function`, `local`, `return` and `for` are not reserved yet: they
-arrive with their batches.
+name. `for` is not reserved yet: it arrives with its batch.
 
 ### Symbols and variables
 
@@ -900,15 +993,38 @@ set up once at the start of a session and live until the session ends, so
 both the names and their values survive from line to line. A new `lila` call
 starts a new session with an empty table and nil globals.
 
+**The locals of a function.** They live in the frame of the call, not in the
+dictionary, so they die with the call. The names live in a pool, `l-lsym`:
+32 entries of 16 bytes, with the length of each name and the slot it has in
+the frame. A nested function takes the names above the ones of the function
+that holds it and gives them back when its body ends, so the pool is shared
+by the chain of the functions that are being compiled. The name a program
+sees is the last one of the pool with that text, so the search runs from the
+top of the pool down to the first name of the function.
+
+The scopes are a stack of the name base (`l-lsc`, 32 entries): a block opens
+one and gives its names back when it ends. The compiler keeps a context per
+function (`l-ctx`, 9 cells each, 8 deep) with the pools, the locals, the
+breaks, the loops and the name of the function that is being defined; it is
+saved and restored around the body of a nested function.
+
+`l-resolve` is the one place that decides whether a name is a local or a
+global: it searches the pool first and falls back to the global environment.
+There are no upvalues, so a nested function does not see the locals of the
+function that holds it.
+
 ### Parser and code generation
 
 The parser is recursive descent with precedence climbing:
 
 - `l-primary0` handles a number, a float, a string, a name, a parenthesized
-  expression, or the table constructor `{}`. Integers call `l-num` and emit
+  expression, the table constructor `{}`, or the anonymous function. Integers
+  call `l-num` and emit
   `PUSH`; floats call `evaluate` and emit `PUSHF`; strings call `l-astr`;
-  names call `l-slot` and emit `LOAD`; `(` parses a full expression and
-  expects `)`. `{}` emits `TNEW` and expects the closing `}`.
+  names call `l-resolve` and emit `LGET` for a local or `LOAD` for a global;
+  `(` parses a full expression and
+  expects `)`. `{}` emits `TNEW` and expects the closing `}`. The anonymous
+  function compiles its body and emits `FUNC`.
 - `l-primary` calls `l-primary0` and then loops over the table indexes: while
   the current token is `[`, it parses the key as a whole expression, expects
   `]`, and emits `TGET`. The loop is what chains the indexes, so `t[a][b]`
@@ -929,10 +1045,25 @@ The parser is recursive descent with precedence climbing:
 - `l-stmt` requires a kind 2 name at the start, then matches the keyword
   forms by text; anything else is an assignment.
 - `l-assign` is the one statement with two forms. A plain `name = expression`
-  emits `LOAD`/`STORE` for the global's slot. A `name[key] = expression`
+  emits `LGET`/`LSET` for a local or `LOAD`/`STORE` for the global's slot. A
+  `name[key] = expression`
   emits a `LOAD` of the global, parses the key, expects `]`, expects `=`,
   parses the value, and emits `TSET`. The nested form `t[a][b] = v` has no
   place to put the inner table, so it is rejected.
+- `l-func-body` compiles the body of a function: the parameters are declared
+  as the first locals of the frame, the block is compiled, and a `RET` with no
+  result is emitted at the end, so a function without a `return` gives nil.
+  The body is compiled into the tail of the line buffer and copied into a
+  block of the heap by `l-code-copy`, which rebases the jump targets.
+- `l-func-stmt` is `function name(...) ... end`: the name is a global, and the
+  body is compiled before the function is stored, so the body may assign to
+  the name of the function that is being defined.
+- `l-local-func` is `local function name(...) ... end`: the name is declared
+  after the body, so it is not visible in its own body.
+- `l-local-stmt` is `local x = expr` or `local x`: the expression is parsed
+  before the name is declared, so `local x = x + 1` reads the outer `x`.
+- `l-return-stmt` is `return expr`: it may appear anywhere in a function,
+  including inside a block.
 - `l-block` calls statements until the current token is `end`, `else`,
   `elseif` or `until`.
   Nested statements consume their own `end` before returning.
@@ -1144,7 +1275,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 42 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 47 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1191,12 +1322,26 @@ is 16 bits on the target.
 | 39 | `BNOT` | 0 | pop one integer, push its complement |
 | 40 | `SHL` | 0 | pop two integers, push the left shift |
 | 41 | `SHR` | 0 | pop two integers, push the right shift |
+| 42 | `CALL` | 2 | call a function value: the argument count, the keep flag |
+| 43 | `RET` | 1 | return from a function: the number of the results |
+| 44 | `LGET` | 1 | push a local of the frame: the slot |
+| 45 | `LSET` | 1 | store into a local of the frame: the slot |
+| 46 | `FUNC` | 2 | push a function value: the code block, the native id |
 
-Every opcode except `PUSH` and `PUSHF` has at most one operand, and those two
-are the only ones that push a literal payload directly. Branches are absolute,
+Every opcode except `PUSH`, `PUSHF`, `CALL` and `FUNC` has at most one operand,
+and `PUSH` and `PUSHF` are the only ones that push a literal payload directly.
+Branches are absolute,
 so patching is a single cell store. The emission checks the buffer: a line
 whose bytecode does not fit in the 1024 cells is refused with `-37`, because
-a bytecode that runs past the buffer would write over the symbol table.
+a bytecode that runs past the buffer would write over the symbol table. The
+room of the buffer is a variable (`l-cblimit`), so a test can make a body run
+out of it; the room cannot be raised above 1024, which is the size of the
+buffer itself.
+
+The body of a function is compiled into the tail of the line buffer and copied
+into a block of the heap when it ends, so the jump targets inside a body are
+rebased on the way. The copy walks the body with the table of the opcode
+sizes, so an opcode with two operands is copied as a whole.
 
 The two short-circuit jumps look at the top of the value stack without taking
 it: `v-peek` and a test, and the value stays, so it is the result of the
@@ -1291,7 +1436,38 @@ range with `-25`.
 `value1` is zero, and the other tags are always truthy. `v-print` dispatches on
 the tag: tag 5 prints with `f.`, tag 1 with `0 d.r`, tag 3 with the heap's own
 byte loop, tag 2
-as `true`/`false`, tag 4 as `<table>`, and tag 0 as `nil`.
+as `true`/`false`, tag 4 as `<table>`, tag 6 as `<function>`, and tag 0 as
+`nil`.
+
+The function handlers are `op-call`, `op-ret`, `op-lget`, `op-lset` and
+`op-func`. The frame of a call lives on the value stack, so a call takes the
+room of its locals and its operands out of the same 1,024 cells as everything
+else. The header of a frame is five cells:
+
+```text
+[ the place to come back to ][ the base of the code ][ the flag of the code
+  and of the call ][ the base of the frame of the caller ][ the number of the
+  locals ][ the locals, three cells each ][ the operands ]
+```
+
+- `op-call` takes the function value off the stack, checks that it carries the
+  function tag (`-41` when it does not), moves the arguments up two cells so
+  that the header has its room, fills the locals that have no argument with
+  nil, writes the header and jumps into the code block. The keep flag says
+  what to do with the results: 0 drops them, which is what a call in a
+  statement wants, and 1 keeps the first one, which is what a call in an
+  expression wants. A frame that does not fit is `-46`.
+- `op-ret` moves the result down to the base of the frame and gives the caller
+  its stack back. A function without a `return` gives nil: the compiler emits
+  a `RET` with no result at the end of every body.
+- `op-lget` pushes a local of the frame and `op-lset` stores one. A slot of 32
+  or more means "store nil", which is how a `local x` without a value is
+  compiled.
+- `op-func` pushes a function value, whose payload is the address of the code
+  block.
+
+The collector walks the chain of the frames, so a function value that is only
+in a local of a frame survives a collection.
 
 The table handlers are `op-tnew`, `op-tget`, `op-tset` and `op-len`. The
 runtime helpers behind them are:
@@ -1408,16 +1584,21 @@ every `print` ends with a newline.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -38 | expected `(` after the name of a function or of a call |
+| -39 | expected `)` after the parameters or after the arguments |
+| -40 | expected `end` after the body of a function |
+| -41 | the value that is called is not a function |
+| -42 | `return` outside a function |
 | -43 | `break` outside a loop |
+| -44 | `local` outside a function |
+| -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
-grammar does not know and the parser then expects `)`. `function f() end` and
-`local x = 1` are parsed as assignments until the missing `=`, so they report
-`-21`.
+grammar does not know and the parser then expects `)`.
 
 `-3`, `-4` and `-5` are the three string errors. `-3` is a line feed that fell
 inside a string, `-4` is an escape that is not in the set, and `-5` is a string
@@ -1446,6 +1627,14 @@ handler asked for a value that is not there.
 `-54` when a name is one of the reserved words. `-55` is thrown when a
 `repeat` body is not closed by an `until`.
 
+The function codes are `-38` to `-45`. `-38`, `-39` and `-40` are parse
+errors: the `(` of the parameters, the `)` after them and the `end` after the
+body are missing. `-41` is thrown by the VM when the value that is called does
+not carry the function tag. `-42` and `-44` are thrown by the compiler when a
+`return` or a `local` is not inside a function. `-45` is thrown when a
+function has more than 32 live local names, when more than 32 scopes are open
+at once or when the functions are nested more than eight deep.
+
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
 the whole pending source again. `-8` and `-12` are the two codes that used to
@@ -1463,8 +1652,12 @@ reports `-23` first, so the user learns why the session ended.
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 256 | three 256-cell token arrays |
 | global names | 16 names, 15 characters each | 16 name entries in `l-sym` |
+| local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
+| scopes open at once | 32 | the scope stack `l-lsc` |
+| nested functions | 8 | the context stack `l-ctx` |
 | bytecode | 1024 cells | `l-code` |
 | values on the stack | 340 | `l-vstk` holds 1,024 cells, three cells a value |
+| frames of the calls | on the same stack | a frame takes its locals, three cells each, and its operands |
 | strings | the heap of segment `0xB000` | 65,536 cells, one cell per byte |
 | `\u` code point | `0xFFFF` | the profile has no surrogate pairs |
 | float quotient | a signed 16-bit cell | the kernel has no 32-bit division |
@@ -1522,6 +1715,11 @@ bitwise opcodes need their handlers, and the loops need the stack of the
 break slots; the source grew by 7,801 characters, which cost four more
 source slices.
 
+The functions took 4,747 more: the compiler is 19,891 cells and 13,094 are
+still free. The frames, the pool of the names, the parse of the function
+statement and the collector's new roots cost more than the estimate of 2,600;
+the source grew by 24,894 characters, which cost nine more source slices.
+
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
 it is also what bounds a session: 16 names for the whole session, none of the
@@ -1560,7 +1758,19 @@ globals reclaimed.
     bitwise operators and the shifts on the 32-bit boundary, `break` in a
     `while`, in a `repeat` and in a nested `if`, and `repeat ... until`;
 14. checks the reserved words as names (`-54`), a `break` outside a loop
-    (`-43`) and a `repeat` without an `until` (`-55`).
+    (`-43`) and a `repeat` without an `until` (`-55`);
+15. runs the functions: a function that returns a value and one that returns
+    nothing, the recursion, a function in a table and as an argument, the
+    identity of a function, the anonymous function, the local function, the
+    shadowing rules, the locals that die with their block, `local x = x + 1`
+    reading the outer `x`, an assigned parameter, and a call with too few and
+    with too many arguments;
+16. checks the errors of the functions: a `local` outside a function (`-44`),
+    a `return` outside a function (`-42`), a call of a value that is not a
+    function (`-41`) and a body that does not fit in the room of the buffer
+    (`-37`);
+17. checks that the collector runs inside a function and that the function
+    value that is only in a local survives it.
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does
@@ -1597,7 +1807,9 @@ dropped table is reclaimed, every free block stays on the free list, two free
 blocks that follow each other are merged into one, the flag turns the collector
 off, and the collector runs between the statements of a line — the loop that
 grows a string fifty times over runs with the collector on and reports `-34`
-with it off. The
+with it off. It checks the collector and the frames as well: a function value
+that is only in a local of a frame survives a collection, and a function value
+that nothing points at is given back. The
 session that fills the heap asks for a thousand tables in a loop, so the test
 takes a few seconds.
 
@@ -1624,7 +1836,10 @@ places:
 - **Locals or functions:** these need more than a parser hook. They need
   storage beyond the 16 global slots, a frame or heap layout, and a calling
   convention. The archived host prototype has designs for both; see
-  `TYPEPLAN.md` and `archive/lila-host/README.md`.
+  `TYPEPLAN.md` and `archive/lila-host/README.md`. The functions and the
+  locals are in the profile now: the frame is on the value stack, the names
+  of the locals are in the pool `l-lsym`, and the call convention is the
+  five `CALL`/`RET`/`LGET`/`LSET`/`FUNC` opcodes.
 - **Bigger tables:** the tables grow already, and the collector gives the room
   of a dropped table back; what they need next is a table library (see
   `LUAHEAP.md` §4.4).

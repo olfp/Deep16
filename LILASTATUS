@@ -7,15 +7,18 @@ which gave the device the boolean literals, the semicolon, the elseif chain,
 the string comparison and `length()`, and again at the value stack batch
 (2026-12-01), which moved the values of the VM off the Forth data stack, and
 again at the operators batch (2026-12-01), which gave the device `and`, `or`,
-`not`, the bitwise operators, `break` and `repeat ... until`. It
+`not`, the bitwise operators, `break` and `repeat ... until`, and again at the
+functions batch (2026-12-01), which gave the device `function`, `local` and
+`return`. It
 says where the work stands, what was measured, and what the next batch has to
 do. The tables batch, the heap batch, the collector batch, the language batch,
-the value stack batch and the operators batch are done. The figures are
+the value stack batch, the operators batch and the functions batch are done.
+The figures are
 refreshed after the phase 5
 memory rework, which moved the dictionary and the stacks in the D16SEG map, and
 after the quick-win kernel of 30 Nov 2026, which took 926 cells of the
 dictionary. The figures of the kernel move with it; each table names the
-commit it was measured at. The batches after the operators are the ones of
+commit it was measured at. The batches after the functions are the ones of
 `LILADEVFULL.md`, which is the plan of record.
 
 ## Where the work stands
@@ -32,7 +35,8 @@ commit it was measured at. The batches after the operators are the ones of
 | collector (the heap gives the room of dropped objects back) | done, merged | `fdb2172` |
 | language (boolean literals, `;`, `elseif`, string comparison, `length()`) | done, pushed | `1d31a87` |
 | value stack (the values of the VM live in `l-vstk`) | done, pushed | `6fe704a` |
-| operators (`and`, `or`, `not`, the bitwise ones, `break`, `repeat`) | done, pushed | this batch |
+| operators (`and`, `or`, `not`, the bitwise ones, `break`, `repeat`) | done, pushed | `c89a2d9` |
+| functions (`function`, `local`, `return`, the frames) | done, pushed | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -141,7 +145,7 @@ grown since — the quick-win words of `forth/start.fth` and
 `screens/flash/essentials.fth`, and the staged BDOS chapter — by 926 cells
 and about 2.63 M boot steps.
 The current boot is **10,386,432 steps**, the dictionary after the boot is at
-**`0x6b4a`**, and **33,846 cells** are free. Those three figures move with
+**`0x6ea7`**, and **32,985 cells** are free. Those three figures move with
 the kernel; they were measured at `c3a5e59`.
 
 The old loader cannot load the compiler at all now: its `text-buf` holds
@@ -151,23 +155,23 @@ the flash, the new loader left 24,016 cells free at that batch.
 With the tables batch on top of the new loader, and the heap batch on top of
 that, and the strings on the heap after that, and the collector after that,
 and the language batch after that, and the value stack after that, and the
-operators after that:
+operators after that, and the functions after that:
 
-| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators |
-|---|---|---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | **18,702** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | **15,144** |
-| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | **57,876 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | **29 (49–77)** |
-| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions |
+|---|---|---|---|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | **13,094** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | **19,891** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | **82,770 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | **29 (50–78)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is **79 slices / 316 KB** now. The columns up to the collector were
+image is **85 slices / 340 KB** now. The columns up to the collector were
 measured before the kernel grew by 926 cells; the last column is the
-current tree, measured at the operators batch.
+current tree, measured at the functions batch.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -176,7 +180,8 @@ time of a collection, nothing else. The language batch costs dictionary cells
 as well: 589 of them, and two more source slices. The value stack costs 1,319
 cells (1,024 of them the stack itself) and no slice at all: the source grew
 by 1,449 characters, which the twenty-five slices still hold. The operators
-cost 1,535 cells and four more source slices.
+cost 1,535 cells and four more source slices. The functions cost 4,747 cells
+and nine more source slices.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
@@ -187,10 +192,12 @@ Tests: the suite is green on this tree apart from two tests in an archived
 front end (`archive/frontend-serial-text/tests/`), which import a `helpers.js`
 that was never committed; they fail the same way at `02548e3`, so they are not
 a regression. The project's own command (`npm test`, which is `node --test
-tests/*.test.js`) does not reach them. The count is 1,082 tests: 1,070 at
+tests/*.test.js`) does not reach them. The count is 1,090 tests: 1,070 at
 `02548e3`, the four the value stack batch added (a deep expression and a long
-concatenation, each with its depth check) and the eight the operators batch
-added. The segmented group
+concatenation, each with its depth check), the eight the operators batch
+added and the eight the functions batch added (six in
+`tests/native-lila.test.js` and two in `tests/native-lila-heap.test.js`). The
+segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before
 it, report the error, leave the line after it unrun, and leave the console
@@ -578,7 +585,98 @@ One bug the batch found and fixed: the jump slot of the short circuit is one
 global (`l-jv`), and a nested short circuit overwrote it. The slot is now
 saved and restored around the recursion, like the other parser state.
 
-## What the tables, heap, collector, language, value stack and operators batches left open
+## The functions batch
+
+The device got the functions, the locals and the `return`: the first batch
+that puts something on the value stack that is not a value of the program.
+The plan of record is `LILADEVFULL.md`, and its B3 section says what the
+batch was to be.
+
+What it does:
+
+- **`function name(...) ... end`** defines a global, as in Lua. The body is
+  compiled before the name is stored, so the body may assign to the name of
+  the function that is being defined.
+- **`local function name(...) ... end`** defines a local. The name is
+  declared after the body, so it is not visible in its own body.
+- **`function(...) ... end`** is a value: the anonymous function. A function
+  is a first-class value, so it can be stored in a table, passed as an
+  argument, returned by a function and compared with `==`. The identity is
+  the code block, so `g == g` is true and `g == h` is false.
+- **`local x = expr`** and **`local x`**. The expression is evaluated before
+  the name becomes visible, so `local x = x + 1` reads the outer `x`. A
+  block (`if`, `while`, `do`, `repeat`, the body of a function) opens a
+  scope, and the locals of a block die with it.
+- **`return expr`**, anywhere in a function, including inside a block. A
+  function without a `return` gives nil. Lua rejects a `return` that is not
+  the last statement of a block; the profile takes it anywhere.
+- **The parameters are the first locals of the call.** A call with fewer
+  arguments fills the missing ones with nil, and a call with more drops the
+  extra ones (B5 keeps them as the varargs).
+- **A name that is not declared `local` is a global.** A nested function
+  does not see the locals of the function that holds it: there are no
+  upvalues, so the name resolves as a global there and is nil. The closures
+  of B8 are what bring them in.
+
+How it is built:
+
+- **The frame is on the value stack.** The header is five cells — the place
+  to come back to, the base of the code, the flag of the code and of the
+  call, the base of the frame of the caller and the number of the locals —
+  and the locals follow it, three cells each. A frame that does not fit is
+  `-46`.
+- **The body of a function is compiled into the tail of the line buffer**
+  and copied into a block of the heap when the body ends. The copy rebases
+  the jump targets, and the write pointer goes back to where the body
+  started, so the code of a function costs the line no room of its own. The
+  payload of the block is `[locals][parameters][cells][code...]`.
+- **The names of the locals live in a pool** of 32 entries of 16 bytes, and
+  a nested function takes the names above the ones of the function that
+  holds it and gives them back when its body ends. The scopes are a stack
+  of the name base, so a block that ends gives its names back.
+- **The collector walks the chain of the frames**, so a function value that
+  is only in a local survives a collection, and the code blocks of the
+  functions that the line defines are roots as well.
+- **Five new opcodes**: `CALL` (42), `RET` (43), `LGET` (44), `LSET` (45)
+  and `FUNC` (46).
+
+The cost, measured on the simulator: 4,747 dictionary cells (the estimate was
+about 2,600) and nine more source slices (the estimate was six). The
+compiler is 19,891 cells now and 13,094 are still free; the source is 82,770
+characters in twenty-nine slices. The overrun is in the frames, the pool of
+the names, the parse of the function statement and the collector's new
+roots.
+
+Verification: the whole existing suite stays green - that is the test - and
+eight tests more: six in `tests/native-lila.test.js` (the functions
+themselves, the shadowing rules, the errors `-41`, `-42`, `-44` and `-37`, and
+the collector inside a function) and two in `tests/native-lila-heap.test.js`
+(the collector keeps a function value that is only in a local of a frame, and
+it reclaims one that was dropped). 49 tests in `tests/native-lila.test.js`,
+87 in the four LILA files and 1,090 in the suite.
+
+Three knobs of the profile are variables now, so that the tests can make a
+boundary happen at a chosen moment: `l-gcthresh` and `l-gcgrow`, the two
+numbers of the collector, and `l-cblimit`, the room of the line buffer.
+
+Four differences from Lua 5.4 are deliberate and are documented in
+`LUAPARITY.md`: the integers are 32-bit, the count of a shift is taken modulo
+32, the power is a float, and a nested function does not see the locals of
+the function that holds it.
+
+Four bugs the batch found and fixed: the call of an anonymous function left
+a cell on the Forth data stack; the store of a local wrote the operand and
+the value the other way round; the definition of a function wrote the
+function value into the high word of the global instead of the low one; and
+the collector walked the frames of the value stack from the outside in, so a
+frame that was deeper in the chain was not marked.
+
+One gap of the operators batch closed here: the condition of a `repeat` did
+not see the locals of its body, because the scope of the body was closed
+before the condition was parsed. The scope is now closed after it, so the
+case that waited for B3 works.
+
+## What the tables, heap, collector, language, value stack, operators and functions batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is in the archived host prototype.
@@ -588,32 +686,45 @@ saved and restored around the recursion, like the other parser state.
 - **A table is not equal to another table** by value; there is no `==` for
   tables, and a comparison with a table is `-26`.
 - **The collector is precise, not conservative.** It cannot see a pointer that
-  is not in a global, in a table slot or in the bytecode, and it runs only at a
-  statement boundary. A value that is only on the value stack when the
-  collection happens would be lost - but the stack is empty there.
+  is not in a global, in a table slot, in the bytecode or in a frame of the
+  value stack, and it runs only at a statement boundary. A value that is only
+  on the value stack when the collection happens would be lost - but the
+  stack is empty there, apart from the frames of the calls.
+- **There are no upvalues.** A nested function does not see the locals of the
+  function that holds it, and the name of a `local function` is not visible in
+  its own body. The closures of B8 are what bring them in.
 
-The budgets are still inside: 18,702 free cells after the load, the source
-is 57,876 characters in 29 slices, and the longest line is 127 characters.
+The budgets are still inside: 13,094 free cells after the load, the source
+is 82,770 characters in 29 slices, and the longest line is 127 characters.
 
 ## The next batch
 
-The plan of record is `LILADEVFULL.md`. The next batch is **B3**: the
-functions, `local` and `return`. It is the
-biggest one of the plan - the frames, the call opcode, the return opcode and
-the way a function is addressed - and it is the first batch that can fill the
-value stack, because the frames of the calls live on it. It needs about 2,600
-cells, about six source slices and five new opcodes.
+The plan of record is `LILADEVFULL.md`. The next batch is **B4**: the numeric
+`for`, in its two forms. The control variable is a local of the loop body, so
+the batch needs the locals of B3; the bounds and the step are evaluated once,
+the loop is inclusive, a step of 0 is `-52` and a float bound is `-51`. It
+needs about 350 cells, about one source slice and one new opcode.
 
-The batch after that is **B4**: the numeric `for`, in its three forms.
+The batch after that is **B5**: the multiple values and the varargs.
 
-The candidates after that are the remaining language gaps - the multiple
-values and the varargs, the iteration over a table, the table
-constructors and the nested assignment - and the library gaps, which are
-larger because the profile has no library at all. The table batch cost 1,475
-dictionary cells, the heap batch 548 more and the strings gave 530 back, so
-functions with their frames would cost more again, and the dictionary
-headroom is 18,702 cells. The collector took 927 of them, the language batch
-589, the value stack 1,319 and the operators 1,535.
+The candidates after that are the remaining language gaps - the iteration over
+a table, the table constructors and the nested assignment - and the library
+gaps, which are larger because the profile has no library at all. The table
+batch cost 1,475 dictionary cells, the heap batch 548 more and the strings
+gave 530 back, so functions with their frames cost more again, and the
+dictionary headroom is 13,094 cells. The collector took 927 of them, the
+language batch 589, the value stack 1,319, the operators 1,535 and the
+functions 4,747.
+
+**The headroom is the open question now.** The rule of the plan is that every
+batch lands with at least 12,000 free cells, and the functions batch landed
+with 13,094 - inside the rule, but close to it. B4 is estimated at 350 cells
+and fits. B5, B6 and B7 are estimated at 2,300 cells together, which would
+leave about 11,300 and break the rule. So one of them has to come in under
+its estimate, or the stack has to give some of its 1,024 cells back: the
+value stack holds 340 values, and a program that reaches a hundred of them
+is a deep expression rather than a normal one. The batches are committed one
+at a time, so a batch that does not fit is reworked on its own.
 
 The heap itself has no open end left: the **collector** gives the memory of
 dropped tables and dropped strings back. It is on by default and can be

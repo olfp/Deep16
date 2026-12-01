@@ -55,6 +55,11 @@
 39 constant OP-BNOT
 40 constant OP-SHL
 41 constant OP-SHR
+42 constant OP-CALL
+43 constant OP-RET
+44 constant OP-LGET
+45 constant OP-LSET
+46 constant OP-FUNC
 
 \ --- storage ---
 create l-src 768 allot
@@ -68,6 +73,7 @@ variable l-pos drop
 create l-code 1024 allot
 variable l-pc drop
 variable l-cp drop
+variable l-cblimit drop       \ the room of the line buffer: a thousand cells
 create l-vstk 1024 allot      \ the value stack of the VM
 variable l-vsp drop           \ the index of the top of it
 create l-sym 256 allot
@@ -114,6 +120,79 @@ variable l-nbrk drop        \ how many breaks there are
 create l-lbase 32 allot     \ the base of the break list of every open loop
 variable l-nlpb drop        \ how many loops are open
 
+\ --- the frames and the functions ---
+\ The base of the current frame, -1 at the top level.  The base of the
+\ code that is running, and the flag that says whether that code is in
+\ the heap (a function body) or in the dictionary (the top level).
+variable l-fp drop
+variable l-cb drop
+variable l-chheap? drop
+\ The names of the locals of the function that is being compiled.  The
+\ pool is shared by the nested functions: a nested function takes the
+\ names above the ones of the function that holds it, and gives them
+\ back when its body ends.
+create l-lsym 512 allot     \ 32 names of 16 bytes
+create l-lsym-n 32 allot    \ the lengths of the names
+create l-lsym-s 32 allot    \ the slots of the names
+variable l-lnn drop         \ the top of the name pool
+variable l-fnbase drop      \ the first name of the current function
+create l-lsc 32 allot       \ the name base of every open scope
+variable l-lscn drop        \ the top of the scope stack
+variable l-nlocals drop     \ the number of locals of the current function
+variable l-nfn drop         \ how deep the functions are nested
+create l-ctx 81 allot       \ the saved state of the outer functions
+variable l-ctxn drop
+variable l-sl drop          \ the slot of the name that was found
+variable l-fn drop          \ the name was found
+variable l-na drop          \ the address of a name
+variable l-nn drop          \ the length of a name
+variable l-narg drop        \ the number of arguments of a call
+variable l-nparams drop     \ the number of parameters of a function
+variable l-bstart drop      \ the first cell of the body that is compiled
+variable l-bn drop          \ the number of cells of that body
+variable l-bblock drop      \ the code block of that body
+variable l-bsrc drop        \ the body in the line buffer
+variable l-bdst drop        \ the body in the heap
+variable l-gfb drop         \ a frame of the collector's walk
+variable l-gfp drop         \ the frame above it in the walk
+variable l-gc drop          \ the caller of that frame
+variable l-gco drop         \ the operand base of that caller
+variable l-gv1 drop
+variable l-gv2 drop
+variable l-gcn drop         \ the number of cells of a code block
+variable l-gcb drop         \ the code of a code block
+variable l-mov drop         \ the number of cells to move
+variable l-movd drop        \ where they go
+variable l-movs drop        \ where they come from
+variable l-keep drop        \ the keep flag of a call
+variable l-fslot drop       \ the slot of a function that is defined
+variable l-alocal drop      \ the target of an assignment is a local
+\ The name of an assignment target and the name of a function that is
+\ defined have to survive the code that follows them: the value of an
+\ assignment is compiled before the target is resolved, and the body of
+\ a function is compiled before the function is stored.  The saved
+\ copies of the names live here.
+variable l-tgta drop        \ the address of the name of a target
+variable l-tgtn drop        \ the length of the name of a target
+variable l-defa drop        \ the address of the name of a definition
+variable l-defn drop        \ the length of the name of a definition
+variable l-ctag drop        \ the tag of the value that is called
+variable l-cblk drop        \ the code block of the value that is called
+variable l-cnid drop        \ the native id of the value that is called
+variable l-nloc drop        \ the number of locals of the frame that is called
+variable l-fb drop          \ the base of the frame that is built
+variable l-va drop          \ the address of a local
+variable l-grpc drop        \ the return place of a frame
+variable l-cfb drop         \ the base of the frame of the caller
+variable l-gk drop          \ the flag of the code of a frame
+variable l-gnl drop         \ the number of locals of a frame
+variable l-nres drop        \ the number of values that are returned
+variable l-bcop drop        \ the opcode that is copied
+variable l-bcp drop         \ the place in the body that is copied
+variable l-func-xt drop     \ the xt of the anonymous function
+variable l-call-xt drop     \ the xt of the argument list of a call
+variable l-ccall drop       \ the value that an index gave is called
+
 \ --- the heap ---
 \ The heap lives in segment HEAP-SEG: 65,536 cells of PSRAM that no other
 \ part of the system uses.  A heap address is the offset inside that
@@ -128,6 +207,7 @@ variable l-nlpb drop        \ how many loops are open
 1 constant HT-TABLE
 2 constant HT-SLOTS
 3 constant HT-STR
+4 constant HT-CODE
 variable l-hp drop       \ the bump pointer: the next free header
 variable l-hf drop       \ the free list: the head of the free blocks
 variable l-hn drop       \ the payload size asked for
@@ -147,6 +227,8 @@ variable l-hn2 drop      \ the second length of a comparison
 variable l-hused drop    \ the cells in use: the live blocks with their headers
 variable l-gc? drop      \ the flag of the collector: 0 is off, -1 is on
 variable l-gcfloor drop  \ the cells in use at the end of the last collection
+variable l-gcthresh drop \ the cells in use that make the collector run
+variable l-gcgrow drop   \ the cells the heap must grow by since the last run
 variable l-gcp drop      \ the cursor of a walk over the bytecode or the blocks
 variable l-gcf drop      \ the block that is being freed
 variable l-gpf drop      \ the tail of the free list that the sweep builds
@@ -181,8 +263,8 @@ variable l-gmb drop      \ the xt of gc-mark-block
 \ room from 0 to the bump pointer, so the next block is at the end of this
 \ one; a free block keeps the free list link in the first cell of its
 \ payload.
-: h-size@ ( header -- n ) 1 + hget ;
-: h-size! ( n header -- ) 1 + hset ;
+: h-size@ ( header -- n ) 1+ hget ;
+: h-size! ( n header -- ) 1+ hset ;
 : h-type@ ( header -- n ) 3 + hget ;
 : h-type! ( n header -- ) 3 + hset ;
 : h-mark@ ( header -- n ) 2 + hget ;
@@ -368,6 +450,9 @@ create k-not   110 c, 111 c, 116 c,
 create k-repeat 114 c, 101 c, 112 c, 101 c, 97 c, 116 c,
 create k-until 117 c, 110 c, 116 c, 105 c, 108 c,
 create k-break 98 c, 114 c, 101 c, 97 c, 107 c,
+create k-function 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c,
+create k-local 108 c, 111 c, 99 c, 97 c, 108 c,
+create k-return 114 c, 101 c, 116 c, 117 c, 114 c, 110 c,
 create p-plus  43 c,
 create p-minus 45 c,
 create p-star  42 c,
@@ -403,6 +488,7 @@ create s-false 102 c, 97 c, 108 c, 115 c, 101 c,
 create s-length 108 c, 101 c, 110 c, 103 c, 116 c, 104 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
+create s-func 60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
 
 \ --- helpers ---
 : l-err ( code -- ) m-lerr 4 type space . cr ;
@@ -438,6 +524,22 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   l-pos @ 1+ l-ntok @ u< 0= if 2drop false exit then
   l-pos @ 1+ l-tok-k + @ 4 <> if 2drop false exit then
   l-pos @ 1+ l-tstart l-pos @ 1+ l-tlen compare 0= ;
+\ The current token, when it is an operator and it is this one.  The
+\ answer is false when the token is another one, so the word that asks
+\ for it can go on with the token it did not get.
+: l-cur-op? ( ca cn -- f )
+  l-eof? if 2drop false exit then
+  l-pos @ l-tok-k + @ 4 <> if 2drop false exit then
+  l-cur compare 0= ;
+\ A call is a name and a `(` directly after it, with no space between:
+\ `f(1)`, not `f (1)`.  The tokenizer keeps the place of every token, so
+\ the two are neighbours when the second one starts where the first one
+\ ends.
+: l-call? ( -- f )
+  l-pos @ 1+ l-ntok @ u< 0= if false exit then
+  l-pos @ 1+ l-tok-k + @ 4 <> if false exit then
+  l-pos @ 1+ l-tstart l-pos @ l-tstart l-pos @ l-tlen + <> if false exit then
+  p-lp 1 l-pos @ 1+ l-tstart l-pos @ 1+ l-tlen compare 0= ;
 : l-kind@ ( -- k ) l-pos @ l-tok-k + @ ;
 
 \ l-want: the current token has to be the keyword; -23 at the end.
@@ -455,17 +557,33 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 \ bytecode emission
 \ The bytecode of a line has a room of its own: a line that asks for
 \ more than the buffer holds is refused with -37, because a bytecode
-\ that runs past the buffer would write over the symbol table.
-: code, ( x -- ) l-cp @ 1024 u< 0= if -37 throw then l-cp @ l-code + ! 1 l-cp +! ;
+\ that runs past the buffer would write over the symbol table.  The room
+\ is a variable, so that a test can make a body run out of it; the room
+\ of the buffer itself is the limit, so a larger number cannot overrun it.
+: l-room? ( -- f ) l-cp @ l-cblimit @ 1024 min u< ;
+: code, ( x -- ) l-room? 0= if -37 throw then l-cp @ l-code + ! 1 l-cp +! ;
 : code2, ( x op -- ) code, code, ;
+\ The opcode comes first, then the operands.  The operands are pushed
+\ the other way round, so the last one is on the top of the stack.
+: code3, ( x1 x2 op -- ) code, code, code, ;
 : here-cp ( -- i ) l-cp @ ;
 : l-patch ( slot -- ) here-cp swap l-code + ! ;
 \ A jump reserves a cell for its target, and that cell has to be in the
 \ buffer as well: the check of code, alone would let a jump at the end
 \ of the buffer point past it.
-: l-jslot ( -- slot ) l-cp @ 1024 u< 0= if -37 throw then l-cp @ 1 l-cp +! ;
+: l-jslot ( -- slot ) l-room? 0= if -37 throw then l-cp @ 1 l-cp +! ;
 : l-jz ( -- slot ) OP-JZ code, l-jslot ;
 : l-jmp ( -- slot ) OP-JMP code, l-jslot ;
+
+\ The size of an opcode: the cells that follow it.  The table has one
+\ entry per opcode, and the walk of the bytecode needs it to find the
+\ operands of the opcodes that have them.
+create l-opsz
+2 c, 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+1 c, 1 c, 0 c, 0 c, 0 c, 1 c, 0 c, 0 c, 0 c, 2 c, 0 c, 0 c, 0 c,
+0 c, 0 c, 0 c, 0 c, 0 c, 1 c,
+1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+2 c, 1 c, 1 c, 1 c, 2 c,
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -610,8 +728,13 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   dup 5 = if
     2dup k-break 5 l-eq? if 2drop true exit then
     2dup k-until 5 l-eq? if 2drop true exit then
+    2dup k-local 5 l-eq? if 2drop true exit then
     2drop false exit then
-  dup 6 = if 2dup k-repeat 6 l-eq? if 2drop true exit then
+  dup 6 = if
+    2dup k-repeat 6 l-eq? if 2drop true exit then
+    2dup k-return 6 l-eq? if 2drop true exit then
+    2drop false exit then
+  dup 8 = if 2dup k-function 8 l-eq? if 2drop true exit then
     2drop false exit then
   2drop false ;
 
@@ -631,6 +754,84 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   l-sa @ r@ l-sym-addr l-sn @ cmove
   l-sn @ r@ l-sym-n + !
   r> 1 l-nsym +! ;
+
+\ --- the locals of a function ---
+\ The names of the locals live in a pool that the nested functions share:
+\ a nested function takes the names above the ones of the function that
+\ holds it, and gives them back when its body ends.  The name that a
+\ program sees is the last one of the pool with that text, so the search
+\ runs from the top of the pool down to the first name of the function.
+: l-find-local ( a n -- f )
+  l-sn ! l-sa !
+  0 l-sl ! false l-fn !
+  l-lnn @ l-fnbase @ > 0= if false exit then
+  l-lnn @ l-fnbase @ ?do
+    l-sn @ i l-lsym-n + @ = if
+      l-sa @ l-sn @ i l-lsym 16 * + i l-lsym-n + @ compare 0= if
+        i l-lsym-s + @ l-sl !
+        true l-fn !
+      then
+    then
+  loop
+  l-fn @ ;
+\ A name is a local of the function that is being compiled, or a global.
+\ The locals of the function that holds this one are not seen: a nested
+\ function has no access to them until the closures of B8.
+: l-resolve ( a n -- slot local? )
+  l-nn ! l-na !
+  l-na @ l-nn @ l-find-local if l-sl @ true exit then
+  l-na @ l-nn @ l-slot false ;
+\ A local takes the next slot of the frame.  The name goes into the pool
+\ and is found by the search above.
+: l-declare ( a n -- slot )
+  l-sn ! l-sa !
+  l-sn @ 15 > if -45 throw then
+  l-lnn @ 31 > if -45 throw then
+  l-sa @ l-sn @ l-reserved? if -54 throw then
+  l-sa @ l-lnn @ l-lsym 16 * + l-sn @ cmove
+  l-sn @ l-lnn @ l-lsym-n + !
+  l-nlocals @ l-lnn @ l-lsym-s + !
+  1 l-nlocals +!
+  l-lnn @ 1+ l-lnn !
+  l-nlocals @ 1- ;
+\ A block opens a scope: the names that are declared in it die with it.
+: l-scope-open ( -- )
+  l-lscn @ 31 > if -45 throw then
+  l-lnn @ l-lscn @ l-lsc + !
+  1 l-lscn +! ;
+: l-scope-close ( -- )
+  l-lscn @ 0= if exit then
+  l-lscn @ 1- l-lsc + @ l-lnn !
+  l-lscn @ 1- l-lscn ! ;
+\ The state of a function that is saved while a nested one is compiled:
+\ the pools, the locals, the breaks, the loops, the first name of the
+\ function, how deep the functions are nested and the name of the
+\ function that is being defined.  The name waits here because the body
+\ of a function may define a function of its own.
+: l-ctx-push ( -- )
+  l-ctxn @ 8 > if -45 throw then
+  l-lnn @ l-ctxn @ 9 * l-ctx + !
+  l-lscn @ l-ctxn @ 9 * l-ctx + 1+ !
+  l-nlocals @ l-ctxn @ 9 * l-ctx + 2 + !
+  l-nbrk @ l-ctxn @ 9 * l-ctx + 3 + !
+  l-nlpb @ l-ctxn @ 9 * l-ctx + 4 + !
+  l-fnbase @ l-ctxn @ 9 * l-ctx + 5 + !
+  l-nfn @ l-ctxn @ 9 * l-ctx + 6 + !
+  l-defa @ l-ctxn @ 9 * l-ctx + 7 + !
+  l-defn @ l-ctxn @ 9 * l-ctx + 8 + !
+  1 l-ctxn +! ;
+: l-ctx-pop ( -- )
+  l-ctxn @ 0= if exit then
+  l-ctxn @ 1- 9 * l-ctx + @ l-lnn !
+  l-ctxn @ 1- 9 * l-ctx + 1+ @ l-lscn !
+  l-ctxn @ 1- 9 * l-ctx + 2 + @ l-nlocals !
+  l-ctxn @ 1- 9 * l-ctx + 3 + @ l-nbrk !
+  l-ctxn @ 1- 9 * l-ctx + 4 + @ l-nlpb !
+  l-ctxn @ 1- 9 * l-ctx + 5 + @ l-fnbase !
+  l-ctxn @ 1- 9 * l-ctx + 6 + @ l-nfn !
+  l-ctxn @ 1- 9 * l-ctx + 7 + @ l-defa !
+  l-ctxn @ 1- 9 * l-ctx + 8 + @ l-defn !
+  l-ctxn @ 1- l-ctxn ! ;
 
 \ --- string escapes ---
 \ The table maps an escape letter to its byte; 0 means not an escape.  The
@@ -788,6 +989,36 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 0< if -22 throw then ;
 : l-expr0 ( -- ) 0 l-expr-xt @ execute ;
 
+\ The argument list of a call: ( expr, expr, ... ).  The count of the
+\ arguments is left in l-narg.  A trailing comma is not allowed.
+: l-call-args ( -- )
+  p-lp 1 -38 l-op!
+  0 l-narg !
+  p-rp 1 l-cur-op? if 1 l-pos +! exit then
+  begin
+    l-expr0
+    1 l-narg +!
+    p-comma 1 l-op? if
+      1 l-pos +!
+      p-rp 1 l-cur-op? if -39 throw then
+    else
+      p-rp 1 -39 l-op!
+      exit
+    then
+  again ;
+
+\ The `length` call: the length of a string or the border of a table.
+: l-len-call ( -- )
+  2 l-pos +!              \ the name and the parenthesis
+  l-expr0
+  p-rp 1 -10 l-op!
+  OP-LEN code, ;
+
+\ The anonymous function is a value, and its body is compiled by a word
+\ that comes later, so the call goes through the xt of that word.  The
+\ word takes nothing off the stack, so nothing is left on it either.
+: l-func-call ( -- ) l-func-xt @ execute ;
+
 \ A float literal goes through the kernel's own number scanner.
 : l-primary0 ( -- )
   l-eof? if -23 throw then
@@ -804,27 +1035,51 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-pos @ l-tstart l-pos @ l-tlen l-astr
     OP-PUSHS code2, 1 l-pos +! exit then
   dup 2 = if drop
-    l-pos @ l-tstart l-pos @ l-tlen
-    dup 4 = if                  \ the literal `true`
-      2dup s-true 4 compare 0= if
-        2drop -1 OP-PUSHB code2, 1 l-pos +! exit then
+    l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
+    l-sn @ 4 = if                \ the literal `true`
+      l-sa @ l-sn @ s-true 4 compare 0= if
+        -1 OP-PUSHB code2, 1 l-pos +! exit then
     then
-    dup 5 = if                  \ the literal `false`
-      2dup s-false 5 compare 0= if
-        2drop 0 OP-PUSHB code2, 1 l-pos +! exit then
+    l-sn @ 5 = if                \ the literal `false`
+      l-sa @ l-sn @ s-false 5 compare 0= if
+        0 OP-PUSHB code2, 1 l-pos +! exit then
     then
-    dup 6 = if                  \ the call `length(x)`
-      2dup s-length 6 compare 0= if
-        p-lp 1 l-next-op? if
-          2drop 2 l-pos +!
-          l-expr0
-          p-rp 1 -10 l-op!
-          OP-LEN code,
-          exit then
+    l-sn @ 8 = if                \ the anonymous function
+      l-sa @ l-sn @ k-function 8 compare 0= if
+        l-func-call exit then
+    then
+    \ a local of the function that is being compiled
+    l-sa @ l-sn @ l-find-local if
+      l-call? if
+        1 l-pos +!                \ the name
+        l-sl @ OP-LGET code2,
+        l-call-args
+        1 l-keep !
+        l-keep @ l-narg @ OP-CALL code3,
+      else
+        l-sl @ OP-LGET code2,
+        1 l-pos +!
+      then
+      exit then
+    \ the call `length(x)`
+    l-sn @ 6 = if
+      l-sa @ l-sn @ s-length 6 compare 0= if
+        p-lp 1 l-next-op? if l-len-call exit then
       then
     then
-    l-slot
-    OP-LOAD code2, 1 l-pos +! exit then
+    \ a global
+    l-sa @ l-sn @ l-slot l-fslot !
+    l-call? if
+      1 l-pos +!                \ the name
+      l-fslot @ OP-LOAD code2,
+      l-call-args
+      1 l-keep !
+      l-keep @ l-narg @ OP-CALL code3,
+    else
+      l-fslot @ OP-LOAD code2,
+      1 l-pos +!
+    then
+    exit then
   drop
   p-lc 1 l-op? if                \ the table constructor
     1 l-pos +!
@@ -839,16 +1094,26 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ so it is parsed with the parser's own state; that state is saved and
 \ put back, because the key would otherwise change the precedence the
 \ outer expression is parsed with.  The index may be chained: t[a][b].
+\ The value that the index gives may be called: t[a](x).
 : l-primary ( -- )
   l-primary0
   begin
-    p-lb 1 l-op? 0= if exit then
-    1 l-pos +!
-    l-min @ >r l-bop @ >r
-    l-expr0
-    r> l-bop ! r> l-min !
-    p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
-    OP-TGET code,
+    p-lb 1 l-op? if
+      1 l-pos +!
+      l-min @ >r l-bop @ >r
+      l-expr0
+      r> l-bop ! r> l-min !
+      l-call? l-ccall !        \ a call of the value that the index gives
+      p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
+      OP-TGET code,
+      l-ccall @ if
+        l-call-args
+        1 l-keep !
+        l-keep @ l-narg @ OP-CALL code3,
+      then
+    else
+      exit
+    then
   again ;
 
 \ The operand of a unary operator.  The power binds tighter than the
@@ -955,22 +1220,33 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 : l-assign ( -- )
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
-  l-slot l-aslot !
+  l-tgtn ! l-tgta !            \ the name of the target
   1 l-pos +!
   p-lb 1 l-op? if                \ a table slot: t[key] = value
-    l-aslot @ OP-LOAD code2,
+    l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
+    l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
     1 l-pos +!
     l-min @ >r l-bop @ >r
     l-expr0
     r> l-bop ! r> l-min !
     p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
-    p-set 1 -21 l-op!                \ -23 at the end, -21 for anything else
-    l-expr0
-    OP-TSET code,
+    p-lp 1 l-op? if             \ a call of the element: t[key](x)
+      OP-TGET code,
+      l-call-args
+      0 l-keep !
+      l-keep @ l-narg @ OP-CALL code3,
+    else
+      p-set 1 -21 l-op!                \ -23 at the end, -21 for anything else
+      l-expr0
+      OP-TSET code,
+    then
   else
     p-set 1 -21 l-op!                \ -23 at the end, -21 for anything else
+    \ the target is resolved after the value is compiled: the
+    \ compilation may resolve a name of its own
     l-expr0
-    l-aslot @ OP-STORE code2,
+    l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
+    l-alocal @ if l-fslot @ OP-LSET code2, else l-fslot @ OP-STORE code2, then
   then ;
 
 : l-print ( -- )
@@ -1015,7 +1291,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-jslot l-brk l-nbrk @ + !
   1 l-nbrk +! ;
 
-: l-block ( -- )
+: l-block0 ( -- )
   begin
     l-skip-semi
     l-pos @ l-ntok @ < 0= if exit then
@@ -1025,6 +1301,176 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     k-until 5 l-cur= if exit then
     l-stmt-xt @ execute
   again ;
+\ A block opens a scope: the locals that are declared in it die with it.
+: l-block ( -- ) l-scope-open l-block0 l-scope-close ;
+
+\ --- the functions ---
+\ The parameters of a function are the first locals of its frame, so
+\ they are declared before the body is compiled.
+: l-params ( -- )
+  p-lp 1 -38 l-op!
+  0 l-nparams !
+  p-rp 1 l-cur-op? if 1 l-pos +! exit then
+  begin
+    l-eof? if -23 throw then
+    l-kind@ 2 <> if -13 throw then
+    l-pos @ l-tstart l-pos @ l-tlen l-declare drop
+    1 l-nparams +!
+    1 l-pos +!
+    p-comma 1 l-op? if
+      1 l-pos +!
+      p-rp 1 l-cur-op? if -39 throw then
+    else
+      p-rp 1 -39 l-op!
+      exit
+    then
+  again ;
+
+\ The opcodes whose operand is a place in the bytecode.
+: l-jump? ( op -- f )
+  dup OP-JMP = if drop true exit then
+  dup OP-JZ = if drop true exit then
+  dup OP-JFALSY = if drop true exit then
+  OP-JTRUTHY = ;
+
+\ Copy the body of a function into a code block in the heap.  The block
+\ holds the number of the locals, the number of the parameters, the
+\ number of the cells of the code and the code itself.  The jump targets
+\ of the body are places in the line buffer, so they are rebased when
+\ they are copied.
+: l-code-copy ( -- )
+  l-cp @ l-bstart @ - l-gcn !
+  3 l-gcn @ + HT-CODE halloc l-bblock !
+  l-nlocals @ l-bblock @ hset
+  l-nparams @ l-bblock @ 1+ hset
+  l-gcn @ l-bblock @ 2 + hset
+  l-bstart @ l-bcp !
+  l-bblock @ 3 + l-gcb !
+  begin l-bcp @ l-cp @ < while
+    l-code l-bcp @ + @ l-bcop !
+    l-bcop @ l-gcb @ hset
+    1 l-bcp +! 1 l-gcb +!
+    l-bcop @ l-jump? if
+      l-code l-bcp @ + @ l-bstart @ - l-gcb @ hset
+      1 l-bcp +! 1 l-gcb +!
+    else
+      l-bcop @ l-opsz + c@ l-mov !
+      l-mov @ 0 > if
+        l-mov @ 0 ?do
+          l-code l-bcp @ + @ l-gcb @ hset
+          1 l-bcp +! 1 l-gcb +!
+        loop
+      then
+    then
+  repeat ;
+
+\ The body of a function.  It is compiled into the tail of the line
+\ buffer and copied into a code block; the line buffer is then as it
+\ was, so the code of the function costs the line no room of its own.
+: l-func-body ( -- )
+  l-cp @ l-bstart !
+  l-ctx-push
+  l-lnn @ l-fnbase !
+  0 l-nlocals ! 0 l-lscn ! 0 l-nbrk ! 0 l-nlpb !
+  1 l-nfn +!
+  l-params
+  l-scope-open
+  l-block0
+  l-scope-close
+  0 OP-RET code2,           \ a function without a return gives nil
+  l-code-copy
+  l-ctx-pop
+  l-bstart @ l-cp !
+  k-end 3 -40 l-want ;
+
+\ The anonymous function: a value that holds the code block.
+: l-func-value ( -- )
+  1 l-pos +!
+  l-func-body
+  0 l-bblock @ OP-FUNC code3, ;
+
+' l-func-value l-func-xt !
+
+\ The function statement: function name(params) body end.  The name is
+\ a global, as in Lua.  The body is compiled before the function is
+\ stored, and the body may assign to a name of its own, so the name of
+\ the function is kept aside and resolved at the end.
+: l-func-stmt ( -- )
+  1 l-pos +!
+  l-eof? if -23 throw then
+  l-kind@ 2 <> if -13 throw then
+  l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
+  l-pos @ l-tstart l-defa ! l-pos @ l-tlen l-defn !
+  1 l-pos +!
+  l-func-body
+  0 l-bblock @ OP-FUNC code3,
+  l-defa @ l-defn @ l-resolve l-alocal ! l-fslot !
+  l-alocal @ if l-fslot @ OP-LSET code2, else l-fslot @ OP-STORE code2, then ;
+
+\ The local function statement: local function name(params) body end.
+\ The name is declared after the body: a nested function does not see
+\ the locals of the function that holds it, so the name of the local
+\ function is not visible in its own body either.
+: l-local-func ( -- )
+  1 l-pos +!                \ the name of the function
+  l-eof? if -23 throw then
+  l-kind@ 2 <> if -13 throw then
+  l-pos @ l-tstart l-defa ! l-pos @ l-tlen l-defn !
+  1 l-pos +!
+  l-func-body
+  0 l-bblock @ OP-FUNC code3,
+  l-defa @ l-defn @ l-declare l-fslot !
+  l-fslot @ OP-LSET code2, ;
+
+\ The local statement: local x or local x = expr.  The expression is
+\ parsed before the name is declared, so `local x = x + 1` reads the
+\ outer x.
+: l-local-stmt ( -- )
+  1 l-pos +!
+  l-nfn @ 0 = if -44 throw then
+  k-function 8 l-cur= if l-local-func exit then
+  l-eof? if -23 throw then
+  l-kind@ 2 <> if -13 throw then
+  l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
+  l-pos @ l-tstart l-na ! l-pos @ l-tlen l-nn !
+  1 l-pos +!
+  p-set 1 l-op? if
+    1 l-pos +!
+    l-expr0
+    l-na @ l-nn @ l-declare l-fslot !
+    l-fslot @ OP-LSET code2,
+  else
+    l-na @ l-nn @ l-declare l-fslot !
+    l-fslot @ 32 + OP-LSET code2,
+  then ;
+
+\ The return statement: return or return expr.
+: l-return-stmt ( -- )
+  1 l-pos +!
+  l-nfn @ 0 = if -42 throw then
+  l-eof? if 0 OP-RET code2, exit then
+  p-semi 1 l-op? if 0 OP-RET code2, exit then
+  k-end 3 l-cur= if 0 OP-RET code2, exit then
+  k-else 4 l-cur= if 0 OP-RET code2, exit then
+  k-elseif 6 l-cur= if 0 OP-RET code2, exit then
+  k-until 5 l-cur= if 0 OP-RET code2, exit then
+  l-expr0
+  1 OP-RET code2, ;
+
+\ A call as a statement: the results are dropped.
+: l-call-stmt ( -- )
+  l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
+  l-sn @ 6 = if
+    l-sa @ l-sn @ s-length 6 compare 0= if
+      p-lp 1 l-next-op? if l-len-call exit then
+    then
+  then
+  l-sa @ l-sn @ l-resolve l-alocal ! l-fslot !
+  l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
+  1 l-pos +!                    \ the name
+  l-call-args
+  0 l-keep !
+  l-keep @ l-narg @ OP-CALL code3, ;
 
 \ One arm of an if chain: the condition, the `then`, the block, and then
 \ either the next arm or the `else` block.  The false jump of an arm goes
@@ -1073,14 +1519,16 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 \ repeat ... until: the body runs at least once, and the condition ends
 \ the loop when it is true.  The condition sees the locals of the body,
-\ so it is parsed before the loop is closed.
+\ so the scope of the body is closed after the condition is parsed.
 : l-repeat-stmt ( -- )
   1 l-pos +!
   here-cp l-ltop !
   l-loop-open
-  l-block
+  l-scope-open
+  l-block0
   k-until 5 -55 l-want             \ -23 at the end, -55 for anything else
   l-expr0
+  l-scope-close
   OP-JZ code,
   l-ltop @ code,
   l-loop-close ;
@@ -1102,6 +1550,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   k-repeat 6 l-cur= if l-repeat-stmt exit then
   k-break 5 l-cur= if l-break-stmt exit then
   k-print 5 l-cur= if l-print exit then
+  k-function 8 l-cur= if l-func-stmt exit then
+  k-local 5 l-cur= if l-local-stmt exit then
+  k-return 6 l-cur= if l-return-stmt exit then
+  l-call? if l-call-stmt exit then
   l-assign ;
 
 \ Every statement ends with a collection point.  The stack is empty there,
@@ -1143,6 +1595,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-vsp @ 3 < if -46 throw then
   l-vsp @ 3 - l-vsp ! ;
 
+\ The cell of the code that is running.  The code of the top level is
+\ in the line buffer and the code of a function is in the heap, so the
+\ cell comes from one or the other.
+: c-fetch ( off -- x )
+  l-chheap? @ if l-cb @ swap + hget else l-cb @ + @ then ;
+
 : vnum ( lo hi -- lo hi 1 ) 1 ;
 : vbool ( f -- b 0 2 ) if -1 else 0 then 0 2 ;
 
@@ -1173,6 +1631,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 3 = if drop h-print exit then
   dup 2 = if drop drop if s-true 4 type else s-false 5 type then exit then
   dup 4 = if drop 2drop s-table 7 type exit then
+  dup 6 = if drop 2drop s-func 10 type exit then
   drop 2drop s-nil 3 type ;
 \ A string literal is one cell in the bytecode: the address of the block in
 \ the heap.  The length is the first cell of the block, and the bytes are
@@ -1251,7 +1710,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ A slot is seven cells: the key, the value and the occupied flag.
 : t-setk ( slot -- )
   dup l-k1 @ swap hset
-  dup 1 + l-k2 @ swap hset
+  dup 1+ l-k2 @ swap hset
   dup 2 + l-kt @ swap hset
   dup 6 + 1 swap hset
   drop ;
@@ -1310,10 +1769,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ The collector runs between the statements of a line, so a value that is
 \ still on the value stack is never lost: the stack is empty there.
 
-\ Mark a value: a string points at its bytes, a table at its payload.
+\ Mark a value: a string points at its bytes, a table at its payload,
+\ a function at the code block that holds its body.
 : gc-mark-value ( v1 v2 tag -- )
   dup 3 = if drop drop 5 - l-gmb @ execute exit then
   dup 4 = if drop drop 4 - l-gmb @ execute exit then
+  dup 6 = if drop drop 4 - l-gmb @ execute exit then
   drop drop drop ;
 
 \ Mark a table: its slot array is a block of its own, and every slot that
@@ -1339,6 +1800,26 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   repeat
   drop ;
 
+\ Mark a code block: the string literals of the body are the operands
+\ of the PUSHS instructions, and the code blocks of the functions that
+\ the body defines are the operands of the FUNC instructions.  The
+\ cursor l-bcp is the place in the payload of the block, so the code
+\ runs from the third cell to the third cell plus its length.
+: gc-mark-code-block ( header -- )
+  4 + l-gcb !
+  l-gcb @ 2 + hget l-gcn !
+  3 l-bcp !
+  begin l-bcp @ 3 l-gcn @ + < while
+    l-gcb @ l-bcp @ + hget l-bcop !
+    l-bcop @ OP-PUSHS = if
+      l-gcb @ l-bcp @ 1+ + hget 4 - l-gmb @ execute
+    then
+    l-bcop @ OP-FUNC = if
+      l-gcb @ l-bcp @ 1+ + hget 4 - l-gmb @ execute
+    then
+    l-bcp @ 1+ l-bcop @ l-opsz + c@ + l-bcp !
+  repeat ;
+
 \ Mark a block.  A block that is marked already is left alone: that is what
 \ keeps a table that holds itself from running in circles.  A header that
 \ is not inside the heap is not a block: the mark phase does not follow
@@ -1347,7 +1828,9 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup l-hp @ u< 0= if drop exit then
   dup h-mark@ if drop exit then
   1 over h-mark!
-  dup h-type@ HT-TABLE = if gc-mark-table else drop then ;
+  dup h-type@ HT-TABLE = if gc-mark-table else
+    dup h-type@ HT-CODE = if gc-mark-code-block else drop then
+  then ;
 
 ' gc-mark-block l-gmb !
 
@@ -1362,18 +1845,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     1 l-gci +!
   repeat ;
 
-\ The size of an opcode: the cells that follow it.  The table has one
-\ entry per opcode, and the walk of the bytecode needs it to find the
-\ operands of the opcodes that have them.
-create l-opsz
-2 c, 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
-1 c, 1 c, 0 c, 0 c, 0 c, 1 c, 0 c, 0 c, 0 c, 2 c, 0 c, 0 c, 0 c,
-0 c, 0 c, 0 c, 0 c, 0 c, 1 c,
-1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
-
 \ The string literals of the line are the other roots.  They live in the
 \ bytecode as the operand of OP-PUSHS, so the bytecode is walked with the
-\ table of the opcode sizes.
+\ table of the opcode sizes.  A function that the line defines is a root
+\ too: its code block is the operand of the FUNC instruction.
 : gc-mark-code ( -- )
   0 l-gcp !
   begin l-gcp @ l-cp @ < while
@@ -1381,8 +1856,56 @@ create l-opsz
     l-gop @ OP-PUSHS = if
       l-code l-gcp @ 1+ + @ 4 - l-gmb @ execute
     then
+    l-gop @ OP-FUNC = if
+      l-code l-gcp @ 1+ + @ 4 - l-gmb @ execute
+    then
     l-gcp @ 1+ l-gop @ l-opsz + c@ + l-gcp !
   repeat ;
+
+\ The value stack is a root as well: every frame holds the code block of
+\ the function that runs and its locals, and the operands between the
+\ frames are values.  The frames are chained by the base of the caller
+\ in the third cell of the header.
+: gc-mark-range ( -- )      \ the values from l-gc to l-gco
+  begin
+    l-gc @ l-gco @ < 0= if exit then
+    l-gc @ l-vstk + @ l-gv1 !
+    l-gc @ 1+ l-vstk + @ l-gv2 !
+    l-gc @ 2 + l-vstk + @ l-ctag !
+    l-gv1 @ l-gv2 @ l-ctag @ gc-mark-value
+    l-gc @ 3 + l-gc !
+  again ;
+
+: gc-mark-stack ( -- )
+  l-vsp @ l-gfp !
+  l-fp @ l-gfb !
+  begin
+    l-gfb @ 0< if exit then
+    \ the code block of the frame
+    l-gfb @ 1+ l-vstk + @ 7 - l-gmb @ execute
+    \ the locals of the frame
+    l-gfb @ 4 + l-vstk + @ l-gnl !
+    l-gnl @ 0 ?do
+      l-gfb @ 5 + i 3 * + l-vstk + @ l-gv1 !
+      l-gfb @ 6 + i 3 * + l-vstk + @ l-gv2 !
+      l-gfb @ 7 + i 3 * + l-vstk + @ l-ctag !
+      l-gv1 @ l-gv2 @ l-ctag @ gc-mark-value
+    loop
+    \ the operands of the frame are the values above its locals and
+    \ below the frame that it called, so the frame above has to be
+    \ known before the range can be marked
+    l-gfb @ 5 + 3 l-gnl @ * + l-gc !
+    l-gfp @ l-gco !
+    gc-mark-range
+    \ the caller of the frame is the next one of the walk
+    l-gfb @ 3 + l-vstk + @ l-gco !
+    l-gfb @ l-gfp !
+    l-gco @ l-gfb !
+  again
+  \ the operands of the top level are below the outermost frame
+  0 l-gc !
+  l-gfp @ l-gco !
+  gc-mark-range ;
 
 \ Put the block in l-gcf on the free list that the sweep builds.  The list is
 \ built in address order: l-gpn is its head and l-gpf its tail, so a block
@@ -1432,6 +1955,7 @@ create l-opsz
 \ One collection: mark the roots, then sweep.
 : gc-collect ( -- )
   gc-mark-globals
+  gc-mark-stack
   gc-mark-code
   gc-sweep
   l-hused @ l-gcfloor ! ;
@@ -1440,10 +1964,13 @@ create l-opsz
 \ test keeps a heap that is full of live data from being swept again and
 \ again: after a collection the heap has to grow by a quarter before the
 \ next one.  The cells in use are compared unsigned: a heap of more than
-\ 32 K cells has a negative number in a signed cell.
+\ 32 K cells has a negative number in a signed cell.  The two numbers are
+\ variables, so that the tests can make the collector run at a chosen
+\ moment: a program that needs a collection in the middle of a function
+\ cannot fill three quarters of the segment on its own.
 : gc-maybe ( -- )
-  l-hused @ 49152 u< if exit then
-  l-hused @ l-gcfloor @ - 16384 u< if exit then
+  l-hused @ l-gcthresh @ u< if exit then
+  l-hused @ l-gcfloor @ - l-gcgrow @ u< if exit then
   gc-collect ;
 
 \ --- floats ---
@@ -1504,7 +2031,7 @@ create l-fops ' f+ , ' f- , ' f* ,
 create l-iops ' d+ , ' d- , ' d* ,
 : op-arith
   v-take
-  l-code l-pc @ + @ 3 - l-qlo !
+  l-pc @ c-fetch 3 - l-qlo !
   l-plo @ 5 = l-phi @ 5 = or l-qlo @ 3 = or l-qhi !
   l-qlo @ 3 = if v-fdiv else
     l-qhi @ if l-fops else l-iops then l-qlo @ + @ >r
@@ -1524,7 +2051,7 @@ create l-fcmp ' f= , ' f< ,
 create l-icmp ' d= , ' d< ,
 : op-cmp
   v-take-any
-  l-code l-pc @ + @ l-qlo !
+  l-pc @ c-fetch l-qlo !
   l-plo @ 3 = l-phi @ 3 = and if
     m-alo @ m-ahi @ m-blo @ m-bhi @ h-order
     m-alo !
@@ -1538,7 +2065,18 @@ create l-icmp ' d= , ' d< ,
       m-blo @ 0< if -1 else 0 then m-bhi !
       1 l-plo ! 1 l-phi !
     else
-      l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
+      l-plo @ 6 = l-phi @ 6 = and if
+        l-qlo @ 8 > if -26 throw then
+        \ the identity of a function is its code block; the answer goes
+        \ into the low word of the first operand, and the second one is
+        \ cleared, so that the equality sees zero when the two blocks
+        \ are the same
+        m-alo @ m-blo @ = if 0 else 1 then m-alo !
+        0 m-ahi ! 0 m-blo ! 0 m-bhi !
+        1 l-plo ! 1 l-phi !
+      else
+        l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
+      then
     then
   then
   l-plo @ 5 = l-phi @ 5 = or l-qhi !
@@ -1595,31 +2133,31 @@ create l-icmp ' d= , ' d< ,
   1 l-pc +! ;
 
 : op-push
-  l-code l-pc @ 1+ + @
-  l-code l-pc @ 2 + + @
+  l-pc @ 1+ c-fetch
+  l-pc @ 2 + c-fetch
   1 v-push
   3 l-pc +! ;
 \ A boolean literal: the operand is the flag, and the value is a boolean.
 : op-pushb
-  l-code l-pc @ 1+ + @ if -1 else 0 then 0 2 v-push
+  l-pc @ 1+ c-fetch if -1 else 0 then 0 2 v-push
   2 l-pc +! ;
-: op-load  l-code l-pc @ 1+ + @ v-load v-push 2 l-pc +! ;
-: op-store v-pop l-code l-pc @ 1+ + @ v-store 2 l-pc +! ;
-: op-jmp l-code l-pc @ 1+ + @ l-pc ! ;
+: op-load  l-pc @ 1+ c-fetch v-load v-push 2 l-pc +! ;
+: op-store v-pop l-pc @ 1+ c-fetch v-store 2 l-pc +! ;
+: op-jmp l-pc @ 1+ c-fetch l-pc ! ;
 : op-jz
   v-peek v-falsy? >r
   v-drop
-  l-code l-pc @ 1+ + @
+  l-pc @ 1+ c-fetch
   r> if l-pc ! else drop 2 l-pc +! then ;
 \ The jumps of the short-circuit operators.  The value stays on the
 \ stack, so the jump can use it as the result of the expression.
 : op-jfalsy
   v-peek v-falsy? >r
-  l-code l-pc @ 1+ + @
+  l-pc @ 1+ c-fetch
   r> if l-pc ! else drop 2 l-pc +! then ;
 : op-jtruthy
   v-peek v-falsy? >r
-  l-code l-pc @ 1+ + @
+  l-pc @ 1+ c-fetch
   r> 0= if l-pc ! else drop 2 l-pc +! then ;
 : op-pop1 v-drop 1 l-pc +! ;
 \ The `not` is a boolean: it is the negation of the truth of the value.
@@ -1628,15 +2166,140 @@ create l-icmp ' d= , ' d< ,
 : op-print v-pop v-print 1 l-pc +! ;
 : op-tab 9 emit 1 l-pc +! ;
 : op-eol cr 1 l-pc +! ;
-: op-pushs l-code l-pc @ 1+ + @ vpushs v-push 2 l-pc +! ;
+: op-pushs l-pc @ 1+ c-fetch vpushs v-push 2 l-pc +! ;
 : op-concat v-concat 1 l-pc +! ;
 : op-pushf
-  l-code l-pc @ 1+ + @
-  l-code l-pc @ 2 + + @
+  l-pc @ 1+ c-fetch
+  l-pc @ 2 + c-fetch
   5 v-push 3 l-pc +! ;
 : op-neg
   v-pop dup 5 = if drop fnegate 5 else drop dnegate vnum then
   v-push 1 l-pc +! ;
+
+\ --- the functions ---
+\ The frame of a call lives on the value stack.  Its header is five
+\ cells: the place to come back to, the base of the code that is
+\ running, the flag of the code and the flag of the call, the base of
+\ the frame of the caller (-1 at the top level) and the number of the
+\ locals.  The locals follow the header, three cells each, and the
+\ operands of the frame are above them.
+: op-call
+  l-pc @ 1+ c-fetch l-narg !
+  l-pc @ 2 + c-fetch l-keep !
+  l-vsp @ 3 l-narg @ 1+ * - l-fb !
+  l-fb @ 2 + l-vstk + @ l-ctag !
+  l-ctag @ 6 <> if -41 throw then
+  l-fb @ l-vstk + @ l-cblk !
+  l-cblk @ hget l-nloc !
+  l-cblk @ 1+ hget l-nparams !
+  l-fb @ 5 + 3 l-narg @ * + 1024 > if -46 throw then
+  l-fb @ 5 + 3 l-nloc @ * + 1024 > if -46 throw then
+  \ the arguments move up two cells, so the header has its room
+  \ The source of an argument is at fb + 3 + 3 * mov and its place in
+  \ the frame is at fb + 5 + 3 * mov.  The constants go into the base
+  \ before the multiply: `a @ 3 b @ 3 * +` would leave the base on the
+  \ stack and the store would write the base instead of the value.
+  l-narg @ 0 ?do
+    l-narg @ 1- i - l-mov !
+    l-fb @ 3 + l-mov @ 3 * + l-vstk + @ l-gv1 !
+    l-fb @ 4 + l-mov @ 3 * + l-vstk + @ l-gv2 !
+    l-fb @ 5 + l-mov @ 3 * + l-vstk + @ l-ctag !
+    l-gv1 @ l-fb @ 5 + l-mov @ 3 * + l-vstk + !
+    l-gv2 @ l-fb @ 6 + l-mov @ 3 * + l-vstk + !
+    l-ctag @ l-fb @ 7 + l-mov @ 3 * + l-vstk + !
+  loop
+  \ the header of the frame
+  l-pc @ 3 + l-fb @ l-vstk + !
+  l-cblk @ 3 + l-fb @ 1+ l-vstk + !
+  1 l-keep @ 2 * + l-fb @ 2 + l-vstk + !
+  l-fp @ l-fb @ 3 + l-vstk + !
+  l-nloc @ l-fb @ 4 + l-vstk + !
+  \ the locals that have no argument are nil
+  l-narg @ l-nparams @ min l-mov !
+  l-mov @ l-nloc @ < if
+    l-nloc @ l-mov @ ?do
+      0 l-fb @ 5 + i 3 * + l-vstk + !
+      0 l-fb @ 6 + i 3 * + l-vstk + !
+      0 l-fb @ 7 + i 3 * + l-vstk + !
+    loop
+  then
+  \ the frame of the call is the frame that runs now
+  l-fb @ 5 + 3 l-nloc @ * + l-vsp !
+  l-cblk @ 3 + l-cb !
+  1 l-chheap? !
+  0 l-pc !
+  l-fb @ l-fp ! ;
+
+\ The return: the value goes down to the base of the frame, and the
+\ caller takes over again.  The flag of the call says what to do with
+\ the results: none, or the first one only.
+: op-ret
+  l-pc @ 1+ c-fetch l-nres !
+  l-fp @ l-fb !
+  l-fb @ l-vstk + @ l-grpc !
+  l-fb @ 3 + l-vstk + @ l-cfb !
+  l-fb @ 2 + l-vstk + @ l-gk !
+  l-gk @ 1 rshift l-keep !
+  l-keep @ 0= if
+    l-fb @ l-vsp !                 \ the results are dropped
+  else
+    l-nres @ 0= if
+      0 l-fb @ l-vstk + !
+      0 l-fb @ 1 + l-vstk + !
+      0 l-fb @ 2 + l-vstk + !
+    else
+      l-vsp @ 3 l-nres @ * - l-va !
+      l-va @ l-vstk + @ l-gv1 !
+      l-va @ 1+ l-vstk + @ l-gv2 !
+      l-va @ 2 + l-vstk + @ l-ctag !
+      l-gv1 @ l-fb @ l-vstk + !
+      l-gv2 @ l-fb @ 1 + l-vstk + !
+      l-ctag @ l-fb @ 2 + l-vstk + !
+    then
+    l-fb @ 3 + l-vsp !
+  then
+  l-grpc @ l-pc !
+  l-cfb @ 0< if
+    l-code l-cb !
+    0 l-chheap? !
+    -1 l-fp !
+  else
+    l-cfb @ 1+ l-vstk + @ l-cb !
+    l-cfb @ 2 + l-vstk + @ 1 and l-chheap? !
+    l-cfb @ l-fp !
+  then ;
+
+\ A local of the frame: the slot says how far down the frame it is.
+: op-lget
+  l-pc @ 1+ c-fetch l-mov !
+  l-fp @ 5 + 3 l-mov @ * + l-vstk + @ l-gv1 !
+  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-gv2 !
+  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-ctag !
+  l-gv1 @ l-gv2 @ l-ctag @ v-push
+  2 l-pc +! ;
+
+\ A local of the frame is set.  The value comes off the stack, or the
+\ local is nil when the slot is thirty-two or more.
+: op-lset
+  l-pc @ 1+ c-fetch l-mov !
+  l-mov @ 32 u< if
+    v-pop l-ctag ! l-gv2 ! l-gv1 !
+  else
+    0 l-ctag ! 0 l-gv2 ! 0 l-gv1 !
+    l-mov @ 32 - l-mov !
+  then
+  l-gv1 @ l-fp @ 5 + 3 l-mov @ * + l-vstk + !
+  l-gv2 @ l-fp @ 6 + 3 l-mov @ * + l-vstk + !
+  l-ctag @ l-fp @ 7 + 3 l-mov @ * + l-vstk + !
+  2 l-pc +! ;
+
+\ A function value: the code block and the native id.
+: op-func
+  l-pc @ 1+ c-fetch l-gv1 !
+  l-pc @ 2 + c-fetch l-gv2 !
+  l-gv1 @ l-gv2 @ 6 v-push
+  3 l-pc +! ;
+
 : op-halt ;
 
 \ The collector runs between the statements.  The flag turns it off for a
@@ -1773,13 +2436,17 @@ create l-ops
 ' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len , ' op-collect ,
 ' op-pushb , ' op-jfalsy , ' op-jtruthy , ' op-pop1 , ' op-not ,
 ' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
+' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
 : l-run ( -- )
   0 l-pc ! 0 l-vsp !
+  l-code l-cb !
+  0 l-chheap? !
+  -1 l-fp !
   begin
-    l-code l-pc @ + @
+    l-pc @ c-fetch
     dup OP-HALT = if drop exit then
     dup l-ops + @ swap drop execute
   again ;
@@ -1790,6 +2457,7 @@ create l-ops
 : l-compile ( -- )
   0 l-pos ! 0 l-cp ! 0 l-ntok ! 0 l-ti !
   0 l-nbrk ! 0 l-nlpb !
+  0 l-lnn ! 0 l-fnbase ! 0 l-lscn ! 0 l-nlocals ! 0 l-nfn ! 0 l-ctxn !
   l-tokenize
   l-program ;
 
@@ -1847,8 +2515,13 @@ create l-ops
   evaluate
   l-gc? ! ;
 
-\ The collector is on by default, and the heap starts empty.
+\ The collector is on by default, and the heap starts empty.  The two
+\ numbers that say when it runs are three quarters of the segment and a
+\ quarter of it again.
 -1 l-gc? !
+49152 l-gcthresh !
+16384 l-gcgrow !
+1024 l-cblimit !
 h-init
 
 : lila ( -- )

@@ -54,10 +54,10 @@ that the iteration runs on.
 Measured at `c3a5e59` (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 1,858 lines, 57,876
-  characters, 29 source slices (49–77), 15,144 dictionary cells;
-- 42 opcodes (0–41), 3-cell values `(value1 value2 tag)`, the tags nil 0,
-  number 1, boolean 2, string 3, table 4, float 5;
+- the compiler is `lila/native/lila-native.fth`: 2,532 lines, 82,770
+  characters, 29 source slices (50–78), 19,891 dictionary cells;
+- 47 opcodes (0–46), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+  number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 16
   global names and 16 three-cell global slots;
 - the heap is 65,536 cells in the PSRAM segment `0xB000`; the collector is
@@ -65,18 +65,18 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -37, and -43, -46, -54 and -55 are the new
-  ones;
-- 18,702 dictionary cells are free after `s" lila" need`; the image is 79
-  slices of the 512 the config flash holds; the suite is 1,082 tests, and the
+- the error codes run from -1 to -55, and the ones of B3 are -38 to -45;
+- 13,094 dictionary cells are free after `s" lila" need`; the image is 85
+  slices of the 512 the config flash holds; the suite is 1,090 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
 
 ### 2.2 What is missing, and why the order is not free
 
-The profile has no call, no local, no loop variable and no iterator. Three
-things stand in the way of the naive order:
+The profile has no loop variable and no iterator; the calls, the locals and
+the `return` arrived with B3. Three
+things stood in the way of the naive order:
 
 1. **The collector's premise dies with the first call.** The collector is
    precise because it runs at a statement boundary, where the data stack is
@@ -505,7 +505,9 @@ handlers. The compiler is 15,144 cells and 18,702 are free; the source is
 
 Three of the plan's test cases could not be done in this batch: `break` in a
 `for` waits for B4, and a `repeat` whose condition sees a local of the body
-waits for B3, because there are no locals yet.
+waited for B3, because there were no locals yet. B3 has it now: the condition
+of a `repeat` is parsed with the body's scope still open, so it sees the
+locals of the body.
 
 Two differences from Lua 5.4 came out of the implementation and are now part
 of the profile:
@@ -574,6 +576,39 @@ and restored around the recursion, like the other parser state.
 
 **The cost.** About 2,600 cells (the value stack is in B1), about 6 source
 slices, 5 new opcodes.
+
+**What it turned out to be.** The batch landed on 2026-12-01. The cost was
+4,747 cells, not the 2,600 the plan estimated, and nine slices instead of
+six: the frames, the pool of the names, the parse of the function statement
+and the collector's new roots cost more than the plan allowed for. The
+compiler is 19,891 cells and 13,094 are free; the source is 82,770
+characters in twenty-nine slices.
+
+Three things of the plan came out differently:
+
+- **the scope stack and the name pool are one pool.** The names of the
+  locals live in a pool of 32 entries of 16 bytes, and a nested function
+  takes the names above the ones of the function that holds it and gives
+  them back when its body ends. The scopes are a stack of the name base, so
+  a block that ends gives its names back. The frame keeps the slots of the
+  locals, three cells each, and the name pool keeps the names.
+- **there are no upvalues.** A nested function does not see the locals of
+  the function that holds it: the name resolves as a global there and is
+  nil. The closures of B8 are what bring them in. For the same reason the
+  name of a `local function` is not visible in its own body, so a recursive
+  function has to be the global form.
+- **the frame is on the value stack, and it is five cells plus the locals.**
+  The header holds the place to come back to, the base of the code, the
+  flag of the code and of the call, the base of the frame of the caller and
+  the number of the locals. The collector walks the chain of the frames, so
+  a function value that is only in a local survives a collection.
+
+The `-37` path is a safety net: the cap of 256 tokens means that a body
+cannot overflow the 1,024-cell line buffer in practice. The room of the
+buffer is a variable (`l-cblimit`) that a test can lower, so the path is
+tested. Two more knobs came with the batch for the same reason:
+`l-gcthresh` and `l-gcgrow`, the two numbers of the collector, so that a
+collection can be made to happen in the middle of a function.
 
 **The tests.** A function that returns a value; a function that returns
 nothing; recursion (the factorial); a function value in a table; a function
@@ -817,12 +852,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now | the rule |
 |------|---------------|-----|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **18,702** | every batch lands with at least 12,000 free |
-| the compiler's own cells | 12,290 | **15,144** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **57,876 chars, 1,858 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 29 (49–77) | under 60 (the flash holds 512) |
-| the image | 75 slices | 79 slices | no limit of its own |
-| the tests | 1,060 | **1,082** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **13,094** | every batch lands with at least 12,000 free |
+| the compiler's own cells | 12,290 | **19,891** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **82,770 chars, 2,532 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 29 (50–78) | under 60 (the flash holds 512) |
+| the image | 75 slices | 85 slices | no limit of its own |
+| the tests | 1,060 | **1,090** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -837,10 +872,22 @@ The estimate of the batches:
 | B7 the constructors | about 600 | 2 | 0 |
 | **the total** | **about 7,600** | **about 19** | **22** |
 
-With the total, about 14,000 cells stay free and the source is about 44
-slices. The estimates are rough: the tables batch cost 1,475 cells and the
-collector 927, so the rule is that a batch that goes over its estimate by
-half stops and is measured before it goes on.
+B1 cost 1,319 cells and B2 1,535, which is about their estimate. **B3 cost
+4,747 cells and nine slices, against an estimate of 2,600 and six**: the
+frames, the pool of the names and the parse of the function statement cost
+more than the plan allowed for. The rule says that a batch that goes over its
+estimate by half stops and is measured before it goes on, and this one was
+measured. The consequence is in the table above: the free cells are 13,094,
+and the rule wants at least 12,000 after every batch. B4 is estimated at 350
+cells, so it fits; B5, B6 and B7 are estimated at 2,300 cells together, which
+would leave about 11,300 — under the rule, so one of them has to come in
+under its estimate, or the stack has to give some of its 1,024 cells back.
+With the total, about 7,000 cells stay free and the source is about 60
+slices.
+
+The estimates are rough: the tables batch cost 1,475 cells and the collector
+927, so the rule is that a batch that goes over its estimate by half stops and
+is measured before it goes on.
 
 The boot does not move: the profile is loaded from the flash, so its cells
 are dictionary cells and not boot time. The heap is in the PSRAM and costs
@@ -886,7 +933,10 @@ The plan covers the request and stops there. The following are not in it:
    in 29 slices, and the batch cost 1,535 cells and ten opcodes.
 3. **B3** — the functions, `local` and `return`. The biggest batch; it may
    be split into two commits (the frames and the call first, the locals and
-   the scope second), but it lands as one batch.
+   the scope second), but it lands as one batch. **Done** (2026-12-01): the
+   compiler is 19,891 cells, 13,094 are free, the source is 82,770 characters
+   in 29 slices, and the batch cost 4,747 cells and five opcodes — against
+   an estimate of 2,600 and six slices.
 4. **B4** — the numeric `for`.
 5. **B5** — the multiple values and the varargs.
 6. **B6** — the iteration over a table.

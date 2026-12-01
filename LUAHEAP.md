@@ -55,9 +55,9 @@ ceiling, so the figures below are the board's:
 | dictionary ceiling | `0xEF80` |
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
-| `here` after the boot | `0x6B4A` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, **`0xA672` with the operators batch** |
-| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, **18,702 after the operators batch** |
+| `here` after the boot | `0x6EA7` |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, `0xA672` with the operators batch, **`0xBC5A` with the functions batch** |
+| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, 18,702 after the operators batch, **13,094 after the functions batch** |
 
 > The E3 and E5 figures were measured before the kernel grew by 926 cells
 > (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`,
@@ -294,10 +294,13 @@ value stack is empty there, so nothing that is still in use can be lost. A
 collection point inside a loop body is emitted for every iteration of the
 loop.
 
-**The roots.** The globals of the session (sixteen names, three cells each)
-and the string literals of the line that is running. The literals live in
+**The roots.** The globals of the session (sixteen names, three cells each),
+the string literals of the line that is running, the code blocks that the line
+defines and the chain of the frames of the calls. The literals live in
 the bytecode as the operand of `PUSHS`, so the bytecode is walked with a
-table of the opcode sizes — one entry per opcode, 42 of them.
+table of the opcode sizes — one entry per opcode, 47 of them. The frames live
+on the value stack, and the collector walks them from the innermost out: every
+frame holds the code block of the function that runs and its locals.
 
 The values of the VM live in the profile's own stack (`l-vstk`, 1,024 cells),
 not on the Forth data stack, so the collector does not have to look at the
@@ -305,7 +308,8 @@ Forth stack at all: the stack is empty where the collector runs, and the
 compiler's own temporaries are gone long before that.
 
 **The mark.** A value says what it points at: a string (tag 3) at its bytes,
-a table (tag 4) at its payload. A block that is marked already is left alone,
+a table (tag 4) at its payload, a function (tag 6) at its code block. A block
+that is marked already is left alone,
 which is what keeps a table that holds itself from running in circles. A
 table that is marked has its slot array marked and its *occupied* slots
 scanned — a key and a value each — so a deleted key does not keep its value
@@ -338,9 +342,10 @@ table costs ~465 k steps, about ten lines. The collector itself is 927
 dictionary cells and one opcode.
 
 **What it does not do.** The mark is precise, so it sees only what a global,
-a table slot or the bytecode points at. A value that is only on the data
-stack when the collection happens would be lost — but the stack is empty at a
-statement boundary, so there is no such value. The collector does not run
+a table slot, the bytecode or a frame of the value stack points at. A value
+that is only on the data stack when the collection happens would be lost — but
+the stack is empty at a statement boundary, so there is no such value. The
+collector does not run
 while a line is *compiled*, so the literals of a line that fails to compile
 stay in the heap until the next collection.
 
@@ -512,12 +517,13 @@ collector).
 - **The profile grew by 824 lines** (1,034 → 1,858) and the table pool and the
   two string pools are gone. The heap batch took 451 of the lines and the
   language batch the other 108, the value stack 49 and the operators the last
-  216. `here` after
-  `s" lila" need` is `0xA672` and
-  **18,702 cells** of the dictionary are still free (§2); the language batch
+  216. The functions batch took 674 more, so the profile is 2,532 lines now.
+  `here` after
+  `s" lila" need` is `0xBC5A` and
+  **13,094 cells** of the dictionary are still free (§2); the language batch
   took 589 of them for the boolean literals, the semicolon, the elseif chain,
-  the string comparison and `length()`, the value stack took 1,319 more and
-  the operators 1,535.
+  the string comparison and `length()`, the value stack took 1,319 more,
+  the operators 1,535 and the functions 4,747.
 - **The costs of the heap, measured:** a table of eight slots takes ~54 k
   steps to create, an insert ~95 k, and a lookup ~89 k; a lookup of the last
   key of a hundred-entry table ~260 k, because the scan is linear. A line of
@@ -526,13 +532,13 @@ collector).
 - **The costs of the collector, measured:** an empty collection is ~22 k
   steps, the sweep is ~3.8 k steps per block and the mark ~4.0 k steps per
   occupied table slot (§4.4).
-- **The tests:** `tests/native-lila-heap.test.js` (twenty-seven tests: growth at
+- **The tests:** `tests/native-lila-heap.test.js` (twenty-nine tests: growth at
   75 %, alloc/free/reuse, the split of a block, the float path, the FPU with a
   stray ES, the depth, the console, `-34` at the allocator level and in a
   session, the strings of a session, the strings as table keys, the refusal of
   a concatenation that is not between two strings (`-36`), the full heap with a
-  string in it, the eight collector tests and the check of the bytecode
-  buffer) and
+  string in it, the eight collector tests, the check of the bytecode
+  buffer and the two collector tests of the frames) and
   `tests/native-lila-noram.test.js` (two tests: `-35` and the console).
   The FPU test is the regression test for the `f2i` stub of §5.3: it leaves
   ES pointing at the heap segment and then converts a float back to an

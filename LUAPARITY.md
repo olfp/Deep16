@@ -1,6 +1,6 @@
 # LUAPARITY — the on-device LILA profile against Lua 5.4
 
-Status: current audit, 30 Nov 2026. Checked against the working tree,
+Status: current audit, 1 Dec 2026. Checked against the working tree,
 `lila/native/lila-native.fth` and the tests in `tests/native-lila.test.js`.
 
 The on-device profile is the reference implementation of LILA. The gforth host
@@ -11,7 +11,8 @@ against Lua 5.4, and ends with an ordered next-step plan.
 
 The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
-Lua it is still a small core language: no functions, no `local`, no library.
+Lua it is still a small core language: no library, no iteration over a table
+and no closures.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -28,12 +29,9 @@ semicolon between the statements, the boolean literals `true` and `false`, the
 logical operators `and`, `or` and `not`, the bitwise operators `&`, `|`, `~`,
 `<<` and `>>`, the
 numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
-`length()`, and `print`. The remaining core-language gaps are:
+`length()`, `print`, and the functions, the locals and the `return`. The
+remaining core-language gaps are:
 
-- **No functions.** There is no `function`, no call, no `return` and no
-  `local`: every name is a global, and a program is a sequence of statements.
-  A function would need a frame, a call opcode and a return opcode, and the
-  dictionary has 18,702 free cells.
 - **No `for`.** The numeric `for` and the generic `for` are both missing; the
   loops are `while`, `repeat` and `do`.
 - **No multiple assignment.** `a, b = 1, 2` is rejected.
@@ -45,7 +43,19 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 - **A literal is not a name.** `true = 1` is rejected with `-21`, because
   `true` is a literal and not a global.
 - **A reserved word is not a name either.** `and`, `or`, `not`, `repeat`,
-  `until` and `break` are `-54`. Lua has the same rule.
+  `until`, `break`, `local`, `return` and `function` are `-54`. Lua has the
+  same rule.
+- **No closures.** A nested function does not see the locals of the function
+  that holds it: there are no upvalues, so the name resolves as a global
+  there and is nil, and the name of a `local function` is not visible in its
+  own body. Lua's closures are the optional last batch of the plan.
+- **No multiple return values and no varargs.** A function returns one value,
+  and the extra arguments of a call are dropped.
+- **`return` may appear anywhere in a function.** Lua requires it to be the
+  last statement of a block.
+- **A call has no space before its parenthesis.** `f(1)` is a call and `f (1)`
+  is not: the parenthesis has to follow the name directly. This is the rule of
+  the archived host prototype, and it keeps the tokenizer's job small.
 
 ## 2. Tables
 
@@ -164,24 +174,41 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 - The profile compiles to its own bytecode, not to Lua bytecode and not to
   Forth.
 - **The value ABI is three cells.** `(value1 value2 tag)`, with the tags nil
-  0, number 1, boolean 2, string 3, table 4 and float 5 (`TYPEPLAN.md`).
+  0, number 1, boolean 2, string 3, table 4, float 5 and function 6
+  (`TYPEPLAN.md`).
 - **The values live in the profile's own stack**, `l-vstk` (1,024 cells),
   not on the Forth data stack: the collector has to see the values that are
   alive, and the kernel has no word that reads the depth of the Forth stack.
   A value is three cells with the tag on top, and the stack is empty at every
-  statement boundary.
+  statement boundary apart from the frames of the calls.
 - **The collector is precise, not conservative.** It runs at a statement
-  boundary, where the value stack is empty, and its roots are the globals of
-  the session and the string literals of the line that is running.
+  boundary, where the value stack is empty apart from the frames, and its
+  roots are the globals of the session, the string literals of the line that
+  is running and the chain of the frames of the calls.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
 - **A session is bounded.** Sixteen global names, 700 characters of source,
-  256 tokens and 1,024 cells of bytecode per line; the strings and the tables
-  are bounded by the heap.
+  256 tokens and 1,024 cells of bytecode per line; the strings, the tables
+  and the code blocks are bounded by the heap. A function may hold 32 live
+  local names, open 32 scopes at once and nest eight deep.
 
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The functions, the locals and the `return`:** `function name(...) ... end`,
+  `local function name(...) ... end`, the anonymous function as a value,
+  `local x = expr`, `local x` and `return expr`. A function is a first-class
+  value — it can be stored, passed, returned and compared with `==`, and the
+  identity is its code block. The parameters are the first locals of the
+  call; a call with fewer arguments fills the missing ones with nil, and a
+  call with more drops the extra ones. `local x = expr` evaluates the
+  expression before the name becomes visible, so `local x = x + 1` reads the
+  outer `x`. A block opens a scope and the locals of a block die with it.
+  Five new opcodes: `CALL` (42), `RET` (43), `LGET` (44), `LSET` (45) and
+  `FUNC` (46); the tag of a function is 6. The frame of a call lives on the
+  value stack and the collector walks the chain of the frames, so a function
+  value that is only in a local survives a collection.
 
 - **The operators:** `and`, `or` and `not`, the bitwise operators `&`, `|`,
   `~`, `<<` and `>>`, `break`, and `repeat ... until cond`. The logical
@@ -277,28 +304,25 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **Functions, `local` and `return`.** A call frame, a call opcode, a return
-   opcode and a way to address a function. This is the biggest single gap:
-   without it there are no closures, no recursion and no `local`.
-2. **The numeric `for`.** The three forms, with the loop variable of the
+1. **The numeric `for`.** The two forms, with the loop variable of the
    frame.
-3. **The multiple values and the varargs.** A call that returns more than one
+2. **The multiple values and the varargs.** A call that returns more than one
    value, and `...`.
-4. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
+3. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-5. **The table constructors with contents and the nested assignment.**
+4. **The table constructors with contents and the nested assignment.**
    `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
    `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
    form.
-6. **The closures.** The optional last batch of the plan: a function value
+5. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-7. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+6. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-8. **Metatables.** A large feature, and the archived host prototype's
+7. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-9. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+8. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 

@@ -68,6 +68,7 @@ are nil again.
 | float | `2.5` | single precision; prints with four decimals |
 | string | `"text"` | immutable bytes |
 | table | `{}` | the array-and-dictionary in one |
+| function | `function(x) ... end` | a value; it can be stored, passed and returned |
 
 Every value carries its own tag, so variables are dynamically typed and may
 change type between assignments:
@@ -130,6 +131,33 @@ condition is written with `==`; `if x = 1 then` is a parse error.
 
 A literal is not a name, so it cannot be the target of an assignment:
 `true = 1` is rejected with `-21`.
+
+**`local` declares a name inside a function.** A local dies with the block it
+was declared in, and it shadows a global of the same name:
+
+```lisp
+x = 5
+function f()
+  local x = 10
+  print(x)            -- 10
+end
+f()
+print(x)              -- 5
+```
+
+The value of the expression is computed before the name becomes visible, so
+`local x = x + 1` reads the *outer* `x`:
+
+```lisp
+x = 5
+function f()
+  local x = x + 1    -- the outer x, so 6
+  print(x)            -- 6
+end
+```
+
+`local x` without a value declares nil. A `local` outside a function is an
+error (`-44`).
 
 ## 4. Operators
 
@@ -308,8 +336,8 @@ print(i)                -- 3
 
 A `break` outside a loop is an error (`-43`).
 
-`do ... end` is a block that groups statements. It opens no scope: every
-name is a global.
+`do ... end` is a block that groups statements. It opens a scope, like every
+other block: a `local` declared inside it dies with it.
 
 ```lisp
 do
@@ -327,7 +355,93 @@ x = 3; y = 4; print(x + y);    -- 7
 
 A comment starts with `--` and runs to the end of the line.
 
-## 8. Errors
+## 8. Functions
+
+**`function name(a, b) ... end` defines a function.** The name is a global, as
+in Lua:
+
+```lisp
+function add(a, b)
+  return a + b
+end
+print(add(2, 3))     -- 5
+```
+
+**The parameters are the first locals of the call.** A call with fewer
+arguments fills the missing ones with nil, and a call with more drops the
+extra ones:
+
+```lisp
+function first(a, b)
+  return a
+end
+print(first(1))      -- 1
+print(first(1, 2, 3))  -- 1
+```
+
+**`return` gives the value back.** It may sit anywhere in the function,
+including inside an `if`:
+
+```lisp
+function sign(n)
+  if n < 0 then return "negative" end
+  return "not negative"
+end
+```
+
+A function without a `return` gives nil. A `return` outside a function is an
+error (`-42`).
+
+**A function is a value.** It can be stored, passed, returned and compared:
+
+```lisp
+function greet(name)
+  print("hi " .. name)
+end
+f = greet
+f("you")             -- hi you
+```
+
+Two functions are equal when they are the same function: `g == g` is true and
+`g == h` is false, even when the two have the same source.
+
+**The anonymous function `function(...) ... end` is a value too:**
+
+```lisp
+double = function(x) return x * 2 end
+print(double(21))    -- 42
+```
+
+**`local function name(...) ... end` declares a local function.** The name is
+not visible in the body of the function itself, so a recursive function has to
+be the global form:
+
+```lisp
+function fact(n)
+  if n <= 1 then return 1 end
+  return n * fact(n - 1)
+end
+print(fact(5))       -- 120
+```
+
+**A nested function does not see the locals of the function that holds it.**
+There are no closures yet, so the name resolves as a global there and is nil:
+
+```lisp
+function outer()
+  local v = 5
+  function inner() return v end
+  return inner()
+end
+print(outer())       -- nil
+```
+
+**Calling a value that is not a function is an error** (`-41`).
+
+**A call has no space before its parenthesis.** `f(1)` is a call; `f (1)` is
+not — the parenthesis has to follow the name directly.
+
+## 9. Errors
 
 A failure prints `LERR <code>` and the session carries on with the next line.
 The codes are listed in `lila/native/README.md`; the ones you meet first are:
@@ -337,15 +451,19 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -4 | an invalid escape in a string |
 | -13 | a statement must start with a name |
 | -14 | expected `then` in `if` |
-| -21 | an expected `=` is missing, or an unsupported statement such as `function`, `local` or `for` |
+| -21 | an expected `=` is missing, or an unsupported statement such as `for` |
 | -23 | the line ended in the middle of a statement — not an error |
 | -24 | division by zero |
 | -26 | an operand that is not a number (and not a string, in a comparison) |
 | -27 | a table constructor with contents |
 | -34 | the heap is full |
 | -36 | `..` needs two strings |
+| -37 | the bytecode of the line does not fit in the buffer |
+| -41 | the value that is called is not a function |
+| -42 | `return` outside a function |
 | -43 | `break` outside a loop |
-| -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`) cannot be a name |
+| -44 | `local` outside a function |
+| -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`) cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 
 `-23` is not a failure: the session waits for the next line, so the block may
@@ -355,28 +473,32 @@ A name that is not followed by `=` is parsed as an assignment, so `print` at
 the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 -21.
 
-## 9. The limits
+## 10. The limits
 
 | area | limit |
 |---|---|
 | source | 700 characters, 120 per line |
 | tokens | 256 per line |
 | global names | 16 |
+| local names | 32 alive at once |
+| nested functions | 8 deep |
 | bytecode | 1024 cells per line |
 | values on the stack | 340 |
-| strings and tables | the heap of segment `0xB000` (64 K cells) |
+| strings, tables and function bodies | the heap of segment `0xB000` (64 K cells) |
 
-The strings and the tables live in a heap in the PSRAM, so they grow with the
+The strings, the tables and the code of the functions live in a heap in the
+PSRAM, so they grow with the
 memory. A collector gives the room of the objects that nothing points at
 back; it runs between the statements when the heap is three quarters full, and
 it can be turned off before a session with `lila-gc off` at the DeepForth
 prompt.
 
 A float prints with four decimals and a trailing space (`2.5000 `), where Lua
-prints `2.5`. A table prints as `<table>`, where Lua prints its address.
+prints `2.5`. A table prints as `<table>` and a function as `<function>`, where
+Lua prints their addresses.
 `print` separates its arguments with a tab.
 
-## 10. Traps
+## 11. Traps
 
 | If you come from | You expect | LILA does |
 |---|---|---|
@@ -386,7 +508,7 @@ prints `2.5`. A table prints as `<table>`, where Lua prints its address.
 | Python | `len(x)` | `#x`, and `length(x)` |
 | Python | lists and dicts | one table type for both; `{}` only, no `{1, 2}` |
 | Python, JavaScript | `print` separates its arguments with a space | with a tab |
-| JavaScript | `===` | none; tables compare by identity |
+| JavaScript | `===` | none; tables and functions compare by identity |
 | C, Java | `%` truncates | `%` and `//` floor: `-7 % 2` is `1`, `-7 // 2` is `-4` |
 | Lua | `print(2.5)` gives `2.5` | `2.5000 ` — four decimals and a trailing space |
 | Lua | `..` turns a number into a string | `..` needs two strings; `1 .. "a"` is `-36` |
@@ -394,11 +516,13 @@ prints `2.5`. A table prints as `<table>`, where Lua prints its address.
 | Lua | the integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
 | Lua | a shift count of 32 gives 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
 | Lua | `{1, 2}` builds a table | `{}` is the only constructor |
+| Lua | a nested function sees the locals around it | there are no closures: it sees the globals, and `local function` is not visible in its own body |
+| Lua | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
+| Lua | `return` ends the function | it may sit anywhere in the function |
 | everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
-| everyone | functions | none yet — write straight-line code, or a loop |
 
-## 11. Where to go next
+## 12. Where to go next
 
 - `lila/native/README.md` — the reference for the profile: the supported
   subset, the values, the bytecode, the limits, every error code.

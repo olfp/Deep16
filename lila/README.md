@@ -30,6 +30,11 @@ The session reads one line at a time. The globals carry from one line to the
 next, an empty line ends the session, and a line that stops in the middle of a
 statement waits for the rest of it.
 
+The profile has the globals, the operators, the tables, the strings, the
+functions, the locals and the `return`. What it still lacks is in
+[`LUAPARITY.md`](../LUAPARITY.md): the `for` loops, the iteration over a
+table, the multiple return values and the library.
+
 `lila/VIOLATIONS.md` lists the things the DeepForth kernel cannot do, and why
 the compiler works around them. It is kept as it was written.
 

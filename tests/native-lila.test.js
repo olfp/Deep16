@@ -526,6 +526,10 @@ const newErrors = [
   ['repeat as a name', 'repeat = 1', -54],
   ['until as a name', 'until = 1', -54],
   ['break as a name', 'break = 1', -54],
+  ['a local outside a function', 'local x = 1', -44],
+  ['a return outside a function', 'return 1', -42],
+  ['a call of a number', 'x = 5 x(1)', -41],
+  ['a call of a string', 'x = "a" x(1)', -41],
 ];
 
 test('a new feature outside the profile is rejected with a code', () => {
@@ -546,8 +550,6 @@ test('the new features leave the data stack at depth 0', () => {
 
 // Syntax outside the profile must be rejected with a code, not reinterpreted.
 const rejected = [
-  ['function', 'function f() end', -21],
-  ['local', 'local x = 1', -21],
   ['newline in string', 'print("a\nb")', -3],
   ['literal out of range', 'print(2147483648)', -22],
   ['literal far out of range', 'print(99999999999)', -22],
@@ -647,4 +649,111 @@ test('a long concatenation works', () => {
 test('a long concatenation leaves the data stack at depth 0', () => {
   h.runProgram([concatSrc]);
   assert.equal(h.depth(), 0);
+});
+
+// The functions of B3.  A function is a value: it can be stored, passed and
+// returned.  The name of a function statement is a global, as in Lua, and
+// the parameters are the first locals of the call.
+const functions = [
+  ['a function that returns a value', ['function f() return 1 end', 'print(f())'], '1'],
+  ['a function that returns nothing', ['function f() end', 'print(f())'], 'nil'],
+  ['a function that returns a string', ['function f() return "a" end', 'print(f())'], 'a'],
+  ['a function of two arguments',
+   ['function f(a, b) return a + b end', 'print(f(1, 2))'], '3'],
+  ['recursion', ['function fact(n) if n <= 1 then return 1 end return n * fact(n-1) end',
+                 'print(fact(5))'], '120'],
+  ['a function value in a table', ['t = {}', 'function g() return 42 end', 't[1] = g',
+                                   'print(t[1]())'], '42'],
+  ['a function as an argument', ['function g() return 42 end', 'function h(x) return x() end',
+                                 'print(h(g))'], '42'],
+  ['the same function is the same value', ['function g() end', 'print(g == g)'], 'true'],
+  ['two functions are not the same value', ['function g() end', 'function h() end',
+                                           'print(g == h)'], 'false'],
+  ['an anonymous function', ['f = function(x) return x + 1 end', 'print(f(2))'], '3'],
+  ['a local function', ['function f() local function g() return 3 end return g() end',
+                        'print(f())'], '3'],
+  ['a function that returns a function',
+   ['function f() return function() return 7 end end', 'g = f()', 'print(g())'], '7'],
+  ['a global is visible in a function', ['x = 5', 'function f() return x end',
+                                         'print(f())'], '5'],
+  ['a function writes a global', ['function f() x = 7 end', 'f()', 'print(x)'], '7'],
+  ['a local shadows a global', ['x = 5', 'function f() local x = 10 return x end',
+                                'print(f())', 'print(x)'], '10\n5'],
+  ['a local in a block dies with the block',
+   ['function f() do local y = 2 end return y end', 'print(f())'], 'nil'],
+  ['a local shadows an outer local',
+   ['function f() local x = 1 do local x = 2 print(x) end return x end',
+    'print(f())'], '2\n1'],
+  ['local x = x + 1 reads the outer x',
+   ['x = 5', 'function f() local x = x + 1 return x end', 'print(f())'], '6'],
+  ['an assigned parameter', ['function f(x) x = x + 1 return x end', 'print(f(2))'], '3'],
+  ['a call with too few arguments', ['function f(a, b) return a end', 'print(f(1))'], '1'],
+  ['a call with too many arguments', ['function f(a) return a end', 'print(f(1, 2, 3))'], '1'],
+  ['a missing argument is nil', ['function f(a, b) return b end', 'print(f(1))'], 'nil'],
+  ['the condition of a repeat sees a local of the body',
+   ['function f()', '  local n = 0', '  repeat', '    local x = n', '    n = n + 1',
+    '  until x >= 2', '  return n', 'end', 'print(f())'], '3'],
+];
+
+test('the functions work', () => {
+  for (const [name, prog, expected] of functions) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the functions leave the data stack at depth 0', () => {
+  for (const [name, prog] of functions) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+// A nested function does not see the locals of the function that holds it:
+// the closures are not in the profile yet, so the name is a global there.
+test('a nested function does not see the locals of its host', () => {
+  assert.equal(h.runProgram([
+    'function outer() local v = 5 function inner() return v end return inner() end',
+    'print(outer())',
+  ]), 'nil');
+});
+
+// A function body that does not fit in the line buffer is -37.  The
+// bytecode of a line has a room of a thousand cells, and the body of a
+// function is compiled into the tail of that room.  The console cannot
+// ask for such a body: the tokenizer caps a source at 256 tokens, and a
+// token takes at most three cells, so the bytecode of a line stays
+// inside the buffer.  The room of the buffer is a variable, and the test
+// makes it small enough for a body to run out of it.
+test('a function body that does not fit is -37', () => {
+  h.line('12 l-cblimit !', 4_000_000);
+  const text = h.runSource('function f() x=1 x=1 x=1 end');
+  const m = text.match(/LERR (-?\d+)/);
+  assert.ok(m, `no LERR in ${JSON.stringify(text.slice(0, 200))}`);
+  assert.equal(Number(m[1]), -37);
+  h.line('1024 l-cblimit !', 4_000_000);
+});
+
+test('a body that fits is compiled', () => {
+  h.line('64 l-cblimit !', 4_000_000);
+  const text = h.runSource('function f() x=1 x=1 end print(f)');
+  assert.doesNotMatch(text, /LERR/, text.slice(0, 200));
+  h.line('1024 l-cblimit !', 4_000_000);
+});
+
+// The collector runs between the statements of a line, so it runs inside a
+// function too.  It waits until three quarters of the segment are in use,
+// which a program cannot reach on its own in a test: the two numbers that
+// say when it runs are variables, and the test lowers them.  The function
+// value that is only in a local has to survive the collection.
+test('the collector runs inside a function and keeps the local', () => {
+  h.line('100 l-gcthresh ! 1 l-gcgrow !', 4_000_000);
+  const prog = [
+    's = "a string that keeps the heap busy"',
+    'u = "another string"',
+    'function f() local g = function() return 1 end local t = s .. u return g() end',
+    'print(f())',
+  ];
+  assert.equal(h.runProgram(prog), '1');
+  assert.equal(h.depth(), 0);
+  h.line('49152 l-gcthresh ! 16384 l-gcgrow !', 4_000_000);
 });

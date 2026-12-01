@@ -6,7 +6,8 @@ Status: **implemented, 4 Nov 2026; the device profile is the reference since
 tests are authoritative.
 
 The on-device profile, `lila/native/lila-native.fth`, implements the ABI for
-tags 0–5 (nil, number, boolean, string, table, float) in a small Lua subset.
+tags 0–6 (nil, number, boolean, string, table, float, function) in a small
+Lua subset.
 It is verified by `node --test tests/native-lila.test.js`, which boots the
 segmented image with the soft-float library, runs a compiled program against
 a `lua5.4` fixture, and checks that the data stack returns to depth 0. On the
@@ -95,7 +96,7 @@ room to grow without changing the layout.
 | 3 | string | `c-addr` | `u` | immutable bytes, GC-managed; the native profile keeps the bytes in the heap of segment `0xB000`, collected by its own mark and sweep |
 | 4 | table | header pointer | 0 | GC-managed; the native profile uses the payload address of a heap block instead |
 | 5 | float | low word | high word | IEEE 754 single; high word on top, as `FLOATIMPL.md`; used by the native profile |
-| 6 | function | closure pointer | 0 | GC closure `[seg][off][env]` |
+| 6 | function | closure pointer | 0 | GC closure `[seg][off][env]`; the native profile uses the payload address of a code block instead, and has no closures yet |
 | 7 | multi | payload pointer | 0 | GC object `[count][v1][v2][v3]...`, count in values |
 | 8… | — | — | — | reserved |
 
@@ -234,6 +235,18 @@ indirect call. A function value is tag 6 pointing at a closure object, and a
 call compiles as `args... closure-value argc lila-call`. Named functions,
 `local function`, and anonymous function literals all produce closures, so the
 call path is the same in every case. See §13 for the frame and closure layout.
+
+The native profile has the same shape without the closure: a function value is
+tag 6 pointing at the payload address of a code block in the heap, and the
+frame of a call lives on the value stack. The frame's header is five cells —
+the place to come back to, the base of the code, the flag of the code and of
+the call, the base of the frame of the caller and the number of the locals —
+and the locals follow it, three cells each. The parameters are the first
+locals of the frame, so a call with fewer arguments fills the missing ones
+with nil and a call with more drops the extra ones. There are no upvalues: a
+nested function does not see the locals of the function that holds it, so the
+name resolves as a global there and is nil. The closures of a later batch are
+what bring them in.
 
 Multiple returns and varargs (implemented) extend this ABI: a function wrapper
 receives `(args... env argc)` on the stack, pops `argc`, builds a frame, packs
@@ -443,6 +456,14 @@ compatibility spelling; it is no longer needed to make the ABI work. The
 early-call machinery can become uniform: all calls now leave three cells, so the
 old split between numeric and string forward calls disappears.
 
+The native profile has the same three-cell parameters and returns. Its frame
+is on the value stack, its locals are three cells each, and the five opcodes
+`CALL`, `RET`, `LGET`, `LSET` and `FUNC` are the calling convention. The
+keep flag of `CALL` says what to do with the results: 0 drops them, which is
+what a call in a statement wants, and 1 keeps the first one, which is what a
+call in an expression wants. A `RET` with no result gives nil, which is how a
+function without a `return` ends.
+
 ### Print and table access
 
 `compile-print-code` always emits `lila-print`, which dispatches on the tag:
@@ -500,6 +521,14 @@ object if a number happens to look like a heap address. The current collector
 already accepts this for single-cell numeric roots; three cells slightly widen
 the window. Exact tag-directed scanning can later skip number payloads, but it
 is an optimization, not a correctness requirement.
+
+The native profile's collector is precise rather than conservative, and its
+roots grew with the functions: the globals of the session, the string literals
+of the line that is running, the code blocks that the line defines and the
+chain of the frames of the calls. A frame holds the code block of the function
+that runs and its locals, so the walker goes from the innermost frame out and
+marks the block and every local of every frame. A function value (tag 6) points
+at its code block, and that block is marked too.
 
 ## 8. Migration stages
 
@@ -705,6 +734,15 @@ evaluates `expr` before `x` is declared, and `local x` initialises to nil.
 Anonymous `function(...) ... end` literals are accepted as the whole right-hand
 side of an assignment, inline or multi-line. They are not accepted directly as
 call arguments or return expressions.
+
+**The device profile has the functions and the locals, but not the closures.**
+Its frame is not a GC object of type 3 but a region of the value stack, and its
+function value points at a code block in the heap rather than at a closure
+object of type 4. A nested function therefore does not see the locals of the
+function that holds it: there is no captured frame, so the name resolves as a
+global there and is nil, and the name of a `local function` is not visible in
+its own body. The closures of a later batch would replace the code block with
+a closure object and add the captured frame to the value.
 
 ## 14. Native builtins and runtime errors (implemented)
 

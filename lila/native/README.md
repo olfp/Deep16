@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 15.1k dictionary cells after the kernel
-boots, leaving about 18.7k free.
+depth 0. The compiler takes about 19.9k dictionary cells after the kernel
+boots, leaving about 14.0k free.
 
 ## On the device
 
-The compiler is 57,876 characters, so it needs twenty-nine source slices. It is
+The compiler is 82,770 characters, so it needs twenty-nine source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -82,9 +82,9 @@ room out of the stack; the new loader keeps only the 2,048-cell `slice-buf` -
 and the packed loader's own buffer is taken from the dictionary only when a
 packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
-new one leaves 33,846. (The old figure was measured before the kernel grew
+new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 57,876. The stack
+its `text-buf` holds 22,528 characters and the source is 82,770. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -111,6 +111,7 @@ Values use the three-cell ABI from `archive/lila-host/value.fs`, `( value1 value
 | 3 | string | address of the bytes | length |
 | 4 | table | address of the table's slot block | 0 |
 | 5 | float | low 16 bits | high 16 bits |
+| 6 | function | address of the code block | 0 |
 
 The values live in the profile's own stack, not on the Forth data stack. The
 stack is `l-vstk`, 1,024 cells, and `l-vsp` is the index of its top. A value
@@ -124,10 +125,11 @@ is three cells with the tag on top, and the four helpers are:
 | `v-drop` | `( -- )` | drops the top value |
 
 The stack is empty at every statement boundary, which is where the collector
-runs, so the roots of a collection are the globals of the session and the
-string literals of the line that is running. The Forth data stack keeps the
-compiler's own temporaries; the collector does not run while a line is
-compiled, so nothing there has to be marked. A stack that is full is `-46`:
+runs, but a call has a frame on it: the frame holds the locals and the
+operands of the function that runs, and the frame chain is a root of the
+collector as well. The Forth data stack keeps the compiler's own temporaries;
+the collector does not run while a line is compiled, so nothing there has to
+be marked. A stack that is full is `-46`:
 the guard is in `v-push`, and the helpers refuse to take a value that is not
 there.
 
@@ -174,6 +176,14 @@ payloads are equal. A table or a float therefore matches by its payload,
 which gives tables identity semantics, as in Lua. A nil key is rejected with
 `-30`.
 
+A function is a block in the heap whose payload is
+`[locals][parameters][cells][code...]`, and the value carries the address of
+the payload. Two functions are equal when their blocks are the same, so a
+function compared with itself is true and two functions of the same source
+are not. A function prints as `<function>`. The body of a function is
+compiled into the tail of the line buffer and copied into the block when the
+body ends, so the code of a function costs the line no room of its own.
+
 ## Supported subset
 
 Supported today:
@@ -207,6 +217,17 @@ Supported today:
 - two booleans compare with `==` and `~=`; the ordering comparisons are not
   defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
+- `function name(...) ... end`, `local function name(...) ... end` and the
+  anonymous function `function(...) ... end` as a value. A function is a
+  first-class value: it can be stored, passed, returned and compared with
+  `==`, and the identity is its code block. The name of a function statement
+  is a global, as in Lua. The parenthesis has to follow the name directly:
+  `f(1)`, not `f (1)`
+- `local x = expr` and `local x`. The expression is evaluated before the name
+  becomes visible, so `local x = x + 1` reads the outer `x`. A block opens a
+  scope, and the locals of a block die with it
+- `return expr`, anywhere in a function, including inside a block. A function
+  without a `return` gives nil. A `return` outside a function is `-42`
 - `if ... then ... elseif ... then ... else ... end`: the first arm whose
   test is true runs, and the others do not
 - `while ... do ... end`
@@ -229,8 +250,8 @@ Supported today:
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
-meaning. In particular this profile has no functions, locals, varargs,
-multiple values, or libraries. A table
+meaning. In particular this profile has no varargs, no multiple values and no
+libraries. A table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
 assignment (`t[a][b] = v`) is rejected with `-21`, as the archived host
 prototype did. Arithmetic
@@ -241,15 +262,19 @@ did.
 
 The words `and`, `or`, `not`, `repeat`, `until` and `break` are reserved: a
 name that is one of them is `-54`, and so is an assignment to one. `function`,
-`local`, `return` and `for` are not reserved yet: they arrive with their
-batches.
+`local` and `return` are keywords now: they are not names, and a name that
+is one of them is `-54` as well. `for` is not reserved yet: it arrives with
+its batch.
 
 ## Bytecode
 
 Operands follow the opcode inline. `PUSH` and `PUSHF` store the low cell then
 the high cell; `LOAD`, `STORE` and `PUSHS` store one cell; `PUSHB` stores one
 cell, the flag of the boolean; `JMP`, `JZ`, `JFALSY` and `JTRUTHY` store an
-absolute target. Every other opcode has no operand.
+absolute target; `CALL` stores the number of the arguments and then the keep
+flag; `RET` stores the number of the results; `LGET` and `LSET` store the
+slot of the local; `FUNC` stores the address of the code block and the native
+id. Every other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -274,6 +299,9 @@ absolute target. Every other opcode has no operand.
 | 36 | `BAND` | 37 | `BOR` |
 | 38 | `BXOR` | 39 | `BNOT` |
 | 40 | `SHL` | 41 | `SHR` |
+| 42 | `CALL` | 43 | `RET` |
+| 44 | `LGET` | 45 | `LSET` |
+| 46 | `FUNC` | | |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -290,6 +318,23 @@ are the bitwise operators of two integers, `BNOT` the complement of one, and
 `SHL` and `SHR` the shifts; the count of a shift is the low half of the right
 operand masked with 31.
 
+`CALL` runs a function: it takes the function value off the stack, builds the
+frame of the call and jumps into the code block. The keep flag says what to do
+with the results: 0 drops them, which is what a call in a statement wants, and
+1 keeps the first one, which is what a call in an expression wants. `RET`
+comes back: it moves the result down to the base of the frame and gives the
+caller its stack back. `LGET` pushes a local of the frame and `LSET` stores
+one; a slot of 32 or more means "store nil", which is how a `local x` without
+a value is compiled. `FUNC` pushes a function value, whose payload is the
+address of the code block.
+
+The frame of a call lives on the value stack, so a call takes the room of its
+locals and its operands out of the same 1,024 cells as everything else. The
+header of a frame is five cells — the place to come back to, the base of the
+code, the flag of the code and of the call, the base of the frame of the
+caller and the number of the locals — and the locals follow it, three cells
+each. A frame that does not fit is `-46`.
+
 ## Limits
 
 | area | limit |
@@ -297,8 +342,13 @@ operand masked with 31.
 | source text | 700 characters, input lines up to 120 |
 | tokens | 256 |
 | global names | 16 |
+| length of a name | 15 characters |
+| local names alive at once | 32 (the pool of the names is shared by the nested functions) |
+| scopes open at once | 32 |
+| nested functions | 8 |
 | bytecode | 1024 cells |
 | values on the stack | 340 (1,024 cells, three cells a value) |
+| frames of the calls | on the same stack: a frame takes its locals, three cells each, and its operands |
 | strings | the heap of segment `0xB000` |
 | tables | the heap of segment `0xB000` (about 960 tables) |
 | table entries | as many as the heap holds |
@@ -332,6 +382,20 @@ before a session:
 
 `lila-gc true` and `lila-gc false` work as well; `on` and `off` are the
 profile's own words, the kernel has only `true` and `false`.
+
+Three more numbers of the profile are variables, so that the tests can make a
+boundary happen at a chosen moment:
+
+```text
+> l-gcthresh @ .    the cells in use that make the collector run (49152)
+> l-gcgrow @ .      the cells the heap must grow by since the last run (16384)
+> l-cblimit @ .     the room of the line buffer (1024)
+```
+
+The first two are the two numbers of the collector, and the third is the room
+that the bytecode of a line may take. The body of a function is compiled into
+the tail of that room, so a body that does not fit is `-37`; the room cannot
+be raised above 1024, which is the size of the buffer itself.
 
 ## Error codes
 
@@ -378,7 +442,14 @@ statement, and the session waits for the next line.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -38 | expected `(` after the name of a function or of a call |
+| -39 | expected `)` after the parameters or after the arguments |
+| -40 | expected `end` after the body of a function |
+| -41 | the value that is called is not a function |
+| -42 | `return` outside a function |
 | -43 | `break` outside a loop |
+| -44 | `local` outside a function |
+| -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
@@ -398,6 +469,20 @@ tag, the bitwise operators and the shifts on the 32-bit boundary, `break` in
 a `while`, in a `repeat` and in a nested `if`, `repeat ... until`, the
 reserved words as names (`-54`), a `break` outside a loop (`-43`) and a
 `repeat` without an `until` (`-55`).
+It covers the functions as well: a function that returns a value and one
+that returns nothing, the recursion, a function in a table and as an
+argument, the identity of a function (`g == g` is true and `g == h` is
+false), the anonymous function, the local function, a function that returns
+a function, a global that a function sees and a function that writes one, a
+local that shadows a global and a local that shadows another local, a local
+that dies with its block, `local x = x + 1` reading the outer `x`, an
+assigned parameter, a call with too few and with too many arguments, the
+missing argument that is nil, and the errors: a `local` outside a function
+(`-44`), a `return` outside a function (`-42`), a call of a value that is
+not a function (`-41`) and a body that does not fit in the room of the
+buffer (`-37`). It covers the collector inside a function as well: the
+function value that is only in a local survives a collection, and the
+condition of a `repeat` sees a local of its body.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
@@ -412,6 +497,8 @@ dropped table is reclaimed, every free block stays on the free list, two free
 blocks that follow each other are merged into one, the flag turns the collector
 off, and the collector runs between the statements of a line — the loop that
 grows a string fifty times over runs with the collector on and reports `-34`
-with it off.
+with it off. It covers the collector and the frames as well: a function
+value that is only in a local of a frame survives a collection, and a
+function value that nothing points at is given back.
 `tests/native-lila-noram.test.js` covers the board without RAM in the heap
 segment (`-35`).

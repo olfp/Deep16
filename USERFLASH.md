@@ -76,19 +76,19 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 76 slices / 304 KB: directory 0, start 1, the
+The current image is 85 slices / 340 KB: directory 0, start 1, the
 write-protected SYSTEM `bdos` chapter 2, essentials 3–7 (SPI/config flash,
 `dir`/`find`, slice editor, `p-screen`), edit 8–15, graphics 16–17
 (SIC/raster, scene, palettes, I2S, sprites), audio 18–19 (μ-law player),
 games 20, sd 21–23, the text editor 24, Pac-Man 25–28, Flappy 29–36,
 Frogger 37–41, hello 42, the demo `ping` sample 43 and the 2-second
-`swoosh` sample 44–49, the on-device LILA compiler 50–69, the snapshot
-loader `dict` 70–71 and the precompiled `boot-dict` chain 72–75. The Pole
+`swoosh` sample 44–49, the on-device LILA compiler 50–78, the snapshot
+loader `dict` 79–80 and the precompiled `boot-dict` chain 81–84. The Pole
 harness is only in the `--with-pole` image, which the default build leaves
 out.
 
-The LILA compiler is a TEXT object, twenty slices long after its whole-line
-comments are dropped from the device slice. The boot loader's `screen` reads
+The LILA compiler is a TEXT object, twenty-nine slices long after its
+whole-line comments are dropped from the device slice. The boot loader's `screen` reads
 one slice into `slice-buf` and hands the whole 2,040 cells to the kernel's
 `evaluate-slice` in one call; the tokenizer treats LF as whitespace, so a
 definition may span lines inside a slice. There is no line-length cap and no
@@ -106,7 +106,7 @@ The packed loader's own buffer is taken from the dictionary the first time a
 packed slice is loaded, so a board that never loads one does not pay for it.
 That gives the data stack back the room the old `text-buf` took: in the
 D16SEG map the gap between the dictionary and the stack is 44,998 cells,
-where the old loader left 12,257 of them free and the new one leaves 33,846.
+where the old loader left 12,257 of them free and the new one leaves 32,985.
 (The old figure was measured before the kernel grew by 926 cells.)
 
 The baked boot loader does `1 screen` (start), then loads the `dict` object

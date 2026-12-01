@@ -271,6 +271,45 @@ test('the collector reclaims a table that was dropped', () => {
   assert.ok(after > 0, 'the table that is in use should stay');
 });
 
+// The collector has to see the frames of the calls: a function value that
+// is only in a local of a frame is still in use.  The frame is built by
+// hand here, because the Forth prompt is the only way into the value
+// stack: the header of a frame is five cells and the locals follow it,
+// three cells each.
+test('the collector keeps a function value that is only in a local', () => {
+  forth('h-init');
+  forth('variable l-blk drop variable l-fn drop');
+  forth('10 HT-CODE halloc l-blk !');       // the code block of the frame
+  forth('10 HT-CODE halloc l-fn !');        // the code block of the value
+  // The frame: the base of the frame, its header and one local.
+  forth('0 l-fp ! 8 l-vsp !');
+  forth('0 0 l-vstk + !');                  // the place to come back to
+  forth('l-blk @ 3 + 1 l-vstk + !');        // the base of the code
+  forth('0 2 l-vstk + !');                  // the flag of the code
+  forth('-1 3 l-vstk + !');                 // the frame of the caller
+  forth('1 4 l-vstk + !');                  // the number of the locals
+  // The local: the function value (the block, 0, the tag 6).
+  forth('l-fn @ 5 l-vstk + !');
+  forth('0 6 l-vstk + !');
+  forth('6 7 l-vstk + !');
+  assert.equal(forth('l-hused @ .'), '28');
+  // The collection keeps both blocks: the one of the frame and the one of
+  // the value that the local holds.  A block that was not marked is given
+  // back, so the number of the cells in use would drop without it.
+  assert.equal(forth('gc-collect l-hused @ .'), '28');
+  // The frame is gone: the next session starts with an empty stack.
+  forth('-1 l-fp ! 0 l-vsp !');
+});
+
+// The other half: a function value that nothing points at is garbage, and
+// the sweep gives its block back.
+test('the collector reclaims a function value that was dropped', () => {
+  assert.equal(h.runProgram(['f = function() return 1 end', 'f = nil']), '');
+  const before = Number(forth('l-hused @ .'));
+  assert.ok(before > 0, 'the block of the function should be there');
+  assert.equal(forth('gc-collect l-hused @ .'), '0');
+});
+
 test('the collector keeps every free block', () => {
   // Three blocks in the heap, the one in the middle kept alive by a global:
   // the sweep puts the two dead blocks on the free list again, and both of
