@@ -5,14 +5,17 @@ Written at the tables batch (2026-11-27) and refreshed at the heap batch
 collector batch (2026-11-29), and again at the language batch (2026-11-30),
 which gave the device the boolean literals, the semicolon, the elseif chain,
 the string comparison and `length()`, and again at the value stack batch
-(2026-12-01), which moved the values of the VM off the Forth data stack. It
+(2026-12-01), which moved the values of the VM off the Forth data stack, and
+again at the operators batch (2026-12-01), which gave the device `and`, `or`,
+`not`, the bitwise operators, `break` and `repeat ... until`. It
 says where the work stands, what was measured, and what the next batch has to
-do. The tables batch, the heap batch, the collector batch, the language batch
-and the value stack batch are done. The figures are refreshed after the phase 5
+do. The tables batch, the heap batch, the collector batch, the language batch,
+the value stack batch and the operators batch are done. The figures are
+refreshed after the phase 5
 memory rework, which moved the dictionary and the stacks in the D16SEG map, and
 after the quick-win kernel of 30 Nov 2026, which took 926 cells of the
 dictionary. The figures of the kernel move with it; each table names the
-commit it was measured at. The batches after the value stack are the ones of
+commit it was measured at. The batches after the operators are the ones of
 `LILADEVFULL.md`, which is the plan of record.
 
 ## Where the work stands
@@ -28,7 +31,8 @@ commit it was measured at. The batches after the value stack are the ones of
 | heap, second half (the strings move onto it) | done, merged | `c80c0be` |
 | collector (the heap gives the room of dropped objects back) | done, merged | `fdb2172` |
 | language (boolean literals, `;`, `elseif`, string comparison, `length()`) | done, pushed | `1d31a87` |
-| value stack (the values of the VM live in `l-vstk`) | done, pushed | this batch |
+| value stack (the values of the VM live in `l-vstk`) | done, pushed | `6fe704a` |
+| operators (`and`, `or`, `not`, the bitwise ones, `break`, `repeat`) | done, pushed | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -146,23 +150,24 @@ the flash, the new loader left 24,016 cells free at that batch.
 
 With the tables batch on top of the new loader, and the heap batch on top of
 that, and the strings on the heap after that, and the collector after that,
-and the language batch after that, and the value stack after that:
+and the language batch after that, and the value stack after that, and the
+operators after that:
 
-| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack |
-|---|---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | **20,237** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | **13,609** |
-| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | **50,075 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | **25 (49–73)** |
-| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators |
+|---|---|---|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | **18,702** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | **15,144** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | **57,876 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | **29 (49–77)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is **75 slices / 300 KB** now. The columns up to the collector were
+image is **79 slices / 316 KB** now. The columns up to the collector were
 measured before the kernel grew by 926 cells; the last column is the
-current tree, measured at the value stack batch.
+current tree, measured at the operators batch.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -170,7 +175,8 @@ and costs no boot time at all. The collector costs dictionary cells and the
 time of a collection, nothing else. The language batch costs dictionary cells
 as well: 589 of them, and two more source slices. The value stack costs 1,319
 cells (1,024 of them the stack itself) and no slice at all: the source grew
-by 1,449 characters, which the twenty-five slices still hold.
+by 1,449 characters, which the twenty-five slices still hold. The operators
+cost 1,535 cells and four more source slices.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
@@ -181,9 +187,10 @@ Tests: the suite is green on this tree apart from two tests in an archived
 front end (`archive/frontend-serial-text/tests/`), which import a `helpers.js`
 that was never committed; they fail the same way at `02548e3`, so they are not
 a regression. The project's own command (`npm test`, which is `node --test
-tests/*.test.js`) does not reach them. The count is 1,074 tests: 1,070 at
-`02548e3` and the four the value stack batch added (a deep expression and a
-long concatenation, each with its depth check). The segmented group
+tests/*.test.js`) does not reach them. The count is 1,082 tests: 1,070 at
+`02548e3`, the four the value stack batch added (a deep expression and a long
+concatenation, each with its depth check) and the eight the operators batch
+added. The segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before
 it, report the error, leave the line after it unrun, and leave the console
@@ -499,8 +506,8 @@ What it does:
   is a bug in the profile.
 
 The cost, measured on the simulator: 1,319 dictionary cells (1,024 of them the
-stack itself, the rest the churn of the handlers) and no new opcode. The
-compiler is 13,609 cells now and 20,237 are still free.
+stack itself, the rest the churn of the handlers) and no new opcode. At that
+point the compiler was 13,609 cells and 20,237 were still free.
 
 Verification: the whole existing suite stays green - that is the test - and
 four tests more in `tests/native-lila.test.js`: a deep expression and a long
@@ -514,7 +521,64 @@ deepest a line can be is about twenty-five levels. The `-46` guard is
 therefore a safety net for the batches that add frames (B3 and the ones after
 it), not a limit a program can reach today.
 
-## What the tables, heap, collector, language and value stack batches left open
+## The operators batch
+
+The device got the logical operators `and`, `or` and `not`, the bitwise
+operators `&`, `|`, `~`, `<<` and `>>`, `break`, and `repeat ... until cond`:
+the operators of Lua 5.4, with the short circuit and the 32-bit model of the
+device.
+
+What it does:
+
+- **The short circuit.** `a and b` is `a` when `a` is falsy and `b`
+  otherwise; `a or b` is `a` when `a` is truthy. The right operand is only
+  evaluated when it is needed, so `false and 1 / 0` is `false`. The compiler
+  emits `<a>; JFALSY L; POP1; <b>; L:` for `and` and `<a>; JTRUTHY L; POP1;
+  <b>; L:` for `or`. The jump keeps the value, so it is the result of the
+  expression when it decides.
+- **`not` is a boolean.** It is the negation of the truth of the value, so
+  `not 0` is `false` and `not nil` is `true`.
+- **The bitwise operators work on the 32-bit integers only.** A float or a
+  string operand is `-26`. The halves are combined apart, because the
+  kernel's bit words work on a single cell; the complement is `-x-1` and the
+  shifts move the halves apart with the carry between them. The count of a
+  shift is masked with 31, so a shift by 33 is a shift by 1 and a shift by -1
+  is a shift by 31, and the result wraps around the 32 bits.
+- **The precedence numbers are renumbered** to Lua's: `or` 1, `and` 2, the
+  comparisons 3, `|` 4, `~` 5, `&` 6, the shifts 7, `..` 8, `+`/`-` 9,
+  `*`/`/`/`//`/`%` 10, the unary operators 11 and `^` 12. The operand of a
+  unary operator parses at 12, so `-2 ^ 2` is still `-(2 ^ 2)`.
+- **`break` needs no opcode.** The compiler keeps a stack of the jump slots
+  of the open loops and emits a `JMP` that it patches when the loop ends. A
+  `break` outside a loop is `-43`.
+- **`repeat ... until cond`** runs the body at least once: the body, the
+  condition, and a `JZ` back to the top of the body. A `repeat` without an
+  `until` is `-55`.
+- **Six words are reserved**: `and`, `or`, `not`, `repeat`, `until` and
+  `break`. A name that is one of them is `-54`, and so is an assignment to
+  one.
+
+Ten new opcodes: `JFALSY` (32), `JTRUTHY` (33), `POP1` (34), `NOT` (35),
+`BAND` (36), `BOR` (37), `BXOR` (38), `BNOT` (39), `SHL` (40) and `SHR` (41).
+
+The cost, measured on the simulator: 1,535 dictionary cells (the estimate was
+about 700) and four more source slices. The compiler is 15,144 cells now and
+18,702 are still free; the source is 57,876 characters in twenty-nine slices.
+
+Verification: the whole existing suite stays green - that is the test - and
+four tests more in `tests/native-lila.test.js`: the operators, the short
+circuit, `break` and `repeat`. 43 tests in all, and 79 in the four LILA
+files.
+
+Three differences from Lua 5.4 are deliberate and are documented in
+`LUAPARITY.md`: the integers are 32-bit, the count of a shift is taken modulo
+32, and the power is a float, so `2 ^ 3 & 1` is `-26` here and 0 in Lua.
+
+One bug the batch found and fixed: the jump slot of the short circuit is one
+global (`l-jv`), and a nested short circuit overwrote it. The slot is now
+saved and restored around the recursion, like the other parser state.
+
+## What the tables, heap, collector, language, value stack and operators batches left open
 
 - **There is no table constructor with contents.** `{1, 2}` is `-27`, as it
   is in the archived host prototype.
@@ -528,30 +592,28 @@ it), not a limit a program can reach today.
   statement boundary. A value that is only on the value stack when the
   collection happens would be lost - but the stack is empty there.
 
-The budgets are still inside: 20,237 free cells after the load, the source
-is 50,075 characters in 25 slices, and the longest line is 127 characters.
+The budgets are still inside: 18,702 free cells after the load, the source
+is 57,876 characters in 29 slices, and the longest line is 127 characters.
 
 ## The next batch
 
-The plan of record is `LILADEVFULL.md`. The next batch is **B2**: the logical
-operators `and`, `or` and `not`, the bitwise operators `&`, `|`, `~`, `<<` and
-`>>`, `break`, and `repeat ... until cond` - the operators of Lua 5.4, with
-the short-circuit and the 32-bit model of the device. It needs about 700
-cells and about two source slices, and it lands ten new opcodes.
-
-The batch after that is **B3**: the functions, `local` and `return`. It is the
+The plan of record is `LILADEVFULL.md`. The next batch is **B3**: the
+functions, `local` and `return`. It is the
 biggest one of the plan - the frames, the call opcode, the return opcode and
 the way a function is addressed - and it is the first batch that can fill the
-value stack, because the frames of the calls live on it.
+value stack, because the frames of the calls live on it. It needs about 2,600
+cells, about six source slices and five new opcodes.
 
-The candidates after that are the remaining language gaps - the numeric `for`,
-the multiple values and the varargs, the iteration over a table, the table
+The batch after that is **B4**: the numeric `for`, in its three forms.
+
+The candidates after that are the remaining language gaps - the multiple
+values and the varargs, the iteration over a table, the table
 constructors and the nested assignment - and the library gaps, which are
 larger because the profile has no library at all. The table batch cost 1,475
 dictionary cells, the heap batch 548 more and the strings gave 530 back, so
 functions with their frames would cost more again, and the dictionary
-headroom is 20,237 cells. The collector took 927 of them, the language batch
-589 and the value stack 1,319.
+headroom is 18,702 cells. The collector took 927 of them, the language batch
+589, the value stack 1,319 and the operators 1,535.
 
 The heap itself has no open end left: the **collector** gives the memory of
 dropped tables and dropped strings back. It is on by default and can be

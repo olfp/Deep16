@@ -54,9 +54,9 @@ that the iteration runs on.
 Measured at `c3a5e59` (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 1,642 lines, 50,075
-  characters, 25 source slices (49–73), 13,609 dictionary cells;
-- 32 opcodes (0–31), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 1,858 lines, 57,876
+  characters, 29 source slices (49–77), 15,144 dictionary cells;
+- 42 opcodes (0–41), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 16
   global names and 16 three-cell global slots;
@@ -65,10 +65,10 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -37, and -46 is the value stack that is
-  full;
-- 20,237 dictionary cells are free after `s" lila" need`; the image is 75
-  slices of the 512 the config flash holds; the suite is 1,074 tests, and the
+- the error codes run from -1 to -37, and -43, -46, -54 and -55 are the new
+  ones;
+- 18,702 dictionary cells are free after `s" lila" need`; the image is 79
+  slices of the 512 the config flash holds; the suite is 1,082 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -130,7 +130,7 @@ Why this is the foundation and not a nicety:
 The cost is 1,024 dictionary cells plus the churn in every handler, and the
 loss of the Forth stack's free space. The size is a choice: 1,024 cells
 allows about 60 nested calls with four locals each, and 2,048 would allow
-twice that at the price of another 1,024 of the 20,237 free cells. The plan
+twice that at the price of another 1,024 of the 18,702 free cells. The plan
 takes 1,024 and keeps the limit visible as the error -46.
 
 ### D2 — The code of a function body lives in the heap
@@ -333,6 +333,7 @@ The codes -1 to -37 keep their meaning. The new ones:
 | -52 | `for`: the step is zero | B4 |
 | -53 | expected `=` or `,` in a table constructor | B7 |
 | -54 | a reserved word cannot be a name | B2 |
+| -55 | expected `until` after a `repeat` body | B2 |
 
 A batch may renumber a code that has not landed yet; the table above is the
 plan of record for the codes that are assigned.
@@ -407,7 +408,7 @@ estimate, and the value stack is the only place a VM value lives.
 (The suite has two failures that are not the profile's: the archived front
 end's two tests import a `helpers.js` that was never committed, and they fail
 the same way at `02548e3`. `npm test` does not reach them. Every other test
-passes, and the LILA group is 71 tests.)
+passes, and the LILA group is 79 tests.)
 
 **What it turned out to be.** The batch landed on 2026-12-01. The stack is
 `l-vstk` (1,024 cells, `l-vsp` is the top) and the helpers are `v-push`,
@@ -495,6 +496,28 @@ local of the body.
 
 **Done when.** `lua5.4` and the device agree on every one of those lines,
 and the whole suite is green.
+
+**What it turned out to be.** The batch landed on 2026-12-01. The cost was
+1,535 cells, not the 700 the plan estimated: the tokenizer's pair handling,
+the reserved-word test and the parser's own state cost more than the ten
+handlers. The compiler is 15,144 cells and 18,702 are free; the source is
+57,876 characters in twenty-nine slices, so the batch cost four slices.
+
+Three of the plan's test cases could not be done in this batch: `break` in a
+`for` waits for B4, and a `repeat` whose condition sees a local of the body
+waits for B3, because there are no locals yet.
+
+Two differences from Lua 5.4 came out of the implementation and are now part
+of the profile:
+
+- the count of a shift is taken modulo 32, so a shift by 32 is a shift by 0
+  bits and `1 << 32` is `1`; Lua clamps the count instead;
+- the power is a float, so `2 ^ 3 & 1` is -26 here, because the power is not
+  an integer; Lua's power of two integers is an integer.
+
+The batch also found the one real bug of the short circuit: the jump slot is
+one global, and a nested short circuit overwrote it. The slot is now saved
+and restored around the recursion, like the other parser state.
 
 ### B3 — The functions, `local` and `return`
 
@@ -794,12 +817,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now | the rule |
 |------|---------------|-----|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **20,237** | every batch lands with at least 12,000 free |
-| the compiler's own cells | 12,290 | **13,609** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **50,075 chars, 1,642 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 25 (49–73) | under 60 (the flash holds 512) |
-| the image | 75 slices | 75 slices | no limit of its own |
-| the tests | 1,060 | **1,074** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **18,702** | every batch lands with at least 12,000 free |
+| the compiler's own cells | 12,290 | **15,144** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **57,876 chars, 1,858 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 29 (49–77) | under 60 (the flash holds 512) |
+| the image | 75 slices | 79 slices | no limit of its own |
+| the tests | 1,060 | **1,082** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -855,10 +878,12 @@ The plan covers the request and stops there. The following are not in it:
 ## 8. The order of the work
 
 1. **B1** — the value stack. The suite green, the figures measured, the
-   documents refreshed, the commit pushed. **Done** (2026-12-01): the
-   compiler is 13,609 cells, 20,237 are free, the source is 50,075
+   documents refreshed, the commit pushed. **Done** (2026-12-01, `6fe704a`):
+   the compiler is 13,609 cells, 20,237 are free, the source is 50,075
    characters in 25 slices, and the batch cost 1,319 cells.
-2. **B2** — the operators, `break` and `repeat`.
+2. **B2** — the operators, `break` and `repeat`. **Done** (2026-12-01): the
+   compiler is 15,144 cells, 18,702 are free, the source is 57,876 characters
+   in 29 slices, and the batch cost 1,535 cells and ten opcodes.
 3. **B3** — the functions, `local` and `return`. The biggest batch; it may
    be split into two commits (the frames and the call first, the locals and
    the scope second), but it lands as one batch.

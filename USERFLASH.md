@@ -75,16 +75,16 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 75 slices / 300 KB: directory 0, start 1,
+The current image is 79 slices / 316 KB: directory 0, start 1,
 essentials 2–6 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
 edit 7–14, graphics 15–16 (SIC/raster, scene, palettes, I2S, sprites),
 audio 17–18 (μ-law player), games 19, sd 20–22, the text editor 23,
 Pac-Man 24–27, Flappy 28–35, Frogger 36–40, hello 41, the demo `ping`
 sample 42 and the 2-second `swoosh` sample 43–48, the on-device LILA
-compiler 49–73 and the BDOS chapter 74. The Pole harness is only in the
+compiler 49–77 and the BDOS chapter 78. The Pole harness is only in the
 `--with-pole` image, which the default build leaves out.
 
-The LILA compiler is a TEXT object, twenty-five slices long. The boot loader's
+The LILA compiler is a TEXT object, twenty-nine slices long. The boot loader's
 `screen` reads the chain one slice at a time and interprets it line by line,
 so there is no length cap and no source buffer in the dictionary: a chain can
 be as long as the flash holds, and the compiler's text costs no dictionary

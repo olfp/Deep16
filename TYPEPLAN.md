@@ -197,6 +197,12 @@ and rejects a literal that would leave `0 .. 2147483647` with code `-22`. Its
 runtime multiply is the partial-product rule above, and runtime arithmetic
 wraps to 32 bits.
 
+The bitwise operators work on that 32-bit pair: `&`, `|` and `~` combine the
+two halves apart, because the kernel's bit words work on a single cell, and
+the shifts move the halves apart with the carry between them. The count of a
+shift is masked with 31, so it is taken modulo 32, and the result wraps to 32
+bits. A float or a string operand is `-26`, as it is in Lua.
+
 Overflow policy is not settled yet. The recommendation is fixed-width
 two's-complement wrap, matching the hardware, with division by zero raising a
 LILA error rather than returning a sentinel.

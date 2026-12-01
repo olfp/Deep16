@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 50,075 characters, so it does not fit in one source slice
+The compiler is 57,876 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is twenty-five slices long, but the loader
+interprets it line by line. The chain is twenty-nine slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 33,846. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 13.6k cells, leaving about 20.2k
+After the load the compiler has taken about 15.1k cells, leaving about 18.7k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,15 +147,15 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, so it wants roughly 23k free
-cells for the 50,075 characters and another 13.6k for the compiler itself:
+cells for the 57,876 characters and another 15.1k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the twenty-five slices of the
-compiler hold 51,000 characters. The slice type table already has
+A source slice stores one character per cell, so the twenty-nine slices of the
+compiler hold 59,160 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to thirteen slices. It does not work yet:
+would halve the compiler to fifteen slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -198,17 +198,21 @@ The recognized operators and punctuation are:
 
 ```text
 +  -  *  /  //  %  ^  ==  ~=  <  >  <=  >=  ..  (  )  ,  =
-[  ]  {  }  #  ;
+[  ]  {  }  #  ;  &  |  ~  <<  >>
 ```
 
 `=` is assignment. It is not an equality operator; `==` is equality. There is
-no `!=`, `&`, `|`, `<<`, or `>>`. The brackets and braces belong to the table
+no `!=`. The brackets and braces belong to the table
 syntax, `#` is the length or border operator, and `;` separates the statements
-of a line.
+of a line. The bitwise operators are `&` (and), `|` (or), `~` (xor, and the
+unary complement) and the shifts `<<` and `>>`.
 
 Two names are literals rather than names: `true` and `false`. The parser
 recognizes them where a value is expected and emits a boolean; a literal
 cannot be the target of an assignment, so `true = 1` is `-21`.
+
+Six names are reserved words: `and`, `or`, `not`, `repeat`, `until` and
+`break`. A name that is one of them is `-54`.
 
 ### Values
 
@@ -274,8 +278,8 @@ integer part, exactly four decimals and a trailing space — `1.5000 `, not Lua'
 
 ### Expressions
 
-An expression is a primary, optionally negated with unary `-` or measured
-with `#`, combined with binary operators:
+An expression is a primary, optionally negated with unary `-`, complemented
+with unary `~` or measured with `#`, combined with binary operators:
 
 ```text
 primary   := number | float | string | boolean | name | table | "(" expression ")"
@@ -283,7 +287,7 @@ primary   := number | float | string | boolean | name | table | "(" expression "
 table     := "{" "}"
 boolean   := "true" | "false"
 length    := "length" "(" expression ")"
-unary     := "-" unary | "#" unary | primary
+unary     := "-" unary | "~" unary | "#" unary | "not" unary | primary
 binary    := unary ( binop unary )*
 ```
 
@@ -296,17 +300,51 @@ Precedence, from tightest to loosest:
 
 | level | operators | associativity | emitted opcode |
 |---:|---|---|---|
-| 7 | `^` | right | `POW` |
-| unary | `-` `#` | right | `NEG` `LEN` |
-| 6 | `*` `/` `//` `%` | left | `MUL` `DIV` `IDIV` `MOD` |
-| 5 | `+` `-` | left | `ADD` `SUB` |
-| 4 | `..` | right | `CONCAT` |
+| 12 | `^` | right | `POW` |
+| unary | `-` `~` `#` `not` | right | `NEG` `BNOT` `LEN` `NOT` |
+| 10 | `*` `/` `//` `%` | left | `MUL` `DIV` `IDIV` `MOD` |
+| 9 | `+` `-` | left | `ADD` `SUB` |
+| 8 | `..` | right | `CONCAT` |
+| 7 | `<<` `>>` | left | `SHL` `SHR` |
+| 6 | `&` | left | `BAND` |
+| 5 | `~` | left | `BXOR` |
+| 4 | `\|` | left | `BOR` |
 | 3 | `<` `>` `<=` `>=` `==` `~=` | left | `LT` `GT` `LE` `GE` `EQ` `NE` |
+| 2 | `and` | left | `JFALSY` `POP1` |
+| 1 | `or` | left | `JTRUTHY` `POP1` |
 
 This ordering is Lua's: `..` sits below `+`/`-` and above the comparisons, `..`
 is right-associative, so `"a" .. "b" .. "c"` groups as `"a" .. ("b" .. "c")`,
 and `^` is tighter than the unary minus, so `-2 ^ 2` is `-(2 ^ 2)` and
-answers `-4.0000`.
+answers `-4.0000`. The unary operators sit between the power and the
+products, so `not 1 == 2` is `(not 1) == 2`, as in Lua.
+
+**The short circuit.** `and` and `or` are the only operators that do not
+always evaluate their right operand. `a and b` is `a` when `a` is falsy and
+`b` otherwise; `a or b` is `a` when `a` is truthy and `b` otherwise. The
+compiler emits the left operand, a jump and the right operand:
+
+```text
+and:  <a>; JFALSY L; POP1; <b>; L:
+or:   <a>; JTRUTHY L; POP1; <b>; L:
+```
+
+The jump keeps the value, so it is the result of the expression when it
+decides, and `POP1` drops the left value when the right one is the result.
+Because the jump looks at the top of the value stack without taking it, the
+handler is `v-peek` and a test.
+
+**The bitwise operators.** `&`, `|`, `~` (the binary xor) and the unary `~`
+(the complement) work on the 32-bit integers only, and a float or a string
+operand is `-26`. The halves are combined apart, because the kernel's bit
+words work on a single cell: `d+` and `d-` for the complement, which is
+`-x-1`, and `lshift` and `rshift` for the shifts.
+
+The count of a shift is the low half of the right operand masked with 31, so
+the shift is modulo 32 as in Lua 5.4: a shift by 33 is a shift by 1 and a
+shift by -1 is a shift by 31. The result wraps around the 32 bits. This is
+the device's integer model, and it differs from a 64-bit Lua in the two
+cases where the count is outside `0 .. 31`.
 
 The table index binds tighter than every binary operator: `t[a + 1]` parses
 the key as a whole expression, and `t[a][b]` chains. The key is parsed with
@@ -314,7 +352,7 @@ the parser's own state saved and put back, because a key that changed the
 precedence would change how the *outer* expression is parsed.
 
 `#` is a unary operator with the same precedence as the unary minus, so it
-takes an operand at precedence 7. On a string it is the length in bytes; on a
+takes an operand at precedence 12. On a string it is the length in bytes; on a
 table it is the *border* — the largest `n` for which the keys `1..n` are all
 present — which is what the archived host prototype answered, not the count of
 the entries. On anything else it is `-33`.
@@ -362,10 +400,13 @@ if         := "if" expression "then" block
               ( "else" block )?
               "end"
 while      := "while" expression "do" block "end"
+repeat     := "repeat" block "until" expression
+break      := "break"
 do         := "do" block "end"
 ```
 
-`block` is a sequence of statements and stops at `end`, `else` or `elseif`. A
+`block` is a sequence of statements and stops at `end`, `else`, `elseif` or
+`until`. A
 program is a sequence of statements; the statements may be separated by `;`,
 which is optional and may also be empty (`;;`). `print` needs at least one
 argument; `print()` is an error. Assignment creates the global on first use.
@@ -385,12 +426,33 @@ the inner table as an assignment target. Reading a chained index is fine:
 A table is built with `{}` — an empty table. A constructor with contents,
 `{1, 2}`, is rejected with `-27`.
 
-There is no `break`, `return`, `repeat`, numeric `for`, generic `for`,
+**`repeat ... until`.** The body runs at least once, and the loop ends when
+the condition is true. The compiler emits the body, the condition and a `JZ`
+back to the top of the body:
+
+```text
+<top>:  <body>
+        <condition>
+        JZ <top>
+```
+
+The condition is parsed with the body's scope still open, so it sees the
+locals of the body when the functions arrive. A `repeat` without an `until` is
+`-55`.
+
+**`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
+of the loops it is inside and emits a `JMP` that it patches when the loop
+ends. A loop remembers where the list of its breaks starts, so the breaks of
+the inner loop are patched first and the outer ones when the outer loop ends.
+A `break` outside a loop is `-43`.
+
+There is no `return`, numeric `for`, generic `for`,
 `function`, `local`, or method call. There is also no
 multiple assignment: `a = b = 1` is rejected.
 
 `if` requires `then`; `else` is optional; `end` is required. `while` requires
-`do` and re-evaluates its condition before each iteration. `do ... end` groups
+`do` and re-evaluates its condition before each iteration. `repeat` requires
+`until` and a condition. `do ... end` groups
 statements without changing scope. Because braces and indentation are not
 part of the grammar, a one-line program is as valid as a multi-line one:
 
@@ -497,9 +559,11 @@ only far enough to reject them:
 
 | construct | example | code |
 |---|---|---|
-| `and` / `or` / `not` | `if 1 and 2 then print(1) end` | -14 |
 | `function` statement | `function f() end` | -21 |
 | `local` declaration | `local x = 1` | -21 |
+| a reserved word as a name | `and = 1` | -54 |
+| a `break` outside a loop | `break` | -43 |
+| a `repeat` without an `until` | `repeat print(1) end` | -55 |
 | a table constructor with contents | `t = {1, 2}` | -27 |
 | a missing `]` | `t["x" = 1` | -28 |
 | a nested assignment | `t["a"]["b"] = 1` | -21 |
@@ -555,6 +619,16 @@ exceptions:
   as `-2147483647 - 1`. Runtime arithmetic still wraps, and it wraps at 32
   bits rather than Lua's 64.
 - **Arithmetic rejects a non-numeric operand.** `1 + "a"` raises `-26`.
+- **The bitwise operators work on the 32-bit integers only.** A float or a
+  string operand is `-26`, as it is in Lua, but Lua's integers are 64-bit, so
+  the results differ above 32 bits: `1 << 32` is `1` here and `4294967296` in
+  Lua.
+- **The count of a shift is taken modulo 32.** A shift by 33 is a shift by 1
+  and a shift by -1 is a shift by 31. Lua clamps the count instead: a shift by
+  32 is 0 and a shift by -1 is 0.
+- **The power is a float, so it cannot be a bitwise operand.** `2 ^ 3 & 1` is
+  `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8 and
+  the whole expression is 0.
 - **`print()` is rejected.** Lua allows it.
 - **Reading an unknown global creates a slot.** The value is nil, as in Lua,
   but the name is consumed from the 16-name budget.
@@ -577,10 +651,9 @@ exceptions:
 - **Nested assignment is rejected.** `t["a"]["b"] = 1` is `-21`, as the
   archived host prototype did. Nested reads work.
 - **A table prints as `<table>`.** Lua prints its address.
-- **There is no `local`, function, bitwise operator, `and`/`or`/`not`,
-  `break`, `return`, `repeat`, `for`, vararg, multiple return, multiple
-  assignment, long string, long comment, or library.** Each is rejected with a
-  code.
+- **There is no `local`, function, `return`, `for`, vararg, multiple return,
+  multiple assignment, long string, long comment, or library.** Each is
+  rejected with a code.
 
 ## How it is implemented
 
@@ -638,7 +711,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x6b4a`: the boot loader keeps no copy of the
 source text in the dictionary, and 33,846 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 13,609 cells, leaving 20,237 free; typing
+the compiler from the flash takes 15,144 cells, leaving 18,702 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -765,8 +838,13 @@ character and dispatches:
   `-3`, and a line feed at the end of a string that held an escape is `-5`,
   because the escape may have eaten the closing quote;
 - a character that begins a two-character operator scans both characters as
-  kind 4. The pairs are `..`, `==`, `~=`, `<=`, `>=`, `//`;
+  kind 4. The pairs are `..`, `==`, `~=`, `<=`, `>=`, `//`, `<<`, `>>`;
 - anything else is a one-character kind 4 token.
+
+The pair test is `l-pair?`: it looks at the character after the one that is
+being read, and it knows the two that may follow `<` and `>` (`=` and the
+same sign) and the two that may follow `~` (`=` and `~`). The lone `~` is the
+xor operator, and `&` (38) and `|` (124) are one-character operators.
 
 The number scanner is `l-scan-number`. It reads the digits, then looks for a
 point: a point followed by a digit makes the token a float and the fraction
@@ -790,6 +868,15 @@ than reading the uninitialized token arrays, and `l-op?` answers false.
 Tokens are capped at 256 (`-2`). The tokenizer does not classify keywords:
 `if`, `while`, `do`, `print`, `then`, `else` and `end` are ordinary kind 2
 names. The parser compares their text when it needs to.
+
+**The reserved words.** `and`, `or`, `not`, `repeat`, `until` and `break` are
+reserved: a name that is one of them is `-54`, and so is an assignment to
+one. `l-reserved?` compares the length first and then the bytes against the
+static fragments `k-and`, `k-or`, `k-not`, `k-repeat`, `k-until` and
+`k-break`. The words that are only structural (`if`, `while`, `do`, `print`)
+are not in the list: they are read as the start of a statement and never as a
+name. `function`, `local`, `return` and `for` are not reserved yet: they
+arrive with their batches.
 
 ### Symbols and variables
 
@@ -826,23 +913,28 @@ The parser is recursive descent with precedence climbing:
   the current token is `[`, it parses the key as a whole expression, expects
   `]`, and emits `TGET`. The loop is what chains the indexes, so `t[a][b]`
   emits two `TGET`s.
-- `l-unary` handles a leading `-` by parsing its operand at precedence 7 and
-  emitting `NEG`, and a leading `#` the same way, emitting `LEN`. Otherwise it
-  calls `l-primary`. Precedence 7 is the power, so the operand of a unary
+- `l-unary` handles a leading `-` by parsing its operand at precedence 12 and
+  emitting `NEG`, a leading `~` the same way, emitting `BNOT`, a leading `#`
+  the same way, emitting `LEN`, and a leading `not` the same way, emitting
+  `NOT`. Otherwise it
+  calls `l-primary`. Precedence 12 is the power, so the operand of a unary
   operator may be a power and nothing else: `-2 ^ 2` is `-(2 ^ 2)`.
 - `l-expr ( min -- )` parses a unary, then repeatedly asks `l-binop` for the
   next operator's precedence. It consumes the operator when its precedence is
   at least `min`, recurses with `min` set to the operator's precedence (left
   associative) or to the same precedence (right associative, for `..`), and
-  emits the operator opcode afterwards.
-- `l-stmt` requires a kind 2 name at the start, then matches the four keyword
+  emits the operator opcode afterwards. The short-circuit operators are the
+  exception: they emit a jump and a `POP1` before their right operand, and
+  the jump's slot is patched when the right operand is parsed.
+- `l-stmt` requires a kind 2 name at the start, then matches the keyword
   forms by text; anything else is an assignment.
 - `l-assign` is the one statement with two forms. A plain `name = expression`
   emits `LOAD`/`STORE` for the global's slot. A `name[key] = expression`
   emits a `LOAD` of the global, parses the key, expects `]`, expects `=`,
   parses the value, and emits `TSET`. The nested form `t[a][b] = v` has no
   place to put the inner table, so it is rejected.
-- `l-block` calls statements until the current token is `end` or `else`.
+- `l-block` calls statements until the current token is `end`, `else`,
+  `elseif` or `until`.
   Nested statements consume their own `end` before returning.
 - `l-program` parses until the token stream ends and appends `HALT`.
 
@@ -1052,7 +1144,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 32 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 42 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1089,12 +1181,34 @@ is 16 bits on the target.
 | 29 | `LEN` | 0 | pop a string or a table, push its length or border |
 | 30 | `COLLECT` | 0 | run the collector, if the flag is on |
 | 31 | `PUSHB` | 1 | push `(flag 0 2)`, the boolean |
+| 32 | `JFALSY` | 1 | jump when the top value is falsy, keeping it |
+| 33 | `JTRUTHY` | 1 | jump when the top value is truthy, keeping it |
+| 34 | `POP1` | 0 | drop the top value |
+| 35 | `NOT` | 0 | push the boolean that is the negation of the top value |
+| 36 | `BAND` | 0 | pop two integers, push the bitwise and |
+| 37 | `BOR` | 0 | pop two integers, push the bitwise or |
+| 38 | `BXOR` | 0 | pop two integers, push the bitwise xor |
+| 39 | `BNOT` | 0 | pop one integer, push its complement |
+| 40 | `SHL` | 0 | pop two integers, push the left shift |
+| 41 | `SHR` | 0 | pop two integers, push the right shift |
 
 Every opcode except `PUSH` and `PUSHF` has at most one operand, and those two
 are the only ones that push a literal payload directly. Branches are absolute,
 so patching is a single cell store. The emission checks the buffer: a line
 whose bytecode does not fit in the 1024 cells is refused with `-37`, because
 a bytecode that runs past the buffer would write over the symbol table.
+
+The two short-circuit jumps look at the top of the value stack without taking
+it: `v-peek` and a test, and the value stays, so it is the result of the
+expression when the jump decides. `POP1` drops the left value in the other
+case.
+
+The five bitwise opcodes work on the 32-bit pair. The kernel's `and`, `or`
+and `xor` are cell words, so the low and the high half are combined apart.
+The complement is `-x-1` (`dnegate` and `d+`). The shift moves the halves
+apart and carries the bits that cross the border, and the count is the low
+half of the right operand masked with 31. A float or a string operand is
+`-26`.
 
 The comparison opcodes are packed: an odd opcode negates the answer, an opcode
 above 10 swaps the operands, and an opcode above 8 is a less-test rather than
@@ -1294,7 +1408,10 @@ every `print` ends with a newline.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -43 | `break` outside a loop |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -54 | a reserved word cannot be a name |
+| -55 | expected `until` after a `repeat` body |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1324,6 +1441,10 @@ concatenation when an operand is not a string. `-37` is thrown by the code
 emission when the bytecode of a line does not fit in the 1024-cell buffer.
 `-46` is thrown by the helpers of the value stack: the stack is full, or a
 handler asked for a value that is not there.
+
+`-43` is thrown by the compiler when a `break` is not inside a loop, and
+`-54` when a name is one of the reserved words. `-55` is thrown when a
+`repeat` body is not closed by an `until`.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1387,12 +1508,19 @@ The boolean literals, the semicolon, the elseif chain, the string comparison
 and `length()` took 589 cells of that headroom: at that point the compiler was
 12,290 cells and 21,556 were still free.
 
-The value stack took 1,319 more: the compiler is 13,609 cells and 20,237 are
-still free. The stack itself is 1,024 of those cells; the rest is the churn
+The value stack took 1,319 more: at that point the compiler was 13,609 cells
+and 20,237 were still free. The stack itself is 1,024 of those cells; the
+rest is the churn
 of the handlers, which now read and write the stack instead of the Forth
 data stack. Nothing a program can see changed: the values are the same three
 cells in the same order, and a run still leaves the Forth data stack at depth
 0.
+
+The operators took 1,535 more: the compiler is 15,144 cells and 18,702 are
+still free. The short circuit needs the two jumps and the drop, the five
+bitwise opcodes need their handlers, and the loops need the stack of the
+break slots; the source grew by 7,801 characters, which cost four more
+source slices.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -1426,7 +1554,13 @@ globals reclaimed.
 11. checks that comment-only and empty sources compile to a halt;
 12. checks a deep expression and a long concatenation - the two that keep the
     most values alive at once - and that the Forth data stack is at depth 0
-    after each of them.
+    after each of them;
+13. runs the operators: the short circuit of `and` and `or` (a division by
+    zero in the unused operand is not evaluated), `not` on every tag, the
+    bitwise operators and the shifts on the 32-bit boundary, `break` in a
+    `while`, in a `repeat` and in a nested `if`, and `repeat ... until`;
+14. checks the reserved words as names (`-54`), a `break` outside a loop
+    (`-43`) and a `repeat` without an `until` (`-55`).
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

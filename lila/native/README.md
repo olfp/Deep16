@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 13.6k dictionary cells after the kernel
-boots, leaving about 20.2k free.
+depth 0. The compiler takes about 15.1k dictionary cells after the kernel
+boots, leaving about 18.7k free.
 
 ## On the device
 
-The compiler is 50,075 characters, so it needs twenty-five source slices. It is
+The compiler is 57,876 characters, so it needs twenty-nine source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is twenty-five slices long, but the loader has no
+line by line. The chain is twenty-nine slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 33,846. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 50,075. The stack
+its `text-buf` holds 22,528 characters and the source is 57,876. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -188,6 +188,15 @@ Supported today:
   `=` is the assignment sign here, not a comparison: the archived host
   prototype accepted `=` for both, this profile needs `==`, and
   `if x = 1 then` is a parse error (`-14`)
+- `and`, `or` and `not`, with Lua's truthiness and the short circuit: the
+  right operand of `and` is only evaluated when the left one is true, and the
+  right operand of `or` only when the left one is false. `a and b` is `a` when
+  `a` is falsy and `b` otherwise; `a or b` is `a` when `a` is truthy. `not`
+  gives a boolean
+- the bitwise operators `&`, `|`, `~`, `<<` and `>>`, on the 32-bit integers
+  only: a float or a string operand is `-26`. The shift count is taken modulo
+  32, so a shift by 33 is a shift by 1 and a shift by -1 is a shift by 31, and
+  the result wraps around the 32 bits
 - parentheses; `..` is right-associative, `^` is right-associative and binds
   tighter than the unary minus
 - the Lua 5.4 numeric tower: `+`, `-` and `*` keep the operand type, `/` and
@@ -201,6 +210,9 @@ Supported today:
 - `if ... then ... elseif ... then ... else ... end`: the first arm whose
   test is true runs, and the others do not
 - `while ... do ... end`
+- `repeat ... until cond`: the body runs at least once, and the loop ends when
+  the condition is true
+- `break` leaves the innermost loop. A `break` outside a loop is `-43`
 - `do ... end`
 - a semicolon separates the statements of a line. It is optional: the
   statements of a line may follow each other without one, and an empty
@@ -217,8 +229,8 @@ Supported today:
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
-meaning. In particular this profile has no functions, locals, bitwise
-operators, `and`/`or`/`not`, varargs, multiple values, or libraries. A table
+meaning. In particular this profile has no functions, locals, varargs,
+multiple values, or libraries. A table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
 assignment (`t[a][b] = v`) is rejected with `-21`, as the archived host
 prototype did. Arithmetic
@@ -227,12 +239,17 @@ that is neither a number nor a string with `-26`; only `..` concatenates, and
 it needs two strings — anything else is `-36`, as the archived host prototype
 did.
 
+The words `and`, `or`, `not`, `repeat`, `until` and `break` are reserved: a
+name that is one of them is `-54`, and so is an assignment to one. `function`,
+`local`, `return` and `for` are not reserved yet: they arrive with their
+batches.
+
 ## Bytecode
 
 Operands follow the opcode inline. `PUSH` and `PUSHF` store the low cell then
 the high cell; `LOAD`, `STORE` and `PUSHS` store one cell; `PUSHB` stores one
-cell, the flag of the boolean; `JMP` and `JZ` store an absolute target. Every
-other opcode has no operand.
+cell, the flag of the boolean; `JMP`, `JZ`, `JFALSY` and `JTRUTHY` store an
+absolute target. Every other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -252,12 +269,26 @@ other opcode has no operand.
 | 26 | `TNEW` | 27 | `TGET` |
 | 28 | `TSET` | 29 | `LEN` |
 | 30 | `COLLECT` | 31 | `PUSHB` |
+| 32 | `JFALSY` | 33 | `JTRUTHY` |
+| 34 | `POP1` | 35 | `NOT` |
+| 36 | `BAND` | 37 | `BOR` |
+| 38 | `BXOR` | 39 | `BNOT` |
+| 40 | `SHL` | 41 | `SHR` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
 collection point: the compiler emits one after every statement, and the
 collector runs there if the flag is on. `PUSHB` pushes a boolean. None of
 them has an operand, except `PUSHB`, which carries the flag.
+
+`JFALSY` and `JTRUTHY` are the short-circuit jumps: they look at the top
+value without taking it off the stack, and they keep it, so the value is the
+result of the expression. `POP1` drops the top value, and it is what the
+short circuit drops when the left operand decides. `NOT` pushes the boolean
+that is the negation of the truth of the top value. `BAND`, `BOR` and `BXOR`
+are the bitwise operators of two integers, `BNOT` the complement of one, and
+`SHL` and `SHR` the shifts; the count of a shift is the low half of the right
+operand masked with 31.
 
 ## Limits
 
@@ -347,7 +378,10 @@ statement, and the session waits for the next line.
 | -35 | no RAM in the heap segment |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
+| -43 | `break` outside a loop |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -54 | a reserved word cannot be a name |
+| -55 | expected `until` after a `repeat` body |
 
 ## Verified
 
@@ -358,6 +392,12 @@ the boolean literals, the semicolon, the elseif chain, the string comparison,
 cases above, the state carrying from one line to the next, a block spread over
 several lines, a deep expression and a long concatenation (the two that keep
 the most values alive at once), and the depth-0 assertion.
+It also covers the operators: the short circuit of `and` and `or` (a
+division by zero in the unused operand is not evaluated), `not` on every
+tag, the bitwise operators and the shifts on the 32-bit boundary, `break` in
+a `while`, in a `repeat` and in a nested `if`, `repeat ... until`, the
+reserved words as names (`-54`), a `break` outside a loop (`-43`) and a
+`repeat` without an `until` (`-55`).
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

@@ -138,11 +138,17 @@ From the tightest to the loosest binding:
 | Operators | Meaning |
 |---|---|
 | `^` | power (right-associative) |
-| unary `-`, `#` | negation, length or border |
+| unary `-`, `~`, `#`, `not` | negation, complement, length or border, negation of the truth |
 | `*` `/` `%` `//` | multiply, divide, modulo, floor division |
 | `+` `-` | add, subtract |
 | `..` | concatenate (right-associative) |
+| `<<` `>>` | shift left, shift right |
+| `&` | bitwise and |
+| `~` | bitwise xor |
+| `\|` | bitwise or |
 | `==` `~=` `<` `>` `<=` `>=` | equality and order |
+| `and` | logical and (short-circuit) |
+| `or` | logical or (short-circuit) |
 
 Notes that matter:
 
@@ -166,8 +172,30 @@ Notes that matter:
   print("abc" < "abd")   -- true
   print("ab" < "abc")    -- true
   ```
-- There is no `and`, `or` or `not`. A condition uses Lua truthiness, so
-  `if x then` is the test.
+- **The logical operators are Lua's, with the short circuit.** `and` gives
+  its left value when it is falsey and its right value otherwise; `or` gives
+  its left value when it is truthy. The right operand is only evaluated when
+  it is needed, so `false and 1 / 0` is `false` and `true or 1 / 0` is `true`.
+  `not` gives a boolean, so `not 0` is `false` and `not nil` is `true`.
+
+  ```lisp
+  print(true and 1)      -- 1
+  print(false or 7)      -- 7
+  print(not nil)         -- true
+  ```
+- **The bitwise operators work on the 32-bit integers only.** A float or a
+  string operand is an error, and the result wraps around the 32 bits. The
+  count of a shift is taken modulo 32, so a shift by 33 is a shift by 1 and a
+  shift by -1 is a shift by 31.
+
+  ```lisp
+  print(5 & 3)           -- 1
+  print(5 | 3)           -- 7
+  print(5 ~ 3)           -- 6
+  print(~0)              -- -1
+  print(1 << 4)          -- 16
+  print(256 >> 4)        -- 16
+  ```
 
 ## 5. Tables
 
@@ -255,7 +283,32 @@ while i < 3 do
 end
 ```
 
-and `do ... end` is a block that groups statements. It opens no scope: every
+and `repeat ... until cond` runs the body at least once and ends when the
+condition is true:
+
+```lisp
+i = 0
+repeat
+  i = i + 1
+until i >= 3
+print(i)                -- 3
+```
+
+**`break` leaves the innermost loop.** It works in a `while` and in a
+`repeat`, and it may sit inside an `if`:
+
+```lisp
+i = 0
+while true do
+  i = i + 1
+  if i == 3 then break end
+end
+print(i)                -- 3
+```
+
+A `break` outside a loop is an error (`-43`).
+
+`do ... end` is a block that groups statements. It opens no scope: every
 name is a global.
 
 ```lisp
@@ -291,13 +344,16 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -27 | a table constructor with contents |
 | -34 | the heap is full |
 | -36 | `..` needs two strings |
+| -43 | `break` outside a loop |
+| -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`) cannot be a name |
+| -55 | expected `until` after a `repeat` body |
 
 `-23` is not a failure: the session waits for the next line, so the block may
 be finished there.
 
-A name that is not followed by `=` is parsed as an assignment, so `break` at
-the end of a line gives -23 (the line looks unfinished) and `break print(1)`
-gives -21.
+A name that is not followed by `=` is parsed as an assignment, so `print` at
+the end of a line gives -23 (the line looks unfinished) and `print 1` gives
+-21.
 
 ## 9. The limits
 
@@ -335,7 +391,8 @@ prints `2.5`. A table prints as `<table>`, where Lua prints its address.
 | Lua | `print(2.5)` gives `2.5` | `2.5000 ` — four decimals and a trailing space |
 | Lua | `..` turns a number into a string | `..` needs two strings; `1 .. "a"` is `-36` |
 | Lua | `==` of two different types is false | it is `-26` here |
-| Lua | `and`, `or`, `not` | not parsed; a condition uses truthiness |
+| Lua | the integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
+| Lua | a shift count of 32 gives 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
 | Lua | `{1, 2}` builds a table | `{}` is the only constructor |
 | everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |

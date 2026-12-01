@@ -22,18 +22,20 @@ primitives).
 ## 1. Core language semantics
 
 The profile has globals and assignment, dynamic typing, Lua truthiness, the
-`if`/`then`/`elseif`/`else`/`end` chain, `while`/`do`/`end`, `do`/`end`, a
+`if`/`then`/`elseif`/`else`/`end` chain, `while`/`do`/`end`,
+`repeat`/`until`, `break`, `do`/`end`, a
 semicolon between the statements, the boolean literals `true` and `false`, the
+logical operators `and`, `or` and `not`, the bitwise operators `&`, `|`, `~`,
+`<<` and `>>`, the
 numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 `length()`, and `print`. The remaining core-language gaps are:
 
 - **No functions.** There is no `function`, no call, no `return` and no
   `local`: every name is a global, and a program is a sequence of statements.
   A function would need a frame, a call opcode and a return opcode, and the
-  dictionary has 20,237 free cells.
-- **No logical operators.** `and`, `or` and `not` are not parsed; a condition
-  uses Lua truthiness, so `if x then` is the test.
-- **No `for`, `repeat`, `break` or `return`.** The loops are `while` and `do`.
+  dictionary has 18,702 free cells.
+- **No `for`.** The numeric `for` and the generic `for` are both missing; the
+  loops are `while`, `repeat` and `do`.
 - **No multiple assignment.** `a, b = 1, 2` is rejected.
 - **`=` is assignment only.** Lua uses `=` for assignment and `==` for
   equality; the profile needs `==`, and `if x = 1 then` is a parse error
@@ -42,6 +44,8 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 - **No long strings** (`[[...]]`) or long comments.
 - **A literal is not a name.** `true = 1` is rejected with `-21`, because
   `true` is a literal and not a global.
+- **A reserved word is not a name either.** `and`, `or`, `not`, `repeat`,
+  `until` and `break` are `-54`. Lua has the same rule.
 
 ## 2. Tables
 
@@ -126,7 +130,14 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
   signed cell (`-25` otherwise), and both operands have to be exactly
   representable as single-precision floats. `7 % 3` is exact, but a quotient
   that needs more than 16 bits of integer precision is not.
-- **No bitwise operators.** `&`, `|`, `~`, `<<` and `>>` are not parsed.
+- **The bitwise operators work on the 32-bit integers only.** `&`, `|`, `~`,
+  `<<` and `>>` are parsed, and a float or a string operand is `-26`, as in
+  Lua. The results differ above 32 bits, because Lua's integers are 64-bit.
+- **The count of a shift is taken modulo 32.** A shift by 33 is a shift by 1
+  and a shift by -1 is a shift by 31. Lua clamps the count instead, so a shift
+  by 32 is 0 and a shift by -1 is 0.
+- **The power is a float, so it cannot be a bitwise operand.** `2 ^ 3 & 1` is
+  `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8.
 - **No `math` library.** There is no `math.abs`, `math.max`, `math.min`,
   `math.floor`, `math.ceil`, `math.type`, `math.random`, trigonometry or
   logarithms.
@@ -171,6 +182,19 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The operators:** `and`, `or` and `not`, the bitwise operators `&`, `|`,
+  `~`, `<<` and `>>`, `break`, and `repeat ... until cond`. The logical
+  operators are Lua's, with the short circuit: the right operand of `and` is
+  only evaluated when the left one is true, and the right operand of `or` only
+  when the left one is false. The bitwise operators work on the 32-bit
+  integers only, and the count of a shift is taken modulo 32. Ten new
+  opcodes: `JFALSY` (32), `JTRUTHY` (33), `POP1` (34), `NOT` (35), `BAND`
+  (36), `BOR` (37), `BXOR` (38), `BNOT` (39), `SHL` (40) and `SHR` (41).
+  `break` needs no opcode: the compiler keeps the jump slots of the open
+  loops and patches them when the loop ends. Six words are now reserved —
+  `and`, `or`, `not`, `repeat`, `until` and `break` — and a name that is one
+  of them is `-54`.
 
 - **The value stack:** the values of the VM moved from the Forth data stack to
   the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is the top). The
@@ -253,31 +277,28 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The operators.** `and`, `or` and `not`, the bitwise operators `&`, `|`,
-   `~`, `<<` and `>>`, `break`, and `repeat ... until`. They need the
-   short-circuit machinery: a jump over the right operand.
-2. **Functions, `local` and `return`.** A call frame, a call opcode, a return
+1. **Functions, `local` and `return`.** A call frame, a call opcode, a return
    opcode and a way to address a function. This is the biggest single gap:
    without it there are no closures, no recursion and no `local`.
-3. **The numeric `for`.** The three forms, with the loop variable of the
+2. **The numeric `for`.** The three forms, with the loop variable of the
    frame.
-4. **The multiple values and the varargs.** A call that returns more than one
+3. **The multiple values and the varargs.** A call that returns more than one
    value, and `...`.
-5. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
+4. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-6. **The table constructors with contents and the nested assignment.**
+5. **The table constructors with contents and the nested assignment.**
    `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
    `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
    form.
-7. **The closures.** The optional last batch of the plan: a function value
+6. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-8. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+7. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-9. **Metatables.** A large feature, and the archived host prototype's
+8. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-10. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+9. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 

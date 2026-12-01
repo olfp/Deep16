@@ -368,6 +368,144 @@ test('length() gives the length of a string and the border of a table', () => {
   }
 });
 
+// The logical operators.  Lua's truthiness: only nil and false are falsy,
+// so 0 and the empty string are true.  The `and` and the `or` keep the
+// value of the operand they choose, and the operand they do not need is
+// never run.
+const logic = [
+  ['and of two true values', 'print(1 and 2)', '2'],
+  ['and with a false on the left', 'print(false and 2)', 'false'],
+  ['and with a nil on the left', 'print(nil and 2)', 'nil'],
+  ['and keeps the value of the right', 'print(2 and "a")', 'a'],
+  ['or with a true on the left', 'print(true or 2)', 'true'],
+  ['or with a false on the left', 'print(false or 2)', '2'],
+  ['or with a nil on the left', 'print(nil or 2)', '2'],
+  ['or keeps the value of the left', 'print("a" or 2)', 'a'],
+  ['zero is true', 'print(0 and 1)', '1'],
+  ['the empty string is true', 'print("" and 1)', '1'],
+  ['not of nil', 'print(not nil)', 'true'],
+  ['not of false', 'print(not false)', 'true'],
+  ['not of zero', 'print(not 0)', 'false'],
+  ['not of a number', 'print(not 1)', 'false'],
+  ['not of a string', 'print(not "a")', 'false'],
+  ['not of a table', 't = {} print(not t)', 'false'],
+  ['the and is left-associative', 'print(1 and 2 and 3)', '3'],
+  ['the or is left-associative', 'print(1 or 2 or 3)', '1'],
+  ['and binds tighter than or', 'print(false or true and false)', 'false'],
+  ['or binds looser than and', 'print(true or false and false)', 'true'],
+  ['not binds tighter than and', 'print(not false and true)', 'true'],
+  ['not binds tighter than the comparison', 'print(not 1 == true)', 'false'],
+];
+
+test('the logical operators work', () => {
+  for (const [name, src, expected] of logic) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+test('the short-circuit does not run the operand it does not need', () => {
+  // A division by zero in the operand that is not needed is never run,
+  // so the line does not fail.
+  assert.equal(h.runProgram(['print(false and 1 / 0)']), 'false');
+  assert.equal(h.runProgram(['print(true or 1 / 0)']), 'true');
+  assert.equal(h.runProgram(['print(nil and 1 / 0)']), 'nil');
+});
+
+test('a logical run leaves the data stack at depth 0', () => {
+  h.runProgram(['print(1 and 2)', 'print(1 or 2)', 'print(not 1)']);
+  assert.equal(h.depth(), 0);
+});
+
+// The bitwise operators.  They work on the 32-bit integers of the device:
+// the shift count is taken modulo 32 and the result wraps around the 32
+// bits, so the answers differ from a lua5.4 with 64-bit integers.
+const bitwise = [
+  ['the bitwise and', 'print(5 & 3)', '1'],
+  ['the bitwise or', 'print(5 | 3)', '7'],
+  ['the bitwise xor', 'print(5 ~ 3)', '6'],
+  ['the bitwise complement', 'print(~5)', '-6'],
+  ['the complement of zero', 'print(~0)', '-1'],
+  ['the complement of minus one', 'print(~-1)', '0'],
+  ['the left shift', 'print(1 << 4)', '16'],
+  ['the right shift', 'print(256 >> 4)', '16'],
+  ['the shift of sixteen', 'print(1 << 16)', '65536'],
+  ['the shift wraps around the 32 bits', 'print(1 << 31)', '-2147483648'],
+  ['the shift count is modulo 32', 'print(1 << 33)', '2'],
+  ['a negative shift count is modulo 32', 'print(1 << -1)', '-2147483648'],
+  ['the right shift fills with zeros', 'print(-1 >> 1)', '2147483647'],
+  ['the right shift of thirty-one', 'print(-1 >> 31)', '1'],
+  ['the shift of a negative number', 'print(-1 << 1)', '-2'],
+  ['the and of three', 'print(6 & 3 & 1)', '0'],
+  ['the or of three', 'print(1 | 2 | 4)', '7'],
+  ['the xor of three', 'print(1 ~ 2 ~ 3)', '0'],
+  ['the and binds tighter than the xor', 'print(7 & 3 ~ 1)', '2'],
+  ['the xor binds tighter than the or', 'print(1 ~ 2 | 4)', '7'],
+  ['the shift binds tighter than the and', 'print(1 << 2 & 3)', '0'],
+  ['the comparison is looser than the shift', 'print(1 << 2 == 4)', 'true'],
+];
+
+test('the bitwise operators work', () => {
+  for (const [name, src, expected] of bitwise) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+test('a bitwise run leaves the data stack at depth 0', () => {
+  h.runProgram(['print(5 & 3)', 'print(~5)', 'print(1 << 4)']);
+  assert.equal(h.depth(), 0);
+});
+
+// The loops.  The `break` leaves the innermost loop, and the `repeat`
+// runs its body at least once.
+const loops = [
+  ['the break leaves a while loop',
+   'i = 0 while i < 10 do i = i + 1 if i == 3 then break end end print(i)', '3'],
+  ['the break leaves a repeat loop',
+   'i = 0 repeat i = i + 1 if i == 2 then break end until i >= 9 print(i)', '2'],
+  ['the break in a nested if',
+   'i = 0 while i < 10 do if i == 2 then break end i = i + 1 end print(i)', '2'],
+  ['the break leaves the innermost loop',
+   'i = 0 while i < 3 do j = 0 while j < 3 do j = j + 1 if j == 2 then break end end '
+   + 'i = i + 1 end print(i)', '3'],
+  ['the repeat runs its body once', 'i = 0 repeat i = i + 1 until true print(i)', '1'],
+  ['the repeat runs until the condition is true',
+   'i = 0 repeat i = i + 1 until i >= 3 print(i)', '3'],
+  ['the repeat without a body', 'repeat until true print("x")', 'x'],
+  ['a loop in a repeat',
+   'i = 0 repeat i = i + 1 if i == 2 then break end until i >= 9 print(i)', '2'],
+];
+
+test('the loops work', () => {
+  for (const [name, src, expected] of loops) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
+test('a loop run leaves the data stack at depth 0', () => {
+  h.runProgram(['i = 0 while i < 3 do i = i + 1 end',
+                'i = 0 repeat i = i + 1 until i >= 3']);
+  assert.equal(h.depth(), 0);
+});
+
+// The precedence of Lua 5.4: or, and, the comparisons, the bitwise
+// operators, the shifts, the concatenation, the sums, the products, the
+// unary operators and the power.
+const precedence = [
+  ['the product before the sum', 'print(1 + 2 * 3)', '7'],
+  ['the sum is left-associative', 'print(10 - 3 - 2)', '5'],
+  ['the quotient is left-associative', 'print(100 / 5 / 2)', '10.0000 '],
+  ['the power is right-associative', 'print(2 ^ 3 ^ 2)', '512.0000 '],
+  ['the power binds tighter than the unary minus', 'print(-2 ^ 2)', '-4.0000 '],
+  ['the comparison is looser than the sum', 'print(1 + 1 == 2)', 'true'],
+  ['the sum is looser than the comparison', 'print(1 == 2 + 1)', 'false'],
+];
+
+test('the precedence is the one of Lua', () => {
+  for (const [name, src, expected] of precedence) {
+    assert.equal(h.runProgram([src]), expected, name);
+  }
+});
+
 // The errors of the new features.
 const newErrors = [
   ['a string and a number', 'print("a" == 1)', -26],
@@ -375,6 +513,19 @@ const newErrors = [
   ['two booleans in order', 'print(true < false)', -26],
   ['a boolean as the target of an assignment', 'true = 1', -21],
   ['the length of a number', 'print(length(1))', -33],
+  ['a float in a bitwise operator', 'print(1.5 & 1)', -26],
+  ['a float in a bitwise or', 'print(1 | 1.5)', -26],
+  ['a float in a bitwise xor', 'print(1 ~ 1.5)', -26],
+  ['a float in a bitwise complement', 'print(~1.5)', -26],
+  ['a float in a shift', 'print(1 << 1.5)', -26],
+  ['a break outside a loop', 'break', -43],
+  ['a break in a block', 'do break end', -43],
+  ['and as a name', 'and = 1', -54],
+  ['or as a name', 'or = 1', -54],
+  ['not as a name', 'not = 1', -54],
+  ['repeat as a name', 'repeat = 1', -54],
+  ['until as a name', 'until = 1', -54],
+  ['break as a name', 'break = 1', -54],
 ];
 
 test('a new feature outside the profile is rejected with a code', () => {
@@ -395,7 +546,6 @@ test('the new features leave the data stack at depth 0', () => {
 
 // Syntax outside the profile must be rejected with a code, not reinterpreted.
 const rejected = [
-  ['and', 'if 1 and 2 then print(1) end', -14],
   ['function', 'function f() end', -21],
   ['local', 'local x = 1', -21],
   ['newline in string', 'print("a\nb")', -3],

@@ -45,6 +45,16 @@
 29 constant OP-LEN
 30 constant OP-COLLECT
 31 constant OP-PUSHB
+32 constant OP-JFALSY
+33 constant OP-JTRUTHY
+34 constant OP-POP1
+35 constant OP-NOT
+36 constant OP-BAND
+37 constant OP-BOR
+38 constant OP-BXOR
+39 constant OP-BNOT
+40 constant OP-SHL
+41 constant OP-SHR
 
 \ --- storage ---
 create l-src 768 allot
@@ -92,6 +102,17 @@ variable l-expr-xt drop
 variable l-stmt-xt drop
 variable l-save-nsym drop
 variable l-aslot drop
+variable l-jv drop           \ the slot of a short-circuit jump
+variable l-bshort drop      \ the operator is and or or
+variable l-rlo drop         \ the low half of a result
+variable l-rhi drop         \ the high half of a result
+variable l-shn drop         \ the count of a shift
+variable l-shk drop         \ the count of the second half of a shift
+variable l-ltop drop        \ the top of the loop that is compiled
+create l-brk 64 allot       \ the slots of the break jumps
+variable l-nbrk drop        \ how many breaks there are
+create l-lbase 32 allot     \ the base of the break list of every open loop
+variable l-nlpb drop        \ how many loops are open
 
 \ --- the heap ---
 \ The heap lives in segment HEAP-SEG: 65,536 cells of PSRAM that no other
@@ -341,6 +362,12 @@ create k-end   101 c, 110 c, 100 c,
 create k-while 119 c, 104 c, 105 c, 108 c, 101 c,
 create k-do    100 c, 111 c,
 create k-print 112 c, 114 c, 105 c, 110 c, 116 c,
+create k-and   97 c, 110 c, 100 c,
+create k-or    111 c, 114 c,
+create k-not   110 c, 111 c, 116 c,
+create k-repeat 114 c, 101 c, 112 c, 101 c, 97 c, 116 c,
+create k-until 117 c, 110 c, 116 c, 105 c, 108 c,
+create k-break 98 c, 114 c, 101 c, 97 c, 107 c,
 create p-plus  43 c,
 create p-minus 45 c,
 create p-star  42 c,
@@ -355,6 +382,11 @@ create p-ge    62 c, 61 c,
 create p-eq    61 c, 61 c,
 create p-set   61 c,
 create p-ne    126 c, 61 c,
+create p-tilde 126 c,
+create p-amp   38 c,
+create p-pipe  124 c,
+create p-shl   60 c, 60 c,
+create p-shr   62 c, 62 c,
 create p-cat   46 c, 46 c,
 create p-lp    40 c,
 create p-rp    41 c,
@@ -530,9 +562,12 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
   repeat
   -5 throw ;
 : l-2nd= ( c -- f ) l-ti @ 1+ l-src@ = ;
+\ The next character is one of two: `<` is followed by `=` or by `<`, and
+\ `>` is followed by `=` or by `>`.  The two candidates are the ones the
+\ operator can grow into: `<<`, `>>`, `<=` and `>=`.
 : l-pair? ( c -- f )
-  dup 60 = if drop 61 l-2nd= exit then
-  dup 62 = if drop 61 l-2nd= exit then
+  dup 60 = if drop l-ti @ 1+ l-src@ dup 61 = swap 60 = or exit then
+  dup 62 = if drop l-ti @ 1+ l-src@ dup 61 = swap 62 = or exit then
   dup 61 = if drop 61 l-2nd= exit then
   dup 126 = if drop 61 l-2nd= exit then
   dup 46 = if drop 46 l-2nd= exit then
@@ -558,9 +593,32 @@ create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 \ --- symbol table ---
 : l-sym-addr ( i -- a ) 16 * l-sym + ;
 : l-sym-len@ ( i -- n ) l-sym-n + @ ;
+
+\ The reserved words cannot be names: they are the words of the language
+\ itself.  The device has no namespaces, so a reserved word cannot be a
+\ global either.  The words that are only structural (`if`, `while`, `do`,
+\ `print`) are not in the list: they are read as the start of a statement
+\ and never as a name.
+: l-eq? ( a n ca cn -- f ) compare 0= ;
+: l-reserved? ( a n -- f )
+  dup 3 = if
+    2dup k-and 3 l-eq? if 2drop true exit then
+    2dup k-not 3 l-eq? if 2drop true exit then
+    2drop false exit then
+  dup 2 = if 2dup k-or 2 l-eq? if 2drop true exit then
+    2drop false exit then
+  dup 5 = if
+    2dup k-break 5 l-eq? if 2drop true exit then
+    2dup k-until 5 l-eq? if 2drop true exit then
+    2drop false exit then
+  dup 6 = if 2dup k-repeat 6 l-eq? if 2drop true exit then
+    2drop false exit then
+  2drop false ;
+
 : l-slot ( a n -- slot )
   l-sn ! l-sa !
   l-sn @ 15 > if -6 throw then
+  l-sa @ l-sn @ l-reserved? if -54 throw then
   l-nsym @ 0 ?do
     l-sn @ i l-sym-len@ = if
       l-sa @ l-sn @ i l-sym-addr i l-sym-len@ compare 0= if
@@ -797,40 +855,63 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ unary operators, so -2^2 is -(2^2).
 : l-operand ( -- )
   l-min @ >r l-bop @ >r
-  7 l-expr-xt @ execute
+  12 l-expr-xt @ execute
   r> l-bop ! r> l-min ! ;
 
-\ Unary minus binds looser than the power: -2^2 is -(2^2).
+\ Unary minus binds looser than the power: -2^2 is -(2^2).  The `not` is
+\ a boolean, and it binds as tight as the other unary operators.
 : l-unary ( -- )
-  p-minus 1 l-op? if
+  k-not 3 l-cur= if
+    1 l-pos +!
+    l-operand
+    OP-NOT code,
+  else p-minus 1 l-op? if
     1 l-pos +!
     l-operand
     OP-NEG code,
+  else p-tilde 1 l-op? if       \ the bitwise complement
+    1 l-pos +!
+    l-operand
+    OP-BNOT code,
   else p-hash 1 l-op? if         \ the length or the border
     1 l-pos +!
     l-operand
     OP-LEN code,
-  else l-primary then then ;
+  else l-primary then then then then ;
 
-: l-setop ( prec op right -- prec ) l-bright? ! l-bop ! ;
+: l-setop ( prec op right -- prec ) l-bright? ! l-bop ! 0 l-bshort ! ;
+
+\ The operators of Lua 5.4, from the loosest to the tightest: or, and,
+\ the comparisons, the bitwise operators, the shifts, the concatenation,
+\ the sums, the products, the unary operators and the power.
 : l-binop ( -- prec )
   l-pos @ l-ntok @ < 0= if 0 exit then
-  p-caret  1 l-op? if 7 OP-POW  1 l-setop exit then
-  p-dslash 2 l-op? if 6 OP-IDIV 0 l-setop exit then
-  p-percent 1 l-op? if 6 OP-MOD 0 l-setop exit then
-  p-slash  1 l-op? if 6 OP-DIV  0 l-setop exit then
-  p-cat   2 l-op? if 4 OP-CONCAT 1 l-setop exit then
+  k-or 2 l-cur= if 1 2 l-bshort ! 0 l-bright? ! exit then
+  k-and 3 l-cur= if 2 1 l-bshort ! 0 l-bright? ! exit then
+  p-caret  1 l-op? if 12 OP-POW  1 l-setop exit then
+  p-dslash 2 l-op? if 10 OP-IDIV 0 l-setop exit then
+  p-percent 1 l-op? if 10 OP-MOD 0 l-setop exit then
+  p-slash  1 l-op? if 10 OP-DIV  0 l-setop exit then
+  p-cat   2 l-op? if 8 OP-CONCAT 1 l-setop exit then
   p-eq    2 l-op? if 3 OP-EQ 0 l-setop exit then
   p-ne    2 l-op? if 3 OP-NE 0 l-setop exit then
   p-lt    1 l-op? if 3 OP-LT 0 l-setop exit then
   p-le    2 l-op? if 3 OP-LE 0 l-setop exit then
   p-ge    2 l-op? if 3 OP-GE 0 l-setop exit then
   p-gt    1 l-op? if 3 OP-GT 0 l-setop exit then
-  p-plus  1 l-op? if 5 OP-ADD 0 l-setop exit then
-  p-minus 1 l-op? if 5 OP-SUB 0 l-setop exit then
-  p-star  1 l-op? if 6 OP-MUL 0 l-setop exit then
+  p-pipe  1 l-op? if 4 OP-BOR  0 l-setop exit then
+  p-tilde 1 l-op? if 5 OP-BXOR 0 l-setop exit then
+  p-amp   1 l-op? if 6 OP-BAND 0 l-setop exit then
+  p-shl   2 l-op? if 7 OP-SHL  0 l-setop exit then
+  p-shr   2 l-op? if 7 OP-SHR  0 l-setop exit then
+  p-plus  1 l-op? if 9 OP-ADD 0 l-setop exit then
+  p-minus 1 l-op? if 9 OP-SUB 0 l-setop exit then
+  p-star  1 l-op? if 10 OP-MUL 0 l-setop exit then
   0 ;
 
+\ The expression: a sequence of operators and their right operands.  The
+\ `and` and the `or` are short-circuit: the jump keeps the left value when
+\ it decides, so the right operand is only run when it is needed.
 : l-expr ( min -- )
   l-min !
   l-unary
@@ -840,12 +921,28 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   while
     l-bprec !
     1 l-pos +!
-    l-bright? @ if l-bprec @ else l-bprec @ 1+ then
-    l-min @ >r
-    l-bop @ >r
-    recurse
-    r> l-bop ! r> l-min !
-    l-bop @ code,
+    l-bshort @ 0= if
+      l-bright? @ if l-bprec @ else l-bprec @ 1+ then
+      l-min @ >r
+      l-bop @ >r
+      l-bshort @ >r
+      recurse
+      r> l-bshort ! r> l-bop ! r> l-min !
+      l-bop @ code,
+    else
+      l-bshort @ 1 = if OP-JFALSY else OP-JTRUTHY then code,
+      l-jslot l-jv !
+      OP-POP1 code,
+      l-bright? @ if l-bprec @ else l-bprec @ 1+ then
+      l-min @ >r
+      l-bop @ >r
+      l-bshort @ >r
+      l-jv @ >r                 \ the slot of this jump: the right operand
+      l-bright? @ >r             \ may have jumps of its own
+      recurse
+      r> l-bright? ! r> l-jv ! r> l-bshort ! r> l-bop ! r> l-min !
+      l-jv @ l-patch
+    then
   repeat drop ;
 ' l-expr l-expr-xt !
 
@@ -896,6 +993,28 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     1 l-pos +!
   again ;
 
+\ The loops that are open, and the jumps of the breaks inside them.  A
+\ loop remembers where the list of its breaks starts, so the breaks of the
+\ loop are patched when it ends.  A break outside a loop is -43.
+: l-loop-open ( -- )
+  l-nlpb @ 32 > if -37 throw then
+  l-nbrk @ l-nlpb @ l-lbase + !
+  1 l-nlpb +! ;
+: l-loop-close ( -- )
+  l-nlpb @ 0= if exit then
+  l-nbrk @
+  l-nlpb @ 1- l-lbase + @
+  ?do l-brk i + @ l-patch loop
+  l-nlpb @ 1- l-lbase + @ l-nbrk !
+  l-nlpb @ 1- l-nlpb ! ;
+: l-break-stmt ( -- )
+  l-nlpb @ 0= if -43 throw then
+  l-nbrk @ 64 > if -37 throw then
+  1 l-pos +!
+  OP-JMP code,
+  l-jslot l-brk l-nbrk @ + !
+  1 l-nbrk +! ;
+
 : l-block ( -- )
   begin
     l-skip-semi
@@ -903,6 +1022,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     k-end 3 l-cur= if exit then
     k-else 4 l-cur= if exit then
     k-elseif 6 l-cur= if exit then
+    k-until 5 l-cur= if exit then
     l-stmt-xt @ execute
   again ;
 
@@ -942,12 +1062,28 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-expr0
   l-jz
   k-do 2 -16 l-want                \ -23 at the end, -16 for anything else
+  l-loop-open
   l-block
   OP-JMP code,
   >r
   code,
   r> l-patch
+  l-loop-close
   k-end 3 -17 l-want ;             \ -23 at the end, -17 for anything else
+
+\ repeat ... until: the body runs at least once, and the condition ends
+\ the loop when it is true.  The condition sees the locals of the body,
+\ so it is parsed before the loop is closed.
+: l-repeat-stmt ( -- )
+  1 l-pos +!
+  here-cp l-ltop !
+  l-loop-open
+  l-block
+  k-until 5 -55 l-want             \ -23 at the end, -55 for anything else
+  l-expr0
+  OP-JZ code,
+  l-ltop @ code,
+  l-loop-close ;
 
 : l-do-stmt ( -- )
   1 l-pos +!
@@ -957,9 +1093,14 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-stmt0 ( -- )
   l-eof? if -23 throw then
   l-kind@ 2 <> if -13 throw then
+  p-set 1 l-next-op? if            \ the target of an assignment is a name,
+    l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
+  then
   k-if    2 l-cur= if l-if-stmt exit then
   k-while 5 l-cur= if l-while-stmt exit then
   k-do    2 l-cur= if l-do-stmt exit then
+  k-repeat 6 l-cur= if l-repeat-stmt exit then
+  k-break 5 l-cur= if l-break-stmt exit then
   k-print 5 l-cur= if l-print exit then
   l-assign ;
 
@@ -1228,6 +1369,7 @@ create l-opsz
 2 c, 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
 1 c, 1 c, 0 c, 0 c, 0 c, 1 c, 0 c, 0 c, 0 c, 2 c, 0 c, 0 c, 0 c,
 0 c, 0 c, 0 c, 0 c, 0 c, 1 c,
+1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
 
 \ The string literals of the line are the other roots.  They live in the
 \ bytecode as the operand of OP-PUSHS, so the bytecode is walked with the
@@ -1469,6 +1611,20 @@ create l-icmp ' d= , ' d< ,
   v-drop
   l-code l-pc @ 1+ + @
   r> if l-pc ! else drop 2 l-pc +! then ;
+\ The jumps of the short-circuit operators.  The value stays on the
+\ stack, so the jump can use it as the result of the expression.
+: op-jfalsy
+  v-peek v-falsy? >r
+  l-code l-pc @ 1+ + @
+  r> if l-pc ! else drop 2 l-pc +! then ;
+: op-jtruthy
+  v-peek v-falsy? >r
+  l-code l-pc @ 1+ + @
+  r> 0= if l-pc ! else drop 2 l-pc +! then ;
+: op-pop1 v-drop 1 l-pc +! ;
+\ The `not` is a boolean: it is the negation of the truth of the value.
+: op-not
+  v-pop v-falsy? if -1 else 0 then 0 2 v-push 1 l-pc +! ;
 : op-print v-pop v-print 1 l-pc +! ;
 : op-tab 9 emit 1 l-pc +! ;
 : op-eol cr 1 l-pc +! ;
@@ -1551,13 +1707,72 @@ create l-icmp ' d= , ' d< ,
   then
   drop 2drop -33 throw ;
 
+\ --- the bitwise operators ---
+\ The bitwise operators work on the 32-bit integers only, so a float is
+\ -26.  The halves are combined apart, because the kernel's bit words
+\ work on a single cell.
+: v-take-int ( -- )
+  v-take-any
+  l-plo @ 1 <> if -26 throw then
+  l-phi @ 1 <> if -26 throw then ;
+: op-band
+  v-take-int
+  m-alo @ m-blo @ and m-ahi @ m-bhi @ and vnum v-push 1 l-pc +! ;
+: op-bor
+  v-take-int
+  m-alo @ m-blo @ or m-ahi @ m-bhi @ or vnum v-push 1 l-pc +! ;
+: op-bxor
+  v-take-int
+  m-alo @ m-blo @ xor m-ahi @ m-bhi @ xor vnum v-push 1 l-pc +! ;
+\ The complement is the complement of the two halves: -x-1.
+: op-bnot
+  v-pop dup 1 = 0= if drop 2drop -26 throw then
+  drop invert swap invert swap vnum v-push 1 l-pc +! ;
+
+\ The shift: the count is taken modulo 32, as in Lua, and the result wraps
+\ around the 32 bits.  The halves move apart, and the bits that cross the
+\ border are the ones of the other half.
+: op-shl
+  v-take-int
+  m-blo @ 31 and l-shn !
+  l-shn @ 16 < if
+    \ the low half shifts up and loses what does not fit; the bits that
+    \ cross the border move into the high half
+    m-alo @ l-shn @ lshift l-rlo !
+    m-ahi @ l-shn @ lshift
+    m-alo @ 16 l-shn @ - rshift
+    or l-rhi !
+  else
+    \ sixteen or more: the low half moves up whole, and what it leaves
+    \ behind is the high half
+    l-shn @ 16 - l-shk !
+    0 l-rlo !
+    m-alo @ l-shk @ lshift l-rhi !
+  then
+  l-rlo @ l-rhi @ vnum v-push 1 l-pc +! ;
+: op-shr
+  v-take-int
+  m-blo @ 31 and l-shn !
+  l-shn @ 16 < if
+    m-alo @ l-shn @ rshift
+    m-ahi @ 16 l-shn @ - lshift
+    or l-rlo !
+    m-ahi @ l-shn @ rshift l-rhi !
+  else
+    l-shn @ 16 - l-shk !
+    m-ahi @ l-shk @ rshift l-rlo !
+    0 l-rhi !
+  then
+  l-rlo @ l-rhi @ vnum v-push 1 l-pc +! ;
+
 create l-ops
 ' op-push , ' op-load , ' op-store , ' op-arith , ' op-arith , ' op-arith ,
 ' op-arith , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp , ' op-cmp ,
 ' op-jmp , ' op-jz , ' op-print , ' op-tab , ' op-eol , ' op-pushs ,
 ' op-concat , ' op-halt , ' op-neg , ' op-pushf , ' op-pow , ' op-idiv ,
 ' op-mod , ' op-tnew , ' op-tget , ' op-tset , ' op-len , ' op-collect ,
-' op-pushb ,
+' op-pushb , ' op-jfalsy , ' op-jtruthy , ' op-pop1 , ' op-not ,
+' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
@@ -1574,6 +1789,7 @@ create l-ops
 
 : l-compile ( -- )
   0 l-pos ! 0 l-cp ! 0 l-ntok ! 0 l-ti !
+  0 l-nbrk ! 0 l-nlpb !
   l-tokenize
   l-program ;
 
