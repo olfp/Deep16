@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor } from './make_showcase.mjs';
@@ -199,18 +200,44 @@ export function buildSlices(options = {}) {
   // pass --with-pole or includePole:true for a local build.
   const includePole = options.includePole === true;
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const readIf = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
+  const start = read('forth/start.fth');
+  const essentialsRaw = read('screens/flash/essentials.fth');
+  const edit = read('screens/flash/edit.fth');
   const buildStamp = (() => {
-    const d = new Date();
+    if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
+    const contentFiles = [
+      'forth/start.fth',
+      'screens/flash/essentials.fth',
+      'screens/flash/edit.fth',
+      'screens/flash/graphics.fth',
+      'screens/flash/audio.fth',
+      'screens/flash/games.fth',
+      'screens/flash/sd.fth',
+      'screens/flash/hello.fth',
+      'lila/native/lila-native.fth',
+      'asm/bdos_block.asm',
+    ];
+    const buildFiles = [
+      'scripts/make_slices.mjs',
+      'scripts/make_showcase.mjs',
+      'scripts/make_samples.mjs',
+    ];
+    const inputFiles = [...contentFiles, ...buildFiles];
+    const hash = crypto.createHash('sha1');
+    for (const f of inputFiles) hash.update(readIf(f));
+    const digest = hash.digest('hex').slice(0, 8);
+    let d = new Date();
+    try {
+      const files = contentFiles.map((f) => `"${f}"`).join(' ');
+      const ct = execSync(`git log -1 --format=%ct -- ${files}`, { cwd: ROOT, encoding: 'utf8' }).trim();
+      if (ct) d = new Date(Number(ct) * 1000);
+    } catch {}
     const pad = (n) => String(n).padStart(2, '0');
     const stamp = `${String(d.getFullYear()).slice(-2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
-    let rev = 'unknown';
-    try { rev = execSync('git rev-parse --short HEAD', { cwd: ROOT, encoding: 'utf8' }).trim(); } catch {}
-    return `${stamp} ${rev}`;
+    return `${stamp} ${digest}`;
   })();
-  const start = read('forth/start.fth');
-  const essentials = read('screens/flash/essentials.fth')
-    + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
-  const edit = read('screens/flash/edit.fth');
+  const essentials = essentialsRaw + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
