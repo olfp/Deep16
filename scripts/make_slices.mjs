@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor } from './make_showcase.mjs';
 import { buildSamples } from './make_samples.mjs';
@@ -198,8 +199,17 @@ export function buildSlices(options = {}) {
   // pass --with-pole or includePole:true for a local build.
   const includePole = options.includePole === true;
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const buildStamp = (() => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${String(d.getFullYear()).slice(-2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    let rev = 'unknown';
+    try { rev = execSync('git rev-parse --short HEAD', { cwd: ROOT, encoding: 'utf8' }).trim(); } catch {}
+    return `${stamp} ${rev}`;
+  })();
   const start = read('forth/start.fth');
-  const essentials = read('screens/flash/essentials.fth');
+  const essentials = read('screens/flash/essentials.fth')
+    + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
   const edit = read('screens/flash/edit.fth');
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
@@ -315,6 +325,7 @@ export function buildSlices(options = {}) {
     bytes.writeUInt16LE(words[i], i * 2);
   }
   const manifest = {
+    build_id: buildStamp,
     base: `0x${SCREEN_BASE.toString(16)}`,
     slice_bytes: SLICE_BYTES,
     slices: slices.length,
