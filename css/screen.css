@@ -254,14 +254,16 @@
 .screen-dpad-right { grid-column: 3; grid-row: 2; }
 .screen-dpad-down { grid-column: 2; grid-row: 3; }
 
-/* Show D-pad primarily on touch/mobile, but keep it available in fullscreen. */
-@media (hover: hover) and (pointer: fine) and (min-width: 901px) {
-    body:not(.screen-fullscreen) .screen-dpad {
-        opacity: 0.18;
+/* Mobile-only overlay: hidden on desktop unless in fullscreen (exit button). */
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+    body:not(.screen-fullscreen) .screen-overlay {
+        display: none;
     }
-    body:not(.screen-fullscreen) .screen-display:hover .screen-dpad {
-        opacity: 0.55;
-    }
+}
+
+body.screen-fullscreen .screen-overlay,
+#screen-display:fullscreen .screen-overlay {
+    display: block;
 }
 
 /* Fullscreen: hide all UI except the screen. */
