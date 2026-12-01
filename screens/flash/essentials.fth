@@ -96,6 +96,7 @@ variable sn-l drop
     10 of ." ULAW   " endof
     11 of ." CHUNK  " endof
     12 of ." SCREEN " endof
+    13 of ." SYSTEM " endof
     ." ?      "
   endcase ;
 : dir ( -- )

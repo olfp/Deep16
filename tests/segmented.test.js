@@ -201,6 +201,7 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /sd-card/);
   assert.match(d, /TEXT/);
   assert.match(d, /BINARY/);
+  assert.match(d, /SYSTEM/);
 });
 
 test('load reads a source slice by name', () => {

@@ -8,9 +8,9 @@ bottom.
 - [x] **BDOS core plus loadable full chapter** — this change.
   The boot image stages only entry/dispatch, `bdos_read_slice`, `slice_read`,
   SPI and abort helpers (four windows, 13 header entries instead of 18).
-  `bd` in essentials reads the `bdos` slice after the core-loaded
-  essentials and copies the full chapter over `0x4000`. BDOS growth no
-  longer consumes flash-header entries.
+  `bd` in essentials reads the SYSTEM `bdos` slice at 2 after the editor
+  source is consumed and copies the full chapter over `0x4000`. BDOS growth
+  no longer consumes flash-header entries.
 - [x] **Games load their own tile art** — `4653bb6`, follow-up.
   The removed boot menu used to copy the slice's pack at 0x1000 into the tile
   bank. Pac-Man, Flappy and Frogger now copy their own pack at entry; `run`

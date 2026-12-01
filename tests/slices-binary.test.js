@@ -36,6 +36,22 @@ test('the pacman block is a valid binary slice', () => {
   }
 });
 
+test('the BDOS chapter is a SYSTEM slice right after start', () => {
+  const { words, manifest } = buildSlices();
+  const man = manifest.objects.bdos;
+  assert.ok(man, 'the directory lists bdos');
+  assert.equal(man.first, 2, 'bdos follows start');
+  assert.equal(man.count, 1, 'the chapter fits one slice');
+  const base = man.first * SLICE_WORDS;
+  assert.equal(words[base] & 0xff, TYPES.SYSTEM, 'slice type is system');
+  assert.equal(words[base] & 0x8000, 0x8000, 'the system slice is write protected');
+  assert.equal(words[base + 8], BINARY_MAGIC, 'payload magic');
+  assert.equal(words[base + 9], BINARY_VERSION, 'payload version');
+  assert.equal(words[base + 10], 0, 'entry offset');
+  assert.equal(words[base + 11], man.words, 'word count matches the manifest');
+  assert.equal(words[base + 12], 0x4000, 'load segment');
+});
+
 for (const [name, build] of [['pole', buildPole], ['polebench', buildPoleBench]]) {
   test(`the ${name} block is a valid binary slice`, () => {
     const { words, manifest } = buildSlices({ includePole: true });

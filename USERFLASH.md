@@ -41,8 +41,9 @@ does not call it.
 
   The boot image stages only the BDOS read-slice core (entry, dispatch,
   `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
-  chapter is the type-4 `bdos` slice at 73; `bd` in essentials reads it
-  once after `essentials` and copies it over segment `0x4000`. The core is
+  chapter is the write-protected SYSTEM `bdos` slice at 2; `bd` in essentials
+  reads it once after the editor source is consumed and copies it over
+  segment `0x4000`. The core is
   replaced in place, so the flash header no longer grows when BDOS gains
   functions.
 
@@ -75,14 +76,15 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 79 slices / 316 KB: directory 0, start 1,
-essentials 2–6 (SPI/config flash, `dir`/`find`, slice editor, `p-screen`),
-edit 7–14, graphics 15–16 (SIC/raster, scene, palettes, I2S, sprites),
-audio 17–18 (μ-law player), games 19, sd 20–22, the text editor 23,
-Pac-Man 24–27, Flappy 28–35, Frogger 36–40, hello 41, the demo `ping`
-sample 42 and the 2-second `swoosh` sample 43–48, the on-device LILA
-compiler 49–77 and the BDOS chapter 78. The Pole harness is only in the
-`--with-pole` image, which the default build leaves out.
+The current image is 79 slices / 316 KB: directory 0, start 1, the
+write-protected SYSTEM `bdos` chapter 2, essentials 3–7 (SPI/config flash,
+`dir`/`find`, slice editor, `p-screen`), edit 8–15, graphics 16–17
+(SIC/raster, scene, palettes, I2S, sprites), audio 18–19 (μ-law player),
+games 20, sd 21–23, the text editor 24, Pac-Man 25–28, Flappy 29–36,
+Frogger 37–41, hello 42, the demo `ping` sample 43 and the 2-second
+`swoosh` sample 44–49, and the on-device LILA compiler 50–78. The Pole
+harness is only in the `--with-pole` image, which the default build leaves
+out.
 
 The LILA compiler is a TEXT object, twenty-nine slices long. The boot loader's
 `screen` reads the chain one slice at a time and interprets it line by line,
