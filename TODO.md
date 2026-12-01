@@ -41,9 +41,12 @@ bottom.
 ## Open
 
 - [ ] **Slice loading/compiling is noticeably slower.**
-  The boot loader evaluates one line at a time because `evaluate` rejects
-  inputs over 128 characters. Benchmark boot/`need`, then either raise that
-  limit or add a bulk evaluator so a whole slice can be compiled per call.
+  Measured baseline: boot 10.9 M steps, essentials 3.3 M, edit 4.7 M, LILA
+  13.6 M. The loader evaluates one line at a time because `evaluate` rejects
+  inputs over 128 characters. Dropping LILA's whole-line comments from the
+  device slice took LILA to 11.1 M steps and the image to 70 slices; the
+  remaining cost is the interpreter/compiler itself. Next: bulk line
+  evaluation or a precompiled dictionary.
 - [ ] **Save/load precompiled dictionaries/wordlists.**
   Feasible but image-coupled: compiled words contain absolute xts and thread
   addresses. Defer until the loader and slice-DOS work is done.

@@ -1,8 +1,8 @@
 {
-  "build_id": "261201-0359 9227ca35",
+  "build_id": "261201-1518 00bfd7b8",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 79,
+  "slices": 70,
   "objects": {
     "start": {
       "first": 1,
@@ -85,8 +85,8 @@
     },
     "lila": {
       "first": 50,
-      "count": 29,
-      "chars": 57876
+      "count": 20,
+      "chars": 39885
     }
   }
 }

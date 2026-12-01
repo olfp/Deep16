@@ -76,6 +76,19 @@ function entry({ type, flags = 0, first = 0xffff, name = '' }) {
 // than on the board.
 const MAX_LINE = 128;
 
+// The LILA compiler carries a lot of hand-written commentary that the device
+// does not need. Drop whole-line comments and blank lines for that source only;
+// the repo keeps the full file. This removes loader/evaluate work from the
+// largest module without changing any token.
+function stripComments(text) {
+  return text.split('\n')
+    .filter((line) => {
+      const t = line.trim();
+      return t !== '' && !t.startsWith('\\');
+    })
+    .join('\n') + '\n';
+}
+
 // The cuts between the slices of a text source. A slice holds 2040
 // characters and the cut falls on a line boundary: the loader reads one slice
 // at a time and interprets a line at a time, so a line that straddled a cut
@@ -247,7 +260,7 @@ export function buildSlices(options = {}) {
   // The on-device LILA compiler. It is long enough to need eight TEXT
   // slices; a packed source (type 8) would halve that, but the packed
   // loader is one slice at a time - see lila/LILANATIVE.md.
-  const lila = read('lila/native/lila-native.fth');
+  const lila = stripComments(read('lila/native/lila-native.fth'));
   if (start.length > SLICE_PAYLOAD) {
     throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
   }
