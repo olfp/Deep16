@@ -52,23 +52,23 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B5 (the figures move with the kernel; each batch
+Measured at B5a (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,187 lines, 108,390
-  characters, 37 source slices (50–86), 23,350 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 3,192 lines, 108,725
+  characters, 37 source slices (50–86), 25,604 dictionary cells;
 - 54 opcodes (0–53), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
-- the bytecode of one line is 1,024 cells in `l-code`; the session has 16
-  global names and 16 three-cell global slots;
+- the bytecode of one line is 1,024 cells in `l-code`; the session has 128
+  global names and 128 three-cell global slots;
 - the heap is 65,536 cells in the PSRAM segment `0xB000`; the collector is
   precise and runs at a statement boundary;
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -55, and the ones of B5 are -47 and -48;
-- 9,635 dictionary cells are free after `s" lila" need`; the image is 93
-  slices of the 512 the config flash holds; the suite is 1,093 tests, and the
+- 7,381 dictionary cells are free after `s" lila" need`; the image is 93
+  slices of the 512 the config flash holds; the suite is 1,095 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -806,6 +806,70 @@ assignment; `print()` is an empty line; a local target list is -13.
 **Done when.** `lua5.4` and the device agree on every line, including the
 order of the evaluation of the targets, except the three deviations above.
 
+### B5a — The globals of a session
+
+**Why it is here.** The sixteen-name limit of the first profile is too small:
+a program with a handful of helpers reaches it and is told `-6`. The user
+asked for it to be raised significantly. It is a size change, not a language
+feature, so it sits between B5 and B6.
+
+**What it does.** The limit is one constant, `l-gmax`, and it is 128 now. The
+name table takes `128 × 16` cells, the length table 128 cells and the value
+slots `128 × 3` cells — 2,240 cells more than the sixteen of the first
+profile. A name that would be the 129th is still `-6`. Nothing a program sees
+changes apart from the limit: a slot is still three zero-filled cells that
+read as nil, and the collector still marks every slot.
+
+**The cost.** 2,254 cells and no source slice. The free cells after the load
+are 7,381; the globals took the room that the rest of the plan was counting
+on, which is why the next batch moves the source text to the heap.
+
+**The tests.** Sixty-four globals assigned and read back; the 129th name is
+`-6`.
+
+### B5b — The source text in the heap
+
+**Why it is here.** The source of a session is a fixed 768-cell buffer,
+byte-packed, and `evaluate` refuses a source over 700 characters with `-1`.
+The user asked why, and whether the heap can lift it. It can: the heap has
+65,536 cells and the source is the only thing that still needs a fixed
+dictionary arena.
+
+**What it does.** `l-src` becomes a heap block that grows by doubling when a
+line does not fit; the session frees it when it ends. The 768 dictionary cells
+come back, the 700-character limit goes, and a long program is bounded by the
+heap instead. A source that does not fit is `-34` (the heap is full) rather
+than `-1`.
+
+**The cost.** The allocation and the growth path, a few hundred cells; the
+768 cells of the old buffer come back. The risk is the collector: the source
+block has to be a root while a line is compiled, and the compiler never
+collects, so it can be allocated outside the collected set or marked
+explicitly.
+
+**The tests.** A source over 700 characters compiles and runs; the source of a
+session is gone after the session ends; the free cells are measured again.
+
+### B5c — The nested assignment
+
+**Why it is here.** `t[x][y] = z` is rejected with `-21`: the target grammar
+takes one index. The user asked what it would take. The answer is a chain of
+indices: the compiler has to walk `t[x][y][z]`, keeping the table and the key
+of every step but the last, then store into the last.
+
+**What it does.** The target of an assignment becomes a list of index
+expressions. The parser evaluates them left to right, keeping every
+intermediate table and key on the value stack, and the store uses the last
+pair. A nil or a missing intermediate table is `-29` when the store runs, as
+it is for a read.
+
+**The cost.** The descriptor of an indexed target grows from three cells to a
+chain, and `ASSIGN` walks it. About 300 cells.
+
+**The tests.** `t[x][y] = z` at two and three levels; the keys evaluated
+before any store; a missing intermediate table is `-29`; a mixed target list
+`a, t[x][y] = 1, 2`.
+
 ### B6 — The iteration over a table
 
 **What it adds.** The natives `next`, `pairs`, `ipairs` and the generic
@@ -925,14 +989,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B5) | the rule |
+| item | at `c3a5e59` | now (B5a) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **9,635** | every batch lands with at least 12,000 free (B5 is under it; see below) |
-| the compiler's own cells | 12,290 | **23,350** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **108,390 chars, 3,187 lines** | the longest line stays under 128 |
+| free dictionary cells after `s" lila" need` | 21,556 | **7,381** | every batch lands with at least 12,000 free (B5 and B5a are under it; see below) |
+| the compiler's own cells | 12,290 | **25,604** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **108,725 chars, 3,192 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 37 (50–86) | under 60 (the flash holds 512) |
 | the image | 75 slices | 93 slices | no limit of its own |
-| the tests | 1,060 | **1,093** | every batch adds tests, none are removed |
+| the tests | 1,060 | **1,095** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -959,21 +1023,22 @@ the plan allowed for, and the frame of the top level came with it. **B5 cost
 six-cell header, the descriptor of every target, the second print opcode and
 the vararg area cost more than the plan allowed for.
 
-The consequence is in the table: the free cells are 9,635, and the rule
-wants at least 12,000 after every batch, so B5 does not meet it. B6 and B7
-are estimated at 1,400 cells together, which would leave about 8,200. The
-open question of the next batches is therefore one of these three, decided
-when B6 or B7 first needs the room:
+The consequence is in the table: the free cells are 7,381 after B5a, and the
+rule wants at least 12,000 after every batch, so B5 and B5a do not meet it.
+B6, B7 and the small batches of B5a are estimated at about 1,700 cells
+together, which would leave about 5,700. The open question of the next
+batches is therefore one of these three, decided when the room runs out:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
   allows about thirty nested calls with four locals each;
-- move a part of the profile to the heap (the code blocks already live
-  there, so the candidate is the opcode table or the name pool);
+- move a part of the profile to the heap (B5b already moves the source text
+  into the heap and gives back 768 dictionary cells; the name pool is the
+  next candidate);
 - let the estimate stand and lower the rule for the remaining batches with
   the measured figure recorded here.
 
-The first is the cheapest and is the default unless B6 shows that thirty
-nested calls are too few.
+The value stack is the cheapest; the source move is already planned, because
+the user asked whether the heap can lift the 700-character limit.
 
 The estimates are rough: the tables batch cost 1,475 cells and the collector
 927, so the rule is that a batch that goes over its estimate by half stops and
@@ -1037,6 +1102,11 @@ The plan covers the request and stops there. The following are not in it:
    characters in 37 slices, and the batch cost 2,758 cells and seven opcodes
    — against an estimate of 900 cells and three slices. The frame grew its
    sixth cell and `SELECT` took opcode 53.
+5a. **B5a** — the globals of a session. **Done** (2026-12-02): the limit is
+   128 names, the compiler is 25,604 cells and 7,381 are free, and the batch
+   cost 2,254 cells and no source slice.
+5b. **B5b** — the source text in the heap.
+5c. **B5c** — the nested assignment.
 6. **B6** — the iteration over a table. Its `FORSTEP` is opcode 54.
 7. **B7** — the table constructors and the nested assignment.
 8. **B8** — the closures, if they are wanted.

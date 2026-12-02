@@ -83,10 +83,15 @@ variable l-cp drop
 variable l-cblimit drop       \ the room of the line buffer: a thousand cells
 create l-vstk 1024 allot      \ the value stack of the VM
 variable l-vsp drop           \ the index of the top of it
-create l-sym 256 allot
-create l-sym-n 16 allot
+\ The globals of a session: the name table and the three-cell slots.  The
+\ limit is a single number here, so raising it is a one-line change.  The
+\ plan's budget note says the free cells are tight; 128 names cost 2,240
+\ cells more than the 16 of the first profile.
+128 constant l-gmax
+create l-sym l-gmax 16 * allot
+create l-sym-n l-gmax allot
 variable l-nsym drop
-create l-vars 48 allot
+create l-vars l-gmax 3 * allot
 variable l-bop drop
 variable l-bright? drop
 variable l-bprec drop
@@ -318,7 +323,7 @@ variable l-gmb drop      \ the xt of gc-mark-block
   0 l-hp ! NIL-BLOCK l-hf !
   0 l-hused ! 0 l-gcfloor !
   0 l-vsp !
-  l-vars 48 0 fill ;
+  l-vars l-gmax 3 * 0 fill ;
 
 \ Is there RAM in the heap segment?  Write a word and read it back.
 : h-probe ( -- f )
@@ -803,7 +808,7 @@ create l-opsz
       then
     then
   loop
-  l-nsym @ 15 > if -6 throw then
+  l-nsym @ l-gmax 1- > if -6 throw then
   l-nsym @ >r
   l-sa @ r@ l-sym-addr l-sn @ cmove
   l-sn @ r@ l-sym-n + !
@@ -2216,7 +2221,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ The globals of the session are the roots.
 : gc-mark-globals ( -- )
   0 l-gci !
-  begin l-gci @ 16 < while
+  begin l-gci @ l-gmax < while
     l-vars l-gci @ 3 * + @
     l-vars l-gci @ 3 * + 1+ @
     l-vars l-gci @ 3 * + 2 + @
@@ -3141,7 +3146,7 @@ create l-ops
   decimal
   h-probe 0= if -35 l-err exit then
   0 l-nsym ! 0 l-src-n !
-  l-vars 48 0 fill
+  l-vars l-gmax 3 * 0 fill
   h-init
   begin
     l-prompt

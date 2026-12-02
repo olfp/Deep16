@@ -940,3 +940,18 @@ test('the varargs errors leave the data stack at depth 0', () => {
     assert.equal(h.depth(), 0, name);
   }
 });
+
+// The globals of a session: the name table holds 128 names, not 16.  A
+// session is reset by `lila`, so each run below starts from an empty table.
+test('the globals go past sixteen', () => {
+  const lines = [];
+  for (let i = 1; i <= 64; i++) lines.push(`g${i} = ${i}`);
+  lines.push('print(g1, g16, g17, g64)');
+  assert.equal(h.runProgram(lines), '1\t16\t17\t64');
+});
+
+test('the globals stop at the limit', () => {
+  const lines = [];
+  for (let i = 1; i <= 129; i++) lines.push(`h${i} = ${i}`);
+  assert.equal(h.runProgram(lines), 'LERR -6 ');
+});

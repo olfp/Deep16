@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 23.4k dictionary cells after the kernel
-boots, leaving about 9.6k free.
+depth 0. The compiler takes about 25.6k dictionary cells after the kernel
+boots, leaving about 7.4k free.
 
 ## On the device
 
-The compiler is 108,390 characters, so it needs thirty-seven source slices. It
+The compiler is 108,725 characters, so it needs thirty-seven source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 108,390. The stack
+its `text-buf` holds 22,528 characters and the source is 108,725. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -396,7 +396,7 @@ heap — and walks the code of the line instead.
 |------|-------|
 | source text | 700 characters, input lines up to 120 |
 | tokens | 256 |
-| global names | 16 |
+| global names | 128 |
 | length of a name | 15 characters |
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
 | scopes open at once | 32 |
@@ -557,6 +557,8 @@ without a `return` and the empty `print`, and the errors: `...` outside a
 vararg function (`-47`), `select` with an index of zero (`-48`), a negative
 index past the start (`-48`) and the `local` list that is not implemented
 (`-13`).
+It covers the globals as well: sixty-four globals in one session, and the
+129th name is `-6`.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

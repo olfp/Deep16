@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 108,390 characters, so it does not fit in one source slice
+The compiler is 108,725 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -139,16 +139,18 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 23.4k cells, leaving about 9.6k
+After the load the compiler has taken about 25.6k cells, leaving about 7.4k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
 the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
-keeps the received text in the dictionary, so it wants roughly 51k free
-cells for the 108,390 characters and another 23.4k for the compiler itself:
-check before you start.
+keeps the received text in the dictionary, at one cell per character, so it
+wants about 134k cells: the 108,725 characters plus the 25,604 of the
+compiler. The D16D gap between the dictionary base and the stack top is
+44,998 cells, so the compiler no longer fits through this path on a D16D
+board; the flash catalog is the way in.
 
 ### Packed slices are future work
 
@@ -1061,16 +1063,16 @@ name.
 2. Linear-scan the entries in `l-sym`, comparing length first and then bytes.
 3. If found, return its index.
 4. Otherwise append the name to the next 16-cell entry, store its length in
-   `l-sym-n`, and return the new index. More than 16 names is `-6`.
+   `l-sym-n`, and return the new index. More than `l-gmax` names (128) is `-6`.
 
 A slot index `i` maps to `l-vars + 3*i`, giving three cells for
 `(value1 value2 tag)`. `v-load` reads those three cells; `v-store` writes the
-tag, high half and low half. `l-session` zero-fills all 96 `l-vars` cells at
-the start of a session, so every slot starts as `(0 0 nil)`.
+tag, high half and low half. `l-session` zero-fills all `3 * l-gmax` cells of
+`l-vars` at the start of a session, so every slot starts as `(0 0 nil)`.
 
 Because both a load and a store call `l-slot`, merely reading a new name
 creates a slot. That is harmless for Lua semantics — the slot reads as nil —
-but it consumes one of the 16 names. The symbol table and the variables are
+but it consumes one of the 128 names. The symbol table and the variables are
 set up once at the start of a session and live until the session ends, so
 both the names and their values survive from line to line. A new `lila` call
 starts a new session with an empty table and nil globals.
@@ -1803,7 +1805,7 @@ reports `-23` first, so the user learns why the session ended.
 | source text | 700 characters | `l-src` reserves 768 cells; the source is byte-packed |
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 256 | three 256-cell token arrays |
-| global names | 16 names, 15 characters each | 16 name entries in `l-sym` |
+| global names | 128 names, 15 characters each | `l-gmax` name entries in `l-sym` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |
@@ -1885,10 +1887,15 @@ slices. The free cells are now under the 12,000 that the plan asks for, and
 the remedy (a smaller value stack, or a part of the profile in the heap) is
 deferred to the next batch that needs the room.
 
+The globals took 2,254 more: the compiler is 25,604 cells and 7,381 are still
+free. The name table grew from sixteen names to 128 — the name cells, the
+length cells and the three-cell slots — and the source grew by 335
+characters, which the thirty-seven slices still hold.
+
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
-it is also what bounds a session: 16 names for the whole session, none of the
-globals reclaimed.
+it is also what bounds a session: 128 names for the whole session, none of
+the globals reclaimed.
 
 ## Testing
 

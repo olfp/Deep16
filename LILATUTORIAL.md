@@ -611,7 +611,7 @@ the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 |---|---|
 | source | 700 characters, 120 per line |
 | tokens | 256 per line |
-| global names | 16 |
+| global names | 128 |
 | local names | 32 alive at once |
 | nested functions | 8 deep |
 | bytecode | 1024 cells per line |

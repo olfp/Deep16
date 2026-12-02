@@ -188,7 +188,7 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   is running and the chain of the frames of the calls.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
-- **A session is bounded.** Sixteen global names, 700 characters of source,
+- **A session is bounded.** 128 global names, 700 characters of source,
   256 tokens and 1,024 cells of bytecode per line; the strings, the tables
   and the code blocks are bounded by the heap. A function may hold 32 live
   local names, open 32 scopes at once and nest eight deep.
@@ -196,6 +196,12 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The 128 globals:** the name table of a session grew from sixteen names to
+  128 (`l-gmax`), so a program with more than a handful of helpers no longer
+  runs out of names and gets `-6`. A slot is still three zero-filled cells
+  that read as nil, and the collector still marks every one. The batch cost
+  2,254 dictionary cells and no source slice.
 
 - **The multiple values and the varargs:** `return a, b`, the multiple
   assignment `a, b = ...` (with names, locals and indexed places as the
@@ -348,15 +354,18 @@ these in Forth, so each one is a port rather than a design.
    form.
 3. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
-4. **The closures.** The optional last batch of the plan: a function value
+4. **The source text in the heap.** The source of a session is a fixed
+   768-cell buffer and stops at 700 characters; a heap-backed buffer lifts
+   the limit and gives the dictionary the 768 cells back.
+5. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-5. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+6. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-6. **Metatables.** A large feature, and the archived host prototype's
+7. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-7. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+8. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 
