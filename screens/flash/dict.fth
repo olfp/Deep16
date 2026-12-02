@@ -1,9 +1,9 @@
 \ dict.fth - load a precompiled dictionary snapshot.
 \
 \ A snapshot is a fixed-address copy of the dictionary above `snapshot-base`,
-\ captured by scripts/make_dicts.mjs for the exact board image. Loading it
-\ skips the compiler; the source slices stay the fallback. Any mismatch is
-\ silent: the boot then compiles essentials and edit as before.
+\ captured by scripts/make_dicts.mjs (or by `save-dict` on the board) for the
+\ exact image. Loading it skips the compiler; the source slices stay the
+\ fallback. Any mismatch is silent: the boot then compiles essentials and edit.
 \
 \ Layout (DICT slice type 14, first slice payload):
 \   0 magic 0xD1C7   1 version 1     2 kind 0       3 flags
@@ -13,22 +13,45 @@
 \  16 data check 2  17 meta check
 \ Data starts at cell 18. Continuations carry 2040 cells from cell 8.
 \
-\ The metadata is copied out of slice-buf before the first continuation read:
-\ every `slice` overwrites that buffer. The data guard is a pair of 16-bit
-\ wrapping sums computed in Forth; a bitwise CRC costs more than the compile
-\ it saves.
+\ `dict-copy` streams a slice straight from the config flash into the
+\ dictionary with `cf-burst`: the 8-cell header lands in a scratch just below
+\ the destination (and is saved/restored), so no bounce buffer and no `move`.
+\ The first slice bursts into `d-scratch`, which is the 26 cells right below
+\ `snapshot-base`: header at +0, metadata at +8, data at +26 = start.
+\
+\ The data guard is a pair of 16-bit wrapping sums computed in Forth; a bitwise
+\ CRC costs more than the compile it saves.
 
 create snapshot-init 0 ,
 create dict-err 0 ,
+create snapshot-base 0 ,
+create snapshot-head-cell 0 ,
+create snapshot-prior-head 0 ,
+create d-scratch 0 ,
 create meta 0 ,
-create m-save 18 cells allot
-create m-data 0 ,
 create ds-left 0 ,
 create ds-dst 0 ,
 create ds-next 0 ,
-create ds-n 0 ,
+create ds-head 0 ,
+create d-save 8 cells allot
 create dc1 0 ,
 create dc2 0 ,
+
+\ save-dict state. These live below snapshot-base, so a captured profile does
+\ not contain the very cells the writer changes while it runs.
+create sd-name 0 ,
+create sd-len 0 ,
+create sd-start 0 ,
+create sd-end 0 ,
+create sd-count 0 ,
+create sd-left 0 ,
+create sd-prev 0 ,
+create sd-next 0 ,
+create sd-first 0 ,
+create sd-old 0 ,
+create sd-slices 0 ,
+create sd-meta 18 cells allot
+create sd-name-buf 12 cells allot
 
 : dict-fail ( n -- f )
   dict-err ! 0 ;
@@ -45,16 +68,29 @@ create dc2 0 ,
   drop
   dc1 @ dc2 @ ;
 
-: ds-copy ( src dst n -- )
-  dup ds-n !
-  move
-  ds-dst @ ds-n @ + ds-dst !
-  ds-left @ ds-n @ - ds-left ! ;
+\ dict-copy ( sector dest -- ): the payload lands at dest, the 8-cell header
+\ just below it. Those cells belong to the previous slice's data, so they are
+\ saved and put back; the link is read from the header first.
+: dict-copy ( sector dest -- )
+  ds-dst !
+  8 0 do
+    ds-dst @ 8 cells - i cells + @
+    d-save i cells + !
+  loop
+  ds-dst @ 8 cells - cf-burst
+  ds-dst @ 8 cells - @ ds-head !
+  ds-dst @ 7 cells - @ ds-next !
+  8 0 do
+    d-save i cells + @
+    ds-dst @ 8 cells - i cells + !
+  loop ;
 
 : load-dict ( a u -- f )
   slice-find dup 0xffff = if drop 0 exit then
-  slice dup 8 cells + meta !
-  1 cells + @ ds-next !
+  dup 512 + d-scratch @ cf-burst
+  drop
+  d-scratch @ 8 cells + meta !
+  d-scratch @ 1 cells + @ ds-next !
   meta @ @ 0xD1C7 <> if 0 exit then
   meta @ 17 dict-sum meta @ 17 cells + @ <> if drop 2 dict-fail exit then
   drop
@@ -70,19 +106,20 @@ create dc2 0 ,
   meta @ 10 cells + @ meta @ 6 cells + @ 1- > if 12 dict-fail exit then
   image-id meta @ 12 cells + @ <> if drop 13 dict-fail exit then
   meta @ 11 cells + @ <> if 14 dict-fail exit then
-  meta @ 18 cells + m-data !
-  meta @ m-save 18 move
-  m-save meta !
-  meta @ 5 cells + @ ds-dst !
   meta @ 7 cells + @ ds-left !
-  m-data @ ds-dst @ meta @ 7 cells + @ 2022 min ds-copy
+  meta @ 5 cells + @ ds-dst !
+  meta @ 7 cells + @ 2022 min ds-dst +!
+  2022 meta @ 7 cells + @ min ds-left @ swap - ds-left !
   begin
     ds-left @ 0>
   while
     ds-next @ 0xffff = if 15 dict-fail exit then
-    ds-next @ slice
-    dup 1 cells + @ ds-next !
-    8 cells + ds-dst @ ds-left @ 2040 min ds-copy
+    ds-next @ 511 > if 15 dict-fail exit then
+    ds-next @ 512 + ds-dst @ dict-copy
+    ds-head @ 0x7000 and 0x5000 <> if 15 dict-fail exit then
+    ds-left @ 2040 min
+    dup ds-dst +!
+    ds-left @ swap - ds-left !
   repeat
   ds-next @ 0xffff <> if 16 dict-fail exit then
   meta @ 5 cells + @ meta @ 7 cells + @ dict-sum
@@ -100,6 +137,11 @@ create dc2 0 ,
 : boot-dict ( -- )
   s" boot-dict" load-dict if -1 boot-loaded ! then ;
 
-\ The baseline starts here: everything above is what a snapshot carries.
-create snapshot-base 0 ,
+\ The baseline starts here. The 26 cells below it are the scratch the first
+\ slice bursts into: header at +0, metadata at +8, data at +26 = start.
+marker snapshot-marker
+' snapshot-marker 1 cells + @ snapshot-head-cell !
+here d-scratch !
+26 cells allot
 here snapshot-base !
+snapshot-head-cell @ @ snapshot-prior-head !

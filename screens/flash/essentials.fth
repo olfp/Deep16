@@ -206,27 +206,101 @@ variable gentry drop
 
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop
-  0 slice slice-force 255 0 do
-    dup i 8 * cells +  ( a e )
+  0 slice drop slice-force 255 0 do
+    slice-buf 8 cells + i 8 * cells +  ( e )
     dup 1 cells + @ 0xffff = if
       dir-tmp over 8 move
       dir-tmp @ 0x0fff and over !
       add-n @ over 1 cells + !
-      2drop slice-flush unloop exit
-    then 2drop
-  loop drop ;
+      drop slice-flush unloop exit
+    then drop
+  loop ;
 : dir-remove ( n -- )
-  0 slice slice-force 255 0 do
-    dup i 8 * cells +  ( n a e )
-    dup 1 cells + @ 3 pick = if
-      dup 8 cells 0 fill 2drop drop slice-flush unloop exit
-    then 2drop
+  0 slice drop slice-force 255 0 do
+    slice-buf 8 cells + i 8 * cells +  ( n e )
+    dup 1 cells + @ 2 pick = if
+      dup 8 cells 0 fill 2drop slice-flush unloop exit
+    then drop
   loop drop ;
 : slice-alloc ( -- n )
   512 1 do i slice
     dup @ 0xffff = if drop i unloop exit then
     slice-valid? 0= if i unloop exit then
   loop 0 ;
+
+\ ---- save the running dictionary as a new DICT chain ----------------------
+\ save-dict ( a u -- ) captures [snapshot-base @, here) as a DICT profile.
+\ The metadata records the baseline head, so a fresh boot can adopt it. The
+\ chain is written first and the directory entry last; an entry of the same
+\ name is removed afterwards, so a power loss leaves the old snapshot intact.
+\ The state cells live in dict.fth below snapshot-base and are not captured.
+: sd-set ( v i -- ) cells sd-meta + ! ;
+: sd-name-copy ( a u -- )
+  12 min dup sd-len !
+  0 do
+    dup i + c@ sd-name-buf i cells + c!
+  loop drop ;
+: sd-meta-build ( -- )
+  0xD1C7 0 sd-set
+  1 1 sd-set
+  0 2 sd-set
+  snapshot-init @ if 3 else 0 then 3 sd-set
+  dict-base 4 sd-set
+  snapshot-base @ 5 sd-set
+  here 6 sd-set
+  here snapshot-base @ - 7 sd-set
+  snapshot-prior-head @ 8 sd-set
+  snapshot-head-cell @ 9 sd-set
+  snapshot-head-cell @ @ 10 sd-set
+  image-id 12 sd-set 11 sd-set
+  here unused + 13 sd-set
+  snapshot-init @ 14 sd-set ;
+: sd-checks ( -- )
+  snapshot-base @ here snapshot-base @ - dict-sum
+  16 sd-set 15 sd-set
+  sd-meta 17 dict-sum nip 17 sd-set ;
+: save-dict ( a u -- )
+  sd-name-copy
+  snapshot-base @ sd-start !
+  here sd-end !
+  sd-end @ sd-start @ - dup sd-count ! sd-left !
+  sd-left @ 0 > 0= if ." save-dict: empty" cr exit then
+  sd-start @ here > if ." save-dict: bad range" cr exit then
+  sd-meta-build
+  sd-name-buf sd-len @ slice-find sd-old !
+  slice-alloc dup 0= if drop ." save-dict: no free slice" cr exit then
+  sd-first !
+  1 sd-slices !
+  sd-first @ 14 slice-create
+  sd-name-buf sd-len @ slice-name!
+  sd-checks
+  sd-meta slice-buf 8 cells + 18 move
+  sd-start @ slice-buf 26 cells + sd-count @ 2022 min move
+  slice-flush
+  sd-first @ sd-prev !
+  sd-start @ sd-count @ 2022 min + sd-start !
+  sd-left @ sd-count @ 2022 min - sd-left !
+  begin
+    sd-left @ 0 >
+  while
+    slice-alloc dup 0= if drop ." save-dict: full" cr exit then
+    sd-next !
+    sd-prev @ slice drop
+    sd-next @ slice-buf 1 cells + !
+    slice-flush
+    sd-next @ 14 slice-create
+    sd-start @ slice-buf 8 cells + sd-left @ 2040 min move
+    slice-flush
+    sd-next @ sd-prev !
+    sd-start @ sd-left @ 2040 min + sd-start !
+    sd-left @ sd-left @ 2040 min - sd-left !
+    sd-slices @ 1+ sd-slices !
+  repeat
+  sd-first @ dir-add
+  sd-old @ 0xffff <> sd-old @ sd-first @ <> and if
+    sd-old @ dir-remove
+  then
+  ." saved " sd-count @ . ." words in " sd-slices @ . ." slices" cr ;
 : unpack ( src dst u -- )
   0 do
     over i cells + @

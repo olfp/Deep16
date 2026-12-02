@@ -1,8 +1,8 @@
 {
-  "build_id": "261202-1502 b8b27ddd",
+  "build_id": "261202-1502 5d68e41b",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 96,
+  "slices": 98,
   "objects": {
     "start": {
       "first": 1,
@@ -18,72 +18,72 @@
     "dict": {
       "first": 3,
       "count": 2,
-      "chars": 2433
+      "chars": 3248
     },
     "essentials": {
-      "first": 9,
-      "count": 5,
-      "chars": 9275
+      "first": 10,
+      "count": 6,
+      "chars": 11766
     },
     "edit": {
-      "first": 14,
+      "first": 16,
       "count": 8,
       "chars": 15175
     },
     "graphics": {
-      "first": 22,
+      "first": 24,
       "count": 2,
       "chars": 3049
     },
     "audio": {
-      "first": 24,
+      "first": 26,
       "count": 2,
       "chars": 3527
     },
     "games": {
-      "first": 26,
+      "first": 28,
       "count": 1,
       "chars": 861
     },
     "sd": {
-      "first": 27,
+      "first": 29,
       "count": 3,
       "chars": 4689
     },
     "pacman": {
-      "first": 30,
+      "first": 32,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 34,
+      "first": 36,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 42,
+      "first": 44,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 47,
+      "first": 49,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 48,
+      "first": 50,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 49,
+      "first": 51,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 55,
+      "first": 57,
       "count": 41,
       "chars": 80818
     }
@@ -92,14 +92,14 @@
     {
       "name": "boot-dict",
       "first": 5,
-      "count": 4,
-      "words": 7606,
-      "start": 20729,
-      "end": 28335,
+      "count": 5,
+      "words": 8161,
+      "start": 21112,
+      "end": 29273,
       "build": 900666324,
       "check": [
-        723,
-        39654
+        21123,
+        39330
       ]
     }
   ],
@@ -107,16 +107,16 @@
     "image_build": "35af13d4dcd65132",
     "build": 900666324,
     "dict_base": 18959,
-    "start": 20729,
-    "end": 28335,
-    "head_value": 28159,
-    "words": 7606,
+    "start": 21112,
+    "end": 29273,
+    "head_value": 29097,
+    "words": 8161,
     "name": "boot-dict",
     "first": 5,
-    "count": 4,
+    "count": 5,
     "limit": 61312,
-    "free_after": 32977,
-    "source_steps": 11411832,
-    "snapshot_steps": 4102019
+    "free_after": 32039,
+    "source_steps": 10108142,
+    "snapshot_steps": 4144552
   }
 }

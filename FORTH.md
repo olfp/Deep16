@@ -896,9 +896,11 @@ master directory; `scripts/make_slices.mjs` packs `screens/flash/*.fth` into
 `artifacts/image/slices.bin` and `npm run flash:slices` writes it at
 `0x200000`.
 
-The boot loader loads `start` (slice 1), then `essentials` and `edit` by name;
-`s" graphics" need`, `s" games" need` and `s" sd-card" need` bring in the
-rest on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
+The boot loader loads `start` (slice 1), then the `dict` loader and tries
+`boot-dict`. A good snapshot restores essentials and edit without running the
+compiler; a missing or stale one falls back to `s" essentials" need` and
+`s" edit" need`. `s" graphics" need`, `s" games" need` and `s" sd-card" need`
+bring in the rest on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
 remains the raw streaming primitive for the slice editor and tests:
 
@@ -937,6 +939,35 @@ error is reported like any other and the rest of the chain is not read.
 | `dir-add ( n -- )` / `dir-remove ( n -- )` | edit the directory |
 | `p-screen ( n which -- )` | run one 1020-cell half of a type-8 packed source |
 | `sprite-slice ( n -- )` | copy a type-2 sprite slice to the sprite bank |
+
+### Precompiled dictionary snapshots
+
+A DICT slice (type `14`) carries a fixed-address copy of the dictionary above
+`snapshot-base`, captured by `scripts/make_dicts.mjs` for the exact image or by
+`save-dict` on the board. The loader checks the magic, version, dictionary
+base/limit, `here`, wordlist head, image build id and two Fletcher-style sums;
+any mismatch is silent and the source path runs.
+
+| word | effect |
+|---|---|
+| `load-dict ( addr len -- f )` | load a named DICT chain; `f` is true when it took |
+| `boot-dict` | `s" boot-dict" load-dict`, setting `boot-loaded` on success |
+| `save-dict ( addr len -- )` | capture `[snapshot-base @, here)` as a new profile chain |
+| `dict-copy ( sector dest -- )` | stream one slice with `cf-burst`, skipping its header |
+| `dict-sum ( addr u -- s1 s2 )` | the two 16-bit wrapping sums the guards use |
+| `dict-err` | `0` after a restore, else the failing guard number |
+
+```text
+s" boot-dict" save-dict   \ save the running dictionary as boot-dict
+dir                       \ the DICT entry appears at the head of the list
+```
+
+`save-dict` writes the chain first and the directory entry last, so a power
+loss leaves the old snapshot bootable; an entry of the same name is removed
+after the new one is in place. A profile is append-only: it can only be loaded
+when `here` equals its recorded start, so a board that has already defined
+words must reboot before loading it. Module deltas (`gfx-dict`, `sd-dict`,
+`lila-dict`) are not generated yet.
 
 The SD card's `include ( first count -- )` remains the other source path: it
 reads 512-byte sectors (not slices) from the card and interprets them.

@@ -1,10 +1,13 @@
 # COMPFORTH — precompiled DeepForth dictionaries in flash
 
-Status: **phase 1 implemented.** A host-generated `boot-dict` snapshot ships in
-`artifacts/image/slices.bin`; the boot tries it and falls back to the source
-slices on any mismatch. The simulator boots the shipped image in ~4.1 M steps
-against ~10.8 M from source. Measurements below are from the plan; see
-§12 for the implemented numbers and the two corrections to this design.
+Status: **phases 1–3 implemented.** A host-generated `boot-dict` snapshot ships
+in `artifacts/image/slices.bin`; the boot tries it and falls back to the source
+slices on any mismatch. `dict-copy` streams a slice straight into the
+dictionary with `cf-burst`, and `save-dict` captures the running dictionary as
+a new profile chain. The simulator boots the shipped image in ~4.1 M steps
+against ~10.1 M from source. Module deltas (`gfx-dict`, `sd-dict`, `lila-dict`)
+remain deferred. Measurements below are from the plan; see §12 for the
+implemented numbers and the corrections to this design.
 
 Goal: compile a body of Forth once, keep the compiled dictionary in the config
 flash, and load it on later boots (or on demand) without re-running the
@@ -14,9 +17,9 @@ Short answer: **store a fixed-address, append-only snapshot of the dictionary as
 a new `DICT` slice type, load it with a small resident loader, and guard it with
 the image build id, dictionary base/limit, expected `here`, expected wordlist
 head and a data check (CRC-16 by default). Fall back to the source slices on
-any mismatch.** Generate
-release snapshots at build time in the JS simulator; add on-device `save-dict`
-later. Do not start with a relocatable object format.
+any mismatch.** Generate release snapshots at build time in the JS simulator,
+and capture profiles on the board with `save-dict`. Do not start with a
+relocatable object format.
 
 ---
 
@@ -337,12 +340,13 @@ scratch cell, does not touch R5/R6, and its `LINK`/`JMP LR` subroutine calls
 balance, so it can be called inside the slice loop without disturbing the
 caller’s return stack or the interpreter state.
 
-If a later, faster path is desired, add a kernel `dict-copy` primitive that
-streams the SPI payload directly into DS, skipping the 8-cell slice header and
-the 18-cell metadata, and computes the CRC while writing. That removes the
-`slice-buf` bounce and folds the data guard into the copy; it should land near
-86 K steps per slice plus the CRC loop. It is an optimization, not a format
-change.
+The implemented `dict-copy` is a Forth word in `screens/flash/dict.fth`, not a
+kernel primitive: it calls the existing `cf-burst` to stream the SPI payload
+straight into DS. The first slice bursts into `d-scratch` (the 26 cells below
+`snapshot-base`), so the header and metadata land there and the data lands at
+`start`; a continuation bursts to `dest-8`, saving and restoring the eight
+cells of the previous slice it overwrites. The data guard is still the
+Forth `dict-sum` pair; folding it into the copy was not needed.
 
 ---
 
@@ -431,7 +435,7 @@ Add `13 of ." DICT   " endof` to `.slice-type` in
 `scripts/make_slices.mjs`. Snapshots show up in `dir` like any other object.
 `slice-valid?` already accepts the magic-5 continuation slices.
 
-### 5.5 On-device `save-dict` (phase 3)
+### 5.5 On-device `save-dict` (phase 3, implemented)
 
 A user-facing save is useful once the host path works:
 
@@ -439,9 +443,9 @@ A user-facing save is useful once the host path works:
 s" myprof-dict" save-dict
 ```
 
-The safe v1 semantics are a **profile**: capture `[snapshot-base @, here)`, with
-`prior_head = snapshot-prior-head @`, `head_cell = current-head`, and
-`init_xt = snapshot-init @` (`boot-finish`). A profile saved after loading
+The implemented semantics are a **profile**: capture `[snapshot-base @, here)`,
+with `prior_head = snapshot-prior-head @`, `head_cell = snapshot-head-cell @`,
+and `init_xt = snapshot-init @` (`boot-finish`). A profile saved after loading
 dictionary-only modules can replace the boot baseline on the next boot. It is
 append-only, so a profile can only be **loaded** when `here` equals its
 `start_here` (for a full profile, right after `1 screen`); a board already past
@@ -453,10 +457,12 @@ another `current` would link its first header to the FORTH head while setting
 `head_cell` to the other wordlist; the loader’s guard 5 rejects such a snapshot
 instead of corrupting the chain.
 
-`snapshot-prior-head` must be recorded at start time; it is part of the §4.4
-recipe. The head at that moment is the `snapshot-base` header, which is exactly
-the link the first essentials/edit header will carry. On every boot, start.fth
-re-establishes it, so a profile can use it without storing it in the snapshot.
+`snapshot-prior-head` is recorded at start time with the `marker` trick:
+`marker snapshot-marker` leaves the prior head in its body, so
+`' snapshot-marker 1 cells + @` is the head cell and `snapshot-head-cell @ @`
+is the prior head (the marker's own xt). No new kernel word is needed. On
+every boot, dict.fth re-establishes both cells, so a profile can use them
+without storing them in the snapshot.
 
 Profiles carry only the baseline `boot-finish`; a module delta that supplies its
 own `init_xt` is not replayed by a profile unless its setup is captured in
@@ -467,17 +473,21 @@ Implementation notes:
 
 - Allocate a new chain with `slice-alloc`/`slice-create`; fill each slice with
   the header + metadata/data; `slice-flush` each one; add the directory entry
-  last.
-- Keep the old chain and entry until the new chain is complete. A power loss
-  must leave the old snapshot bootable. `dir-remove`/`dir-add` currently find
-  the first free entry, so use a temporary name and a verified swap, or add a
-  replace-entry helper. A power loss during the slice-0 directory write is the
-  remaining hole; either keep a backup directory or accept it for v1.
-- `save-dict` reads `current-head @` for `head_value` and uses
-  `snapshot-prior-head @` for `prior_head`. The `current-head ( -- addr )`
-  kernel word is also needed by `load-dict`’s guard 5, so add it in phase 1.
-- Flash writes are slow and wear-limited; make save explicit and report the
-  slice count.
+  last. The old entry is removed after the new entry is in place, so a power
+  loss before `dir-add` leaves the old snapshot bootable (a loss between
+  `dir-add` and `dir-remove` leaves both, and `slice-find` still returns the
+  old one).
+- `save-dict` uses `snapshot-head-cell @` for `head_cell` and its value for
+  `head_value`, and `snapshot-prior-head @` for `prior_head`; the `marker`
+  trick above supplies both without a kernel word.
+- The writer's state cells (`sd-*`, `sd-meta`) live in dict.fth below
+  `snapshot-base`, so they are not part of the captured range. The data check
+  is computed after `slice-name!` and before the copy; `dir-add` mutates
+  `add-n`/`dir-tmp` only after the copy, so the checksum matches the cells the
+  loader reads back.
+- Flash writes are slow and wear-limited; save is explicit and reports the
+  slice count. `dir-add`/`dir-remove` now scan the entries after the slice
+  header (cell 8), so the directory's own `master` header is preserved.
 
 Module deltas can stay host-generated. On-device deltas would need a recorded
 “start” cell per module and the same top-level-effect audit.
@@ -533,15 +543,17 @@ post-phase-1 image.
 
 **Phase 2 — modules and the fast path.**
 - Generate `gfx-dict`, `sd-dict`, `lila-dict` (after the lila/FPU harness
-  is clean), add `load-dict`/`dict?` UI and `DICT` in `dir`.
-- Add the kernel `dict-copy` primitive (direct SPI → DS, skip headers, CRC) and
-  switch the loader to it.
+  is clean); add `load-dict`/`dict?` UI. *(Modules deferred.)*
+- `dict-copy` is a Forth word in dict.fth: the first slice bursts into
+  `d-scratch` (26 cells below `snapshot-base`), continuations burst to
+  `dest-8` and save/restore the eight clobbered cells. No kernel primitive was
+  added; `cf-burst` already does the SPI read. *(Done.)*
 - Measure and tune; keep source fallback for every module.
 
 **Phase 3 — on-device save.**
-- `save-dict`, profile snapshots (using the phase-1 `current-head` and
+- `save-dict`, profile snapshots (using the `marker` head cell and
   `snapshot-prior-head`), replace/GC semantics, power-loss testing, flash
-  budget reporting.
+  budget reporting. *(Done for profiles; GC remains.)*
 
 **Phase 4 — optional research.**
 - Whole-dictionary snapshot with a kernel-resident loader and a bounce buffer
@@ -656,11 +668,12 @@ source-booted system.
 | `scripts/make_slices.mjs` | `TYPES.DICT = 0x0E` (`0x0D` is SYSTEM); DICT slice builder; `dicts` option appends entries after source objects |
 | `scripts/make_dicts.mjs` (new) | Boot the board image in the JS simulator, capture dictionary ranges, emit DICT slices + manifest |
 | `scripts/make_image.mjs` | Stamp `image_build_id` from `build`; export/assert the symbol |
-| `asm/forth_nano.asm` | `image_build_id` cell + `image-id`, `current-head`, `search-order`, `cache-clear` words; phase 1 `crc-words`; phase 2 `dict-copy` |
+| `asm/forth_nano.asm` | `image_build_id` cell + `image-id`, `dict-publish`, `cache-clear`, `ps2`; no `dict-copy` primitive |
 | `forth/boot.fth` | `boot-loaded` cell; `need` guard; boot lines `boot-dict` / source fallback / clear flag |
-| `forth/start.fth` | `snapshot-init`, `snapshot-prior-head`, `snapshot-base` variable, `load-dict`, `boot-dict`; phase 3 `save-dict` |
-| `screens/flash/essentials.fth` | `boot-finish` + `' boot-finish snapshot-init !`; `DICT` type name |
+| `screens/flash/dict.fth` (new) | `snapshot-*` cells, `dict-sum`, `dict-copy`, `load-dict`, `boot-dict`, `marker snapshot-marker`, `d-scratch`/`snapshot-base` |
+| `screens/flash/essentials.fth` | `boot-finish` + `' boot-finish snapshot-init !`; `DICT` type name; `save-dict` and the `dir-add`/`dir-remove` entry scan |
 | `screens/flash/edit.fth` | end with `boot-finish` instead of `boot.msg` + `bd` |
+| `tests/forth-save-dict.test.js` (new) | capture a profile with `save-dict` and boot it back |
 | `scripts/embed_forth.mjs` | regenerate the baked block after `boot.fth` changes |
 | `tests/forth-dict.test.js` (new) | format, boot equivalence, guards, rollback, modules, determinism |
 | `tests/segmented.test.js` | snapshot boot path and step cap |
@@ -688,12 +701,13 @@ The prototype is `scripts/make_dicts.mjs` (host generator), `screens/flash/dict.
 slices, boots the real board image in the simulator, captures the dictionary
 and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 
-Measured on the shipping image, 7,605 dictionary words in 4 DICT slices:
+Measured on the shipping image, 8,161 dictionary words in 5 DICT slices
+(`0x5278..0x7259`):
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 10,835,655 |
-| Shipped `boot-dict` snapshot | **4,137,882** |
+| Source slices (`build:slices:source`) | 10,108,142 |
+| Shipped `boot-dict` snapshot | **4,144,552** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the
@@ -713,9 +727,11 @@ Corrections to the plan as written:
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
 - The **slice layout** puts the loader `dict` (3–4) and the `boot-dict`
-  chain (5–8) right after start and bdos, so the boot finds them before any
-  module and module growth does not move them. The native `editor` binary is
-  parked (broken, deferred); its block is still built for `tests/editor.test.js`.
+  chain (5–9) right after start and bdos, so the boot finds them before any
+  module and module growth does not move them; essentials follows at 10–15,
+  edit at 16–23, and the image is 98 slices / 401,408 bytes. The native
+  `editor` binary is parked (broken, deferred); its block is still built for
+  `tests/editor.test.js`.
 - The **PS/2 init moved**. The kernel used to call BDOS function 9 right after
   `binit`, but the boot image stages only the read-slice core, so that call met
   the unknown-function stub. `ps2` now runs it after `bd` has loaded the

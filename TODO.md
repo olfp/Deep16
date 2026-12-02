@@ -49,12 +49,14 @@ bottom.
   the interpreter/compiler itself; a precompiled dictionary is the next
   order of magnitude.
 - [x] **Save/load precompiled dictionaries/wordlists.**
-  Phase 1 is in `COMPFORTH.md` §12: a host-generated `boot-dict` DICT chain
-  ships in the slice image and boots in ~4.1 M steps against ~10.8 M from
-  source. Module deltas (`gfx-dict`, `sd-dict`, `lila-dict`), the direct
-  `dict-copy` primitive and on-device `save-dict` are the remaining phases.
-  The `dict` loader object and `boot-loaded` guard stay in the boot path; a
-  missing or stale snapshot is silent and falls back to source.
+  Phases 1–3 are in `COMPFORTH.md` §12: a host-generated `boot-dict` DICT
+  chain ships in the slice image and boots in ~4.1 M steps against ~10.1 M
+  from source. `dict-copy` streams slices straight into the dictionary with
+  `cf-burst`, and `s" name" save-dict` captures the running dictionary as a
+  new profile chain. Module deltas (`gfx-dict`, `sd-dict`, `lila-dict`) and
+  snapshot GC remain. The `dict` loader object and `boot-loaded` guard stay
+  in the boot path; a missing or stale snapshot is silent and falls back to
+  source.
 - [ ] **Slice-DOS commands.**
   Add user-facing new/delete/copy/rename/size commands over the existing
   `dir-add`/`dir-remove`/`slice-create`/`slice-flush` machinery.

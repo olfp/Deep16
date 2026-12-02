@@ -76,17 +76,17 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 96 slices / 384 KB: directory 0, start 1, the
-write-protected SYSTEM `bdos` chapter 2, the snapshot loader `dict` 3–4 and
-the precompiled `boot-dict` chain 5–8, then essentials 9–13 (SPI/config
-flash, `dir`/`find`, slice editor, `p-screen`), edit 14–21, graphics 22–23
-(SIC/raster, scene, palettes, I2S, sprites), audio 24–25 (μ-law player),
-games 26, sd 27–29, Pac-Man 30–33, Flappy 34–41, Frogger 42–46, hello 47,
-the demo `ping` sample 48 and the 2-second `swoosh` sample 49–54, and the
-on-device LILA compiler 55–95. The native `editor` slice is parked: it is
-broken and its work is deferred (the block is still built for its direct
-test). The Pole harness is only in the `--with-pole` image, which the
-default build leaves out.
+The current image is 98 slices / 392 KB (401,408 bytes): directory 0,
+start 1, the write-protected SYSTEM `bdos` chapter 2, the snapshot loader
+`dict` 3–4 and the precompiled `boot-dict` chain 5–9, then essentials 10–15
+(SPI/config flash, `dir`/`find`, slice editor, `p-screen`, `save-dict`), edit
+16–23, graphics 24–25 (SIC/raster, scene, palettes, I2S, sprites), audio
+26–27 (μ-law player), games 28, sd 29–31, Pac-Man 32–35, Flappy 36–43,
+Frogger 44–48, hello 49, the demo `ping` sample 50 and the 2-second `swoosh`
+sample 51–56, and the on-device LILA compiler 57–97. The native `editor`
+slice is parked: it is broken and its work is deferred (the block is still
+built for its direct test). The Pole harness is only in the `--with-pole`
+image, which the default build leaves out.
 
 The LILA compiler is a TEXT object, forty-one slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
@@ -114,8 +114,10 @@ The baked boot loader does `1 screen` (start), then loads the `dict` object
 (the snapshot loader), tries `boot-dict`, and falls back to `need essentials`
 and `need edit`. A good snapshot restores essentials and edit without running
 the compiler; `boot-finish` then prints the banner and loads the BDOS chapter.
-`dict` itself is a small TEXT object at the end of the slice image, so the
-source object numbers do not move. `npm run build:slices` regenerates the
+`dict` is a small TEXT object right after bdos, so the boot reaches it before
+any module and module growth does not move it. `s" name" save-dict` captures
+the running dictionary as a new DICT profile chain and reports its word and
+slice counts; the old entry is removed after the new one is in place. `npm run build:slices` regenerates the
 snapshot with the image; `npm run build:slices:source` writes the source-only
 image for debugging. `dict-err` holds 0 after a restore, or the failing guard
 number when the source path ran. The IDE loads the same `slices.bin` and takes
