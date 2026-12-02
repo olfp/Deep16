@@ -1,8 +1,8 @@
 # LILATUTORIAL — LILA on Deep16
 
-LILA is a small Lua-like language: tagged values, dynamic typing, tables, and
-the control flow you expect. It is not Lua — a handful of differences will
-bite you if you do not know them, and §12 lists them.
+LILA is a small language of its own: tagged values, dynamic typing, tables,
+and the control flow you expect. A handful of details work differently from
+what you may be used to, and §12 lists them.
 
 LILA runs **on the board**: the compiler and the bytecode VM are one Forth
 file, `lila/native/lila-native.fth`, and the program is typed at the DeepForth
@@ -13,7 +13,8 @@ loops. It explains LILA.
 
 Companions: `lila/native/README.md` (the reference for the profile),
 `lila/LILANATIVE.md` (how the compiler and the VM work), `LUAPARITY.md` (the
-gaps against Lua 5.4), `TYPEPLAN.md` (the value ABI), `LUAHEAP.md` (the heap)
+remaining differences from the reference language, and the plan), `TYPEPLAN.md`
+(the value ABI), `LUAHEAP.md` (the heap)
 and `LILASTATUS` (where the work stands).
 
 ## 1. Getting started
@@ -82,8 +83,8 @@ v = nil
 print(v)              -- nil
 ```
 
-**Truthiness is Lua's: only `nil` and `false` are falsey.** Zero is true, the
-empty string is true, an empty table is true.
+**Only `nil` and `false` are falsey.** Zero is true, the empty string is
+true, an empty table is true.
 
 ```lisp
 if 0 then print("zero is true") end    -- zero is true
@@ -98,8 +99,8 @@ print(x)              -- true
 print(false)          -- false
 ```
 
-Two booleans compare with `==` and `~=`, as in Lua. The ordering comparisons
-are not defined for them: `true < false` is an error.
+Two booleans compare with `==` and `~=`; the ordering comparisons are not
+defined for them: `true < false` is an error.
 
 Numbers are 32-bit signed and wrap:
 
@@ -186,21 +187,21 @@ Notes that matter:
   remainder takes the sign of the divisor. `-7 // 2` is `-4`, `-7 % 2` is `1`.
 - `/` always gives a float, so `10 / 4` is `2.5000`, and `^` always gives a
   float too.
-- `^` is the float power of Lua and is right-associative: `2 ^ 3 ^ 2` is
+- `^` is the float power and is right-associative: `2 ^ 3 ^ 2` is
   `512.0000`, and `-2 ^ 2` is `-4.0000` because `^` binds tighter than the
   unary minus.
-- The numeric tower is Lua 5.4's: `+`, `-` and `*` keep the type of their
-  operands, `/` and `^` always give a float, `//` and `%` keep the type, and
-  an integer compares with a float by value (`2 == 2.0` is true).
-- **Two strings compare by their bytes**, as in Lua: the order is the order of
-  the bytes, and a prefix is the smaller string.
+- **Integers and floats are distinct types.** `+`, `-` and `*` keep the type
+  of their operands, `/` and `^` always give a float, `//` and `%` keep the
+  type, and an integer compares with a float by value (`2 == 2.0` is true).
+- **Two strings compare by their bytes**: the order is the order of the
+  bytes, and a prefix is the smaller string.
 
   ```lisp
   print("a" < "b")       -- true
   print("abc" < "abd")   -- true
   print("ab" < "abc")    -- true
   ```
-- **The logical operators are Lua's, with the short circuit.** `and` gives
+- **The logical operators short-circuit.** `and` gives
   its left value when it is falsey and its right value otherwise; `or` gives
   its left value when it is truthy. The right operand is only evaluated when
   it is needed, so `false and 1 / 0` is `false` and `true or 1 / 0` is `true`.
@@ -263,7 +264,7 @@ prints as `<table>`.
 
 ## 6. Strings
 
-Strings are immutable byte strings. The literal set is Lua's:
+Strings are immutable byte strings. The escape set is:
 
 | Escape | Result |
 |---|---|
@@ -356,8 +357,8 @@ The bounds and the step have to be whole numbers: a float bound is an error
 (`-51`), and so is a step of zero (`-52`).
 
 The control variable is the counter of the loop, so a body that changes it
-moves the loop. Lua keeps a counter of its own, so a change of the variable
-does not move the loop there:
+moves the loop. (An implementation that keeps a counter of its own and copies
+it into the variable for each turn would not: that is not how LILA works.)
 
 ```lisp
 for i = 1, 10 do
@@ -401,8 +402,7 @@ A comment starts with `--` and runs to the end of the line.
 
 ## 8. Functions
 
-**`function name(a, b) ... end` defines a function.** The name is a global, as
-in Lua:
+**`function name(a, b) ... end` defines a function.** The name is a global:
 
 ```lisp
 function add(a, b)
@@ -566,8 +566,7 @@ show(1, 2, 3)
 ```
 
 An index of `0` is an error (`-48`), and an index past the end selects
-nothing, as in Lua. `...` in a function that does not declare it is an error
-(`-47`).
+nothing. `...` in a function that does not declare it is an error (`-47`).
 
 ## 10. Errors
 
@@ -625,9 +624,8 @@ back; it runs between the statements when the heap is three quarters full, and
 it can be turned off before a session with `lila-gc off` at the DeepForth
 prompt.
 
-A float prints with four decimals and a trailing space (`2.5000 `), where Lua
-prints `2.5`. A table prints as `<table>` and a function as `<function>`, where
-Lua prints their addresses.
+A float prints with four decimals and a trailing space (`2.5000 `). A table
+prints as `<table>` and a function as `<function>`, not as an address.
 `print` separates its arguments with a tab.
 
 ## 12. Traps
@@ -642,17 +640,17 @@ Lua prints their addresses.
 | Python, JavaScript | `print` separates its arguments with a space | with a tab |
 | JavaScript | `===` | none; tables and functions compare by identity |
 | C, Java | `%` truncates | `%` and `//` floor: `-7 % 2` is `1`, `-7 // 2` is `-4` |
-| Lua | `print(2.5)` gives `2.5` | `2.5000 ` — four decimals and a trailing space |
-| Lua | `..` turns a number into a string | `..` needs two strings; `1 .. "a"` is `-36` |
-| Lua | `==` of two different types is false | it is `-26` here |
-| Lua | the integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
-| Lua | a shift count of 32 gives 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
-| Lua | `{1, 2}` builds a table | `{}` is the only constructor |
-| Lua | a nested function sees the locals around it | there are no closures: it sees the globals, and `local function` is not visible in its own body |
-| Lua | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
-| Lua | `for i = 1, 10 do i = 8 end` counts on to 10 | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
-| Lua | `return` ends the function | it may sit anywhere in the function |
-| Lua | `local a, b = 1, 2` | the `local` takes one name here, so the list is `-13`; `a, b = 1, 2` works |
+| Most languages | a float prints as written | `2.5000 ` — four decimals and a trailing space |
+| Some languages | `..` converts a number to a string | `..` needs two strings; `1 .. "a"` is `-36` |
+| Dynamically typed languages | `==` across types is false | it is `-26` here |
+| Most languages | integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
+| C, Java | a shift by 32 is 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
+| Python, JavaScript | `{1, 2}` builds a table | `{}` is the only constructor |
+| JavaScript, Python | a nested function sees the enclosing locals | there are no closures: it sees the globals, and `local function` is not visible in its own body |
+| Most languages | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
+| Most languages | a `for` copies the control variable each turn | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
+| Most languages | `return` ends the function | it may sit anywhere in the function |
+| Python, JavaScript | `a, b = 1, 2` declares two names | the `local` takes one name here, so the list is `-13`; `a, b = 1, 2` works |
 | everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 
@@ -661,7 +659,8 @@ Lua prints their addresses.
 - `lila/native/README.md` — the reference for the profile: the supported
   subset, the values, the bytecode, the limits, every error code.
 - `lila/LILANATIVE.md` — how the compiler and the VM work.
-- `LUAPARITY.md` — what the profile still lacks against Lua 5.4, and the plan.
+- `LUAPARITY.md` — what the profile still lacks against the reference
+  language, and the plan.
 - `TYPEPLAN.md` — the three-cell tagged-value ABI.
 - `LUAHEAP.md` — the heap of the profile: the allocator, the collector, the
   measurements.
