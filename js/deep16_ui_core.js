@@ -420,6 +420,32 @@ class DeepWebUI {
         return this.tileEngine;
     }
 
+    // The precompiled dictionary snapshot was captured for the shipped image,
+    // whose build id is in the slice manifest. The browser assembles the same
+    // kernel but has no source hash to stamp, so carry the shipped id into the
+    // image cell `image-id` reads. A kernel edited in the IDE still hits the
+    // loader's structural guards (dict base/limit, here, head cells).
+    stampImageBuildId(image) {
+        const cell = image && image.symbols ? image.symbols.image_build_id : undefined;
+        if (cell === undefined) return;
+        this.imageBuildCell = cell;
+        if (typeof this.imageBuildId !== 'number') return;
+        image.words[cell] = this.imageBuildId & 0xffff;
+        image.words[cell + 1] = (this.imageBuildId >>> 16) & 0xffff;
+    }
+
+    // The id may arrive after an image was built; patch the flat and DS copies
+    // so the next Reset/Run sees it without a re-assemble.
+    patchImageBuildId() {
+        const cell = this.imageBuildCell;
+        const sim = this.simulator;
+        if (cell === undefined || typeof this.imageBuildId !== 'number' || !sim || !sim.memory) return;
+        sim.memory[cell] = this.imageBuildId & 0xffff;
+        sim.memory[cell + 1] = (this.imageBuildId >>> 16) & 0xffff;
+        sim.memory[(0x1000 << 4) + cell] = this.imageBuildId & 0xffff;
+        sim.memory[(0x1000 << 4) + cell + 1] = (this.imageBuildId >>> 16) & 0xffff;
+    }
+
     // Build the generic nano console image from the editor kernel. The image
     // is flat, but D16SEG execution needs the loader's three physical copies;
     // scatterD16SEG() lays them out in the JS memory exactly as the RTL flash
@@ -433,9 +459,10 @@ class DeepWebUI {
           bdosBlock: this.bdosSource || null,
           defines: this.assembleDefines(),
         });
+        this.stampImageBuildId(image);
         Deep16D16DImage.scatterD16SEG(image.words, {
-          // The IDE starts at the interactive prompt. The board's baked
-          // script is disabled here; loaded modules come from the slice image.
+          // bootScript=true keeps the board's baked script (start + dict +
+          // essentials/edit); false clears it and opens at the prompt.
           bootPtr: bootScript ? null : image.symbols.boot_ptr,
           bdos: image.bdos,
           sys: image.sys,
@@ -483,9 +510,10 @@ class DeepWebUI {
           frogger: this.d16dSources.frogger,
           defines: this.assembleDefines(),
         });
+        this.stampImageBuildId(image);
         Deep16D16DImage.scatterD16SEG(image.words, {
-          // The IDE starts at the interactive prompt. The board's baked
-          // script is disabled here; loaded modules come from the slice image.
+          // bootScript=true keeps the board's baked script (start + dict +
+          // essentials/edit); false clears it and opens at the prompt.
           bootPtr: bootScript ? null : image.symbols.boot_ptr,
           bdos: image.bdos,
           sys: image.sys,
@@ -544,7 +572,10 @@ class DeepWebUI {
         }
         this.sliceAssetsPromise = (async () => {
             try {
-                const response = await fetch('artifacts/image/slices.bin', { cache: 'no-store' });
+                const [response, manifestResponse] = await Promise.all([
+                    fetch('artifacts/image/slices.bin', { cache: 'no-store' }),
+                    fetch('artifacts/image/slices.manifest.json', { cache: 'no-store' }),
+                ]);
                 if (!response.ok) throw new Error(`HTTP ${response.status} for artifacts/image/slices.bin`);
                 const buffer = new Uint8Array(await response.arrayBuffer());
                 const base = 0x200000;
@@ -552,6 +583,14 @@ class DeepWebUI {
                     throw new Error('slice image does not fit in config flash');
                 }
                 sim.spiFlash.mem.set(buffer, base);
+                if (manifestResponse.ok) {
+                    const manifest = await manifestResponse.json();
+                    const id = manifest && manifest.snapshot ? manifest.snapshot.build : undefined;
+                    if (typeof id === 'number') {
+                        this.imageBuildId = id >>> 0;
+                        this.patchImageBuildId();
+                    }
+                }
                 this.sliceAssetsLoaded = true;
                 this.addTranscriptEntry('Config-flash slices loaded', 'success');
                 return true;

@@ -117,7 +117,10 @@ the compiler; `boot-finish` then prints the banner and loads the BDOS chapter.
 source object numbers do not move. `npm run build:slices` regenerates the
 snapshot with the image; `npm run build:slices:source` writes the source-only
 image for debugging. `dict-err` holds 0 after a restore, or the failing guard
-number when the source path ran. `graphics`, `audio`, `games` and `sd-card` are loaded
+number when the source path ran. The IDE loads the same `slices.bin` and takes
+the shipped build id from `slices.manifest.json`, so the simulator boots the
+snapshot as well; the transcript's "Config-flash slices loaded" entry means the
+id is in place (assemble again if it arrived late). `graphics`, `audio`, `games` and `sd-card` are loaded
 on demand: `s" graphics" need`, `s" games" need`, `s" sd-card" need`, each
 printing `Loading <name>`. `30 screen` (or `s" hello" find screen`) loads
 the hello test source. The sample player is loaded on demand:

@@ -1293,3 +1293,19 @@ test('the Optimize button leaves already-optimized source alone', () => {
   assert.equal(ui.editorElement.value, src, 'nothing to fold means no edit');
   assert.ok(ui.transcript.some((t) => t.includes('nothing to change')), ui.transcript.join('\n'));
 });
+
+test('the IDE carries the shipped image build id into the snapshot guard cell', () => {
+  const ui = Object.create(DeepWebUI.prototype);
+  ui.imageBuildId = 0x1603bb2f;
+  const image = { symbols: { image_build_id: 0x3868 }, words: new Array(0x4000).fill(0) };
+  ui.stampImageBuildId(image);
+  assert.equal(image.words[0x3868], 0xbb2f, 'low half');
+  assert.equal(image.words[0x3869], 0x1603, 'high half');
+  assert.equal(ui.imageBuildCell, 0x3868, 'the cell is remembered for a late manifest');
+  // Without an id the image is left alone, so the snapshot is rejected and the
+  // source path runs.
+  const plain = { symbols: { image_build_id: 0x3868 }, words: new Array(0x4000).fill(0) };
+  ui.imageBuildId = undefined;
+  ui.stampImageBuildId(plain);
+  assert.equal(plain.words[0x3868], 0);
+});

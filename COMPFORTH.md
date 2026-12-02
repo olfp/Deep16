@@ -712,3 +712,9 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
+- The **IDE** assembles the same kernel in the browser, but it has no source
+  hash to stamp. `js/deep16_ui_core.js` fetches `slices.manifest.json` with the
+  slice image and copies the shipped 32-bit build id into `image_build_id`
+  before scattering the image, so the simulator exercises the snapshot too.
+  A kernel edited in the IDE still meets the loader's structural guards
+  (dict base/limit, `here`, head cells) if the layout moved.
