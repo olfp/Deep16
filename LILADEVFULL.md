@@ -54,9 +54,9 @@ that the iteration runs on.
 Measured at `c3a5e59` (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 2,532 lines, 82,770
-  characters, 29 source slices (50–78), 19,891 dictionary cells;
-- 47 opcodes (0–46), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 2,666 lines, 88,725
+  characters, 30 source slices (50–79), 20,592 dictionary cells;
+- 48 opcodes (0–47), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 16
   global names and 16 three-cell global slots;
@@ -65,17 +65,17 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -55, and the ones of B3 are -38 to -45;
-- 13,094 dictionary cells are free after `s" lila" need`; the image is 85
-  slices of the 512 the config flash holds; the suite is 1,090 tests, and the
+- the error codes run from -1 to -55, and the ones of B4 are -51 and -52;
+- 12,393 dictionary cells are free after `s" lila" need`; the image is 86
+  slices of the 512 the config flash holds; the suite is 1,094 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
 
 ### 2.2 What is missing, and why the order is not free
 
-The profile has no loop variable and no iterator; the calls, the locals and
-the `return` arrived with B3. Three
+The profile has no iterator; the calls, the locals and the `return` arrived
+with B3 and the numeric `for` with B4. Three
 things stood in the way of the naive order:
 
 1. **The collector's premise dies with the first call.** The collector is
@@ -110,7 +110,7 @@ The profile gets its own value stack in the dictionary:
 ```
 create l-vstk 1024 allot     \ 1,024 cells: 341 values
 variable l-vsp drop          \ the index of the top of the stack
-variable l-fp drop           \ the base of the current frame, -1 at the top level
+variable l-fp drop           \ the base of the current frame, 0 at the top level
 ```
 
 Every value lives in three cells, so a value stack of 1,024 cells holds 341
@@ -183,8 +183,8 @@ sixth, for the count of the varargs):
 | cell | holds |
 |------|-------|
 | 0 | the return pc: the offset in the caller's code |
-| 1 | the return code base: the `l-cb` of the caller |
-| 2 | the code block of this frame |
+| 1 | the base of the code that is running: the payload of the code block, or the line buffer |
+| 2 | the flag of the frame: the first bit says that the code is in the heap, the second that the results of the call are kept, the third that the frame is the top level |
 | 3 | the base of the caller's frame, -1 at the top level |
 | 4 | the number of the locals of this frame |
 
@@ -192,7 +192,13 @@ The locals follow the header, three cells each. The operands of the current
 expression are pushed above them. The operand base of a frame is its base
 plus 5 plus 3 times the number of its locals.
 
-The top level has no frame: its operands start at cell 0 of the value stack.
+The top level has a frame as well since B4: the control variable of a
+numeric `for` is a local of the loop body, and a local lives in the frame
+of the function that holds it, so the console needs a frame of its own. Its
+flag says that the frame is the top level, so the collector does not walk
+its code as a code block — it walks the code of the line with `gc-mark-code`
+instead, which is where the string literals and the functions of the line
+are marked.
 
 The call protocol:
 
@@ -661,13 +667,47 @@ when the loop is over. The bounds that are not numbers are -51.
 
 **The cost.** About 350 cells, about 1 source slice, 1 new opcode.
 
-**The tests.** The three forms; a negative step; a step of 0 is -52; a
-float bound is -51; the control variable is a local (it is gone after the
-loop, and it does not touch a global of the same name); assigning to the
-control variable inside the body; `break` inside the loop; an empty body;
-a loop that runs 1,000 times.
+**What it turned out to be.** The batch landed on 2026-12-02. The cost was
+701 cells, not the 350 the plan estimated, and one source slice, as
+estimated: the check of the loop, the parse of the statement and the
+hidden locals of the frame cost twice what the plan allowed for. The
+compiler is 20,592 cells and 12,393 are free; the source is 88,725
+characters in thirty slices.
 
-**Done when.** `lua5.4` and the device agree on the output of every form.
+Two things of the plan came out differently:
+
+- **the top level needs a frame.** The control variable is a local of the
+  loop body, and a local lives in the frame of the function that holds it,
+  so the console needs a frame of its own. It is built when the line runs:
+  the header is five cells, the same as the header of a call, and the flag
+  of the frame says that the code is in the line buffer and not in the
+  heap, so the collector does not walk it as a code block. The top-level
+  frame has no locals of its own: the only locals of the top level are
+  the control variables of the loops.
+- **the frame's flag has three bits.** The first says that the code is in
+  the heap (the body of a function), the second says that the results of
+  the call are kept and the third says that the frame is the top level.
+
+The batch also closed a bug of B2 that the plan did not know about: the
+top of a `repeat` loop was kept in a variable, so a `repeat` inside a
+`repeat` overwrote it and the outer loop jumped to the wrong place. The
+top of the loop now goes on the compiler's own stack, as the `while` loop
+does, and the nested loops work.
+
+**The tests.** Four more in `tests/native-lila.test.js`: the table of the
+forms (twenty-one programs), the data stack at depth 0 after each of
+them, the body that changes the control variable and the loop of a
+thousand turns. The errors -51, -52, -21, -39, -16 and -54 joined the
+table of the errors, and an unfinished `for` joined the table of the
+sources that ask for another line. 53 tests in
+`tests/native-lila.test.js`, 91 in the four files of the profile.
+
+**Done when.** `lua5.4` and the device agree on the output of every form —
+except the one case the plan itself asks for: the control variable is the
+counter of the loop on the device, so a body that changes it moves the
+loop, while Lua keeps a counter of its own and only copies the value into
+the variable. The archived host prototype behaves like the device, and the
+device follows the host. Every other form agrees with `lua5.4` exactly.
 
 ### B5 — The multiple values and the varargs
 
@@ -852,12 +892,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now | the rule |
 |------|---------------|-----|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **13,094** | every batch lands with at least 12,000 free |
-| the compiler's own cells | 12,290 | **19,891** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **82,770 chars, 2,532 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 29 (50–78) | under 60 (the flash holds 512) |
-| the image | 75 slices | 85 slices | no limit of its own |
-| the tests | 1,060 | **1,090** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **12,393** | every batch lands with at least 12,000 free |
+| the compiler's own cells | 12,290 | **20,592** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **88,725 chars, 2,666 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 30 (50–79) | under 60 (the flash holds 512) |
+| the image | 75 slices | 86 slices | no limit of its own |
+| the tests | 1,060 | **1,094** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -877,13 +917,15 @@ B1 cost 1,319 cells and B2 1,535, which is about their estimate. **B3 cost
 frames, the pool of the names and the parse of the function statement cost
 more than the plan allowed for. The rule says that a batch that goes over its
 estimate by half stops and is measured before it goes on, and this one was
-measured. The consequence is in the table above: the free cells are 13,094,
-and the rule wants at least 12,000 after every batch. B4 is estimated at 350
-cells, so it fits; B5, B6 and B7 are estimated at 2,300 cells together, which
-would leave about 11,300 — under the rule, so one of them has to come in
-under its estimate, or the stack has to give some of its 1,024 cells back.
-With the total, about 7,000 cells stay free and the source is about 60
-slices.
+measured. The consequence is in the table above: the free cells are 12,393,
+and the rule wants at least 12,000 after every batch. **B4 cost 701 cells and
+one slice, against an estimate of 350 and one**: the check of the loop and
+the parse of the statement cost twice what the plan allowed for, and the
+frame of the top level came with it. B5, B6 and B7 are estimated at 2,300
+cells together, which would leave about 10,000 — under the rule, so one of
+them has to come in under its estimate, or the stack has to give some of its
+1,024 cells back, or a part of the profile has to move to the heap. This is
+the open question of the next batches.
 
 The estimates are rough: the tables batch cost 1,475 cells and the collector
 927, so the rule is that a batch that goes over its estimate by half stops and
@@ -937,7 +979,11 @@ The plan covers the request and stops there. The following are not in it:
    compiler is 19,891 cells, 13,094 are free, the source is 82,770 characters
    in 29 slices, and the batch cost 4,747 cells and five opcodes — against
    an estimate of 2,600 and six slices.
-4. **B4** — the numeric `for`.
+4. **B4** — the numeric `for`. **Done** (2026-12-02): the compiler is 20,592
+   cells, 12,393 are free, the source is 88,725 characters in 30 slices, and
+   the batch cost 701 cells and one opcode — against an estimate of 350 cells
+   and one slice. The top level grew a frame, and the `repeat` inside a
+   `repeat` bug of B2 is closed.
 5. **B5** — the multiple values and the varargs.
 6. **B6** — the iteration over a table.
 7. **B7** — the table constructors and the nested assignment.

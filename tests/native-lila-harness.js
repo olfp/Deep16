@@ -157,12 +157,14 @@ export function bootNative() {
   // every line as soon as it is complete, so the output appears while the
   // lines are typed. The result is the program's own output, without the
   // echo of the lines and without the prompts.  `keepCR` keeps the CR
-  // bytes, for the string escape tests.
-  function runProgram(lines, cap = 20_000_000, keepCR = false) {
+  // bytes, for the string escape tests.  `lineCap` is the number of
+  // cycles that one line may take: a loop of a thousand turns needs more
+  // than the usual four million.
+  function runProgram(lines, cap = 20_000_000, keepCR = false, lineCap = 4_000_000) {
     const parts = [];
     type('lila', 2_000_000, false);
     for (const input of lines) {
-      parts.push(lineOutput(type(input, 4_000_000, false), keepCR));
+      parts.push(lineOutput(type(input, lineCap, false), keepCR));
     }
     type('', cap, true);            // the blank line ends the session
     const body = parts.join('').replace(/\n$/, '');

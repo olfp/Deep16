@@ -530,6 +530,13 @@ const newErrors = [
   ['a return outside a function', 'return 1', -42],
   ['a call of a number', 'x = 5 x(1)', -41],
   ['a call of a string', 'x = "a" x(1)', -41],
+  ['a float bound of a for', 'for i = 1, 3.5 do print(i) end', -51],
+  ['a float step of a for', 'for i = 1, 3, 1.5 do print(i) end', -51],
+  ['a step of zero', 'for i = 1, 3, 0 do print(i) end', -52],
+  ['a for without an equals', 'for i 1, 3 do print(i) end', -21],
+  ['a for without a comma', 'for i = 1 3 do print(i) end', -39],
+  ['a for without a do', 'for i = 1, 3 print(i) end', -16],
+  ['for as a name', 'for = 1', -54],
 ];
 
 test('a new feature outside the profile is rejected with a code', () => {
@@ -578,6 +585,7 @@ const unfinished = [
   ['unterminated while', 'while 1 do print(1)'],
   ['unbalanced paren', 'print((1 + 2)'],
   ['missing value', 'x ='],
+  ['unterminated for', 'for i = 1, 3 do print(i)'],
 ];
 
 test('a source that ends mid-statement asks for another line', () => {
@@ -756,4 +764,74 @@ test('the collector runs inside a function and keeps the local', () => {
   assert.equal(h.runProgram(prog), '1');
   assert.equal(h.depth(), 0);
   h.line('49152 l-gcthresh ! 16384 l-gcgrow !', 4_000_000);
+});
+
+// The numeric for loop.  The two forms, the step, the break, the empty
+// body, the loops inside the functions and the loops inside the other
+// loops.
+const fors = [
+  ['the plain form', ['for i = 1, 3 do print(i) end'], '1\n2\n3'],
+  ['the step', ['for i = 1, 5, 2 do print(i) end'], '1\n3\n5'],
+  ['a negative step', ['for i = 3, 1, -1 do print(i) end'], '3\n2\n1'],
+  ['the sum of the loop', ['s = 0 for i = 1, 10 do s = s + i end print(s)'], '55'],
+  ['a break leaves the loop', ['for i = 1, 10 do if i == 3 then break end print(i) end'], '1\n2'],
+  ['an empty body', ['for i = 1, 3 do end print("ok")'], 'ok'],
+  ['the loop variable is a local', ['i = 99 for i = 1, 3 do print(i) end print(i)'], '1\n2\n3\n99'],
+  ['the name is gone after the loop', ['for i = 1, 3 do end print(i)'], 'nil'],
+  ['the loop in a function', ['function f() for i = 1, 3 do print(i) end end f()'], '1\n2\n3'],
+  ['the loop in a function with locals',
+   ['function f() local x = 9 for i = 1, 2 do print(i + x) end end f()'], '10\n11'],
+  ['nested loops', ['for i = 1, 2 do for j = 1, 2 do print(i * 10 + j) end end'], '11\n12\n21\n22'],
+  ['an empty range', ['for i = 1, 0 do print(i) end print("none")'], 'none'],
+  ['the bounds may be names', ['a = 1 b = 3 for i = a, b do print(i) end'], '1\n2\n3'],
+  ['the step may be a name', ['s = 2 for i = 1, 5, s do print(i) end'], '1\n3\n5'],
+  ['the bound may be a call', ['function f() return 2 end for i = 1, f() do print(i) end'], '1\n2'],
+  ['two loops in a row', ['for i = 1, 2 do print(i) end for j = 5, 6 do print(j) end'], '1\n2\n5\n6'],
+  ['a repeat inside the loop',
+   ['function f() for i = 1, 2 do local n = 0 repeat n = n + 1 until n >= 2 print(i * 10 + n) end end f()'],
+   '12\n22'],
+  ['a loop inside a repeat',
+   ['function f() local n = 0 repeat n = n + 1 for i = 1, 2 do print(i) end until n >= 2 end f()'],
+   '1\n2\n1\n2'],
+  ['a repeat inside a repeat',
+   ['function f() local n = 0 repeat n = n + 1 local m = 0 repeat m = m + 1 print(m) until m >= 2 until n >= 2 end f()'],
+   '1\n2\n1\n2'],
+  ['a while inside a repeat',
+   ['function f() local n = 0 repeat n = n + 1 local m = 0 while m < 2 do m = m + 1 print(m) end until n >= 2 end f()'],
+   '1\n2\n1\n2'],
+  ['a repeat inside a while',
+   ['function f() local m = 0 while m < 2 do m = m + 1 local n = 0 repeat n = n + 1 print(n) until n >= 2 end end f()'],
+   '1\n2\n1\n2'],
+];
+
+test('the numeric for works', () => {
+  for (const [name, prog, expected] of fors) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the numeric for leaves the data stack at depth 0', () => {
+  for (const [name, prog] of fors) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+// The control variable is the counter of the loop: the body may change it,
+// and the change counts for the next iteration.  This is what the host
+// prototype does, and it is not what lua5.4 does: Lua keeps a counter of
+// its own and copies the value into the variable, so a change of the
+// variable does not move the loop.  The device follows the host.
+test('the body may change the control variable', () => {
+  assert.equal(h.runProgram([
+    'for i = 1, 10 do if i == 3 then i = 8 end print(i) end',
+  ]), '1\n2\n8\n9\n10');
+});
+
+// A thousand turns of the loop.  The collector runs after every statement
+// of the body, so the line needs more cycles than the usual four million.
+test('the numeric for counts a thousand turns', () => {
+  assert.equal(h.runProgram(
+    ['n = 0 for i = 1, 1000 do n = n + 1 end print(n)'],
+    40_000_000, false, 40_000_000), '1000');
 });

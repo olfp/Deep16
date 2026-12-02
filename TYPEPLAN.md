@@ -464,6 +464,14 @@ what a call in a statement wants, and 1 keeps the first one, which is what a
 call in an expression wants. A `RET` with no result gives nil, which is how a
 function without a `return` ends.
 
+The numeric `for` is in the profile too. It keeps three locals of the frame:
+the control variable that the program sees, and the limit and the step, which
+are hidden right after it. The sixth opcode `FORCHK` reads the three of them
+and jumps to the end of the loop when the control variable has passed the
+limit, so the loop needs no value on the stack and no extra frame. The top
+level has a frame of its own, because a local lives in the frame of the
+function that holds it and the console is not a function.
+
 ### Print and table access
 
 `compile-print-code` always emits `lila-print`, which dispatches on the tag:

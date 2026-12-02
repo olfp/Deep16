@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 82,770 characters, so it does not fit in one source slice
+The compiler is 88,725 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is twenty-nine slices long, but the loader
+interprets it line by line. The chain is thirty slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 19.9k cells, leaving about 14.0k
+After the load the compiler has taken about 20.6k cells, leaving about 12.4k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,13 +147,13 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, so it wants roughly 42k free
-cells for the 82,770 characters and another 19.9k for the compiler itself:
+cells for the 88,725 characters and another 20.6k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the twenty-nine slices of the
-compiler hold 85,680 characters. The slice type table already has
+A source slice stores one character per cell, so the thirty slices of the
+compiler hold 91,200 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
 would halve the compiler to twenty-one slices. It does not work yet:
 
@@ -211,8 +211,8 @@ Two names are literals rather than names: `true` and `false`. The parser
 recognizes them where a value is expected and emits a boolean; a literal
 cannot be the target of an assignment, so `true = 1` is `-21`.
 
-Six names are reserved words: `and`, `or`, `not`, `repeat`, `until` and
-`break`. A name that is one of them is `-54`.
+Seven names are reserved words: `and`, `or`, `not`, `repeat`, `until`, `break`
+and `for`. A name that is one of them is `-54`.
 
 ### Values
 
@@ -412,6 +412,7 @@ if         := "if" expression "then" block
               "end"
 while      := "while" expression "do" block "end"
 repeat     := "repeat" block "until" expression
+for        := "for" name "=" expression "," expression ( "," expression )? "do" block "end"
 break      := "break"
 do         := "do" block "end"
 function   := "function" name "(" params ")" block "end"
@@ -455,6 +456,43 @@ The condition is parsed with the body's scope still open, so it sees the
 locals of the body. A `repeat` without an `until` is
 `-55`.
 
+**`for`.** The numeric form, in the two shapes:
+
+```text
+for i = a, b do ... end
+for i = a, b, s do ... end
+```
+
+The bounds and the step are evaluated once, before the loop. The loop is
+inclusive: it runs for `a`, `a+s`, ... while the control variable is `<= b`
+when the step is positive and `>= b` when it is negative. A step of zero is
+`-52`, and the bounds and the step have to be integers: a float bound is
+`-51`. Lua makes the control variable a float when a bound is a float; the
+device's loop variable is an integer.
+
+The control variable is a local of the loop body, so a global of the same name
+is untouched and the name is not visible after the loop. The loop keeps three
+locals of the frame: the control variable that the program sees, and the limit
+and the step, which are hidden right after it.
+
+The control variable is the counter of the loop: a body that changes it moves
+the loop, and the next iteration counts from the new value. Lua keeps a
+counter of its own and only copies the value into the variable, so a change of
+the variable does not move the loop there. The archived host prototype behaves
+like the device, and the device follows the host.
+
+The compiler emits the initialisation and then the loop:
+
+```text
+<top>:  FORCHK <end> <the slot of the control variable>
+        <body>
+        <the control variable> = <the control variable> + <the step>
+        JMP <top>
+```
+
+`FORCHK` reads the three locals, refuses a step of zero and jumps to the end
+of the loop when the control variable has passed the limit.
+
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
 of the loops it is inside and emits a `JMP` that it patches when the loop
 ends. A loop remembers where the list of its breaks starts, so the breaks of
@@ -496,13 +534,14 @@ profile takes it anywhere. A function without a `return` gives nil. A
 `return` outside a function is `-42`, and a `local` outside a function is
 `-44`.
 
-There is no numeric `for`, no generic `for`,
+There is no generic `for`,
 and no method call. There is also no
 multiple assignment: `a = b = 1` is rejected.
 
 `if` requires `then`; `else` is optional; `end` is required. `while` requires
 `do` and re-evaluates its condition before each iteration. `repeat` requires
-`until` and a condition. `do ... end` groups
+`until` and a condition. `for` requires the `=`, the two bounds, the `do` and
+the `end`; the step is optional. `do ... end` groups
 statements and opens a scope, like every other block. Because braces and
 indentation are not
 part of the grammar, a one-line program is as valid as a multi-line one:
@@ -636,6 +675,8 @@ only far enough to reject them:
 | a reserved word as a name | `and = 1` | -54 |
 | a `break` outside a loop | `break` | -43 |
 | a `repeat` without an `until` | `repeat print(1) end` | -55 |
+| a float bound of a `for` | `for i = 1, 3.5 do print(i) end` | -51 |
+| a step of zero | `for i = 1, 3, 0 do print(i) end` | -52 |
 | a `local` outside a function | `local x = 1` | -44 |
 | a `return` outside a function | `return 1` | -42 |
 | a call of a value that is not a function | `x = 5 x(1)` | -41 |
@@ -735,7 +776,14 @@ exceptions:
   is not. This is the rule of the archived host prototype.
 - **`return` may appear anywhere in a function.** Lua requires it to be the
   last statement of a block.
-- **There is no `for`, vararg, multiple return,
+- **The bounds of a numeric `for` have to be integers.** A float bound is
+  `-51` here; Lua makes the control variable a float and counts in floats.
+- **The control variable of a numeric `for` is the counter of the loop.** A
+  body that changes it moves the loop, and the next iteration counts from the
+  new value. Lua keeps a counter of its own and only copies the value into
+  the variable, so a change of the variable does not move the loop there. The
+  archived host prototype behaves like the device.
+- **There is no generic `for`, vararg, multiple return,
   multiple assignment, long string, long comment, or library.** Each is
   rejected with a code.
 
@@ -795,7 +843,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x6ea7`: the boot loader keeps no copy of the
 source text in the dictionary, and 32,985 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 19,891 cells, leaving 13,094 free; typing
+the compiler from the flash takes 20,592 cells, leaving 12,393 free; typing
 it in takes the same number of cells.
 
 ### The heap
@@ -962,14 +1010,14 @@ Tokens are capped at 256 (`-2`). The tokenizer does not classify keywords:
 names. The parser compares their text when it needs to.
 
 **The reserved words.** `and`, `or`, `not`, `repeat`, `until`, `break`,
-`local`, `return` and `function` are
+`local`, `return`, `function` and `for` are
 reserved: a name that is one of them is `-54`, and so is an assignment to
 one. `l-reserved?` compares the length first and then the bytes against the
 static fragments `k-and`, `k-or`, `k-not`, `k-repeat`, `k-until`, `k-break`,
-`k-local`, `k-return` and
-`k-function`. The words that are only structural (`if`, `while`, `do`, `print`)
+`k-local`, `k-return`,
+`k-function` and `k-for`. The words that are only structural (`if`, `while`, `do`, `print`)
 are not in the list: they are read as the start of a statement and never as a
-name. `for` is not reserved yet: it arrives with its batch.
+name.
 
 ### Symbols and variables
 
@@ -1178,6 +1226,16 @@ A `while` loop records the current code position before the condition, emits a
 `JZ` to the end, emits the body, then emits a `JMP` back to the recorded
 position and patches the `JZ` to fall just past the `JMP`.
 
+A numeric `for` emits the three values — the first one, the limit and the step
+— and stores them into the three locals of the loop: the control variable that
+the program sees, and the limit and the step, which are hidden right after it.
+Then it emits the `FORCHK`, whose first operand is the target of the end of
+the loop and whose second is the slot of the control variable, the body, the
+increment (`LGET`, `LGET`, `ADD`, `LSET`) and the `JMP` back to the `FORCHK`.
+The slot of the control variable is kept on the compiler's own stack while
+the body is compiled, because the body may open a loop of its own and reuse
+the variable that holds the slot.
+
 ### Number parsing
 
 `l-num` does not call `s>d`. On a 16-bit cell `s>d` sign-extends a single cell,
@@ -1275,7 +1333,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 47 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 48 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1327,6 +1385,7 @@ is 16 bits on the target.
 | 44 | `LGET` | 1 | push a local of the frame: the slot |
 | 45 | `LSET` | 1 | store into a local of the frame: the slot |
 | 46 | `FUNC` | 2 | push a function value: the code block, the native id |
+| 47 | `FORCHK` | 2 | check a numeric `for`: the target, the slot of the control variable |
 
 Every opcode except `PUSH`, `PUSHF`, `CALL` and `FUNC` has at most one operand,
 and `PUSH` and `PUSHF` are the only ones that push a literal payload directly.
@@ -1440,15 +1499,20 @@ as `true`/`false`, tag 4 as `<table>`, tag 6 as `<function>`, and tag 0 as
 `nil`.
 
 The function handlers are `op-call`, `op-ret`, `op-lget`, `op-lset` and
-`op-func`. The frame of a call lives on the value stack, so a call takes the
+`op-func`, and the loop handler is `op-forchk`. The frame of a call lives on
+the value stack, so a call takes the
 room of its locals and its operands out of the same 1,024 cells as everything
 else. The header of a frame is five cells:
 
 ```text
-[ the place to come back to ][ the base of the code ][ the flag of the code
-  and of the call ][ the base of the frame of the caller ][ the number of the
+[ the place to come back to ][ the base of the code ][ the flag of the frame
+  ][ the base of the frame of the caller ][ the number of the
   locals ][ the locals, three cells each ][ the operands ]
 ```
+
+The flag has three bits: the first says that the code is in the heap (the
+body of a function), the second says that the results of the call are kept and
+the third says that the frame is the top level.
 
 - `op-call` takes the function value off the stack, checks that it carries the
   function tag (`-41` when it does not), moves the arguments up two cells so
@@ -1465,6 +1529,20 @@ else. The header of a frame is five cells:
   compiled.
 - `op-func` pushes a function value, whose payload is the address of the code
   block.
+- `op-forchk` reads the three locals of a numeric `for` — the control
+  variable, the limit and the step — refuses a bound or a step that is not a
+  number (`-51`) and a step of zero (`-52`), and jumps to the end of the loop
+  when the control variable has passed the limit.
+
+**The top level has a frame as well.** The control variable of a numeric `for`
+is a local of the loop body, and a local lives in the frame of the function
+that holds it, so `l-run` builds a frame for the console before it runs the
+line. Its header is the five cells above, its flag says that the frame is the
+top level, and its locals are the control variables of the loops of the line.
+The collector does not walk the code of that frame as a code block — it is in
+the line buffer, not in the heap — and walks the code of the line with
+`gc-mark-code` instead, which is where the string literals and the functions
+of the line are marked.
 
 The collector walks the chain of the frames, so a function value that is only
 in a local of a frame survives a collection.
@@ -1593,6 +1671,8 @@ every `print` ends with a newline.
 | -44 | `local` outside a function |
 | -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -51 | `for`: the bounds or the step are not numbers |
+| -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 
@@ -1634,6 +1714,10 @@ not carry the function tag. `-42` and `-44` are thrown by the compiler when a
 `return` or a `local` is not inside a function. `-45` is thrown when a
 function has more than 32 live local names, when more than 32 scopes are open
 at once or when the functions are nested more than eight deep.
+
+The loop codes are `-51` and `-52`. `-51` is thrown by the VM when the bounds
+or the step of a numeric `for` are not numbers, and `-52` when the step is
+zero.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1720,6 +1804,11 @@ still free. The frames, the pool of the names, the parse of the function
 statement and the collector's new roots cost more than the estimate of 2,600;
 the source grew by 24,894 characters, which cost nine more source slices.
 
+The numeric `for` took 701 more: the compiler is 20,592 cells and 12,393 are
+still free. The check of the loop, the parse of the statement and the frame
+of the top level cost twice the estimate of 350; the source grew by 5,955
+characters, which cost one more source slice.
+
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
 it is also what bounds a session: 16 names for the whole session, none of the
@@ -1770,7 +1859,14 @@ globals reclaimed.
     function (`-41`) and a body that does not fit in the room of the buffer
     (`-37`);
 17. checks that the collector runs inside a function and that the function
-    value that is only in a local survives it.
+    value that is only in a local survives it;
+18. runs the numeric `for`: the two forms, the negative step, the break, the
+    empty body, the control variable that is a local and is gone after the
+    loop, the bounds and the step that are names or calls, the nested loops,
+    the loops inside the other loops and the loop of a thousand turns;
+19. checks the errors of the loop: a float bound (`-51`), a step of zero
+    (`-52`), the missing `=` (`-21`), the missing `,` (`-39`), the missing
+    `do` (`-16`) and `for` as a name (`-54`).
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does
@@ -1839,7 +1935,10 @@ places:
   `TYPEPLAN.md` and `archive/lila-host/README.md`. The functions and the
   locals are in the profile now: the frame is on the value stack, the names
   of the locals are in the pool `l-lsym`, and the call convention is the
-  five `CALL`/`RET`/`LGET`/`LSET`/`FUNC` opcodes.
+  five `CALL`/`RET`/`LGET`/`LSET`/`FUNC` opcodes. The numeric `for` is in
+  the profile too: the control variable is a local of the loop body, the
+  limit and the step are two hidden locals after it, and the check of the
+  loop is the `FORCHK` opcode.
 - **Bigger tables:** the tables grow already, and the collector gives the room
   of a dropped table back; what they need next is a table library (see
   `LUAHEAP.md` §4.4).

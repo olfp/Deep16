@@ -322,8 +322,52 @@ until i >= 3
 print(i)                -- 3
 ```
 
-**`break` leaves the innermost loop.** It works in a `while` and in a
-`repeat`, and it may sit inside an `if`:
+**`for i = a, b do ... end` counts.** The bounds are evaluated once, and the
+loop is inclusive: it runs for `a`, `a+1`, ... up to `b`:
+
+```lisp
+for i = 1, 3 do
+  print(i)
+end
+```
+
+The step is optional, and it may be negative:
+
+```lisp
+for i = 1, 5, 2 do
+  print(i)              -- 1, 3, 5
+end
+
+for i = 3, 1, -1 do
+  print(i)              -- 3, 2, 1
+end
+```
+
+The control variable is a **local of the loop body**. A global of the same name
+is not touched, and the name is not visible after the loop:
+
+```lisp
+i = 99
+for i = 1, 3 do print(i) end   -- 1, 2, 3
+print(i)                       -- 99
+```
+
+The bounds and the step have to be whole numbers: a float bound is an error
+(`-51`), and so is a step of zero (`-52`).
+
+The control variable is the counter of the loop, so a body that changes it
+moves the loop. Lua keeps a counter of its own, so a change of the variable
+does not move the loop there:
+
+```lisp
+for i = 1, 10 do
+  if i == 3 then i = 8 end
+  print(i)              -- 1, 2, 8, 9, 10
+end
+```
+
+**`break` leaves the innermost loop.** It works in a `while`, in a
+`repeat` and in a `for`, and it may sit inside an `if`:
 
 ```lisp
 i = 0
@@ -451,7 +495,7 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -4 | an invalid escape in a string |
 | -13 | a statement must start with a name |
 | -14 | expected `then` in `if` |
-| -21 | an expected `=` is missing, or an unsupported statement such as `for` |
+| -21 | an expected `=` is missing, or an unsupported statement such as a generic `for` |
 | -23 | the line ended in the middle of a statement — not an error |
 | -24 | division by zero |
 | -26 | an operand that is not a number (and not a string, in a comparison) |
@@ -463,7 +507,9 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -42 | `return` outside a function |
 | -43 | `break` outside a loop |
 | -44 | `local` outside a function |
-| -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`) cannot be a name |
+| -51 | `for`: the bounds or the step are not numbers |
+| -52 | `for`: the step is zero |
+| -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`, `for`) cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 
 `-23` is not a failure: the session waits for the next line, so the block may
@@ -518,6 +564,7 @@ Lua prints their addresses.
 | Lua | `{1, 2}` builds a table | `{}` is the only constructor |
 | Lua | a nested function sees the locals around it | there are no closures: it sees the globals, and `local function` is not visible in its own body |
 | Lua | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
+| Lua | `for i = 1, 10 do i = 8 end` counts on to 10 | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
 | Lua | `return` ends the function | it may sit anywhere in the function |
 | everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |

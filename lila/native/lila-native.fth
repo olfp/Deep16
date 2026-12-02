@@ -60,6 +60,7 @@
 44 constant OP-LGET
 45 constant OP-LSET
 46 constant OP-FUNC
+47 constant OP-FORCHK
 
 \ --- storage ---
 create l-src 768 allot
@@ -114,16 +115,23 @@ variable l-rlo drop         \ the low half of a result
 variable l-rhi drop         \ the high half of a result
 variable l-shn drop         \ the count of a shift
 variable l-shk drop         \ the count of the second half of a shift
-variable l-ltop drop        \ the top of the loop that is compiled
 create l-brk 64 allot       \ the slots of the break jumps
 variable l-nbrk drop        \ how many breaks there are
 create l-lbase 32 allot     \ the base of the break list of every open loop
 variable l-nlpb drop        \ how many loops are open
+\ The numeric for loop: the control variable, the limit and the step are
+\ the three locals of the loop.  The values of the check live in l-fv:
+\ the control variable, the limit and the step, three cells each.
+create l-fv 9 allot
+variable l-dst drop         \ where the value of a local goes
+variable l-gjmp drop        \ the target of the check of a loop
 
 \ --- the frames and the functions ---
-\ The base of the current frame, -1 at the top level.  The base of the
-\ code that is running, and the flag that says whether that code is in
-\ the heap (a function body) or in the dictionary (the top level).
+\ The base of the current frame.  The top level has a frame as well, at
+\ the base of the value stack, because the control variable of a for loop
+\ is a local of it.  The base of the code that is running, and the flag
+\ that says whether that code is in the heap (a function body) or in the
+\ dictionary (the top level).
 variable l-fp drop
 variable l-cb drop
 variable l-chheap? drop
@@ -146,6 +154,8 @@ variable l-sl drop          \ the slot of the name that was found
 variable l-fn drop          \ the name was found
 variable l-na drop          \ the address of a name
 variable l-nn drop          \ the length of a name
+variable l-fna drop         \ the name of the control variable of a for loop
+variable l-fnn drop         \ the length of that name
 variable l-narg drop        \ the number of arguments of a call
 variable l-nparams drop     \ the number of parameters of a function
 variable l-bstart drop      \ the first cell of the body that is compiled
@@ -448,6 +458,7 @@ create k-and   97 c, 110 c, 100 c,
 create k-or    111 c, 114 c,
 create k-not   110 c, 111 c, 116 c,
 create k-repeat 114 c, 101 c, 112 c, 101 c, 97 c, 116 c,
+create k-for    102 c, 111 c, 114 c,
 create k-until 117 c, 110 c, 116 c, 105 c, 108 c,
 create k-break 98 c, 114 c, 101 c, 97 c, 107 c,
 create k-function 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c,
@@ -584,6 +595,7 @@ create l-opsz
 0 c, 0 c, 0 c, 0 c, 0 c, 1 c,
 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
 2 c, 1 c, 1 c, 1 c, 2 c,
+2 c,
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -722,6 +734,7 @@ create l-opsz
   dup 3 = if
     2dup k-and 3 l-eq? if 2drop true exit then
     2dup k-not 3 l-eq? if 2drop true exit then
+    2dup k-for 3 l-eq? if 2drop true exit then
     2drop false exit then
   dup 2 = if 2dup k-or 2 l-eq? if 2drop true exit then
     2drop false exit then
@@ -1331,6 +1344,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup OP-JMP = if drop true exit then
   dup OP-JZ = if drop true exit then
   dup OP-JFALSY = if drop true exit then
+  dup OP-FORCHK = if drop true exit then
   OP-JTRUTHY = ;
 
 \ Copy the body of a function into a code block in the heap.  The block
@@ -1353,6 +1367,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-bcop @ l-jump? if
       l-code l-bcp @ + @ l-bstart @ - l-gcb @ hset
       1 l-bcp +! 1 l-gcb +!
+      l-bcop @ OP-FORCHK = if      \ the slot of the control variable
+        l-code l-bcp @ + @ l-gcb @ hset
+        1 l-bcp +! 1 l-gcb +!
+      then
     else
       l-bcop @ l-opsz + c@ l-mov !
       l-mov @ 0 > if
@@ -1457,6 +1475,63 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-expr0
   1 OP-RET code2, ;
 
+\ The numeric for loop: for name = e1, e2 [, e3] do ... end.  The control
+\ variable is a local of the body, and the limit and the step are two
+\ hidden locals right after it.  The bounds are evaluated once and the
+\ loop is inclusive, as in Lua.
+\ The loop keeps the three locals of the frame: the control variable that
+\ the program sees, the limit and the step.  The control variable is the
+\ counter of the loop: the body may change it, and the change counts for
+\ the next iteration, as in the host prototype.
+: l-for-stmt ( -- )
+  1 l-pos +!                \ the name of the control variable
+  l-eof? if -23 throw then
+  l-kind@ 2 <> if -13 throw then
+  l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
+  l-pos @ l-tstart l-fna ! l-pos @ l-tlen l-fnn !
+  1 l-pos +!
+  p-set 1 l-op? if 1 l-pos +! else -21 throw then
+  l-expr0                    \ the first value
+  p-comma 1 l-op? if 1 l-pos +! else -39 throw then
+  l-expr0                    \ the limit
+  p-comma 1 l-op? if
+    1 l-pos +!
+    l-expr0                \ the step
+  else
+    1 0 OP-PUSH code, swap code, code,   \ the step is one
+  then
+  k-do 2 -16 l-want
+  l-scope-open
+  l-fna @ l-fnn @ l-declare l-fslot !    \ the control variable
+  1 l-nlocals +! 1 l-nlocals +!        \ the limit and the step are hidden
+  l-nlocals @ 3 * 5 + 1024 > if -45 throw then
+  l-fslot @ 2 + OP-LSET code2,          \ the step
+  l-fslot @ 1 + OP-LSET code2,          \ the limit
+  l-fslot @ OP-LSET code2,              \ the control variable
+  here-cp                    \ the top of the loop
+  OP-FORCHK code,
+  l-jslot                    \ the slot of the target of the check
+  l-fslot @ code,            \ the slot of the control variable
+  \ The slot of the control variable goes on the data stack: the body
+  \ may open a loop of its own, and the increment of this loop is
+  \ compiled after the body.  The stack of the compiler is balanced, so
+  \ the three copies are still there when the body is done.
+  l-fslot @ l-fslot @ l-fslot @
+  l-loop-open
+  l-block
+  \ the increment: the control variable plus the step
+  OP-LGET code2,
+  2 + OP-LGET code2,
+  OP-ADD code,
+  OP-LSET code2,
+  OP-JMP code,
+  >r
+  code,
+  r> l-patch
+  l-loop-close
+  l-scope-close
+  k-end 3 -17 l-want ;        \ -23 at the end, -17 for anything else
+
 \ A call as a statement: the results are dropped.
 : l-call-stmt ( -- )
   l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
@@ -1522,15 +1597,15 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ so the scope of the body is closed after the condition is parsed.
 : l-repeat-stmt ( -- )
   1 l-pos +!
-  here-cp l-ltop !
-  l-loop-open
+  here-cp                \ the top of the loop, on the data stack: a
+  l-loop-open            \ repeat inside a repeat keeps its own top
   l-scope-open
   l-block0
   k-until 5 -55 l-want             \ -23 at the end, -55 for anything else
   l-expr0
   l-scope-close
   OP-JZ code,
-  l-ltop @ code,
+  code,                \ the top of the loop is the target of the jump
   l-loop-close ;
 
 : l-do-stmt ( -- )
@@ -1548,6 +1623,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   k-while 5 l-cur= if l-while-stmt exit then
   k-do    2 l-cur= if l-do-stmt exit then
   k-repeat 6 l-cur= if l-repeat-stmt exit then
+  k-for    3 l-cur= if l-for-stmt exit then
   k-break 5 l-cur= if l-break-stmt exit then
   k-print 5 l-cur= if l-print exit then
   k-function 8 l-cur= if l-func-stmt exit then
@@ -1881,8 +1957,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-fp @ l-gfb !
   begin
     l-gfb @ 0< if exit then
-    \ the code block of the frame
-    l-gfb @ 1+ l-vstk + @ 7 - l-gmb @ execute
+    \ the code block of the frame: the code of the top level is in the
+    \ line buffer and not in the heap, and the collector walks that code
+    \ with gc-mark-code, so the block is not marked here
+    l-gfb @ 2 + l-vstk + @ 4 and 0= if
+      l-gfb @ 1+ l-vstk + @ 7 - l-gmb @ execute
+    then
     \ the locals of the frame
     l-gfb @ 4 + l-vstk + @ l-gnl !
     l-gnl @ 0 ?do
@@ -2179,10 +2259,13 @@ create l-icmp ' d= , ' d< ,
 \ --- the functions ---
 \ The frame of a call lives on the value stack.  Its header is five
 \ cells: the place to come back to, the base of the code that is
-\ running, the flag of the code and the flag of the call, the base of
-\ the frame of the caller (-1 at the top level) and the number of the
-\ locals.  The locals follow the header, three cells each, and the
-\ operands of the frame are above them.
+\ running, the flag of the frame, the base of the frame of the caller
+\ (-1 at the top level) and the number of the locals.  The flag has
+\ three bits: the first says that the code is in the heap (the body of
+\ a function), the second says that the results of the call are kept
+\ and the third says that the frame is the top level, whose code is in
+\ the line buffer.  The locals follow the header, three cells each, and
+\ the operands of the frame are above them.
 : op-call
   l-pc @ 1+ c-fetch l-narg !
   l-pc @ 2 + c-fetch l-keep !
@@ -2298,6 +2381,40 @@ create l-icmp ' d= , ' d< ,
   l-pc @ 1+ c-fetch l-gv1 !
   l-pc @ 2 + c-fetch l-gv2 !
   l-gv1 @ l-gv2 @ 6 v-push
+  3 l-pc +! ;
+
+\ A local of the frame, read into three cells: the low half, the high half
+\ and the tag.
+: l-loc@ ( slot dst -- )
+  l-dst ! l-mov !
+  l-fp @ 5 + 3 l-mov @ * + l-vstk + @ l-dst @ !
+  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-dst @ 1+ !
+  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-dst @ 2 + ! ;
+
+\ The check of a numeric for loop.  The control variable, the limit and the
+\ step are the three locals of the loop: the control variable is the one
+\ that the program sees and the other two are hidden right after it.  The
+\ bounds and the step have to be integers (-51) and the step cannot be
+\ zero (-52).  The loop ends when the control variable has passed the
+\ limit: the step says in which direction.
+: op-forchk
+  l-pc @ 1+ c-fetch l-gjmp !      \ the target
+  l-pc @ 2 + c-fetch 1+ l-fv 3 + l-loc@     \ the limit
+  l-fv 5 + @ 1 <> if -51 throw then
+  l-pc @ 2 + c-fetch 2 + l-fv 6 + l-loc@     \ the step
+  l-fv 8 + @ 1 <> if -51 throw then
+  l-pc @ 2 + c-fetch l-fv l-loc@             \ the control variable
+  l-fv 2 + @ 1 <> if -51 throw then
+  l-fv 6 + @ 0= l-fv 7 + @ 0= and if -52 throw then
+  l-fv 7 + @ 0< if
+    \ a negative step: the loop ends when the control is below the limit
+    l-fv @ l-fv 1 + @ l-fv 3 + @ l-fv 4 + @ d<
+    if l-gjmp @ l-pc ! exit then
+  else
+    \ a positive step: the loop ends when the control is above the limit
+    l-fv 3 + @ l-fv 4 + @ l-fv @ l-fv 1 + @ d<
+    if l-gjmp @ l-pc ! exit then
+  then
   3 l-pc +! ;
 
 : op-halt ;
@@ -2437,14 +2554,33 @@ create l-ops
 ' op-pushb , ' op-jfalsy , ' op-jtruthy , ' op-pop1 , ' op-not ,
 ' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
 ' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
+' op-forchk ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
+\
+\ The top level has a frame as well: the control variable of a for loop
+\ is a local of it, and a local lives in the frame of the function that
+\ holds it.  The header of the frame is five cells, the same as the header
+\ of a call, but the code of the top level is in the line buffer and not
+\ in the heap, so the flag of the frame says so.
 : l-run ( -- )
   0 l-pc ! 0 l-vsp !
   l-code l-cb !
   0 l-chheap? !
-  -1 l-fp !
+  0 l-fb !
+  0 l-fb @ l-vstk + !              \ the place to come back to
+  l-code l-fb @ 1+ l-vstk + !      \ the base of the code
+  4 l-fb @ 2 + l-vstk + !          \ the flag: this is the top level
+  -1 l-fb @ 3 + l-vstk + !         \ the caller: there is none
+  l-nlocals @ l-fb @ 4 + l-vstk + ! \ the number of the locals
+  l-nlocals @ 0 ?do
+    0 l-fb @ 5 + i 3 * + l-vstk + !
+    0 l-fb @ 6 + i 3 * + l-vstk + !
+    0 l-fb @ 7 + i 3 * + l-vstk + !
+  loop
+  5 3 l-nlocals @ * + l-vsp !
+  0 l-fp !
   begin
     l-pc @ c-fetch
     dup OP-HALT = if drop exit then

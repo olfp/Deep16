@@ -24,7 +24,7 @@ primitives).
 
 The profile has globals and assignment, dynamic typing, Lua truthiness, the
 `if`/`then`/`elseif`/`else`/`end` chain, `while`/`do`/`end`,
-`repeat`/`until`, `break`, `do`/`end`, a
+`repeat`/`until`, the numeric `for`, `break`, `do`/`end`, a
 semicolon between the statements, the boolean literals `true` and `false`, the
 logical operators `and`, `or` and `not`, the bitwise operators `&`, `|`, `~`,
 `<<` and `>>`, the
@@ -32,8 +32,8 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 `length()`, `print`, and the functions, the locals and the `return`. The
 remaining core-language gaps are:
 
-- **No `for`.** The numeric `for` and the generic `for` are both missing; the
-  loops are `while`, `repeat` and `do`.
+- **No generic `for`.** The numeric `for` is there, in its two forms; the
+  generic `for k, v in pairs(t)` is not, and the iterators are not either.
 - **No multiple assignment.** `a, b = 1, 2` is rejected.
 - **`=` is assignment only.** Lua uses `=` for assignment and `==` for
   equality; the profile needs `==`, and `if x = 1 then` is a parse error
@@ -43,8 +43,8 @@ remaining core-language gaps are:
 - **A literal is not a name.** `true = 1` is rejected with `-21`, because
   `true` is a literal and not a global.
 - **A reserved word is not a name either.** `and`, `or`, `not`, `repeat`,
-  `until`, `break`, `local`, `return` and `function` are `-54`. Lua has the
-  same rule.
+  `until`, `break`, `local`, `return`, `function` and `for` are `-54`. Lua has
+  the same rule.
 - **No closures.** A nested function does not see the locals of the function
   that holds it: there are no upvalues, so the name resolves as a global
   there and is nil, and the name of a `local function` is not visible in its
@@ -196,6 +196,21 @@ remaining core-language gaps are:
 
 Completed work, newest first:
 
+- **The numeric `for`:** `for i = a, b do ... end` and
+  `for i = a, b, s do ... end`. The bounds and the step are evaluated once, the
+  loop is inclusive, and the control variable is a local of the loop body: a
+  global of the same name is untouched and the name is not visible after the
+  loop. A float bound is `-51` and a step of zero is `-52` — Lua makes the
+  control variable a float when a bound is a float, and the device's loop
+  variable is an integer. One new opcode: `FORCHK` (47). The top level grew a
+  frame of its own, because the control variable is a local and a local lives
+  in the frame of the function that holds it.
+  **The control variable is the counter of the loop**, so a body that changes
+  it moves the loop and the next iteration counts from the new value. Lua
+  keeps a counter of its own and only copies the value into the variable, so a
+  change of the variable does not move the loop there. The archived host
+  prototype behaves like the device, and the device follows the host.
+
 - **The functions, the locals and the `return`:** `function name(...) ... end`,
   `local function name(...) ... end`, the anonymous function as a value,
   `local x = expr`, `local x` and `return expr`. A function is a first-class
@@ -304,25 +319,23 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The numeric `for`.** The two forms, with the loop variable of the
-   frame.
-2. **The multiple values and the varargs.** A call that returns more than one
+1. **The multiple values and the varargs.** A call that returns more than one
    value, and `...`.
-3. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
+2. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-4. **The table constructors with contents and the nested assignment.**
+3. **The table constructors with contents and the nested assignment.**
    `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
    `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
    form.
-5. **The closures.** The optional last batch of the plan: a function value
+4. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-6. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+5. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-7. **Metatables.** A large feature, and the archived host prototype's
+6. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-8. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+7. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 

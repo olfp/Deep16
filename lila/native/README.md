@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 19.9k dictionary cells after the kernel
-boots, leaving about 14.0k free.
+depth 0. The compiler takes about 20.6k dictionary cells after the kernel
+boots, leaving about 12.4k free.
 
 ## On the device
 
-The compiler is 82,770 characters, so it needs twenty-nine source slices. It is
+The compiler is 88,725 characters, so it needs thirty source slices. It is
 registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is twenty-nine slices long, but the loader has no
+line by line. The chain is thirty slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 82,770. The stack
+its `text-buf` holds 22,528 characters and the source is 88,725. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -233,6 +233,9 @@ Supported today:
 - `while ... do ... end`
 - `repeat ... until cond`: the body runs at least once, and the loop ends when
   the condition is true
+- `for i = a, b do ... end` and `for i = a, b, s do ... end`: the bounds and the
+  step are evaluated once, the loop is inclusive, and the control variable is
+  a local of the loop body. A float bound is `-51` and a step of zero is `-52`
 - `break` leaves the innermost loop. A `break` outside a loop is `-43`
 - `do ... end`
 - a semicolon separates the statements of a line. It is optional: the
@@ -260,11 +263,17 @@ that is neither a number nor a string with `-26`; only `..` concatenates, and
 it needs two strings — anything else is `-36`, as the archived host prototype
 did.
 
-The words `and`, `or`, `not`, `repeat`, `until` and `break` are reserved: a
-name that is one of them is `-54`, and so is an assignment to one. `function`,
-`local` and `return` are keywords now: they are not names, and a name that
-is one of them is `-54` as well. `for` is not reserved yet: it arrives with
-its batch.
+The words `and`, `or`, `not`, `repeat`, `until`, `break` and `for` are
+reserved: a name that is one of them is `-54`, and so is an assignment to one.
+`function`, `local` and `return` are keywords now: they are not names, and a
+name that is one of them is `-54` as well.
+
+The control variable of a numeric `for` is the counter of the loop: a body
+that changes it moves the loop, and the next iteration counts from the new
+value. Lua keeps a counter of its own and only copies the value into the
+variable, so a change of the variable does not move the loop there. The
+archived host prototype behaves like the device, and the device follows the
+host.
 
 ## Bytecode
 
@@ -274,7 +283,8 @@ cell, the flag of the boolean; `JMP`, `JZ`, `JFALSY` and `JTRUTHY` store an
 absolute target; `CALL` stores the number of the arguments and then the keep
 flag; `RET` stores the number of the results; `LGET` and `LSET` store the
 slot of the local; `FUNC` stores the address of the code block and the native
-id. Every other opcode has no operand.
+id; `FORCHK` stores the target of the end of the loop and the slot of the
+control variable. Every other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -301,7 +311,7 @@ id. Every other opcode has no operand.
 | 40 | `SHL` | 41 | `SHR` |
 | 42 | `CALL` | 43 | `RET` |
 | 44 | `LGET` | 45 | `LSET` |
-| 46 | `FUNC` | | |
+| 46 | `FUNC` | 47 | `FORCHK` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -326,14 +336,24 @@ comes back: it moves the result down to the base of the frame and gives the
 caller its stack back. `LGET` pushes a local of the frame and `LSET` stores
 one; a slot of 32 or more means "store nil", which is how a `local x` without
 a value is compiled. `FUNC` pushes a function value, whose payload is the
-address of the code block.
+address of the code block. `FORCHK` checks a numeric `for`: it reads the
+control variable, the limit and the step out of the frame, refuses a bound or
+a step that is not a number (`-51`) and a step of zero (`-52`), and jumps to
+the end of the loop when the control variable has passed the limit.
 
 The frame of a call lives on the value stack, so a call takes the room of its
 locals and its operands out of the same 1,024 cells as everything else. The
 header of a frame is five cells — the place to come back to, the base of the
-code, the flag of the code and of the call, the base of the frame of the
+code, the flag of the frame, the base of the frame of the
 caller and the number of the locals — and the locals follow it, three cells
-each. A frame that does not fit is `-46`.
+each. A frame that does not fit is `-46`. The flag has three bits: the code is
+in the heap, the results of the call are kept, and the frame is the top level.
+
+The top level has a frame as well, because the control variable of a numeric
+`for` is a local: the console builds one when a line runs, and its locals are
+the control variables of the loops of the line. The collector does not walk
+the code of that frame as a code block — it is in the line buffer, not in the
+heap — and walks the code of the line instead.
 
 ## Limits
 
@@ -451,6 +471,8 @@ statement, and the session waits for the next line.
 | -44 | `local` outside a function |
 | -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -51 | `for`: the bounds or the step are not numbers |
+| -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 
@@ -483,6 +505,13 @@ not a function (`-41`) and a body that does not fit in the room of the
 buffer (`-37`). It covers the collector inside a function as well: the
 function value that is only in a local survives a collection, and the
 condition of a `repeat` sees a local of its body.
+It covers the numeric `for` as well: the two forms, the negative step, the
+break, the empty body, the control variable that is a local and is gone
+after the loop, the bounds and the step that are names or calls, the nested
+loops, the loops inside the other loops and the loop of a thousand turns,
+and the errors: a float bound (`-51`), a step of zero (`-52`), the missing
+`=` (`-21`), the missing `,` (`-39`), the missing `do` (`-16`) and `for` as a
+name (`-54`).
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
