@@ -66,8 +66,9 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 - **Sequences are ordinary tables.** `t[1]` and the unary `#` border operator
   work. There is no separate array part, and `#` stops at the first hole
   rather than providing Lua's arbitrary-hole result.
-- **No table constructors with contents.** Only `{}`; `{1, 2, 3}` and
-  `{name = "x"}` are rejected with `-27`.
+- **Table constructors with contents work.** `{1, 2, 3}` fills the array
+  part, `{name = "x"}` sets a string key, and the two may be mixed. A
+  bracketed key (`{[k] = v}`) is not supported (`-9`).
 - **Iteration is there.** `next`, `pairs`, `ipairs` and `nexti` are natives of
   the session, and `for k, v in pairs(t)` works. There is still no `table`
   library, and the order of `pairs` is the order of the slots (Lua does not
@@ -197,6 +198,12 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The table constructors:** `{1, 2, 3}`, `{name = "x"}`, the mixed form,
+  the trailing comma and the last-field expansion (`{1, f()}`), plus one
+  opcode, `TPACK` (55). A constructor keeps its table in a hidden local of
+  the frame and every field is a `TSET`. The batch cost 464 dictionary cells
+  and one source slice.
 
 - **The iteration over a table:** the natives `next`, `pairs`, `ipairs` and
   `nexti`, and the generic `for k, v in ... do ... end`. The expression list
@@ -360,22 +367,20 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The table constructors with contents.** `{1, 2}` and `{name = "x"}` are
-   rejected with `-27` today.
-2. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
+1. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
-3. **The source text in the heap.** The source of a session is a fixed
+2. **The source text in the heap.** The source of a session is a fixed
    768-cell buffer and stops at 700 characters; a heap-backed buffer lifts
    the limit and gives the dictionary the 768 cells back.
-4. **The closures.** The optional last batch of the plan: a function value
+3. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-5. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+4. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-6. **Metatables.** A large feature, and the archived host prototype's
+5. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-7. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+6. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 

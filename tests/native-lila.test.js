@@ -235,7 +235,8 @@ test('a table run leaves the data stack at depth 0', () => {
 // prototype gave
 // the same diagnoses in words.
 const tableErrors = [
-  ['a table constructor with contents', 't = {1, 2}', -27],
+  ['a field without a comma', 't = {1 2}', -27],
+  ['a bracketed key in a constructor', 't = {[1] = 2}', -9],
   ['a missing bracket', 't = {}\nt["x" = 1', -28],
   ['a number is not a table', 't = 5\nt["x"] = 1', -29],
   ['a nil key', 't = {}\nt[nil] = 1', -30],
@@ -1062,6 +1063,41 @@ test('the generic for fails where it should', () => {
 
 test('the generic for errors leave the data stack at depth 0', () => {
   for (const [name, prog] of iterationErrors) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+// The table constructors of B7.
+const constructors = [
+  ['the empty constructor', ['t = {} print(#t)'], '0'],
+  ['the array part', ['t = {10, 20, 30} print(t[1], t[2], t[3], #t)'], '10\t20\t30\t3'],
+  ['the record part', ['t = {x = 1, y = 2} print(t["x"], t["y"])'], '1\t2'],
+  ['a mixed constructor', ['t = {1, 2, x = 3, 4} print(t[1], t[2], t[3], t["x"])'], '1\t2\t4\t3'],
+  ['a trailing comma', ['t = {1, 2,} print(t[1], t[2], #t)'], '1\t2\t2'],
+  ['a nested constructor', ['t = {{1}, {2, 3}} print(t[1][1], t[2][2])'], '1\t3'],
+  ['string values', ['t = {"a", "b"} print(t[1], t[2])'], 'a\tb'],
+  ['a call as the last value',
+   ['function p() return 7, 8 end t = {1, p()} print(t[1], t[2], t[3], #t)'],
+   '1\t7\t8\t3'],
+  ['a call as the only value',
+   ['function p() return 7, 8 end t = {p()} print(t[1], t[2], #t)'], '7\t8\t2'],
+  ['a call with no values at the end',
+   ['function p() end t = {1, p()} print(t[1], t[2], #t)'], '1\tnil\t1'],
+  ['the last field of a record is a call',
+   ['function p() return 7 end t = {x = p()} print(t["x"])'], '7'],
+  ['a constructor in a function',
+   ['function f() local t = {1, 2} return t[2] end print(f())'], '2'],
+];
+
+test('the table constructors work', () => {
+  for (const [name, prog, expected] of constructors) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the table constructors leave the data stack at depth 0', () => {
+  for (const [name, prog] of constructors) {
     h.runProgram(prog);
     assert.equal(h.depth(), 0, name);
   }

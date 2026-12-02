@@ -40,7 +40,7 @@ two are left for B6 and B7.
 | 11 | iteration over a table | **done** | B6 |
 | 12 | string comparison | **done** (`1d31a87`) | — |
 | 13 | `length()` | **done** (`1d31a87`) | — |
-| 14 | table constructors with contents | missing | B7 |
+| 14 | table constructors with contents | **done** | B7 |
 | 15 | nested assignment | **done** | B5c |
 
 Three things come with the entries and are named here so that they are not
@@ -52,12 +52,12 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B6 (the figures move with the kernel; each batch
+Measured at B7 (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,441 lines, 116,583
-  characters, 39 source slices (50–88), 27,002 dictionary cells;
-- 55 opcodes (0–54), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 3,535 lines, 119,239
+  characters, 40 source slices (50–89), 27,466 dictionary cells;
+- 56 opcodes (0–55), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
   global names and 128 three-cell global slots;
@@ -66,10 +66,9 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -56, and the ones of B6 are -49, -50 and
-  -56;
-- 5,983 dictionary cells are free after `s" lila" need`; the image is 95
-  slices of the 512 the config flash holds; the suite is 1,101 tests, and the
+- the error codes run from -1 to -56, and the ones of B7 are -27;
+- 5,519 dictionary cells are free after `s" lila" need`; the image is 96
+  slices of the 512 the config flash holds; the suite is 1,103 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -954,35 +953,39 @@ closed early, in B5c.
   same values, as in Lua;
 - the record form `{name = "x"}` builds a table with the key `"name"` and
   the value `"x"`; a name is a string key;
-- the constructors may be mixed: `{1, name = "x"}`;
-- the nested assignment assigns into the table that the chain leads to; the
-  base and the keys are evaluated first, then the value, and then the store
-  happens. The order is the device's own and is documented: Lua leaves it
-  unspecified.
+- the constructors may be mixed: `{1, name = "x", 2}` puts the array values
+  at 1 and 2 and the record under `"name"`;
+- the last field may give several values: its results fill the array part
+  from the current index on, so `{1, f()}` appends all of `f()`'s results;
+- a trailing comma is allowed.
 
-**The implementation.** The constructor compiles to `TNEW`, then for every
-entry the key and the value and `TSET`. The key of the record form is a
-string literal, which the compiler materialises in the heap the way it
-materialises a string literal today.
+**The implementation.** The constructor keeps its table in a hidden local of
+the frame, because every field is a `TSET` on the same table and there is no
+opcode that duplicates a value. `TNEW` builds the table and `LSET` puts it
+in the local; then every field is `LGET` of the local, the key, the value,
+`TSET`. The record key is a string literal, which the compiler materialises
+in the heap the way it materialises any string literal.
 
-The nested assignment compiles to the base expression, then for every key
-but the last a `TGET`, then the last key, then the value, then `TSET`. The
-opcodes are the ones that exist; only the parser changes: `l-assign` has to
-walk a chain of keys instead of one.
+A last field that gives a group needs a loop at run time, so the batch adds
+one opcode, `TPACK` (55): the stack holds the table, the first key and the
+group, and every value of the group goes into the array part at the key and
+the ones after it. A constructor is a primary, so it nests and it can be
+indexed: `{{1}, {2}}[1][1]`.
 
 The bracketed key form `{[expr] = value}` is not in this batch; it is a
 later extra (see §7).
 
-**The cost.** About 600 cells, about 2 source slices, no new opcode.
+**The cost.** 464 cells and one source slice, against an estimate of 600 and
+two. The free cells are 5,519.
 
-**The tests.** `{1, 2, 3}` and its border; `{name = "x"}` and the read back;
-a mixed constructor; a constructor with a nested table; `{1,2}` is no longer
--27; a nested assignment `t["a"]["b"] = 1` and the read back; a nested
-assignment through a missing table is -29, the value is not a table; the
-evaluation order of the keys.
+**The tests.** `{1, 2, 3}` and its border; `{x = 1, y = 2}` and the read
+back; a mixed constructor; a trailing comma; a nested constructor; string
+values; a call as the last value and as the only value; a call with no
+values at the end; a constructor in a function; a field without a comma is
+`-27`; a bracketed key is `-9` (still out of scope).
 
-**Done when.** the constructors and the nested assignment work and the
-suite is green.
+**Done when.** The constructors work for the array part, the record part and
+the mixed form, and the suite is green.
 
 ### B8 — The closures (optional, not in the request)
 
@@ -1003,14 +1006,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B6) | the rule |
+| item | at `c3a5e59` | now (B7) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **5,983** | every batch lands with at least 12,000 free (B5 to B6 are under it; see below) |
-| the compiler's own cells | 12,290 | **27,002** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **116,583 chars, 3,441 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 39 (50–88) | under 60 (the flash holds 512) |
-| the image | 75 slices | 95 slices | no limit of its own |
-| the tests | 1,060 | **1,101** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **5,519** | every batch lands with at least 12,000 free (B5 to B7 are under it; see below) |
+| the compiler's own cells | 12,290 | **27,466** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **119,239 chars, 3,535 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 40 (50–89) | under 60 (the flash holds 512) |
+| the image | 75 slices | 96 slices | no limit of its own |
+| the tests | 1,060 | **1,103** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1037,11 +1040,11 @@ the plan allowed for, and the frame of the top level came with it. **B5 cost
 six-cell header, the descriptor of every target, the second print opcode and
 the vararg area cost more than the plan allowed for.
 
-The consequence is in the table: the free cells are 5,983 after B6, and the
-rule wants at least 12,000 after every batch, so B5 to B6 do not meet it. B7
-is estimated at about 600 cells, which would leave about 5,400. The open
-question of the next batches is therefore one of these three, decided when
-the room runs out:
+The consequence is in the table: the free cells are 5,519 after B7, and the
+rule wants at least 12,000 after every batch, so B5 to B7 do not meet it. The
+only batch left is B5b (the source text in the heap) and the optional B8, and
+they are what the room is kept for. The question of the next steps is
+therefore one of these three, decided when the room runs out:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
   allows about thirty nested calls with four locals each;
@@ -1128,7 +1131,11 @@ The plan covers the request and stops there. The following are not in it:
    opcode 54. The compiler is 27,002 cells and 5,983 are free, the source is
    116,583 characters in 39 slices, and the batch cost 1,391 cells and two
    slices — against an estimate of 800 and two.
-7. **B7** — the table constructors.
+7. **B7** — the table constructors. **Done** (2026-12-02): `{1, 2}`,
+   `{x = 1}`, the mixed form and the last-field expansion; `TPACK` is opcode
+   55. The compiler is 27,466 cells and 5,519 are free, the source is
+   119,239 characters in 40 slices, and the batch cost 464 cells and one
+   slice — against an estimate of 600 and two.
 8. **B8** — the closures, if they are wanted.
 
 After every batch:

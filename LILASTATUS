@@ -160,23 +160,24 @@ that, and the strings on the heap after that, and the collector after that,
 and the language batch after that, and the value stack after that, and the
 operators after that, and the functions after that, and the numeric `for`
 after that, and the multiple values after that, and the globals after that,
-and the nested assignment after that, and the generic `for` after that:
+and the nested assignment after that, and the generic `for` after that, and
+the table constructors after that:
 
-| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions | after the numeric for | after the multiple values | after the globals | after the nested assignment | after the generic for |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | 12,393 | 9,635 | 7,381 | 7,374 | **5,983** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | 20,592 | 23,350 | 25,604 | 25,611 | **27,002** |
-| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | 88,725 chars | 108,390 chars | 108,725 chars | 109,134 chars | **116,583 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | 30 (50–79) | 37 (50–86) | 37 (50–86) | 37 (50–86) | **39 (50–88)** |
-| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions | after the numeric for | after the multiple values | after the globals | after the nested assignment | after the generic for | after the table constructors |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | 12,393 | 9,635 | 7,381 | 7,374 | 5,983 | **5,519** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | 20,592 | 23,350 | 25,604 | 25,611 | 27,002 | **27,466** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | 88,725 chars | 108,390 chars | 108,725 chars | 109,134 chars | 116,583 chars | **119,239 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | 30 (50–79) | 37 (50–86) | 37 (50–86) | 37 (50–86) | 39 (50–88) | **40 (50–89)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
 image is **93 slices / 372 KB** now. The columns up to the collector were
 measured before the kernel grew by 926 cells; the last column is the
-current tree, measured at the generic `for` batch.
+current tree, measured at the table constructors batch.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -206,6 +207,9 @@ The generic `for` costs 1,391 cells and two source slices: the natives
 `next`, `pairs`, `ipairs` and `nexti`, the call path for a native and the
 `FORSTEP` opcode. The free cells are 5,983.
 
+The table constructors cost 464 cells and one source slice: the `TPACK`
+opcode and the parser of the fields. The free cells are 5,519.
+
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
 44,998 cells, and the free cells measured above are what is left of that
@@ -215,7 +219,7 @@ Tests: the suite is green on this tree apart from two tests in an archived
 front end (`archive/frontend-serial-text/tests/`), which import a `helpers.js`
 that was never committed; they fail the same way at `02548e3`, so they are not
 a regression. The project's own command (`npm test`, which is `node --test
-tests/*.test.js`) does not reach them. The count is 1,101 tests: the four the
+tests/*.test.js`) does not reach them. The count is 1,103 tests: the four the
 value stack batch added (a deep expression and a long concatenation, each with
 its depth check), the eight the operators batch added, the eight the
 functions batch added (six in
@@ -225,7 +229,8 @@ four the numeric `for` batch added, the four the multiple values batch added
 depth check), the two the globals batch added (sixty-four names, and the
 limit), the two the nested assignment batch added (the chain of places, and
 its depth check) and the four the generic `for` batch added (the iteration
-matrix and its errors, each with its depth check). The
+matrix and its errors, each with its depth check) and the two the table
+constructors batch added (the constructor matrix, and its depth check). The
 segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before

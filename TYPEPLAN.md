@@ -483,6 +483,10 @@ prints a group whole, `ASSIGN` (50) performs the multiple assignment,
 `VARARGS` (51) and `VARARG1` (52) push the varargs of the frame as a group
 and as their first value, and `SELECT` (53) implements `select`.
 
+A table constructor with contents is there too: the table lives in a hidden
+local of the frame, every field is a `TSET`, and `TPACK` (55) appends the
+group of a last field that gives several values.
+
 The generic `for` is there as well, with the natives `next`, `pairs`,
 `ipairs` and `nexti`. A native is a function value with the code block 0 and
 an id instead; the call handler dispatches on the id, and the keep flag trims

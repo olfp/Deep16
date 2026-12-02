@@ -243,8 +243,10 @@ print(scores["missing"])                 -- nil
   float. Two keys match when their tags and payloads are equal, so a table
   used as a key has identity semantics.
 - A missing key reads as nil, and **assigning nil deletes the key**.
-- There is no constructor with contents: `{1, 2, 3}` and `{x = 1}` are
-  rejected. Fill the table instead.
+- **A constructor may have contents.** `{1, 2, 3}` fills the array part,
+  `{x = 1, y = 2}` sets named keys, and the two forms may be mixed. A
+  trailing comma is allowed, and a call as the last field appends all of its
+  values: `{1, f()}`.
 - Nested reads (`t["a"]["b"]`) and nested assignment (`t["a"]["b"] = 1`) both
   work, at any depth. The inner tables have to exist already.
 
@@ -617,7 +619,7 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -23 | the line ended in the middle of a statement — not an error |
 | -24 | division by zero |
 | -26 | an operand that is not a number (and not a string, in a comparison) |
-| -27 | a table constructor with contents |
+| -27 | a field of a constructor is not followed by `,` or `}` |
 | -34 | the heap is full |
 | -36 | `..` needs two strings |
 | -37 | the bytecode of the line does not fit in the buffer |
@@ -683,7 +685,7 @@ prints as `<table>` and a function as `<function>`, not as an address.
 | Dynamically typed languages | `==` across types is false | it is `-26` here |
 | Most languages | integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
 | C, Java | a shift by 32 is 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
-| Python, JavaScript | `{1, 2}` builds a table | `{}` is the only constructor |
+| Python, JavaScript | `{a: 1}` uses names as keys | `{a = 1}` uses the name as a string key; `{[k] = v}` is not supported |
 | JavaScript, Python | a nested function sees the enclosing locals | there are no closures: it sees the globals, and `local function` is not visible in its own body |
 | Most languages | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
 | Most languages | a `for` copies the control variable each turn | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |

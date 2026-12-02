@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 116,583 characters, so it does not fit in one source slice
+The compiler is 119,239 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is thirty-nine slices long, but the loader
+interprets it line by line. The chain is forty slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 27.0k cells, leaving about 6.0k
+After the load the compiler has taken about 27.5k cells, leaving about 5.5k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,15 +147,15 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 144k cells: the 116,583 characters plus the 27,002 of the
+wants about 147k cells: the 119,239 characters plus the 27,466 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the thirty-nine slices of
-the compiler hold 79,560 characters. The slice type table already has
+A source slice stores one character per cell, so the forty slices of the
+compiler hold 81,600 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
 would halve the compiler to twenty slices. It does not work yet:
 
@@ -441,8 +441,12 @@ Assigning nil deletes the key, as in Lua. The target may not be chained:
 the inner table as an assignment target. Reading a chained index is fine:
 `t[a][b]` is a read of the table that `t[a]` names.
 
-A table is built with `{}` — an empty table. A constructor with contents,
-`{1, 2}`, is rejected with `-27`.
+A table is built with a constructor. `{}` is the empty table, `{1, 2, 3}`
+fills the array part at 1, 2 and 3, and `{name = "x"}` sets the string key
+`"name"`. The two forms may be mixed, a trailing comma is allowed, and the
+last field may give several values: they fill the array part from the current
+index on, so `{1, f()}` appends all of `f()`'s results. A bracketed key,
+`{[expr] = v}`, is not supported (`-9`).
 
 **`repeat ... until`.** The body runs at least once, and the loop ends when
 the condition is true. The compiler emits the body, the condition and a `JZ`
@@ -736,7 +740,6 @@ only far enough to reject them:
 | a `local` outside a function | `local x = 1` | -44 |
 | a `return` outside a function | `return 1` | -42 |
 | a call of a value that is not a function | `x = 5 x(1)` | -41 |
-| a table constructor with contents | `t = {1, 2}` | -27 |
 | a missing `]` | `t["x" = 1` | -28 |
 | `local` with a list of names | `local a, b = 1, 2` | -13 |
 | `...` outside a vararg function | `print(...)` | -47 |
@@ -825,9 +828,8 @@ exceptions:
   cannot have tables at all: the session reports `-35` and does not start.
   The archived host prototype's tables grew as well, but it had a collector
   and a different memory.
-- **A table constructor has no contents.** Only `{}`; `{1, 2, 3}` and
-  `{name = "x"}` are rejected with `-27`. The archived host prototype rejected
-  them too, but with a different message.
+- **A bracketed key in a constructor is rejected.** `{[k] = v}` is `-9`;
+  `{1, 2}` and `{name = "x"}` work.
 - **Nested assignment works.** `t["a"]["b"] = 1` reads `t["a"]` and then
   stores into it; every intermediate place is read before the value is, so
   the keys are the values they had before the statement.
@@ -1399,7 +1401,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 55 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 56 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1459,6 +1461,7 @@ is 16 bits on the target.
 | 52 | `VARARG1` | 0 | push the first vararg, or nil |
 | 53 | `SELECT` | 1 | `select`: form 0 the index, form 1 the count |
 | 54 | `FORSTEP` | 4 | the step of a generic `for`: the target, the first slot, the count and the control slot |
+| 55 | `TPACK` | 0 | append the last group of a constructor: the table, the first key and the values |
 
 `PUSH`, `PUSHF`, `CALL`, `FUNC` and `FORCHK` have two operands, `ASSIGN` and
 `FORSTEP` have four, and every other opcode has at most one. `PUSH` and
@@ -1939,6 +1942,11 @@ still free. The natives, the call path for a native and the `FORSTEP` opcode
 cost nearly twice the estimate of 800; the source grew by 7,449 characters,
 which cost two more source slices.
 
+The table constructors took 464 more: the compiler is 27,466 cells and 5,519
+are still free. The hidden local of the constructor, the `TPACK` opcode and
+the parser of the fields cost less than the estimate of 600; the source grew
+by 2,656 characters, which cost one more source slice.
+
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
 it is also what bounds a session: 128 names for the whole session, none of
@@ -2012,6 +2020,12 @@ the globals reclaimed.
 23. checks the errors of the iteration: `next` on a value that is not a
     table (`-49`), a key that is not in the table (`-50`) and a generic
     `for` without `in` (`-56`).
+24. runs the table constructors: the array part, the record part, a mixed
+    constructor, a trailing comma, a nested constructor, string values, a
+    call as the last value and as the only one, a call with no values at the
+    end, and a constructor in a function;
+25. checks the errors of the constructors: a field without a comma (`-27`)
+    and a bracketed key (`-9`).
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

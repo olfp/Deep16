@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 27.0k dictionary cells after the kernel
-boots, leaving about 6.0k free.
+depth 0. The compiler takes about 27.5k dictionary cells after the kernel
+boots, leaving about 5.5k free.
 
 ## On the device
 
-The compiler is 116,583 characters, so it needs thirty-nine source slices. It
+The compiler is 119,239 characters, so it needs forty source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is thirty-nine slices long, but the loader has no
+line by line. The chain is forty slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 116,583. The stack
+its `text-buf` holds 22,528 characters and the source is 119,239. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -270,6 +270,10 @@ Supported today:
 - tables: `{}` builds an empty table, `t[key]` reads it (nil when the key is
   missing), `t[key] = value` writes it, and assigning nil deletes the key.
   The key is a whole expression, and the index may be chained: `t[a][b]`
+- table constructors with contents: `{1, 2, 3}` fills the array part,
+  `{name = "x"}` sets a string key, the two may be mixed, a trailing comma
+  is allowed, and the last field may give several values (`{1, f()}` appends
+  them). A bracketed key, `{[k] = v}`, is not supported
 - `#` on a string gives its length, and `#` on a table gives its *border* —
   the largest `n` for which the keys `1..n` are all present, as the archived
   host prototype answered. It is not the count of the entries.
@@ -279,9 +283,8 @@ Supported today:
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
-meaning. In particular this profile has no libraries. A
-table
-constructor with contents (`{1, 2}`) is rejected with `-27`. Arithmetic
+meaning. In particular this profile has no libraries. A bracketed key in a
+constructor (`{[k] = v}`) is rejected with `-9`. Arithmetic
 rejects a non-numeric operand with `-26`, and a comparison rejects an operand
 that is neither a number nor a string with `-26`; only `..` concatenates, and
 it needs two strings — anything else is `-36`, as the archived host prototype
@@ -344,7 +347,7 @@ stores the form. Every other opcode has no operand.
 | 48 | `ONE` | 49 | `PRINTA` |
 | 50 | `ASSIGN` | 51 | `VARARGS` |
 | 52 | `VARARG1` | 53 | `SELECT` |
-| 54 | `FORSTEP` | | |
+| 54 | `FORSTEP` | 55 | `TPACK` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -578,7 +581,10 @@ levels, string keys, the key that is the value before the store, a mixed
 target list, a group as the value, a missing intermediate table (`-29`) and
 a call of the element. It covers the generic `for`: `pairs` and `ipairs`,
  a hole, an empty table, one loop variable, `break`, nested loops, the
- natives as values, and the errors `-49`, `-50` and `-56`.
+ natives as values, and the errors `-49`, `-50` and `-56`. It covers the
+ table constructors: the array and record parts, a mixed constructor, a
+ trailing comma, a nested constructor, a call as the last value (and as the
+ only one), and a constructor in a function.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

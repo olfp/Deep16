@@ -68,6 +68,7 @@
 52 constant OP-VARARG1
 53 constant OP-SELECT
 54 constant OP-FORSTEP
+55 constant OP-TPACK
 
 \ --- storage ---
 create l-src 768 allot
@@ -485,6 +486,9 @@ variable l-ts drop
 variable l-nid drop      \ the id of the native that is called
 variable l-gn drop       \ the number of the loop variables of a generic for
 variable l-gctl drop     \ the slot of the control variable of a generic for
+variable l-ctb drop      \ the slot of the table of a constructor
+variable l-ci drop       \ the index of the next array item of a constructor
+variable l-ci2 drop      \ the first index of the values of TPACK
 variable l-ni1 drop      \ the index of nexti
 variable l-ni2 drop      \ the high half of the index of nexti
 variable l-ni3 drop      \ the tag of the index of nexti
@@ -652,7 +656,7 @@ create l-opsz
 2 c, 1 c, 1 c, 1 c, 2 c,
 2 c,
 0 c, 1 c, 4 c, 0 c, 0 c, 1 c,
-4 c,
+4 c, 0 c,
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -1184,6 +1188,70 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-func-call ( -- ) l-func-xt @ execute ;
 
 \ A float literal goes through the kernel's own number scanner.
+\ A table constructor: {} or a list of fields.  The array items take the
+\ indices 1, 2, ... in the order they are written, and a record field takes
+\ its name.  The table is kept in a hidden local, so every field is a TSET
+\ on the same table.  A field may be the last one and give several values:
+\ the values then fill the array part from the current index on.
+: l-field-key? ( -- f )
+  l-kind@ 2 = if p-set 1 l-next-op? else false then ;
+
+: l-ctor ( -- )
+  l-nlocals @ l-ctb !
+  1 l-nlocals +!
+  l-nlocals @ 3 * 6 + 1024 > if -45 throw then
+  OP-TNEW code,
+  l-ctb @ OP-LSET code2,
+  1 l-ci !
+  begin
+    p-rc 1 l-cur-op? if
+      1 l-pos +!
+      l-ctb @ OP-LGET code2,
+      0 l-just !
+      exit
+    then
+    l-field-key? if              \ name = value
+      l-ctb @ OP-LGET code2,
+      l-pos @ l-tstart l-pos @ l-tlen l-astr l-sb !
+      l-sb @ OP-PUSHS code2,
+      1 l-pos +!
+      p-set 1 -21 l-op!
+      l-ctb @ >r l-ci @ >r
+      l-expr0
+      r> l-ci ! r> l-ctb !
+      l-fix1
+      OP-TSET code,
+    else                         \ a value at the next index
+      l-ctb @ OP-LGET code2,
+      l-ci @ 0 OP-PUSH code, swap code, code,
+      l-ctb @ >r l-ci @ >r
+      l-expr0
+      r> l-ci ! r> l-ctb !
+      p-comma 1 l-cur-op? if
+        l-fix1
+        OP-TSET code,
+        1 l-ci +!
+      else
+        l-fixall
+        l-just @ 3 = if
+          OP-TPACK code,
+          0 l-just !
+          p-rc 1 -27 l-op!
+          l-ctb @ OP-LGET code2,
+          0 l-just !
+          exit
+        then
+        OP-TSET code,
+        1 l-ci +!
+      then
+    then
+    p-comma 1 l-op? if 1 l-pos +! else
+      l-ctb @ OP-LGET code2,
+      0 l-just !
+      p-rc 1 -27 l-op! exit
+    then
+  again ;
+
 : l-primary0 ( -- )
   l-eof? if -23 throw then
   l-kind@
@@ -1261,9 +1329,13 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     exit then
   p-lc 1 l-op? if                \ the table constructor
     1 l-pos +!
-    p-rc 1 -27 l-op!             \ -23 at the end, -27 for anything else
-    OP-TNEW code,
-    0 l-just !
+    p-rc 1 l-cur-op? if
+      1 l-pos +!
+      OP-TNEW code,
+      0 l-just !
+      exit
+    then
+    l-ctor
     exit then
   p-lp 1 -9 l-op!                 \ -23 at the end, -9 for anything else
   l-expr0
@@ -3182,6 +3254,28 @@ create l-icmp ' d= , ' d< ,
   v-pop v-pop v-pop v-tset0
   1 l-pc +! ;
 
+\ The values of the last field of a constructor: the stack holds the table,
+\ the first key and then the group.  Every value of the group goes into the
+\ array part at the key and the ones after it.
+: op-tpack
+  l-nres @ l-ntot !
+  l-vsp @ 3 l-ntot @ 2 + * - l-va !
+  l-va @ l-vstk + @ l-tb !
+  l-va @ 1+ l-vstk + @ l-tz !
+  l-va @ 2 + l-vstk + @ l-tt !
+  l-va @ 3 + l-vstk + @ l-ci2 !
+  l-ntot @ 0 ?do
+    l-va @ 6 + i 3 * + l-vstk + @ l-w1 !
+    l-va @ 6 + i 3 * + 1+ l-vstk + @ l-w2 !
+    l-va @ 6 + i 3 * + 2 + l-vstk + @ l-wt !
+    l-ci2 @ i + l-k1 ! 0 l-k2 ! 1 l-kt !
+    l-w1 @ l-w2 @ l-wt @ l-k1 @ l-k2 @ l-kt @
+    l-tb @ l-tz @ l-tt @ v-tset0
+  loop
+  l-va @ l-vsp !
+  0 l-nres !
+  1 l-pc +! ;
+
 \ The multiple assignment: the descriptors of the targets and the values
 \ are on the stack.  The descriptor of a target is three cells: the kind
 \ of the place (0 a global, 1 a local, 2 an indexed place) and the slot.
@@ -3311,7 +3405,7 @@ create l-ops
 ' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
 ' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
 ' op-forchk , ' op-one , ' op-printa , ' op-assign , ' op-varargs ,
-' op-vararg1 , ' op-select , ' op-forstep ,
+' op-vararg1 , ' op-select , ' op-forstep , ' op-tpack ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.

@@ -32,10 +32,10 @@ statement waits for the rest of it.
 
 The profile has the globals, the operators, the tables, the strings, the
 functions, the locals, the `return`, the numeric `for`, the multiple values,
-the varargs, the `select` and the nested assignment. What it still lacks
-is in [`LUAPARITY.md`](../LUAPARITY.md): the generic `for`, the iteration over
-a table, the table constructors with contents, the `local` list and the
-library.
+the varargs, the `select`, the nested assignment, the generic `for`, the
+iteration over a table and the table constructors with contents. What it
+still lacks is in [`LUAPARITY.md`](../LUAPARITY.md): the `local` list, the
+closures and the library.
 
 `lila/VIOLATIONS.md` lists the things the DeepForth kernel cannot do, and why
 the compiler works around them. It is kept as it was written.
