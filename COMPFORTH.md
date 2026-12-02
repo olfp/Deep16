@@ -712,6 +712,10 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
+- The **slice layout** puts the loader `dict` (3–4) and the `boot-dict`
+  chain (5–8) right after start and bdos, so the boot finds them before any
+  module and module growth does not move them. The native `editor` binary is
+  parked (broken, deferred); its block is still built for `tests/editor.test.js`.
 - The **PS/2 init moved**. The kernel used to call BDOS function 9 right after
   `binit`, but the boot image stages only the read-slice core, so that call met
   the unknown-function stub. `ps2` now runs it after `bd` has loaded the

@@ -111,6 +111,11 @@ function sourceCuts(text) {
 // Build a DICT chain: 18 metadata cells, then raw dictionary cells. The first
 // slice carries 2022 payload words after the metadata; continuations carry
 // 2040. The loader derives the slice count from the metadata's word count.
+function dictChainCount(length) {
+  const first = Math.min(SLICE_PAYLOAD - 18, length);
+  return 1 + Math.ceil(Math.max(0, length - first) / SLICE_PAYLOAD);
+}
+
 function dictChain(meta, data, firstIndex, name) {
   const firstCount = Math.min(SLICE_PAYLOAD - 18, data.length);
   const count = 1 + Math.ceil(Math.max(0, data.length - firstCount) / SLICE_PAYLOAD);
@@ -313,7 +318,14 @@ export function buildSlices(options = {}) {
   const bdosFirst = startFirst + startSlices.length;
   const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1,
                                   true, TYPES.SYSTEM);
-  const essFirst = bdosFirst + bdosSlices.length;
+  // The dictionary loader and the precompiled snapshot sit right after start
+  // and bdos, so the boot finds them before any module and their sectors stay
+  // put when the module slices grow.
+  const dictFirst = bdosFirst + bdosSlices.length;
+  const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
+  const extraDicts = options.dicts ?? [];
+  const extraCount = extraDicts.reduce((n, d) => n + dictChainCount(d.data.length), 0);
+  const essFirst = dictFirst + dictSlices.length + extraCount;
   const essSlices = sourceSlices(essentials, essFirst, 'essentials');
   const editFirst = essFirst + essSlices.length;
   const editSlices = sourceSlices(edit, editFirst, 'edit');
@@ -325,11 +337,10 @@ export function buildSlices(options = {}) {
   const gameSlices = sourceSlices(games, gamesFirst, 'games');
   const sdFirst = gamesFirst + gameSlices.length;
   const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
-  const editor = buildEditor();
-  const editorFirst = sdFirst + sdSlices.length;
-  const editorSlices = binarySlices(editor.words, editorFirst, 'editor', 0, editor.seg, 1);
+  // The native editor slice is parked: it is broken and its work is deferred.
+  // tests/editor.test.js still builds and boots the block directly.
   const pac = buildPacman();
-  const pacFirst = editorFirst + editorSlices.length;
+  const pacFirst = sdFirst + sdSlices.length;
   const pacSlices = binarySlices(pac.words, pacFirst, 'pacman');
   const flappy = buildFlappy();
   const flappyFirst = pacFirst + pacSlices.length;
@@ -370,11 +381,7 @@ export function buildSlices(options = {}) {
                                    poleBench.seg, 1);
   }
 
-  const dictFirst = lilaFirst + lilaSlices.length + poleBenchSlices.length;
-  const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
-
   // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
-  const extraDicts = options.dicts ?? [];
   let nextDictFirst = dictFirst + dictSlices.length;
   const dictEntries = [];
   const dictExtraSlices = [];
@@ -399,13 +406,14 @@ export function buildSlices(options = {}) {
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
+    entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
+    ...dictEntries,
     entry({ type: TYPES.TEXT, first: essFirst, name: 'essentials' }),
     entry({ type: TYPES.TEXT, first: editFirst, name: 'edit' }),
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
     entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
-    entry({ type: TYPES.BINARY, flags: 1, first: editorFirst, name: 'editor' }),
     entry({ type: TYPES.BINARY, flags: 1, first: pacFirst, name: 'pacman' }),
     entry({ type: TYPES.BINARY, flags: 1, first: flappyFirst, name: 'flappy' }),
     entry({ type: TYPES.BINARY, flags: 1, first: froggerFirst, name: 'frogger' }),
@@ -415,12 +423,10 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
-    entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
-    ...dictEntries,
-  ]), ...startSlices, ...bdosSlices, ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
-     ...sdSlices, ...editorSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices, ...dictSlices,
-     ...dictExtraSlices];
+  ]), ...startSlices, ...bdosSlices, ...dictSlices, ...dictExtraSlices,
+     ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
+     ...sdSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
+     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -436,14 +442,13 @@ export function buildSlices(options = {}) {
       start: { first: startFirst, count: startSlices.length, chars: start.length },
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
               segment: '0x4000' },
+      dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
       essentials: { first: essFirst, count: essSlices.length, chars: essentials.length },
       edit: { first: editFirst, count: editSlices.length, chars: edit.length },
       graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
       sd: { first: sdFirst, count: sdSlices.length, chars: sd.length },
-      editor: { first: editorFirst, count: editorSlices.length, words: editor.max + 1,
-                segment: `0x${editor.seg.toString(16)}` },
       pacman: { first: pacFirst, count: pacSlices.length, words: pac.max + 1 },
       flappy: { first: flappyFirst, count: flappySlices.length, words: flappy.max + 1 },
       frogger: { first: froggerFirst, count: froggerSlices.length, words: frogger.max + 1 },
@@ -459,7 +464,6 @@ export function buildSlices(options = {}) {
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
-      dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
     },
     dicts: dictBuilt,
   };

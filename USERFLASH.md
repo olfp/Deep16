@@ -76,16 +76,17 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 97 slices / 388 KB: directory 0, start 1, the
-write-protected SYSTEM `bdos` chapter 2, essentials 3–7 (SPI/config flash,
-`dir`/`find`, slice editor, `p-screen`), edit 8–15, graphics 16–17
-(SIC/raster, scene, palettes, I2S, sprites), audio 18–19 (μ-law player),
-games 20, sd 21–23, the text editor 24, Pac-Man 25–28, Flappy 29–36,
-Frogger 37–41, hello 42, the demo `ping` sample 43 and the 2-second
-`swoosh` sample 44–49, the on-device LILA compiler 50–90, the snapshot
-loader `dict` 91–92 and the precompiled `boot-dict` chain 93–96. The Pole
-harness is only in the `--with-pole` image, which the default build leaves
-out.
+The current image is 96 slices / 384 KB: directory 0, start 1, the
+write-protected SYSTEM `bdos` chapter 2, the snapshot loader `dict` 3–4 and
+the precompiled `boot-dict` chain 5–8, then essentials 9–13 (SPI/config
+flash, `dir`/`find`, slice editor, `p-screen`), edit 14–21, graphics 22–23
+(SIC/raster, scene, palettes, I2S, sprites), audio 24–25 (μ-law player),
+games 26, sd 27–29, Pac-Man 30–33, Flappy 34–41, Frogger 42–46, hello 47,
+the demo `ping` sample 48 and the 2-second `swoosh` sample 49–54, and the
+on-device LILA compiler 55–95. The native `editor` slice is parked: it is
+broken and its work is deferred (the block is still built for its direct
+test). The Pole harness is only in the `--with-pole` image, which the
+default build leaves out.
 
 The LILA compiler is a TEXT object, forty-one slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
