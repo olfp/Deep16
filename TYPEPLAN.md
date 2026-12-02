@@ -238,15 +238,24 @@ call path is the same in every case. See §13 for the frame and closure layout.
 
 The native profile has the same shape without the closure: a function value is
 tag 6 pointing at the payload address of a code block in the heap, and the
-frame of a call lives on the value stack. The frame's header is five cells —
+frame of a call lives on the value stack. The frame's header is six cells —
 the place to come back to, the base of the code, the flag of the code and of
-the call, the base of the frame of the caller and the number of the locals —
-and the locals follow it, three cells each. The parameters are the first
-locals of the frame, so a call with fewer arguments fills the missing ones
-with nil and a call with more drops the extra ones. There are no upvalues: a
-nested function does not see the locals of the function that holds it, so the
-name resolves as a global there and is nil. The closures of a later batch are
-what bring them in.
+the call, the base of the frame of the caller, the number of the locals and
+the number of the varargs — and the locals and the varargs follow it, three
+cells each. The parameters are the first locals of the frame, so a call with
+fewer arguments fills the missing ones with nil and a call with more drops
+the extra ones. There are no upvalues: a nested function does not see the
+locals of the function that holds it, so the name resolves as a global there
+and is nil. The closures of a later batch are what bring them in.
+
+The native profile has no multi-value tag: a group of values is a run of
+cells on the value stack with a count in `l-nres`, not an object. The frame's
+sixth cell holds the number of the varargs, and the call's keep mode says
+what the caller keeps of the results: none, the first one, or all of them. A
+negative argument count in a call, and a negative result count in a `return`,
+say that the last value is a group. The multiple assignment takes the
+descriptors of the targets and the values off the stack and fills the
+targets.
 
 Multiple returns and varargs (implemented) extend this ABI: a function wrapper
 receives `(args... env argc)` on the stack, pops `argc`, builds a frame, packs
@@ -457,12 +466,22 @@ early-call machinery can become uniform: all calls now leave three cells, so the
 old split between numeric and string forward calls disappears.
 
 The native profile has the same three-cell parameters and returns. Its frame
-is on the value stack, its locals are three cells each, and the five opcodes
-`CALL`, `RET`, `LGET`, `LSET` and `FUNC` are the calling convention. The
-keep flag of `CALL` says what to do with the results: 0 drops them, which is
-what a call in a statement wants, and 1 keeps the first one, which is what a
-call in an expression wants. A `RET` with no result gives nil, which is how a
-function without a `return` ends.
+is on the value stack, its locals and its varargs are three cells each, and
+the five opcodes `CALL`, `RET`, `LGET`, `LSET` and `FUNC` are the calling
+convention. The keep flag of `CALL` says what to do with the results: 0 drops
+them, which is what a call in a statement wants, 1 keeps the first one, which
+is what a call in an expression wants, and 2 keeps all of them, which is what
+a call in a value list wants. A `RET` with no result gives no values at all:
+the function without a `return` ends with an empty group, which is nil where
+one value is wanted.
+
+The multiple values and the varargs are in the profile too. A group of values
+is a run of cells on the value stack with a count in `l-nres` — there is no
+multi-value tag and no multi-value object. Six more opcodes carry the
+semantics: `ONE` (48) cuts a group down to its first value, `PRINTA` (49)
+prints a group whole, `ASSIGN` (50) performs the multiple assignment,
+`VARARGS` (51) and `VARARG1` (52) push the varargs of the frame as a group
+and as their first value, and `SELECT` (53) implements `select`.
 
 The numeric `for` is in the profile too. It keeps three locals of the frame:
 the control variable that the program sees, and the limit and the step, which

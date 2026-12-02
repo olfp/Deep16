@@ -61,6 +61,12 @@
 45 constant OP-LSET
 46 constant OP-FUNC
 47 constant OP-FORCHK
+48 constant OP-ONE
+49 constant OP-PRINTA
+50 constant OP-ASSIGN
+51 constant OP-VARARGS
+52 constant OP-VARARG1
+53 constant OP-SELECT
 
 \ --- storage ---
 create l-src 768 allot
@@ -174,6 +180,7 @@ variable l-gcb drop         \ the code of a code block
 variable l-mov drop         \ the number of cells to move
 variable l-movd drop        \ where they go
 variable l-movs drop        \ where they come from
+variable l-walk drop        \ the token that a look ahead is at
 variable l-keep drop        \ the keep flag of a call
 variable l-fslot drop       \ the slot of a function that is defined
 variable l-alocal drop      \ the target of an assignment is a local
@@ -197,11 +204,33 @@ variable l-cfb drop         \ the base of the frame of the caller
 variable l-gk drop          \ the flag of the code of a frame
 variable l-gnl drop         \ the number of locals of a frame
 variable l-nres drop        \ the number of values that are returned
+variable l-nvar drop        \ the number of the varargs of the frame that is called
 variable l-bcop drop        \ the opcode that is copied
 variable l-bcp drop         \ the place in the body that is copied
 variable l-func-xt drop     \ the xt of the anonymous function
 variable l-call-xt drop     \ the xt of the argument list of a call
 variable l-ccall drop       \ the value that an index gave is called
+\ The groups of values: a run of cells on the value stack with a count.
+\ The count lives in l-nres, and the group itself is never on the stack
+\ as a value: it is the run of the cells that the count says.
+variable l-just drop        \ what the last expression was: 0 a value,
+                            \ 1 a call, 2 the varargs, 3 a group
+variable l-callpos drop     \ the place of the call that may be patched
+variable l-varpos drop      \ the place of the varargs that may be patched
+variable l-nfix drop        \ the number of the values that are not in a group
+variable l-npr drop         \ the number of the values that print has printed
+variable l-gexp drop        \ the last value of a list is a group
+variable l-ntgt drop        \ the number of the targets of an assignment
+variable l-ndesc drop       \ the size of the region of the descriptors
+variable l-nvarf drop       \ the function that is compiled takes varargs
+variable l-ntot drop        \ the number of the values of a group
+variable l-nret drop        \ the operand of a return
+variable l-vvals drop       \ the base of the values of an assignment
+variable l-vdesc drop       \ the base of the descriptors of an assignment
+variable l-nsel drop        \ the number of the values that are selected
+variable l-nsel2 drop       \ the number of the values that are skipped
+variable l-nsel3 drop       \ the number of the values that are chosen
+variable l-gsel drop        \ the form of a select: 0 the index, 1 the count
 
 \ --- the heap ---
 \ The heap lives in segment HEAP-SEG: 65,536 cells of PSRAM that no other
@@ -493,10 +522,13 @@ create p-lb    91 c,
 create p-rb    93 c,
 create p-lc    123 c,
 create p-rc    125 c,
+create p-dots  46 c, 46 c, 46 c,
 create m-lerr  76 c, 69 c, 82 c, 82 c,
 create s-true  116 c, 114 c, 117 c, 101 c,
 create s-false 102 c, 97 c, 108 c, 115 c, 101 c,
 create s-length 108 c, 101 c, 110 c, 103 c, 116 c, 104 c,
+create s-select 115 c, 101 c, 108 c, 101 c, 99 c, 116 c,
+create s-hash   35 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 create s-func 60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
@@ -577,6 +609,7 @@ create s-func 60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
 \ The opcode comes first, then the operands.  The operands are pushed
 \ the other way round, so the last one is on the top of the stack.
 : code3, ( x1 x2 op -- ) code, code, code, ;
+: code4, ( x1 x2 x3 x4 op -- ) code, code, code, code, code, ;
 : here-cp ( -- i ) l-cp @ ;
 : l-patch ( slot -- ) here-cp swap l-code + ! ;
 \ A jump reserves a cell for its target, and that cell has to be in the
@@ -596,6 +629,7 @@ create l-opsz
 1 c, 1 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
 2 c, 1 c, 1 c, 1 c, 2 c,
 2 c,
+0 c, 1 c, 4 c, 0 c, 0 c, 1 c,
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -710,6 +744,13 @@ create l-opsz
     l-ti @ 1+ l-src@ 45 = if drop l-skip-comment exit then
     drop l-ti @ 1 4 l-tok-add 1 l-ti +! exit
   then
+  dup 46 = if                   \ the varargs: three dots
+    l-ti @ 1+ l-src@ 46 = if
+      l-ti @ 2 + l-src@ 46 = if
+        drop
+        l-ti @ 3 4 l-tok-add 3 l-ti +! exit then
+    then
+  then
   dup l-digit? if drop l-scan-number exit then
   dup l-id0? if drop l-scan-name exit then
   dup 34 = if drop l-scan-string exit then
@@ -780,7 +821,7 @@ create l-opsz
   l-lnn @ l-fnbase @ > 0= if false exit then
   l-lnn @ l-fnbase @ ?do
     l-sn @ i l-lsym-n + @ = if
-      l-sa @ l-sn @ i l-lsym 16 * + i l-lsym-n + @ compare 0= if
+      l-sa @ l-sn @ i 16 * l-lsym + i l-lsym-n + @ compare 0= if
         i l-lsym-s + @ l-sl !
         true l-fn !
       then
@@ -801,7 +842,7 @@ create l-opsz
   l-sn @ 15 > if -45 throw then
   l-lnn @ 31 > if -45 throw then
   l-sa @ l-sn @ l-reserved? if -54 throw then
-  l-sa @ l-lnn @ l-lsym 16 * + l-sn @ cmove
+  l-sa @ l-lnn @ 16 * l-lsym + l-sn @ cmove
   l-sn @ l-lnn @ l-lsym-n + !
   l-nlocals @ l-lnn @ l-lsym-s + !
   1 l-nlocals +!
@@ -1002,30 +1043,116 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 0< if -22 throw then ;
 : l-expr0 ( -- ) 0 l-expr-xt @ execute ;
 
-\ The argument list of a call: ( expr, expr, ... ).  The count of the
-\ arguments is left in l-narg.  A trailing comma is not allowed.
-: l-call-args ( -- )
-  p-lp 1 -38 l-op!
-  0 l-narg !
-  p-rp 1 l-cur-op? if 1 l-pos +! exit then
+\ What the last expression was.  A call may give several values and the
+\ varargs are a group of values, so the compiler has to know which of the
+\ two it has: the last expression of a list of values may give all of
+\ them, the others give one.  The state lives in l-just: 0 is a plain
+\ value, 1 a call, 2 the varargs and 3 a group that is on the stack.
+: l-fix1 ( -- )
+  \ the expression gives one value: a group is adjusted to its first
+  l-just @ 2 = if
+    OP-VARARG1 l-varpos @ l-code + !
+  then
+  l-just @ 3 = if
+    OP-ONE code,
+  then
+  0 l-just ! ;
+
+: l-fixall ( -- )
+  \ the expression may give all of its values: a call keeps all of them
+  l-just @ 1 = if
+    2 l-callpos @ l-code + 2 + !
+  then
+  l-just @ 0<> if 3 l-just ! then ;
+
+\ The varargs: the arguments that the call gave beyond the parameters
+\ of the function.  They are a group of values, and the group is on the
+\ stack when the expression is the last of a list.
+: l-vararg ( -- )
+  l-nvarf @ 0= if -47 throw then
+  here-cp l-varpos !
+  OP-VARARGS code,
+  2 l-just ! ;
+
+\ A call that may keep all of its values: the place of the opcode is
+\ kept, so that the flag of the call can be patched later.
+: l-call-at ( -- ) here-cp 3 - l-callpos ! 1 l-just ! ;
+
+\ A list of values: the arguments of a call, the values of a return or
+\ the values of an assignment.  The last expression of the list may give
+\ several values, the earlier ones give one each.  The number of the
+\ values that are not in a group is left in l-nfix, and l-gexp says that
+\ the last value is a group.
+: l-vlist ( -- )
+  0 l-nfix !
+  0 l-gexp !
   begin
     l-expr0
-    1 l-narg +!
     p-comma 1 l-op? if
+      l-fix1
+      1 l-nfix +!
       1 l-pos +!
       p-rp 1 l-cur-op? if -39 throw then
     else
-      p-rp 1 -39 l-op!
+      l-fixall
+      l-just @ 3 = if 1 l-gexp ! else 1 l-nfix +! then
       exit
     then
   again ;
+
+\ The argument list of a call: ( expr, expr, ... ).  The count of the
+\ arguments is left in l-narg.  A trailing comma is not allowed.  The
+\ count is negative when the last argument is a group of values: the
+\ number of the fixed arguments is its negation less one.
+: l-call-args ( -- )
+  p-lp 1 -38 l-op!
+  l-nfix @ >r l-gexp @ >r     \ the list that holds this call keeps its own
+  p-rp 1 l-cur-op? if
+    1 l-pos +! 0 l-narg !
+    r> l-gexp ! r> l-nfix ! exit
+  then
+  l-vlist
+  p-rp 1 -39 l-op!
+  l-gexp @ if l-nfix @ 1+ negate l-narg ! else l-nfix @ l-narg ! then
+  r> l-gexp ! r> l-nfix ! ;
 
 \ The `length` call: the length of a string or the border of a table.
 : l-len-call ( -- )
   2 l-pos +!              \ the name and the parenthesis
   l-expr0
+  l-fix1
   p-rp 1 -10 l-op!
   OP-LEN code, ;
+
+\ The native select: select(n, ...) gives the varargs from the n-th on
+\ and select("#", ...) gives the number of the varargs.  The index is
+\ negative when it counts from the end, and an index of zero is -48.
+\ The varargs are the ones of the function that is being compiled, so
+\ the function has to take them (-47).
+: l-sel-call ( -- )
+  2 l-pos +!              \ the name and the parenthesis
+  l-nvarf @ 0= if -47 throw then
+  l-eof? if -23 throw then
+  l-kind@ 3 = if          \ the count: the string "#"
+    l-pos @ l-tstart l-pos @ l-tlen s-hash 1 compare 0= if
+      1 l-pos +!
+      p-comma 1 l-op? if 1 l-pos +! else -39 throw then
+      l-eof? if -23 throw then
+      p-dots 3 l-op? if 1 l-pos +! else -39 throw then
+      p-rp 1 -39 l-op!
+      1 OP-SELECT code2,
+      0 l-just !
+      exit
+    then
+  then
+  l-expr0                \ the index
+  l-fix1
+  p-comma 1 l-op? if 1 l-pos +! else -39 throw then
+  l-eof? if -23 throw then
+  p-dots 3 l-op? if 1 l-pos +! else -39 throw then
+  p-rp 1 -39 l-op!
+  0 OP-SELECT code2,
+  3 l-just ! ;
 
 \ The anonymous function is a value, and its body is compiled by a word
 \ that comes later, so the call goes through the xt of that word.  The
@@ -1039,23 +1166,23 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 1 = if drop
     l-pos @ l-tstart l-pos @ l-tlen l-num
     OP-PUSH code, swap code, code,
-    1 l-pos +! exit then
+    1 l-pos +! 0 l-just ! exit then
   dup 5 = if drop
     l-pos @ l-tstart l-pos @ l-tlen evaluate
     OP-PUSHF code, swap code, code,
-    1 l-pos +! exit then
+    1 l-pos +! 0 l-just ! exit then
   dup 3 = if drop
     l-pos @ l-tstart l-pos @ l-tlen l-astr
-    OP-PUSHS code2, 1 l-pos +! exit then
+    OP-PUSHS code2, 1 l-pos +! 0 l-just ! exit then
   dup 2 = if drop
     l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
     l-sn @ 4 = if                \ the literal `true`
       l-sa @ l-sn @ s-true 4 compare 0= if
-        -1 OP-PUSHB code2, 1 l-pos +! exit then
+        -1 OP-PUSHB code2, 1 l-pos +! 0 l-just ! exit then
     then
     l-sn @ 5 = if                \ the literal `false`
       l-sa @ l-sn @ s-false 5 compare 0= if
-        0 OP-PUSHB code2, 1 l-pos +! exit then
+        0 OP-PUSHB code2, 1 l-pos +! 0 l-just ! exit then
     then
     l-sn @ 8 = if                \ the anonymous function
       l-sa @ l-sn @ k-function 8 compare 0= if
@@ -1069,15 +1196,23 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
         l-call-args
         1 l-keep !
         l-keep @ l-narg @ OP-CALL code3,
+        l-call-at
       else
         l-sl @ OP-LGET code2,
         1 l-pos +!
+        0 l-just !
       then
       exit then
     \ the call `length(x)`
     l-sn @ 6 = if
       l-sa @ l-sn @ s-length 6 compare 0= if
         p-lp 1 l-next-op? if l-len-call exit then
+      then
+    then
+    \ the call `select(n, ...)`
+    l-sn @ 6 = if
+      l-sa @ l-sn @ s-select 6 compare 0= if
+        p-lp 1 l-next-op? if l-sel-call exit then
       then
     then
     \ a global
@@ -1088,19 +1223,27 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-call-args
       1 l-keep !
       l-keep @ l-narg @ OP-CALL code3,
+      l-call-at
     else
       l-fslot @ OP-LOAD code2,
       1 l-pos +!
+      0 l-just !
     then
     exit then
   drop
+  p-dots 3 l-op? if              \ the varargs
+    1 l-pos +!
+    l-vararg
+    exit then
   p-lc 1 l-op? if                \ the table constructor
     1 l-pos +!
     p-rc 1 -27 l-op!             \ -23 at the end, -27 for anything else
     OP-TNEW code,
+    0 l-just !
     exit then
   p-lp 1 -9 l-op!                 \ -23 at the end, -9 for anything else
   l-expr0
+  l-fix1
   p-rp 1 -10 l-op! ;               \ -23 at the end, -10 for anything else
 
 \ A primary with the table index: t[key].  The key is a whole expression,
@@ -1116,13 +1259,16 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-min @ >r l-bop @ >r
       l-expr0
       r> l-bop ! r> l-min !
+      l-fix1
       l-call? l-ccall !        \ a call of the value that the index gives
       p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
       OP-TGET code,
+      0 l-just !
       l-ccall @ if
         l-call-args
         1 l-keep !
         l-keep @ l-narg @ OP-CALL code3,
+        l-call-at
       then
     else
       exit
@@ -1142,18 +1288,22 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   k-not 3 l-cur= if
     1 l-pos +!
     l-operand
+    l-fix1
     OP-NOT code,
   else p-minus 1 l-op? if
     1 l-pos +!
     l-operand
+    l-fix1
     OP-NEG code,
   else p-tilde 1 l-op? if       \ the bitwise complement
     1 l-pos +!
     l-operand
+    l-fix1
     OP-BNOT code,
   else p-hash 1 l-op? if         \ the length or the border
     1 l-pos +!
     l-operand
+    l-fix1
     OP-LEN code,
   else l-primary then then then then ;
 
@@ -1199,6 +1349,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   while
     l-bprec !
     1 l-pos +!
+    l-fix1                 \ the left operand gives one value
     l-bshort @ 0= if
       l-bright? @ if l-bprec @ else l-bprec @ 1+ then
       l-min @ >r
@@ -1206,6 +1357,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-bshort @ >r
       recurse
       r> l-bshort ! r> l-bop ! r> l-min !
+      l-fix1               \ the right operand gives one value
       l-bop @ code,
     else
       l-bshort @ 1 = if OP-JFALSY else OP-JTRUTHY then code,
@@ -1219,8 +1371,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-bright? @ >r             \ may have jumps of its own
       recurse
       r> l-bright? ! r> l-jv ! r> l-bshort ! r> l-bop ! r> l-min !
+      l-fix1               \ the right operand gives one value
       l-jv @ l-patch
     then
+    0 l-just !              \ the operator gives a plain value
   repeat drop ;
 ' l-expr l-expr-xt !
 
@@ -1231,7 +1385,85 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   2dup s-false 5 compare 0= if drop drop false exit then
   true ;
 
+\ The descriptor of a target: a value on the stack with the kind of the
+\ place (0 a global, 1 a local, 2 an indexed place) and the slot.
+: l-desc ( kind slot -- ) OP-PUSH code, swap code, code, ;
+
+\ The target of a multiple assignment: a name, a local or an indexed
+\ place.  The descriptor of the target goes on the stack, and the table
+\ and the key of an indexed place are evaluated before the values.
+: l-target ( -- )
+  l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
+  l-tgtn ! l-tgta !            \ the name of the target
+  1 l-pos +!
+  p-lb 1 l-op? if                \ a table slot: t[key]
+    l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
+    2 0 l-desc                   \ the kind of an indexed place
+    l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
+    1 l-pos +!
+    l-min @ >r l-bop @ >r
+    l-expr0                      \ the key
+    r> l-bop ! r> l-min !
+    l-fix1
+    p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
+    6 l-ndesc +!
+  else
+    l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
+    l-alocal @ if 1 l-fslot @ l-desc else 0 l-fslot @ l-desc then
+  then ;
+
+\ The multiple assignment: a, b = ... .  The targets are compiled first:
+\ the table and the key of an indexed place are evaluated before the
+\ values, as in the single assignment.  The descriptors of the targets
+\ and the values are on the stack when ASSIGN runs.
+: l-massign ( -- )
+  0 l-ntgt !
+  0 l-ndesc !
+  l-target
+  1 l-ntgt +!
+  3 l-ndesc +!
+  begin
+    p-comma 1 l-op? if
+      1 l-pos +!
+      l-target
+      1 l-ntgt +!
+      3 l-ndesc +!
+    else
+      p-set 1 -21 l-op!                \ -23 at the end, -21 for anything else
+      l-vlist
+      l-gexp @ l-nfix @ l-ndesc @ l-ntgt @ OP-ASSIGN code4,
+      exit
+    then
+  again ;
+
+\ The token i equals the string, when it is an operator.
+: l-tok= ( i a n -- f )
+  rot dup >r l-tstart r@ l-tlen compare 0= r> drop ;
+
+\ The statement is a multiple assignment when a comma of its own comes
+\ before the `=`: the commas inside the parentheses or the brackets of a
+\ target belong to an index or to a call, not to the list of the targets,
+\ and the operators of an index are tokens of their own as well.
+: l-massign? ( -- f )
+  l-pos @ l-walk !
+  0                              \ the depth of the brackets and parentheses
+  begin
+    l-walk @ l-ntok @ u<
+  while
+    dup 0= if                    \ only the tokens of the top level matter
+      l-walk @ p-comma 1 l-tok= if drop true exit then
+      l-walk @ p-set 1 l-tok= if drop false exit then
+    then
+    l-walk @ p-lb 1 l-tok= l-walk @ p-lc 1 l-tok= or
+    l-walk @ p-lp 1 l-tok= or if 1+ then
+    l-walk @ p-rb 1 l-tok= l-walk @ p-rc 1 l-tok= or
+    l-walk @ p-rp 1 l-tok= or if 1- then
+    1 l-walk +!
+  repeat
+  drop false ;
+
 : l-assign ( -- )
+  l-massign? if l-massign exit then
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
   l-tgtn ! l-tgta !            \ the name of the target
   1 l-pos +!
@@ -1242,15 +1474,18 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-min @ >r l-bop @ >r
     l-expr0
     r> l-bop ! r> l-min !
+    l-fix1
     p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
     p-lp 1 l-op? if             \ a call of the element: t[key](x)
       OP-TGET code,
       l-call-args
       0 l-keep !
       l-keep @ l-narg @ OP-CALL code3,
+      0 l-just !
     else
       p-set 1 -21 l-op!                \ -23 at the end, -21 for anything else
       l-expr0
+      l-fix1
       OP-TSET code,
     then
   else
@@ -1258,21 +1493,51 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     \ the target is resolved after the value is compiled: the
     \ compilation may resolve a name of its own
     l-expr0
+    l-fix1
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
     l-alocal @ if l-fslot @ OP-LSET code2, else l-fslot @ OP-STORE code2, then
   then ;
 
+\ The print statement: print(a, b, c).  The values are printed with a
+\ tab between them.  The last value may be a group of values, and then
+\ all of them are printed.  The loop that reads the values is left with
+\ an exit, so the closing parenthesis and the end of the line are
+\ checked in the last turn of the loop.
 : l-print ( -- )
   1 l-pos +!
   p-lp 1 -19 l-op!                 \ -23 at the end, -19 for anything else
-  l-expr0 OP-PRINT code,
-  begin p-comma 1 l-op? while
+  0 l-npr !
+  p-rp 1 l-cur-op? if              \ print() is an empty line
     1 l-pos +!
-    OP-TAB code,
-    l-expr0 OP-PRINT code,
-  repeat
-  p-rp 1 -20 l-op!                 \ -23 at the end, -20 for anything else
-  OP-EOL code, ;
+    OP-EOL code,
+    exit
+  then
+  l-expr0
+  begin
+    \ the tab goes before a value, so that a group that turns out to be
+    \ empty leaves no tab behind
+    p-comma 1 l-op? if
+      l-fix1
+      l-npr @ 0> if OP-TAB code, then
+      OP-PRINT code,
+      1 l-npr +!
+      1 l-pos +!
+      l-expr0
+    else
+      l-fixall
+      \ a group is printed whole, and the count of the values that came
+      \ before it says whether the group needs a tab of its own
+      l-just @ 3 = if
+        l-npr @ OP-PRINTA code2,
+      else
+        l-npr @ 0> if OP-TAB code, then
+        OP-PRINT code,
+      then
+      p-rp 1 -20 l-op!             \ -23 at the end, -20 for anything else
+      OP-EOL code,
+      exit
+    then
+  again ;
 
 \ A semicolon separates the statements of a line.  It is skipped before
 \ every statement, so an empty statement is not an error.
@@ -1319,12 +1584,20 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 \ --- the functions ---
 \ The parameters of a function are the first locals of its frame, so
-\ they are declared before the body is compiled.
+\ they are declared before the body is compiled.  The list may end with
+\ the varargs: the arguments beyond the parameters.
 : l-params ( -- )
   p-lp 1 -38 l-op!
   0 l-nparams !
+  0 l-nvarf !
   p-rp 1 l-cur-op? if 1 l-pos +! exit then
   begin
+    p-dots 3 l-cur-op? if          \ the varargs end the list
+      1 l-pos +!
+      1 l-nvarf !
+      p-rp 1 -39 l-op!
+      exit
+    then
     l-eof? if -23 throw then
     l-kind@ 2 <> if -13 throw then
     l-pos @ l-tstart l-pos @ l-tlen l-declare drop
@@ -1385,7 +1658,14 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ The body of a function.  It is compiled into the tail of the line
 \ buffer and copied into a code block; the line buffer is then as it
 \ was, so the code of the function costs the line no room of its own.
+\ The state of the compiler is saved around the body: the body may be
+\ compiled in the middle of a list of values of the outer function, and
+\ it has a state of its own.  The state goes on the data stack: the
+\ return stack holds the return address of the definition, and the body
+\ may leave a definition with an exit.
 : l-func-body ( -- )
+  l-just @ l-callpos @ l-varpos @ l-nfix @
+  l-gexp @ l-ntgt @ l-ndesc @ l-nvarf @ l-nparams @
   l-cp @ l-bstart !
   l-ctx-push
   l-lnn @ l-fnbase !
@@ -1399,13 +1679,16 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-code-copy
   l-ctx-pop
   l-bstart @ l-cp !
+  l-nparams ! l-nvarf ! l-ndesc ! l-ntgt ! l-gexp !
+  l-nfix ! l-varpos ! l-callpos ! l-just !
   k-end 3 -40 l-want ;
 
 \ The anonymous function: a value that holds the code block.
 : l-func-value ( -- )
   1 l-pos +!
   l-func-body
-  0 l-bblock @ OP-FUNC code3, ;
+  0 l-bblock @ OP-FUNC code3,
+  0 l-just ! ;
 
 ' l-func-value l-func-xt !
 
@@ -1455,6 +1738,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   p-set 1 l-op? if
     1 l-pos +!
     l-expr0
+    l-fix1
     l-na @ l-nn @ l-declare l-fslot !
     l-fslot @ OP-LSET code2,
   else
@@ -1462,7 +1746,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-fslot @ 32 + OP-LSET code2,
   then ;
 
-\ The return statement: return or return expr.
+\ The return statement: return, return expr or return expr, expr.
 : l-return-stmt ( -- )
   1 l-pos +!
   l-nfn @ 0 = if -42 throw then
@@ -1472,8 +1756,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   k-else 4 l-cur= if 0 OP-RET code2, exit then
   k-elseif 6 l-cur= if 0 OP-RET code2, exit then
   k-until 5 l-cur= if 0 OP-RET code2, exit then
-  l-expr0
-  1 OP-RET code2, ;
+  l-vlist
+  l-gexp @ if
+    l-nfix @ 1+ negate OP-RET code2,
+  else
+    l-nfix @ OP-RET code2,
+  then ;
 
 \ The numeric for loop: for name = e1, e2 [, e3] do ... end.  The control
 \ variable is a local of the body, and the limit and the step are two
@@ -1492,11 +1780,14 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   1 l-pos +!
   p-set 1 l-op? if 1 l-pos +! else -21 throw then
   l-expr0                    \ the first value
+  l-fix1
   p-comma 1 l-op? if 1 l-pos +! else -39 throw then
   l-expr0                    \ the limit
+  l-fix1
   p-comma 1 l-op? if
     1 l-pos +!
     l-expr0                \ the step
+    l-fix1
   else
     1 0 OP-PUSH code, swap code, code,   \ the step is one
   then
@@ -1539,13 +1830,22 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-sa @ l-sn @ s-length 6 compare 0= if
       p-lp 1 l-next-op? if l-len-call exit then
     then
+    l-sa @ l-sn @ s-select 6 compare 0= if
+      p-lp 1 l-next-op? if
+        l-sel-call
+        l-just @ 3 = if OP-ONE code, then
+        OP-POP1 code,
+        exit
+      then
+    then
   then
   l-sa @ l-sn @ l-resolve l-alocal ! l-fslot !
   l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
   1 l-pos +!                    \ the name
   l-call-args
   0 l-keep !
-  l-keep @ l-narg @ OP-CALL code3, ;
+  l-keep @ l-narg @ OP-CALL code3,
+  0 l-just ! ;
 
 \ One arm of an if chain: the condition, the `then`, the block, and then
 \ either the next arm or the `else` block.  The false jump of an arm goes
@@ -1553,6 +1853,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ chain.
 : l-if-part ( -- )
   l-expr0
+  l-fix1
   l-jz
   k-then 4 -14 l-want              \ -23 at the end, -14 for anything else
   l-block
@@ -1581,6 +1882,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   1 l-pos +!
   here-cp
   l-expr0
+  l-fix1
   l-jz
   k-do 2 -16 l-want                \ -23 at the end, -16 for anything else
   l-loop-open
@@ -1603,6 +1905,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-block0
   k-until 5 -55 l-want             \ -23 at the end, -55 for anything else
   l-expr0
+  l-fix1
   l-scope-close
   OP-JZ code,
   code,                \ the top of the loop is the target of the jump
@@ -1960,21 +2263,29 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     \ the code block of the frame: the code of the top level is in the
     \ line buffer and not in the heap, and the collector walks that code
     \ with gc-mark-code, so the block is not marked here
-    l-gfb @ 2 + l-vstk + @ 4 and 0= if
+    l-gfb @ 2 + l-vstk + @ 8 and 0= if
       l-gfb @ 1+ l-vstk + @ 7 - l-gmb @ execute
     then
     \ the locals of the frame
     l-gfb @ 4 + l-vstk + @ l-gnl !
     l-gnl @ 0 ?do
-      l-gfb @ 5 + i 3 * + l-vstk + @ l-gv1 !
-      l-gfb @ 6 + i 3 * + l-vstk + @ l-gv2 !
-      l-gfb @ 7 + i 3 * + l-vstk + @ l-ctag !
+      l-gfb @ 6 + i 3 * + l-vstk + @ l-gv1 !
+      l-gfb @ 7 + i 3 * + l-vstk + @ l-gv2 !
+      l-gfb @ 8 + i 3 * + l-vstk + @ l-ctag !
+      l-gv1 @ l-gv2 @ l-ctag @ gc-mark-value
+    loop
+    \ the varargs of the frame are values as well
+    l-gfb @ 5 + l-vstk + @ l-gnl !
+    l-gnl @ 0 ?do
+      l-gfb @ 6 + 3 l-gfb @ 4 + l-vstk + @ * + i 3 * + l-vstk + @ l-gv1 !
+      l-gfb @ 7 + 3 l-gfb @ 4 + l-vstk + @ * + i 3 * + l-vstk + @ l-gv2 !
+      l-gfb @ 8 + 3 l-gfb @ 4 + l-vstk + @ * + i 3 * + l-vstk + @ l-ctag !
       l-gv1 @ l-gv2 @ l-ctag @ gc-mark-value
     loop
     \ the operands of the frame are the values above its locals and
     \ below the frame that it called, so the frame above has to be
     \ known before the range can be marked
-    l-gfb @ 5 + 3 l-gnl @ * + l-gc !
+    l-gfb @ 6 + 3 l-gfb @ 4 + l-vstk + @ * + 3 l-gnl @ * + l-gc !
     l-gfp @ l-gco !
     gc-mark-range
     \ the caller of the frame is the next one of the walk
@@ -2257,29 +2568,40 @@ create l-icmp ' d= , ' d< ,
   v-push 1 l-pc +! ;
 
 \ --- the functions ---
-\ The frame of a call lives on the value stack.  Its header is five
+\ The frame of a call lives on the value stack.  Its header is six
 \ cells: the place to come back to, the base of the code that is
 \ running, the flag of the frame, the base of the frame of the caller
-\ (-1 at the top level) and the number of the locals.  The flag has
-\ three bits: the first says that the code is in the heap (the body of
-\ a function), the second says that the results of the call are kept
-\ and the third says that the frame is the top level, whose code is in
-\ the line buffer.  The locals follow the header, three cells each, and
-\ the operands of the frame are above them.
+\ (-1 at the top level), the number of the locals and the number of the
+\ varargs.  The flag has four bits: the first says that the code is in
+\ the heap (the body of a function), the next two say what to do with
+\ the results of the call (0 drops them, 1 keeps the first one, 2 keeps
+\ them all) and the last says that the frame is the top level, whose code
+\ is in the line buffer.  The locals follow the header, three cells each,
+\ the varargs after them, and the operands of the frame above those.
+\ The count of the arguments is negative when the last argument is a
+\ group: the count of the group is in l-nres and the count of the
+\ operands is the number of the fixed arguments.
 : op-call
   l-pc @ 1+ c-fetch l-narg !
   l-pc @ 2 + c-fetch l-keep !
+  l-narg @ 0< if
+    l-narg @ negate 1- l-narg !
+    l-nres @ l-narg @ + l-narg !
+  then
   l-vsp @ 3 l-narg @ 1+ * - l-fb !
   l-fb @ 2 + l-vstk + @ l-ctag !
   l-ctag @ 6 <> if -41 throw then
   l-fb @ l-vstk + @ l-cblk !
   l-cblk @ hget l-nloc !
   l-cblk @ 1+ hget l-nparams !
-  l-fb @ 5 + 3 l-narg @ * + 1024 > if -46 throw then
-  l-fb @ 5 + 3 l-nloc @ * + 1024 > if -46 throw then
-  \ the arguments move up two cells, so the header has its room
+  l-narg @ l-nparams @ - l-nvar !     \ the number of the varargs
+  l-nvar @ 0< if 0 l-nvar ! then
+  l-fb @ 6 + 3 l-narg @ * + 1024 > if -46 throw then
+  l-fb @ 6 + 3 l-nloc @ * + 3 l-nvar @ * + 1024 > if -46 throw then
+  \ the arguments move up three cells, so the header has its room
   \ The source of an argument is at fb + 3 + 3 * mov and its place in
-  \ the frame is at fb + 5 + 3 * mov.  The constants go into the base
+  \ the frame is at fb + 6 + 3 * mov, or in the vararg area when the
+  \ argument is beyond the parameters.  The constants go into the base
   \ before the multiply: `a @ 3 b @ 3 * +` would leave the base on the
   \ stack and the store would write the base instead of the value.
   l-narg @ 0 ?do
@@ -2287,9 +2609,15 @@ create l-icmp ' d= , ' d< ,
     l-fb @ 3 + l-mov @ 3 * + l-vstk + @ l-gv1 !
     l-fb @ 4 + l-mov @ 3 * + l-vstk + @ l-gv2 !
     l-fb @ 5 + l-mov @ 3 * + l-vstk + @ l-ctag !
-    l-gv1 @ l-fb @ 5 + l-mov @ 3 * + l-vstk + !
-    l-gv2 @ l-fb @ 6 + l-mov @ 3 * + l-vstk + !
-    l-ctag @ l-fb @ 7 + l-mov @ 3 * + l-vstk + !
+    l-mov @ l-nparams @ < if
+      l-gv1 @ l-fb @ 6 + l-mov @ 3 * + l-vstk + !
+      l-gv2 @ l-fb @ 7 + l-mov @ 3 * + l-vstk + !
+      l-ctag @ l-fb @ 8 + l-mov @ 3 * + l-vstk + !
+    else
+      l-gv1 @ l-fb @ 6 + 3 l-nloc @ * + l-mov @ l-nparams @ - 3 * + l-vstk + !
+      l-gv2 @ l-fb @ 7 + 3 l-nloc @ * + l-mov @ l-nparams @ - 3 * + l-vstk + !
+      l-ctag @ l-fb @ 8 + 3 l-nloc @ * + l-mov @ l-nparams @ - 3 * + l-vstk + !
+    then
   loop
   \ the header of the frame
   l-pc @ 3 + l-fb @ l-vstk + !
@@ -2297,17 +2625,18 @@ create l-icmp ' d= , ' d< ,
   1 l-keep @ 2 * + l-fb @ 2 + l-vstk + !
   l-fp @ l-fb @ 3 + l-vstk + !
   l-nloc @ l-fb @ 4 + l-vstk + !
+  l-nvar @ l-fb @ 5 + l-vstk + !
   \ the locals that have no argument are nil
   l-narg @ l-nparams @ min l-mov !
   l-mov @ l-nloc @ < if
     l-nloc @ l-mov @ ?do
-      0 l-fb @ 5 + i 3 * + l-vstk + !
       0 l-fb @ 6 + i 3 * + l-vstk + !
       0 l-fb @ 7 + i 3 * + l-vstk + !
+      0 l-fb @ 8 + i 3 * + l-vstk + !
     loop
   then
   \ the frame of the call is the frame that runs now
-  l-fb @ 5 + 3 l-nloc @ * + l-vsp !
+  l-fb @ 6 + 3 l-nloc @ * + 3 l-nvar @ * + l-vsp !
   l-cblk @ 3 + l-cb !
   1 l-chheap? !
   0 l-pc !
@@ -2315,32 +2644,61 @@ create l-icmp ' d= , ' d< ,
 
 \ The return: the value goes down to the base of the frame, and the
 \ caller takes over again.  The flag of the call says what to do with
-\ the results: none, or the first one only.
+\ the results: none, the first one only, or all of them.  The operand
+\ of the return is negative when the last value is a group: the count
+\ of the group is in l-nres and the number of the fixed values is the
+\ negation of the operand less one.
 : op-ret
-  l-pc @ 1+ c-fetch l-nres !
+  l-pc @ 1+ c-fetch l-nret !
+  l-nret @ 0< if
+    l-nret @ negate 1- l-nret !      \ the fixed values
+    l-nret @ l-nres @ + l-ntot !   \ the fixed values and the group
+  else
+    l-nret @ l-ntot !
+  then
   l-fp @ l-fb !
   l-fb @ l-vstk + @ l-grpc !
   l-fb @ 3 + l-vstk + @ l-cfb !
   l-fb @ 2 + l-vstk + @ l-gk !
-  l-gk @ 1 rshift l-keep !
+  l-gk @ 1 rshift 3 and l-keep !
   l-keep @ 0= if
     l-fb @ l-vsp !                 \ the results are dropped
   else
-    l-nres @ 0= if
-      0 l-fb @ l-vstk + !
-      0 l-fb @ 1 + l-vstk + !
-      0 l-fb @ 2 + l-vstk + !
+    l-keep @ 2 = if
+      \ all the results are kept: they move down over the frame.  The
+      \ place of a result is always above the frame and the header is six
+      \ cells, so the destination is below the source and the values go
+      \ from the first to the last: a copy the other way would read a
+      \ place that it has already written.
+      l-vsp @ 3 l-ntot @ * - l-va !
+      l-ntot @ 0 ?do
+        i l-mov !
+        l-va @ l-mov @ 3 * + l-vstk + @ l-gv1 !
+        l-va @ l-mov @ 3 * + 1+ l-vstk + @ l-gv2 !
+        l-va @ l-mov @ 3 * + 2 + l-vstk + @ l-ctag !
+        l-gv1 @ l-fb @ l-mov @ 3 * + l-vstk + !
+        l-gv2 @ l-fb @ l-mov @ 3 * + 1+ l-vstk + !
+        l-ctag @ l-fb @ l-mov @ 3 * + 2 + l-vstk + !
+      loop
+      l-fb @ 3 l-ntot @ * + l-vsp !
     else
-      l-vsp @ 3 l-nres @ * - l-va !
-      l-va @ l-vstk + @ l-gv1 !
-      l-va @ 1+ l-vstk + @ l-gv2 !
-      l-va @ 2 + l-vstk + @ l-ctag !
-      l-gv1 @ l-fb @ l-vstk + !
-      l-gv2 @ l-fb @ 1 + l-vstk + !
-      l-ctag @ l-fb @ 2 + l-vstk + !
+      l-ntot @ 0= if
+        0 l-fb @ l-vstk + !
+        0 l-fb @ 1 + l-vstk + !
+        0 l-fb @ 2 + l-vstk + !
+      else
+        l-vsp @ 3 l-ntot @ * - l-va !
+        l-va @ l-vstk + @ l-gv1 !
+        l-va @ 1+ l-vstk + @ l-gv2 !
+        l-va @ 2 + l-vstk + @ l-ctag !
+        l-gv1 @ l-fb @ l-vstk + !
+        l-gv2 @ l-fb @ 1 + l-vstk + !
+        l-ctag @ l-fb @ 2 + l-vstk + !
+      then
+      l-fb @ 3 + l-vsp !
     then
-    l-fb @ 3 + l-vsp !
   then
+  l-keep @ 2 = if l-ntot @ l-nres ! then
   l-grpc @ l-pc !
   l-cfb @ 0< if
     l-code l-cb !
@@ -2355,9 +2713,9 @@ create l-icmp ' d= , ' d< ,
 \ A local of the frame: the slot says how far down the frame it is.
 : op-lget
   l-pc @ 1+ c-fetch l-mov !
-  l-fp @ 5 + 3 l-mov @ * + l-vstk + @ l-gv1 !
-  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-gv2 !
-  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-ctag !
+  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-gv1 !
+  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-gv2 !
+  l-fp @ 8 + 3 l-mov @ * + l-vstk + @ l-ctag !
   l-gv1 @ l-gv2 @ l-ctag @ v-push
   2 l-pc +! ;
 
@@ -2371,9 +2729,9 @@ create l-icmp ' d= , ' d< ,
     0 l-ctag ! 0 l-gv2 ! 0 l-gv1 !
     l-mov @ 32 - l-mov !
   then
-  l-gv1 @ l-fp @ 5 + 3 l-mov @ * + l-vstk + !
-  l-gv2 @ l-fp @ 6 + 3 l-mov @ * + l-vstk + !
-  l-ctag @ l-fp @ 7 + 3 l-mov @ * + l-vstk + !
+  l-gv1 @ l-fp @ 6 + 3 l-mov @ * + l-vstk + !
+  l-gv2 @ l-fp @ 7 + 3 l-mov @ * + l-vstk + !
+  l-ctag @ l-fp @ 8 + 3 l-mov @ * + l-vstk + !
   2 l-pc +! ;
 
 \ A function value: the code block and the native id.
@@ -2387,9 +2745,9 @@ create l-icmp ' d= , ' d< ,
 \ and the tag.
 : l-loc@ ( slot dst -- )
   l-dst ! l-mov !
-  l-fp @ 5 + 3 l-mov @ * + l-vstk + @ l-dst @ !
-  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-dst @ 1+ !
-  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-dst @ 2 + ! ;
+  l-fp @ 6 + 3 l-mov @ * + l-vstk + @ l-dst @ !
+  l-fp @ 7 + 3 l-mov @ * + l-vstk + @ l-dst @ 1+ !
+  l-fp @ 8 + 3 l-mov @ * + l-vstk + @ l-dst @ 2 + ! ;
 
 \ The check of a numeric for loop.  The control variable, the limit and the
 \ step are the three locals of the loop: the control variable is the one
@@ -2418,6 +2776,107 @@ create l-icmp ' d= , ' d< ,
   3 l-pc +! ;
 
 : op-halt ;
+
+\ --- the groups of values ---
+\ A group of values is a run of cells on the value stack, and its count
+\ is in l-nres.  The group is not a value of its own: it is the run of
+\ the cells that the count says.
+\ The first value of a group: the group is cut down to one value.
+: op-one
+  l-nres @ 0= if
+    0 0 0 v-push                 \ the first value of an empty group is nil
+  else
+    l-vsp @ 3 l-nres @ * - 3 + l-vsp !
+  then
+  1 l-nres !
+  1 l-pc +! ;
+
+\ The varargs of the frame: the arguments that are beyond the
+\ parameters.  They are a group of values.
+: op-varargs
+  l-fp @ 4 + l-vstk + @ l-gv1 !    \ the number of the locals
+  l-fp @ 5 + l-vstk + @ l-gv2 !    \ the number of the varargs
+  l-gv2 @ 0 ?do
+    l-fp @ 6 + 3 l-gv1 @ * + i 3 * + l-va !
+    l-va @ l-vstk + @
+    l-va @ 1+ l-vstk + @
+    l-va @ 2 + l-vstk + @
+    v-push
+  loop
+  l-gv2 @ l-nres !
+  1 l-pc +! ;
+
+\ The first vararg of the frame, or nil when there is none.
+: op-vararg1
+  l-fp @ 4 + l-vstk + @ l-gv1 !    \ the number of the locals
+  l-fp @ 5 + l-vstk + @ l-gv2 !    \ the number of the varargs
+  l-gv2 @ 0= if
+    0 0 0 v-push
+  else
+    l-fp @ 6 + 3 l-gv1 @ * + l-va !
+    l-va @ l-vstk + @
+    l-va @ 1+ l-vstk + @
+    l-va @ 2 + l-vstk + @
+    v-push
+  then
+  1 l-pc +! ;
+
+\ The values of a group are printed, with a tab between them.  The
+\ operand says how many values were printed before the group, so the
+\ first value of the group gets a tab of its own unless it comes first
+\ and an empty group prints nothing.
+: op-printa
+  l-pc @ 1+ c-fetch l-gv1 !
+  l-vsp @ 3 l-nres @ * - l-va !
+  l-nres @ 0 ?do
+    i 0> l-gv1 @ 0> or if 9 emit then
+    l-va @ i 3 * + l-vstk + @
+    l-va @ i 3 * + 1+ l-vstk + @
+    l-va @ i 3 * + 2 + l-vstk + @
+    v-print
+  loop
+  2 l-pc +! ;
+
+\ The native select: select(n, ...) gives the varargs from the n-th on
+\ and select("#", ...) gives the number of the varargs.  The index is
+\ negative when it counts from the end, and an index of zero is -48.
+\ The index is a 32-bit number, and the count of the varargs is small,
+\ so the index is checked against it before it is used.
+: op-select
+  l-pc @ 1+ c-fetch l-gsel !     \ the form: 0 the index, 1 the count
+  l-gsel @ 1 = if
+    l-fp @ 5 + l-vstk + @ 0 1 v-push    \ the number of the varargs
+    2 l-pc +!
+    exit
+  then
+  v-pop l-nsel3 ! l-nsel2 ! l-nsel !  \ the index: the low half, the high half, the tag
+  l-nsel3 @ 1 <> if -26 throw then
+  l-fp @ 4 + l-vstk + @ l-gv1 !    \ the number of the locals
+  l-fp @ 5 + l-vstk + @ l-gv2 !    \ the number of the varargs
+  l-nsel @ l-nsel2 @ 0 0 d< if     \ a negative index counts from the end
+    l-nsel @ l-nsel2 @ dnegate l-nsel2 ! l-nsel !
+    l-nsel2 @ 0<> if -48 throw then
+    l-nsel @ l-gv2 @ u> if -48 throw then
+    l-nsel @ l-nsel3 !             \ the number of the values that are chosen
+    l-gv2 @ l-nsel @ - l-mov !     \ the first value that is chosen
+  else
+    l-nsel @ l-nsel2 @ 0 0 d= if -48 throw then
+    l-nsel2 @ 0<> if -48 throw then
+    \ an index past the last vararg chooses nothing, as in Lua: the index
+    \ of one more than the count is the empty list
+    l-gv2 @ 1+ l-nsel @ u< if l-gv2 @ 1+ l-nsel ! then
+    l-gv2 @ l-nsel @ - 1+ l-nsel3 !  \ the number of the values that are chosen
+    l-nsel @ 1- l-mov !              \ the first value that is chosen
+  then
+  l-nsel3 @ 0 ?do
+    l-fp @ 6 + 3 l-gv1 @ * + l-mov @ 3 * + i 3 * + l-va !
+    l-va @ l-vstk + @
+    l-va @ 1+ l-vstk + @
+    l-va @ 2 + l-vstk + @
+    v-push
+  loop
+  l-nsel3 @ l-nres !
+  2 l-pc +! ;
 
 \ The collector runs between the statements.  The flag turns it off for a
 \ program that wants the heap to grow without a sweep.
@@ -2451,11 +2910,12 @@ create l-icmp ' d= , ' d< ,
   then
   1 l-pc +! ;
 
-\ t[key] = value: a nil value deletes the key, as in Lua.
-: op-tset
-  v-pop l-wt ! l-w2 ! l-w1 !
-  v-pop l-kt ! l-k2 ! l-k1 !
-  v-pop l-tt ! l-tz ! l-tb !
+\ t[key] = value: a nil value deletes the key, as in Lua.  The value,
+\ the key and the table are given, and the store is done.
+: v-tset0 ( w1 w2 wt k1 k2 kt tb tz tt -- )
+  l-tt ! l-tz ! l-tb !
+  l-kt ! l-k2 ! l-k1 !
+  l-wt ! l-w2 ! l-w1 !
   l-tt @ 4 <> if -29 throw then
   l-kt @ 0 = if -30 throw then
   l-wt @ 0 = if
@@ -2476,8 +2936,64 @@ create l-icmp ' d= , ' d< ,
         -34 throw
       then
     then
-  then
+  then ;
+
+: op-tset
+  v-pop v-pop v-pop v-tset0
   1 l-pc +! ;
+
+\ The multiple assignment: the descriptors of the targets and the values
+\ are on the stack.  The descriptor of a target is three cells: the kind
+\ of the place (0 a global, 1 a local, 2 an indexed place) and the slot.
+\ The table and the key of an indexed place follow its descriptor.
+\ A target that has no value gets nil, and the values that no target
+\ takes are dropped.
+: op-assign
+  l-pc @ 1+ c-fetch l-ntgt !      \ the number of the targets
+  l-pc @ 2 + c-fetch l-ndesc !    \ the size of the region of the descriptors
+  l-pc @ 3 + c-fetch l-nfix !     \ the number of the fixed values
+  l-pc @ 4 + c-fetch l-gexp !     \ the last value is a group
+  l-gexp @ if l-nfix @ l-nres @ + else l-nfix @ then l-ntot !
+  l-vsp @ 3 l-ntot @ * - l-vvals !   \ the base of the values
+  l-vvals @ l-ndesc @ - l-vdesc !    \ the base of the descriptors
+  0 l-mov !                     \ the place of the target in the region
+  l-ntgt @ 0 ?do
+    l-vdesc @ l-mov @ + l-vstk + @ l-gv1 !     \ the kind of the place
+    l-vdesc @ l-mov @ 1+ + l-vstk + @ l-gv2 !  \ the slot of the place
+    i l-ntot @ u< if                          \ the target has a value
+      l-vvals @ i 3 * + l-vstk + @ l-w1 !
+      l-vvals @ i 3 * + 1+ l-vstk + @ l-w2 !
+      l-vvals @ i 3 * + 2 + l-vstk + @ l-wt !
+    else
+      0 l-w1 ! 0 l-w2 ! 0 l-wt !
+    then
+    l-gv1 @ 2 = if
+      \ an indexed place: the table and the key are in the region
+      l-vdesc @ l-mov @ 3 + + l-vstk + @ l-tb !
+      l-vdesc @ l-mov @ 4 + + l-vstk + @ l-tz !
+      l-vdesc @ l-mov @ 5 + + l-vstk + @ l-tt !
+      l-vdesc @ l-mov @ 6 + + l-vstk + @ l-k1 !
+      l-vdesc @ l-mov @ 7 + + l-vstk + @ l-k2 !
+      l-vdesc @ l-mov @ 8 + + l-vstk + @ l-kt !
+      l-w1 @ l-w2 @ l-wt @ l-k1 @ l-k2 @ l-kt @
+      l-tb @ l-tz @ l-tt @ v-tset0
+      9 l-mov +!
+    else
+      l-gv1 @ 1 = if
+        \ a local of the frame
+        l-w1 @ l-fp @ 6 + 3 l-gv2 @ * + l-vstk + !
+        l-w2 @ l-fp @ 7 + 3 l-gv2 @ * + l-vstk + !
+        l-wt @ l-fp @ 8 + 3 l-gv2 @ * + l-vstk + !
+      else
+        \ a global
+        l-w1 @ l-w2 @ l-wt @ l-gv2 @ v-store
+      then
+      3 l-mov +!
+    then
+  loop
+  \ the region of the descriptors and the values go away
+  l-vsp @ l-ndesc @ - 3 l-ntot @ * - l-vsp !
+  5 l-pc +! ;
 
 \ #s is the length of a string, #t the border of a table.
 : op-len
@@ -2554,7 +3070,8 @@ create l-ops
 ' op-pushb , ' op-jfalsy , ' op-jtruthy , ' op-pop1 , ' op-not ,
 ' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
 ' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
-' op-forchk ,
+' op-forchk , ' op-one , ' op-printa , ' op-assign , ' op-varargs ,
+' op-vararg1 , ' op-select ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
@@ -2571,15 +3088,16 @@ create l-ops
   0 l-fb !
   0 l-fb @ l-vstk + !              \ the place to come back to
   l-code l-fb @ 1+ l-vstk + !      \ the base of the code
-  4 l-fb @ 2 + l-vstk + !          \ the flag: this is the top level
+  8 l-fb @ 2 + l-vstk + !          \ the flag: this is the top level
   -1 l-fb @ 3 + l-vstk + !         \ the caller: there is none
   l-nlocals @ l-fb @ 4 + l-vstk + ! \ the number of the locals
+  0 l-fb @ 5 + l-vstk + !          \ the number of the varargs
   l-nlocals @ 0 ?do
-    0 l-fb @ 5 + i 3 * + l-vstk + !
     0 l-fb @ 6 + i 3 * + l-vstk + !
     0 l-fb @ 7 + i 3 * + l-vstk + !
+    0 l-fb @ 8 + i 3 * + l-vstk + !
   loop
-  5 3 l-nlocals @ * + l-vsp !
+  6 3 l-nlocals @ * + l-vsp !
   0 l-fp !
   begin
     l-pc @ c-fetch
@@ -2594,6 +3112,7 @@ create l-ops
   0 l-pos ! 0 l-cp ! 0 l-ntok ! 0 l-ti !
   0 l-nbrk ! 0 l-nlpb !
   0 l-lnn ! 0 l-fnbase ! 0 l-lscn ! 0 l-nlocals ! 0 l-nfn ! 0 l-ctxn !
+  0 l-just ! 0 l-nvarf !
   l-tokenize
   l-program ;
 

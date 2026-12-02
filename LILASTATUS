@@ -159,23 +159,23 @@ With the tables batch on top of the new loader, and the heap batch on top of
 that, and the strings on the heap after that, and the collector after that,
 and the language batch after that, and the value stack after that, and the
 operators after that, and the functions after that, and the numeric `for`
-after that:
+after that, and the multiple values after that:
 
-| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions | after the numeric for |
-|---|---|---|---|---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | **12,393** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | **20,592** |
-| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | **88,725 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | **30 (50–79)** |
-| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
+| | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions | after the numeric for | after the multiple values |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | 12,393 | **9,635** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | 20,592 | **23,350** |
+| data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | 88,725 chars | **108,390 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | 30 (50–79) | **37 (50–86)** |
+| longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
 compiler. Its free-cell figure is the boot figure above minus that
 compiler, and its image size was measured before the phase 5 rework - the
-image is **86 slices / 344 KB** now. The columns up to the collector were
+image is **93 slices / 372 KB** now. The columns up to the collector were
 measured before the kernel grew by 926 cells; the last column is the
-current tree, measured at the numeric `for` batch.
+current tree, measured at the multiple values batch.
 
 The boot is unchanged by the tables - they cost dictionary cells, not boot
 time - and by the heap as well: the heap is in the PSRAM of segment `0xB000`
@@ -186,7 +186,11 @@ cells (1,024 of them the stack itself) and no slice at all: the source grew
 by 1,449 characters, which the twenty-five slices still hold. The operators
 cost 1,535 cells and four more source slices. The functions cost 4,747 cells
 and nine more source slices. The numeric `for` costs 701 cells and one more
-source slice.
+source slice. The multiple values cost 2,758 cells and seven more source
+slices: the six-cell frame header, the descriptor of every target, the
+second print opcode and the vararg area are the bulk of it. That puts the
+free cells at 9,635, below the plan's 12,000 rule; the remedy (a smaller
+value stack, or a part of the profile in the heap) is deferred to B6.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
@@ -197,12 +201,14 @@ Tests: the suite is green on this tree apart from two tests in an archived
 front end (`archive/frontend-serial-text/tests/`), which import a `helpers.js`
 that was never committed; they fail the same way at `02548e3`, so they are not
 a regression. The project's own command (`npm test`, which is `node --test
-tests/*.test.js`) does not reach them. The count is 1,094 tests: 1,070 at
-`02548e3`, the four the value stack batch added (a deep expression and a long
-concatenation, each with its depth check), the eight the operators batch
-added, the eight the functions batch added (six in
-`tests/native-lila.test.js` and two in `tests/native-lila-heap.test.js`) and
-the four the numeric `for` batch added. The
+tests/*.test.js`) does not reach them. The count is 1,093 tests: the four the
+value stack batch added (a deep expression and a long concatenation, each with
+its depth check), the eight the operators batch added, the eight the
+functions batch added (six in
+`tests/native-lila.test.js` and two in `tests/native-lila-heap.test.js`), the
+four the numeric `for` batch added and the four the multiple values batch
+added (the matrix of the groups and the varargs, and the errors, each with
+its depth check). The
 segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before

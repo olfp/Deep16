@@ -2,7 +2,7 @@
 
 LILA is a small Lua-like language: tagged values, dynamic typing, tables, and
 the control flow you expect. It is not Lua — a handful of differences will
-bite you if you do not know them, and §10 lists them.
+bite you if you do not know them, and §12 lists them.
 
 LILA runs **on the board**: the compiler and the bytecode VM are one Forth
 file, `lila/native/lila-native.fth`, and the program is typed at the DeepForth
@@ -433,8 +433,9 @@ function sign(n)
 end
 ```
 
-A function without a `return` gives nil. A `return` outside a function is an
-error (`-42`).
+A function without a `return` gives no values: it is nil where one value is
+wanted, and nothing where a list is wanted. A `return` outside a function is
+an error (`-42`).
 
 **A function is a value.** It can be stored, passed, returned and compared:
 
@@ -485,7 +486,90 @@ print(outer())       -- nil
 **A call has no space before its parenthesis.** `f(1)` is a call; `f (1)` is
 not — the parenthesis has to follow the name directly.
 
-## 9. Errors
+## 9. Several values
+
+**A function can return several values.** `return a, b` gives two of them:
+
+```lisp
+function pair()
+  return 1, 2
+end
+```
+
+**A call that wants one value keeps the first one.** A call that wants a list
+keeps them all:
+
+```lisp
+function pair()
+  return 1, 2
+end
+x = pair()        -- x is 1
+print(pair())     -- 1   2
+```
+
+**A list of targets takes the values apart.** A target that gets no value is
+nil, and the values that no target takes are dropped:
+
+```lisp
+function pair()
+  return 1, 2
+end
+a, b = pair()      -- a is 1, b is 2
+x, y, z = pair()   -- z is nil
+```
+
+**The targets may mix names, locals and indexed places.** Every table and
+every key is read before anything is written, so the key of an indexed
+target is the old value:
+
+```lisp
+t = {}
+i = 1
+i, t[i] = 2, 3     -- i is 2, t[1] is 3
+```
+
+**`local a, b = ...` is not there yet.** The `local` statement takes one
+name, so a target list that starts with `local` is an error (`-13`). The
+assignment without the `local` works.
+
+**The varargs.** A function may take a variable number of arguments with
+`...`:
+
+```lisp
+function show(...)
+  print(...)
+end
+show(1, 2, 3)     -- 1   2   3
+```
+
+`...` is the first vararg where one value is wanted, and the whole list where
+a list is wanted. `return ...` returns them, and `f(...)` passes them on:
+
+```lisp
+function show(...)
+  return ...
+end
+print(show(4, 5))  -- 4   5
+```
+
+**`select` picks from the varargs.** `select("#", ...)` is their number, and
+`select(n, ...)` is the list from the n-th on. A negative `n` counts from
+the end:
+
+```lisp
+function show(...)
+  print(select("#", ...))   -- 3
+  print(select(2, ...))     -- 2   3
+  print(select(-1, ...))    -- 3
+end
+show(1, 2, 3)
+```
+
+An index of `0` is an error (`-48`), and an index past the end selects
+nothing, as in Lua. `...` in a function that does not declare it is an error
+(`-47`).
+
+## 10. Errors
 
 A failure prints `LERR <code>` and the session carries on with the next line.
 The codes are listed in `lila/native/README.md`; the ones you meet first are:
@@ -507,6 +591,8 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -42 | `return` outside a function |
 | -43 | `break` outside a loop |
 | -44 | `local` outside a function |
+| -47 | `...` outside a vararg function |
+| -48 | `select`: the index is zero, or counts past the end |
 | -51 | `for`: the bounds or the step are not numbers |
 | -52 | `for`: the step is zero |
 | -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`, `for`) cannot be a name |
@@ -519,7 +605,7 @@ A name that is not followed by `=` is parsed as an assignment, so `print` at
 the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 -21.
 
-## 10. The limits
+## 11. The limits
 
 | area | limit |
 |---|---|
@@ -544,7 +630,7 @@ prints `2.5`. A table prints as `<table>` and a function as `<function>`, where
 Lua prints their addresses.
 `print` separates its arguments with a tab.
 
-## 11. Traps
+## 12. Traps
 
 | If you come from | You expect | LILA does |
 |---|---|---|
@@ -566,10 +652,11 @@ Lua prints their addresses.
 | Lua | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
 | Lua | `for i = 1, 10 do i = 8 end` counts on to 10 | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
 | Lua | `return` ends the function | it may sit anywhere in the function |
+| Lua | `local a, b = 1, 2` | the `local` takes one name here, so the list is `-13`; `a, b = 1, 2` works |
 | everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 
-## 12. Where to go next
+## 13. Where to go next
 
 - `lila/native/README.md` — the reference for the profile: the supported
   subset, the values, the bytecode, the limits, every error code.

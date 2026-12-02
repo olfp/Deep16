@@ -282,16 +282,17 @@ test('the collector keeps a function value that is only in a local', () => {
   forth('10 HT-CODE halloc l-blk !');       // the code block of the frame
   forth('10 HT-CODE halloc l-fn !');        // the code block of the value
   // The frame: the base of the frame, its header and one local.
-  forth('0 l-fp ! 8 l-vsp !');
+  forth('0 l-fp ! 9 l-vsp !');
   forth('0 0 l-vstk + !');                  // the place to come back to
   forth('l-blk @ 3 + 1 l-vstk + !');        // the base of the code
   forth('0 2 l-vstk + !');                  // the flag of the code
   forth('-1 3 l-vstk + !');                 // the frame of the caller
   forth('1 4 l-vstk + !');                  // the number of the locals
+  forth('0 5 l-vstk + !');                  // the number of the varargs
   // The local: the function value (the block, 0, the tag 6).
-  forth('l-fn @ 5 l-vstk + !');
-  forth('0 6 l-vstk + !');
-  forth('6 7 l-vstk + !');
+  forth('l-fn @ 6 l-vstk + !');
+  forth('0 7 l-vstk + !');
+  forth('6 8 l-vstk + !');
   assert.equal(forth('l-hused @ .'), '28');
   // The collection keeps both blocks: the one of the frame and the one of
   // the value that the local holds.  A block that was not marked is given

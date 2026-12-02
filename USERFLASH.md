@@ -76,18 +76,18 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 86 slices / 344 KB: directory 0, start 1, the
+The current image is 93 slices / 372 KB: directory 0, start 1, the
 write-protected SYSTEM `bdos` chapter 2, essentials 3–7 (SPI/config flash,
 `dir`/`find`, slice editor, `p-screen`), edit 8–15, graphics 16–17
 (SIC/raster, scene, palettes, I2S, sprites), audio 18–19 (μ-law player),
 games 20, sd 21–23, the text editor 24, Pac-Man 25–28, Flappy 29–36,
 Frogger 37–41, hello 42, the demo `ping` sample 43 and the 2-second
-`swoosh` sample 44–49, the on-device LILA compiler 50–79, the snapshot
-loader `dict` 80–81 and the precompiled `boot-dict` chain 82–85. The Pole
+`swoosh` sample 44–49, the on-device LILA compiler 50–86, the snapshot
+loader `dict` 87–88 and the precompiled `boot-dict` chain 89–92. The Pole
 harness is only in the `--with-pole` image, which the default build leaves
 out.
 
-The LILA compiler is a TEXT object, thirty slices long after its
+The LILA compiler is a TEXT object, thirty-seven slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
 one slice into `slice-buf` and hands the whole 2,040 cells to the kernel's
 `evaluate-slice` in one call; the tokenizer treats LF as whitespace, so a

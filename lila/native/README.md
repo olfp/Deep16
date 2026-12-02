@@ -48,13 +48,13 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 20.6k dictionary cells after the kernel
-boots, leaving about 12.4k free.
+depth 0. The compiler takes about 23.4k dictionary cells after the kernel
+boots, leaving about 9.6k free.
 
 ## On the device
 
-The compiler is 88,725 characters, so it needs thirty source slices. It is
-registered in the config-flash catalog as the TEXT object `lila`:
+The compiler is 108,390 characters, so it needs thirty-seven source slices. It
+is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
 npm run flash:slices       # writes artifacts/image/slices.bin at 0x200000
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is thirty slices long, but the loader has no
+line by line. The chain is thirty-seven slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 88,725. The stack
+its `text-buf` holds 22,528 characters and the source is 108,390. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -226,8 +226,23 @@ Supported today:
 - `local x = expr` and `local x`. The expression is evaluated before the name
   becomes visible, so `local x = x + 1` reads the outer `x`. A block opens a
   scope, and the locals of a block die with it
-- `return expr`, anywhere in a function, including inside a block. A function
-  without a `return` gives nil. A `return` outside a function is `-42`
+- `return expr, expr`, anywhere in a function, including inside a block. A
+  function without a `return` gives no values, so it is nil in a single-value
+  context and an empty group in a multi-value context. A `return` outside a
+  function is `-42`
+- the multiple values: `return a, b` gives two values, a call in a
+  single-value context keeps its first value, and the last expression of a
+  value list keeps all of its values
+- the multiple assignment: `a, b = 1, 2`, `t[1], x = 10, 20`. The targets may
+  mix names, locals and indexed places, every target's table and key are
+  evaluated before any store, a target that gets no value is nil and the
+  extra values are dropped. A target list that starts with `local` is `-13`
+- the varargs: `function f(a, ...)` takes the arguments beyond `a` as a
+  group. `...` is the first vararg in a single-value context and the whole
+  group in a multi-value context; `return ...` returns them and `f(...)`
+  passes them on. `select("#", ...)` is their number and `select(n, ...)` is
+  the group from the n-th on, with a negative `n` counting from the end. An
+  index of `0` is `-48`, and `...` outside a vararg function is `-47`
 - `if ... then ... elseif ... then ... else ... end`: the first arm whose
   test is true runs, and the others do not
 - `while ... do ... end`
@@ -253,8 +268,8 @@ Supported today:
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
-meaning. In particular this profile has no varargs, no multiple values and no
-libraries. A table
+meaning. In particular this profile has no generic `for` and no libraries. A
+table
 constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
 assignment (`t[a][b] = v`) is rejected with `-21`, as the archived host
 prototype did. Arithmetic
@@ -284,7 +299,10 @@ absolute target; `CALL` stores the number of the arguments and then the keep
 flag; `RET` stores the number of the results; `LGET` and `LSET` store the
 slot of the local; `FUNC` stores the address of the code block and the native
 id; `FORCHK` stores the target of the end of the loop and the slot of the
-control variable. Every other opcode has no operand.
+control variable; `PRINTA` stores the number of the values already printed;
+`ASSIGN` stores the number of the targets, the size of the descriptor region,
+the number of the fixed values and the count of the last group; `SELECT`
+stores the form. Every other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -312,6 +330,9 @@ control variable. Every other opcode has no operand.
 | 42 | `CALL` | 43 | `RET` |
 | 44 | `LGET` | 45 | `LSET` |
 | 46 | `FUNC` | 47 | `FORCHK` |
+| 48 | `ONE` | 49 | `PRINTA` |
+| 50 | `ASSIGN` | 51 | `VARARGS` |
+| 52 | `VARARG1` | 53 | `SELECT` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -330,10 +351,14 @@ operand masked with 31.
 
 `CALL` runs a function: it takes the function value off the stack, builds the
 frame of the call and jumps into the code block. The keep flag says what to do
-with the results: 0 drops them, which is what a call in a statement wants, and
-1 keeps the first one, which is what a call in an expression wants. `RET`
-comes back: it moves the result down to the base of the frame and gives the
-caller its stack back. `LGET` pushes a local of the frame and `LSET` stores
+with the results: 0 drops them, which is what a call in a statement wants, 1
+keeps the first one, which is what a call in an expression wants, and 2 keeps
+all of them, which is what a call in a value list wants. A negative argument
+count says that the last argument is a group of values: the fixed count is
+`-n-1` and the group's count is in `l-nres`. `RET`
+comes back: it moves the results down to the base of the frame and gives the
+caller its stack back; a negative operand says that the last result is a
+group. `LGET` pushes a local of the frame and `LSET` stores
 one; a slot of 32 or more means "store nil", which is how a `local x` without
 a value is compiled. `FUNC` pushes a function value, whose payload is the
 address of the code block. `FORCHK` checks a numeric `for`: it reads the
@@ -341,13 +366,23 @@ control variable, the limit and the step out of the frame, refuses a bound or
 a step that is not a number (`-51`) and a step of zero (`-52`), and jumps to
 the end of the loop when the control variable has passed the limit.
 
+`ONE` cuts the last group of values down to its first one (nil when the group
+is empty). `PRINTA` prints every value of the last group, with a tab between
+them; its operand is the number of the values that came before, so the group
+gets a tab of its own unless it comes first. `ASSIGN` pops the descriptors and
+the values of a multiple assignment and fills the targets. `VARARGS` pushes
+the whole vararg area of the frame as a group and `VARARG1` pushes its first
+value. `SELECT` implements `select`: form 0 reads the index and form 1 pushes
+the count.
+
 The frame of a call lives on the value stack, so a call takes the room of its
-locals and its operands out of the same 1,024 cells as everything else. The
-header of a frame is five cells — the place to come back to, the base of the
-code, the flag of the frame, the base of the frame of the
-caller and the number of the locals — and the locals follow it, three cells
-each. A frame that does not fit is `-46`. The flag has three bits: the code is
-in the heap, the results of the call are kept, and the frame is the top level.
+locals, its varargs and its operands out of the same 1,024 cells as everything
+else. The header of a frame is six cells — the place to come back to, the base
+of the code, the flag of the frame, the base of the frame of the
+caller, the number of the locals and the number of the varargs — and the
+locals and the varargs follow it, three cells each. A frame that does not fit
+is `-46`. The flag has four parts: the code is in the heap, the keep mode of
+the call (0, 1 or 2), and the frame is the top level.
 
 The top level has a frame as well, because the control variable of a numeric
 `for` is a local: the console builds one when a line runs, and its locals are
@@ -368,7 +403,7 @@ heap — and walks the code of the line instead.
 | nested functions | 8 |
 | bytecode | 1024 cells |
 | values on the stack | 340 (1,024 cells, three cells a value) |
-| frames of the calls | on the same stack: a frame takes its locals, three cells each, and its operands |
+| frames of the calls | on the same stack: a frame takes its locals and its varargs, three cells each, and its operands |
 | strings | the heap of segment `0xB000` |
 | tables | the heap of segment `0xB000` (about 960 tables) |
 | table entries | as many as the heap holds |
@@ -471,6 +506,8 @@ statement, and the session waits for the next line.
 | -44 | `local` outside a function |
 | -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -47 | `...` outside a vararg function |
+| -48 | `select`: the index is zero, or counts past the end |
 | -51 | `for`: the bounds or the step are not numbers |
 | -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
@@ -512,6 +549,14 @@ loops, the loops inside the other loops and the loop of a thousand turns,
 and the errors: a float bound (`-51`), a step of zero (`-52`), the missing
 `=` (`-21`), the missing `,` (`-39`), the missing `do` (`-16`) and `for` as a
 name (`-54`).
+It covers the multiple values as well: the two values of a call, the swap,
+the two calls, the mixed target list, the target that gets nil, the indexed
+targets, the old key, the varargs, `select("#", ...)`, the negative index,
+the index past the end, the varargs returned and passed on, the function
+without a `return` and the empty `print`, and the errors: `...` outside a
+vararg function (`-47`), `select` with an index of zero (`-48`), a negative
+index past the start (`-48`) and the `local` list that is not implemented
+(`-13`).
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

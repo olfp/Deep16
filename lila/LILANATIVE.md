@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 88,725 characters, so it does not fit in one source slice
+The compiler is 108,390 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is thirty slices long, but the loader
+interprets it line by line. The chain is thirty-seven slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,23 +139,23 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 20.6k cells, leaving about 12.4k
+After the load the compiler has taken about 23.4k cells, leaving about 9.6k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
 the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
-keeps the received text in the dictionary, so it wants roughly 42k free
-cells for the 88,725 characters and another 20.6k for the compiler itself:
+keeps the received text in the dictionary, so it wants roughly 51k free
+cells for the 108,390 characters and another 23.4k for the compiler itself:
 check before you start.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the thirty slices of the
-compiler hold 91,200 characters. The slice type table already has
+A source slice stores one character per cell, so the thirty-seven slices of
+the compiler hold 112,200 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to twenty-one slices. It does not work yet:
+would halve the compiler to twenty-seven slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -530,13 +530,38 @@ body, and a recursive function has to be the global form.
 
 **`return`.** It may appear anywhere in a function, including inside a block;
 Lua rejects a `return` that is not the last statement of a block, and the
-profile takes it anywhere. A function without a `return` gives nil. A
-`return` outside a function is `-42`, and a `local` outside a function is
-`-44`.
+profile takes it anywhere. A function without a `return` gives no values, so
+it is nil in a single-value context and an empty group in a multi-value
+context. A `return` outside a function is `-42`, and a `local` outside a
+function is `-44`.
 
-There is no generic `for`,
-and no method call. There is also no
-multiple assignment: `a = b = 1` is rejected.
+**Multiple values.** `return a, b` gives two values, and a call may be the
+last expression of a list: `f(g(), h())` keeps all of `h()`'s values and the
+first of `g()`'s. A call in a single-value context keeps its first value. The
+targets of a multiple assignment are names, locals and indexed places:
+
+```text
+a, b = 1, 2
+t[1], x = 10, 20
+i, t[i] = 2, 3      -- the key is the old i
+```
+
+Every target's table and key are evaluated before any store. A target that
+gets no value is nil, and the extra values are dropped. The target list may
+not start with `local` (`local a, b = ...` is `-13`); `local x = expr` still
+declares one name.
+
+**The varargs.** A function declared `function f(a, ...)` receives the
+arguments beyond `a` as a group. `...` is the first vararg in a single-value
+context and the whole group in a multi-value context; `return ...` returns
+them, and `f(...)` passes them on as the whole argument list. `select("#",
+...)` is their number, `select(n, ...)` is the group from the n-th on, and a
+negative `n` counts from the end. An index of `0`, or a negative index past
+the start, is `-48`; an index past the end is the empty group. `...` in a
+function that is not a vararg function is `-47`.
+
+There is no generic `for` and no method call yet (they are B6). The chained
+assignment `a = b = 1` is rejected, but a list of targets works.
 
 `if` requires `then`; `else` is optional; `end` is required. `while` requires
 `do` and re-evaluates its condition before each iteration. `repeat` requires
@@ -683,6 +708,10 @@ only far enough to reject them:
 | a table constructor with contents | `t = {1, 2}` | -27 |
 | a missing `]` | `t["x" = 1` | -28 |
 | a nested assignment | `t["a"]["b"] = 1` | -21 |
+| `local` with a list of names | `local a, b = 1, 2` | -13 |
+| `...` outside a vararg function | `print(...)` | -47 |
+| `select` with an index of zero | `select(0, ...)` | -48 |
+| `select` with a negative index past the start | `select(-4, ...)` in `v(1, 2, 3)` | -48 |
 | a non-table before `[` | `t = 5` then `t["x"]` | -29 |
 | a nil key | `t[nil] = 1` | -30 |
 | a table that does not fit in the heap | a session that exhausts the heap | -34 |
@@ -745,7 +774,12 @@ exceptions:
 - **The power is a float, so it cannot be a bitwise operand.** `2 ^ 3 & 1` is
   `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8 and
   the whole expression is 0.
-- **`print()` is rejected.** Lua allows it.
+- **`print()` prints an empty line.** Lua allows it and does the same.
+- **`local` takes one name.** `local a, b = 1, 2` is `-13`; the multiple
+  assignment `a, b = 1, 2` works, but the `local` statement still declares a
+  single name.
+- **A function without `return` gives no values.** That matches Lua: it is
+  nil in a single-value context and an empty group in a multi-value context.
 - **Reading an unknown global creates a slot.** The value is nil, as in Lua,
   but the name is consumed from the 16-name budget.
 - **A `\u` code point is at most `0xFFFF`.** Lua allows the whole range up to
@@ -783,9 +817,9 @@ exceptions:
   new value. Lua keeps a counter of its own and only copies the value into
   the variable, so a change of the variable does not move the loop there. The
   archived host prototype behaves like the device.
-- **There is no generic `for`, vararg, multiple return,
-  multiple assignment, long string, long comment, or library.** Each is
-  rejected with a code.
+- **There is no generic `for`, long string, long comment, or library.** Each
+  is rejected with a code. The multiple values, the varargs and the multiple
+  assignment are implemented; `local a, b = ...` is the one list that is not.
 
 ## How it is implemented
 
@@ -1333,7 +1367,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 48 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 54 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1380,15 +1414,22 @@ is 16 bits on the target.
 | 39 | `BNOT` | 0 | pop one integer, push its complement |
 | 40 | `SHL` | 0 | pop two integers, push the left shift |
 | 41 | `SHR` | 0 | pop two integers, push the right shift |
-| 42 | `CALL` | 2 | call a function value: the argument count, the keep flag |
-| 43 | `RET` | 1 | return from a function: the number of the results |
+| 42 | `CALL` | 2 | call a function value: the argument count (negative when the last one is a group), the keep flag |
+| 43 | `RET` | 1 | return from a function: the number of the results (negative when the last one is a group) |
 | 44 | `LGET` | 1 | push a local of the frame: the slot |
 | 45 | `LSET` | 1 | store into a local of the frame: the slot |
 | 46 | `FUNC` | 2 | push a function value: the code block, the native id |
 | 47 | `FORCHK` | 2 | check a numeric `for`: the target, the slot of the control variable |
+| 48 | `ONE` | 0 | adjust the last group to its first value (nil when it is empty) |
+| 49 | `PRINTA` | 1 | print the last group: the number of the values already printed |
+| 50 | `ASSIGN` | 4 | the multiple assignment: the targets, the descriptor size, the fixed values, the last group |
+| 51 | `VARARGS` | 0 | push the varargs as a group |
+| 52 | `VARARG1` | 0 | push the first vararg, or nil |
+| 53 | `SELECT` | 1 | `select`: form 0 the index, form 1 the count |
 
-Every opcode except `PUSH`, `PUSHF`, `CALL` and `FUNC` has at most one operand,
-and `PUSH` and `PUSHF` are the only ones that push a literal payload directly.
+`PUSH`, `PUSHF`, `CALL`, `FUNC` and `FORCHK` have two operands, `ASSIGN` has
+four, and every other opcode has at most one. `PUSH` and `PUSHF` are the
+ones that push a literal payload directly.
 Branches are absolute,
 so patching is a single cell store. The emission checks the buffer: a line
 whose bytecode does not fit in the 1024 cells is refused with `-37`, because
@@ -1499,31 +1540,37 @@ as `true`/`false`, tag 4 as `<table>`, tag 6 as `<function>`, and tag 0 as
 `nil`.
 
 The function handlers are `op-call`, `op-ret`, `op-lget`, `op-lset` and
-`op-func`, and the loop handler is `op-forchk`. The frame of a call lives on
-the value stack, so a call takes the
-room of its locals and its operands out of the same 1,024 cells as everything
-else. The header of a frame is five cells:
+`op-func`, the loop handler is `op-forchk`, and the multiple-value handlers
+are `op-one`, `op-printa`, `op-assign`, `op-varargs`, `op-vararg1` and
+`op-select`. The frame of a call lives on the value stack, so a call takes the
+room of its locals, its varargs and its operands out of the same 1,024 cells
+as everything else. The header of a frame is six cells:
 
 ```text
 [ the place to come back to ][ the base of the code ][ the flag of the frame
   ][ the base of the frame of the caller ][ the number of the
-  locals ][ the locals, three cells each ][ the operands ]
+  locals ][ the number of the varargs ][ the locals, three cells each
+  ][ the varargs, three cells each ][ the operands ]
 ```
 
-The flag has three bits: the first says that the code is in the heap (the
-body of a function), the second says that the results of the call are kept and
-the third says that the frame is the top level.
+The flag has four parts: bit 0 says that the code is in the heap (the body of
+a function), bits 1–2 are the keep mode of the call, and bit 3 says that the
+frame is the top level.
 
 - `op-call` takes the function value off the stack, checks that it carries the
   function tag (`-41` when it does not), moves the arguments up two cells so
   that the header has its room, fills the locals that have no argument with
-  nil, writes the header and jumps into the code block. The keep flag says
-  what to do with the results: 0 drops them, which is what a call in a
-  statement wants, and 1 keeps the first one, which is what a call in an
-  expression wants. A frame that does not fit is `-46`.
-- `op-ret` moves the result down to the base of the frame and gives the caller
-  its stack back. A function without a `return` gives nil: the compiler emits
-  a `RET` with no result at the end of every body.
+  nil, copies the arguments beyond the parameters into the vararg area, writes
+  the header and jumps into the code block. A negative argument count means
+  that the last argument is a group: the fixed count is `-n-1`, and the
+  group's count is in `l-nres`. The keep mode says what to do with the
+  results: 0 drops them, which is what a call in a statement wants, 1 keeps
+  the first one, which is what a call in an expression wants, and 2 keeps all
+  of them. A frame that does not fit is `-46`.
+- `op-ret` moves the results down to the base of the frame and gives the
+  caller its stack back. A negative operand means that the last result is a
+  group. A function without a `return` gives no values: the compiler emits a
+  `RET` with no result at the end of every body.
 - `op-lget` pushes a local of the frame and `op-lset` stores one. A slot of 32
   or more means "store nil", which is how a `local x` without a value is
   compiled.
@@ -1533,11 +1580,23 @@ the third says that the frame is the top level.
   variable, the limit and the step — refuses a bound or a step that is not a
   number (`-51`) and a step of zero (`-52`), and jumps to the end of the loop
   when the control variable has passed the limit.
+- `op-one` cuts the last group down to its first value, pushing nil when the
+  group is empty.
+- `op-printa` prints every value of the last group. Its operand is the number
+  of values that came before, so the group gets a leading tab unless it is
+  first, and an empty group prints nothing.
+- `op-assign` pops the descriptors and the values of a multiple assignment and
+  fills the targets; a missing value is nil and an extra one is dropped.
+- `op-varargs` pushes the whole vararg area of the frame as a group, and
+  `op-vararg1` pushes its first value (nil when it has none).
+- `op-select` implements `select`: form 0 reads the index, form 1 pushes the
+  count. `0` and a negative index past the start are `-48`; an index past the
+  end is the empty group.
 
 **The top level has a frame as well.** The control variable of a numeric `for`
 is a local of the loop body, and a local lives in the frame of the function
 that holds it, so `l-run` builds a frame for the console before it runs the
-line. Its header is the five cells above, its flag says that the frame is the
+line. Its header is the six cells above, its flag says that the frame is the
 top level, and its locals are the control variables of the loops of the line.
 The collector does not walk the code of that frame as a code block — it is in
 the line buffer, not in the heap — and walks the code of the line with
@@ -1545,7 +1604,7 @@ the line buffer, not in the heap — and walks the code of the line with
 of the line are marked.
 
 The collector walks the chain of the frames, so a function value that is only
-in a local of a frame survives a collection.
+in a local or a vararg of a frame survives a collection.
 
 The table handlers are `op-tnew`, `op-tget`, `op-tset` and `op-len`. The
 runtime helpers behind them are:
@@ -1671,6 +1730,8 @@ every `print` ends with a newline.
 | -44 | `local` outside a function |
 | -45 | too many locals, too many scopes or too deep a nesting of functions |
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
+| -47 | `...` outside a vararg function |
+| -48 | `select`: the index is zero, or counts past the end |
 | -51 | `for`: the bounds or the step are not numbers |
 | -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
@@ -1719,6 +1780,13 @@ The loop codes are `-51` and `-52`. `-51` is thrown by the VM when the bounds
 or the step of a numeric `for` are not numbers, and `-52` when the step is
 zero.
 
+The multiple-value codes are `-47` and `-48`. `-47` is thrown by the compiler
+when `...` appears in a function that does not declare it. `-48` is thrown by
+`select` when the index is zero, or when it is negative and its magnitude is
+past the count. An index *past the end* is not an error: it selects the empty
+group, as in Lua. The `local a, b = ...` gap reports `-13`, because the
+`local` statement takes one name and the target list is not recognized.
+
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
 the whole pending source again. `-8` and `-12` are the two codes that used to
@@ -1741,7 +1809,7 @@ reports `-23` first, so the user learns why the session ended.
 | nested functions | 8 | the context stack `l-ctx` |
 | bytecode | 1024 cells | `l-code` |
 | values on the stack | 340 | `l-vstk` holds 1,024 cells, three cells a value |
-| frames of the calls | on the same stack | a frame takes its locals, three cells each, and its operands |
+| frames of the calls | on the same stack | a six-cell header, the locals and the varargs, three cells each, then the operands |
 | strings | the heap of segment `0xB000` | 65,536 cells, one cell per byte |
 | `\u` code point | `0xFFFF` | the profile has no surrogate pairs |
 | float quotient | a signed 16-bit cell | the kernel has no 32-bit division |
@@ -1756,7 +1824,7 @@ length — are checked before anything is written. The bytecode
 buffer is the one exception; it is checked too, and a line whose bytecode does
 not fit is refused with `-37`. That is what makes it possible to run the whole
 pipeline in a
-dictionary that already has about 23k cells free.
+dictionary that already has about 10k cells free.
 
 The escape decoder is what the profile gave up the most room for before the
 tables. The compiler grew by 762 cells, from 8,519 to 9,281. The loader no
@@ -1808,6 +1876,14 @@ The numeric `for` took 701 more: the compiler is 20,592 cells and 12,393 are
 still free. The check of the loop, the parse of the statement and the frame
 of the top level cost twice the estimate of 350; the source grew by 5,955
 characters, which cost one more source slice.
+
+The multiple values took 2,758 more: the compiler is 23,350 cells and 9,635
+are still free. The sixth cell of the frame, the descriptors of the targets,
+the second print opcode and the vararg area cost three times the estimate of
+900; the source grew by 19,665 characters, which cost seven more source
+slices. The free cells are now under the 12,000 that the plan asks for, and
+the remedy (a smaller value stack, or a part of the profile in the heap) is
+deferred to the next batch that needs the room.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -1866,7 +1942,15 @@ globals reclaimed.
     the loops inside the other loops and the loop of a thousand turns;
 19. checks the errors of the loop: a float bound (`-51`), a step of zero
     (`-52`), the missing `=` (`-21`), the missing `,` (`-39`), the missing
-    `do` (`-16`) and `for` as a name (`-54`).
+    `do` (`-16`) and `for` as a name (`-54`);
+20. runs the multiple values: the two values of a call, the swap, the two
+    calls, the mixed target list, the target that gets nil, the indexed
+    targets, the old key, the varargs, `select("#", ...)`, the negative
+    index, the index past the end, the varargs returned and passed on, the
+    function without a `return` and the empty `print`;
+21. checks the errors of the groups: `...` outside a vararg function (`-47`),
+    `select` with an index of zero (`-48`), a negative index past the start
+    (`-48`) and the `local` list that is not implemented (`-13`).
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

@@ -664,7 +664,7 @@ test('a long concatenation leaves the data stack at depth 0', () => {
 // the parameters are the first locals of the call.
 const functions = [
   ['a function that returns a value', ['function f() return 1 end', 'print(f())'], '1'],
-  ['a function that returns nothing', ['function f() end', 'print(f())'], 'nil'],
+  ['a function that returns nothing', ['function f() end', 'print(f())'], ''],
   ['a function that returns a string', ['function f() return "a" end', 'print(f())'], 'a'],
   ['a function of two arguments',
    ['function f(a, b) return a + b end', 'print(f(1, 2))'], '3'],
@@ -834,4 +834,109 @@ test('the numeric for counts a thousand turns', () => {
   assert.equal(h.runProgram(
     ['n = 0 for i = 1, 1000 do n = n + 1 end print(n)'],
     40_000_000, false, 40_000_000), '1000');
+});
+// The multiple values and the varargs of B5.  The expectations are the
+// output of lua5.4 5.4.8 for the same form, except where the comment says
+// otherwise (the `local a, b = ...` gap).
+const values = [
+  ['two values', ['function p() return 1, 2 end a, b = p() print(a, b)'], '1\t2'],
+  ['one value of a call', ['function p() return 1, 2 end c = p() print(c)'], '1'],
+  ['a swap', ['x = 1 y = 2 x, y = y, x print(x, y)'], '2\t1'],
+  ['two calls, one target each', ['function p() return 1, 2 end a, b, c = p(), p() print(a, b, c)'],
+   '1\t1\t2'],
+  ['a group and a plain value', ['x = 1 function p() return 7, 8 end x, y = p() print(x, y)'], '7\t8'],
+  ['a target with no value', ['function p() return 1, 2 end a, b, c = p() print(a, b, c)'],
+   '1\t2\tnil'],
+  ['the extra values are dropped', ['function p() return 1, 2 end a, b = p() print(a)'], '1'],
+  ['four targets, three values',
+   ['function p() return 1, 2, 3 end a, b, c, d = p() print(a, b, c, d)'], '1\t2\t3\tnil'],
+  ['a call in a return', ['function p() return 1, 2 end function q() return p() end a, b = q() print(a, b)'],
+   '1\t2'],
+  ['a call in print', ['function p() return 1, 2 end print(p())'], '1\t2'],
+  ['a group among the printed values',
+   ['function p() return 2, 3 end print(1, p())'], '1\t2\t3'],
+  ['two groups in print', ['function p() return 1, 2 end print(p(), p())'], '1\t1\t2'],
+  ['a call with no results in print', ['function f() end print(f())'], ''],
+  ['two values before no results', ['function f() end print(1, f())'], '1'],
+  ['print with no arguments', ['print()'], ''],
+  ['a call with no results', ['function f() end a = f() print(a)'], 'nil'],
+  ['two targets from no results', ['function f() end a, b = f() print(a, b)'], 'nil\tnil'],
+  ['an indexed target', ['t = {} t[1], t[2] = 10, 20 print(t[1], t[2])'], '10\t20'],
+  ['two indexed targets, one value', ['t = {} t[1], t[2] = 1 print(t[1], t[2])'], '1\tnil'],
+  ['the old key is used', ['t = {} i = 1 i, t[i] = 2, 3 print(i, t[1])'], '2\t3'],
+  ['an indexed target and a name',
+   ['t = {} x = 0 t[1], x = 10, 20 print(t[1], x)'], '10\t20'],
+  ['a name and an indexed target',
+   ['t = {} x = 0 x, t[1] = 20, 10 print(x, t[1])'], '20\t10'],
+  ['two tables', ['t = {} u = {} t[1], u[2] = 1, 2 print(t[1], u[2])'], '1\t2'],
+  ['locals swap', ['function f() local a = 1 local b = 2 a, b = b, a print(a, b) end f()'], '2\t1'],
+  ['a local target', ['function f() local a = 0 t = {} a, t[1] = 5, 6 print(a, t[1]) end f()'],
+   '5\t6'],
+  ['the varargs', ['function v(...) print(...) end v(1, 2, 3)'], '1\t2\t3'],
+  ['the count of the varargs', ['function v(...) print(select("#", ...)) end v(1, 2, 3)'], '3'],
+  ['no varargs', ['function v(...) print(select("#", ...)) end v()'], '0'],
+  ['a selection', ['function v(...) print(select(2, ...)) end v(1, 2, 3)'], '2\t3'],
+  ['a negative selection', ['function v(...) print(select(-1, ...)) end v(1, 2, 3)'], '3'],
+  ['the whole selection', ['function v(...) print(select(1, ...)) end v(4, 5, 6)'], '4\t5\t6'],
+  ['a selection past the end', ['function v(...) print(select(4, ...)) end v(1, 2, 3)'], ''],
+  ['a selection far past the end', ['function v(...) print(select(9, ...)) end v(1, 2, 3)'], ''],
+  ['a selection past the end is nil',
+   ['function v(...) a = select(9, ...) print(a) end v(1, 2, 3)'], 'nil'],
+  ['the first vararg in a single-value context',
+   ['function v(...) local a = ... print(a) end v(1, 2, 3)'], '1'],
+  ['the varargs returned', ['function v(...) return ... end print(v(1, 2))'], '1\t2'],
+  ['the varargs returned to targets',
+   ['function v(...) return ... end a, b, c = v(1, 2, 3) print(a, b, c)'], '1\t2\t3'],
+  ['the varargs returned to two targets',
+   ['function v(...) return ... end a, b = v(1, 2, 3) print(a, b)'], '1\t2'],
+  ['a value and the varargs',
+   ['function v(...) return 1, ... end a, b, c = v(7, 8) print(a, b, c)'], '1\t7\t8'],
+  ['the varargs passed on',
+   ['function v(...) function w(a, b) print(a, b) end w(...) end v(7, 8)'], '7\t8'],
+  ['a value and the varargs passed on',
+   ['function v(...) function w(a, b) print(a, b) end w(1, ...) end v(7, 8)'], '1\t7'],
+  ['the varargs passed on twice',
+   ['function v(...) function w(a, b) print(a, b) end w(..., ...) end v(7, 8)'], '7\t7'],
+  ['the varargs in the middle', ['function v(...) print(1, ..., 9) end v(2, 3)'], '1\t2\t9'],
+  ['the varargs of a nested function',
+   ['function v(...) function w(...) print(select("#", ...)) end w(1, 2, 3) end v(9)'], '3'],
+  ['a select as a statement', ['function v(...) select(2, ...) end v(1, 2)'], ''],
+  ['a local list is not there yet',
+   ['function f() local a, b = 1, 2 print(a, b) end f()'], 'LERR -13 '],
+];
+
+test('the multiple values and the varargs work', () => {
+  for (const [name, prog, expected] of values) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the multiple values leave the data stack at depth 0', () => {
+  for (const [name, prog] of values) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+// The errors of the group and the varargs.
+const valueErrors = [
+  ['... outside a vararg function', ['print(...)'], 'LERR -47 '],
+  ['... in a plain function', ['function f() return ... end f()'], 'LERR -47 '],
+  ['select in a plain function', ['function f() return select("#", ...) end f()'], 'LERR -47 '],
+  ['a select of zero', ['function v(...) print(select(0, ...)) end v(1, 2, 3)'], 'LERR -48 '],
+  ['a negative select past the end',
+   ['function v(...) print(select(-4, ...)) end v(1, 2, 3)'], 'LERR -48 '],
+];
+
+test('the varargs fail where they should', () => {
+  for (const [name, prog, expected] of valueErrors) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the varargs errors leave the data stack at depth 0', () => {
+  for (const [name, prog] of valueErrors) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
 });

@@ -1,6 +1,6 @@
 # LUAPARITY — the on-device LILA profile against Lua 5.4
 
-Status: current audit, 1 Dec 2026. Checked against the working tree,
+Status: current audit, 2 Dec 2026. Checked against the working tree,
 `lila/native/lila-native.fth` and the tests in `tests/native-lila.test.js`.
 
 The on-device profile is the reference implementation of LILA. The gforth host
@@ -29,12 +29,15 @@ semicolon between the statements, the boolean literals `true` and `false`, the
 logical operators `and`, `or` and `not`, the bitwise operators `&`, `|`, `~`,
 `<<` and `>>`, the
 numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
-`length()`, `print`, and the functions, the locals and the `return`. The
-remaining core-language gaps are:
+`length()`, `print`, the functions, the locals, the `return`, the multiple
+values, the varargs and the `select`. The remaining core-language gaps are:
 
 - **No generic `for`.** The numeric `for` is there, in its two forms; the
   generic `for k, v in pairs(t)` is not, and the iterators are not either.
-- **No multiple assignment.** `a, b = 1, 2` is rejected.
+- **`local a, b = 1, 2` is rejected.** The multiple assignment itself is
+  there: `a, b = 1, 2` works, with names, locals and indexed places as the
+  targets, but the `local` statement still takes one name, so a target list
+  that starts with `local` is `-13`.
 - **`=` is assignment only.** Lua uses `=` for assignment and `==` for
   equality; the profile needs `==`, and `if x = 1 then` is a parse error
   (`-14`). The archived host accepted both.
@@ -49,8 +52,6 @@ remaining core-language gaps are:
   that holds it: there are no upvalues, so the name resolves as a global
   there and is nil, and the name of a `local function` is not visible in its
   own body. Lua's closures are the optional last batch of the plan.
-- **No multiple return values and no varargs.** A function returns one value,
-  and the extra arguments of a call are dropped.
 - **`return` may appear anywhere in a function.** Lua requires it to be the
   last statement of a block.
 - **A call has no space before its parenthesis.** `f(1)` is a call and `f (1)`
@@ -196,6 +197,26 @@ remaining core-language gaps are:
 
 Completed work, newest first:
 
+- **The multiple values and the varargs:** `return a, b`, the multiple
+  assignment `a, b = ...` (with names, locals and indexed places as the
+  targets), the varargs `...` and the native `select`. A call in a
+  single-value context keeps its first value, a call in a multi-value context
+  keeps them all, and the last expression of a value list keeps all of its
+  values. Every target's table and key are evaluated before any store, so
+  `i, t[i] = 2, 3` uses the old `i`; a target that gets no value is nil and
+  the extra values are dropped. `...` is the first vararg in a single-value
+  context and the whole group in a multi-value one; it may be returned
+  (`return ...`) or passed on (`f(...)`). `select("#", ...)` is the count and
+  `select(n, ...)` is the group from the n-th on, with a negative index
+  counting from the end; an index of `0` is `-48`, and an index past the end
+  is the empty group, as in Lua. Six new opcodes: `ONE` (48), `PRINTA` (49),
+  `ASSIGN` (50), `VARARGS` (51), `VARARG1` (52) and `SELECT` (53). The frame
+  grew a sixth cell, the count of the varargs, and the call's keep mode grew
+  a third mode: keep all of the results.
+  A function without a `return` gives no values, so `print(f())` prints an
+  empty line and `a = f()` is nil — this supersedes the earlier claim that
+  such a function gives nil.
+
 - **The numeric `for`:** `for i = a, b do ... end` and
   `for i = a, b, s do ... end`. The bounds and the step are evaluated once, the
   loop is inclusive, and the control variable is a local of the loop body: a
@@ -319,14 +340,14 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The multiple values and the varargs.** A call that returns more than one
-   value, and `...`.
-2. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
+1. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-3. **The table constructors with contents and the nested assignment.**
+2. **The table constructors with contents and the nested assignment.**
    `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
    `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
    form.
+3. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
+   assignment is there, but the `local` statement still takes one name.
 4. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
 5. **A string library.** `string.sub`, `string.upper`, `string.lower` and

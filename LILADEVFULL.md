@@ -21,21 +21,22 @@ for the profile), `lila/LILANATIVE.md` (how the compiler and the VM work),
 
 ## 1. The request
 
-The request lists fifteen entries. Three are already on the device (the
-language batch of 30 Nov 2026, `1d31a87`); twelve are missing.
+The request lists fifteen entries. Three were already on the device (the
+language batch of 30 Nov 2026, `1d31a87`); B1–B5 have closed ten more, and
+two are left for B6 and B7.
 
-| # | entry | state | the batch that closes it |
+| # | entry | state | the batch that closed it |
 |---|-------|-------|---------------------------|
-| 1 | functions | missing | B3 |
-| 2 | `local` | missing | B3 |
+| 1 | functions | **done** | B3 |
+| 2 | `local` | **done** | B3 |
 | 3 | `elseif` | **done** (`1d31a87`) | — |
-| 4 | `for` | missing | B4 |
-| 5 | `repeat` | missing | B2 |
-| 6 | `break` | missing | B2 |
-| 7 | `and` / `or` / `not` | missing | B2 |
-| 8 | the bitwise operators | missing | B2 |
-| 9 | varargs | missing | B5 |
-| 10 | multiple values | missing | B5 |
+| 4 | `for` | **done** | B4 |
+| 5 | `repeat` | **done** | B2 |
+| 6 | `break` | **done** | B2 |
+| 7 | `and` / `or` / `not` | **done** | B2 |
+| 8 | the bitwise operators | **done** | B2 |
+| 9 | varargs | **done** | B5 |
+| 10 | multiple values | **done** | B5 |
 | 11 | iteration over a table | missing | B6 |
 | 12 | string comparison | **done** (`1d31a87`) | — |
 | 13 | `length()` | **done** (`1d31a87`) | — |
@@ -51,12 +52,12 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at `c3a5e59` (the figures move with the kernel; each batch
+Measured at B5 (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 2,666 lines, 88,725
-  characters, 30 source slices (50–79), 20,592 dictionary cells;
-- 48 opcodes (0–47), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 3,187 lines, 108,390
+  characters, 37 source slices (50–86), 23,350 dictionary cells;
+- 54 opcodes (0–53), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 16
   global names and 16 three-cell global slots;
@@ -65,9 +66,9 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -55, and the ones of B4 are -51 and -52;
-- 12,393 dictionary cells are free after `s" lila" need`; the image is 86
-  slices of the 512 the config flash holds; the suite is 1,094 tests, and the
+- the error codes run from -1 to -55, and the ones of B5 are -47 and -48;
+- 9,635 dictionary cells are free after `s" lila" need`; the image is 93
+  slices of the 512 the config flash holds; the suite is 1,093 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -177,20 +178,21 @@ the FPU far-return stubs break when ES points at the heap.
 
 ### D3 — The frame
 
-A frame is a region of the value stack. Its header is five cells (B5 adds a
-sixth, for the count of the varargs):
+A frame is a region of the value stack. Its header is six cells:
 
 | cell | holds |
 |------|-------|
 | 0 | the return pc: the offset in the caller's code |
 | 1 | the base of the code that is running: the payload of the code block, or the line buffer |
-| 2 | the flag of the frame: the first bit says that the code is in the heap, the second that the results of the call are kept, the third that the frame is the top level |
+| 2 | the flag of the frame: bit 0 says that the code is in the heap, bits 1–2 are the keep mode of the call (0 drop, 1 keep the first value, 2 keep all), bit 3 says that the frame is the top level |
 | 3 | the base of the caller's frame, -1 at the top level |
 | 4 | the number of the locals of this frame |
+| 5 | the number of the varargs of this frame (B5) |
 
-The locals follow the header, three cells each. The operands of the current
-expression are pushed above them. The operand base of a frame is its base
-plus 5 plus 3 times the number of its locals.
+The locals follow the header, three cells each, then the vararg values, three
+cells each. The operands of the current expression are pushed above them. The
+operand base of a frame is its base plus 6 plus 3 times the number of its
+locals, plus the vararg area.
 
 The top level has a frame as well since B4: the control variable of a
 numeric `for` is a local of the loop body, and a local lives in the frame
@@ -206,12 +208,16 @@ The call protocol:
 OP-CALL n keep
 ```
 
-The stack holds the callee and then the `n` arguments. The handler takes the
-callee off the stack and checks that it is a function (-41); it takes the
-arguments off; it builds the frame at the current top of the value stack
-(the header, the arguments as the first locals, the other locals zeroed);
-it sets `l-cb` to the code block, `l-pc` to 0 and `l-fp` to the new frame.
-When the frame does not fit in the value stack the call is -46.
+The stack holds the callee and then the `n` arguments. A negative `n` means
+that the last argument is a group of values: the number of the fixed
+arguments is `-n-1`, and the count of the group is in `l-nres` (B5). The
+handler takes the callee off the stack and checks that it is a function
+(-41); it takes the arguments off; it copies the arguments beyond the
+declared parameters into the vararg area; it builds the frame at the current
+top of the value stack (the header, the arguments as the first locals, the
+other locals zeroed, the varargs, the count); it sets `l-cb` to the code
+block, `l-pc` to 0 and `l-fp` to the new frame. When the frame does not fit
+in the value stack the call is -46.
 
 The return protocol:
 
@@ -219,10 +225,14 @@ The return protocol:
 OP-RET n
 ```
 
-The `n` values are on the top of the stack. The handler reads the header,
-moves the values down over the frame, restores `l-cb`, `l-pc` and `l-fp`
-from the header and pops the frame. A function that falls off its end
-returns nothing, which is nil in a single-value context.
+The `n` values are on the top of the stack. A negative `n` means that the
+last value is a group: the fixed count is `-n-1`, and `l-nres` holds the
+group's count (B5). The handler reads the header, moves the values down over
+the frame, restores `l-cb`, `l-pc` and `l-fp` from the header and pops the
+frame. The frame's keep mode decides how many of the results the caller
+keeps: none, the first, or all. A function that falls off its end returns no
+values, which is nil in a single-value context and an empty group in a
+multi-value context.
 
 ### D4 — The new tag: 6 is a function
 
@@ -332,7 +342,7 @@ The codes -1 to -37 keep their meaning. The new ones:
 | -45 | too many locals | B3 |
 | -46 | the value stack is full | B1 |
 | -47 | `...` outside a vararg function | B5 |
-| -48 | `select`: the index is out of range | B5 |
+| -48 | `select`: the index is zero, or counts past the end | B5 |
 | -49 | `next`: the value is not a table | B6 |
 | -50 | `next`: the key is not in the table | B6 |
 | -51 | `for`: the bounds are not numbers | B4 |
@@ -348,7 +358,8 @@ plan of record for the codes that are assigned.
 
 A call that produces several values, and the varargs, are a *group*: a run
 of cells on the value stack with a count. The count lives in `l-nres`, which
-the call handler sets to the number of the results.
+the call handler (`op-ret` with the keep-all mode), the `VARARGS` handler and
+the `SELECT` handler set.
 
 - a call in a single-value context is adjusted to its first value: the
   compiler emits the call with the "keep one" flag;
@@ -365,7 +376,7 @@ The roots of the collector become:
 
 1. the 16 global slots of the session;
 2. the value stack: the frame chain (the code block of each frame, then its
-   locals as values) and the operands between the frames;
+   locals and its varargs as values) and the operands between the frames;
 3. the bytecode of the line that is running (`l-code`, 0 to `l-cp`), for the
    string literals;
 4. the code blocks that the function values point at.
@@ -739,39 +750,61 @@ stack with a count in `l-nres` (D9). The new opcodes:
 
 | op | word | operands | what it does |
 |----|------|----------|--------------|
-| 48 | `ONE` | — | adjusts the last group to its first value |
-| 49 | `PRINTA` | — | prints the whole last group, back to back |
+| 48 | `ONE` | — | adjusts the last group to its first value (nil when the group is empty) |
+| 49 | `PRINTA` | the number of the values already printed | prints the whole last group, with a tab between the values |
 | 50 | `ASSIGN` | the number of the targets, the size of the descriptor region, the number of the fixed values, the count of the last group | the multiple assignment |
 | 51 | `VARARGS` | — | pushes the varargs as a group |
 | 52 | `VARARG1` | — | pushes the first vararg, or nil |
+| 53 | `SELECT` | the form: 0 the index, 1 the count | `select(n, ...)` or `select("#", ...)` |
 
-`CALL`'s keep flag (0 or 1) says whether the results are adjusted to one;
-the count of the results is left in `l-nres`. `RET`'s operand is -1 when
-the count is the runtime one (`return ...`).
+`CALL`'s keep flag says what the caller keeps of the results: 0 none, 1 the
+first only, 2 all of them; the count of the results is left in `l-nres`.
+`RET`'s operand is negative when the last value is a group (`return ...`):
+the number of the fixed values is the negation less one.
 
-The multiple assignment compiles to the descriptors of the targets (the slot
-of a global or a local, or the table and the key of an indexed place),
-then the values, then `ASSIGN`. `ASSIGN` takes the values from the top of
-the stack, one per target, fills the missing ones with nil, drops the extra
-ones and pops the descriptors.
+The multiple assignment compiles to the descriptors of the targets (the kind
+and the slot of a global or a local, or the table and the key of an indexed
+place), then the values, then `ASSIGN`. `ASSIGN` takes the values from the
+top of the stack, one per target, fills the missing ones with nil, drops the
+extra ones and pops the descriptors.
 
 The varargs live in the frame: the call handler copies the arguments beyond
 the declared parameters into the frame's vararg area, which follows the
 locals, and the header's sixth cell holds the count. A function that is not
 a vararg function has no vararg area, and `...` in it is -47.
 
-**The cost.** About 900 cells, about 3 source slices, 5 new opcodes.
+**The deviations from Lua that the batch keeps.**
+
+- `local a, b = ...` is not implemented: the `local` statement still declares
+  one name, so a target list that starts with `local` is -13. The gap is
+  recorded here and in `LUAPARITY.md`, and the fix is small (the same
+  descriptor machinery with a local kind), but it is not in B5.
+- `select(n, ...)` past the last vararg gives the empty group rather than
+  -48; `0`, and a negative index whose magnitude is past the count, are -48.
+  Lua 5.4 agrees on the empty group and on `0`.
+- a function that ends without `return` gives zero values, so `print(f())`
+  prints an empty line and `a = f()` is nil. This supersedes the B3 claim
+  that such a function yields nil.
+
+**The cost.** B5 cost 2,758 cells and seven source slices, against an
+estimate of about 900 cells and three slices. The six-cell header, the
+descriptor of every target, the second print opcode and the vararg area cost
+more than the plan allowed; the free cells after the load are 9,635, below
+the 12,000 rule of §5. The remedy is deferred until B6 or B7 needs it: shrink
+`l-vstk` from 1,024 to 512 cells, or move a part of the profile to the heap.
 
 **The tests.** A function that returns two values; `a, b = pair()`; `c =
 pair()`; the swap `a, b = b, a`; `a, b = pair(), pair()`; a mixed target
 list `t["a"], b = pair()`; `i, t[i] = 2, 3` and the order of the
 evaluation; a target that gets nil; `return f()` forwards the values;
 `print(f())` prints them all; a vararg function and `...`; `select("#", ...)`;
-`select(2, ...)`; a negative index; an index of 0 is -48; `f(...)` passes
-the whole list; `...` outside a vararg function is -47.
+`select(2, ...)`; a negative index; an index of 0 is -48; an index past the
+end is the empty group; `f(...)` passes the whole list; `...` outside a
+vararg function is -47; a function without `return` in `print` and in an
+assignment; `print()` is an empty line; a local target list is -13.
 
 **Done when.** `lua5.4` and the device agree on every line, including the
-order of the evaluation of the targets.
+order of the evaluation of the targets, except the three deviations above.
 
 ### B6 — The iteration over a table
 
@@ -797,7 +830,9 @@ the key (or the index).
 
 | op | word | operands | what it does |
 |----|------|----------|--------------|
-| 53 | `FORSTEP` | the target, the first slot, the number of the loop variables | the step of a generic `for` |
+| 54 | `FORSTEP` | the target, the first slot, the number of the loop variables | the step of a generic `for` |
+
+(`SELECT` took 53 in B5; `FORSTEP` moves to 54.)
 
 The compiler emits:
 
@@ -890,14 +925,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now | the rule |
-|------|---------------|-----|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **12,393** | every batch lands with at least 12,000 free |
-| the compiler's own cells | 12,290 | **20,592** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **88,725 chars, 2,666 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 30 (50–79) | under 60 (the flash holds 512) |
-| the image | 75 slices | 86 slices | no limit of its own |
-| the tests | 1,060 | **1,094** | every batch adds tests, none are removed |
+| item | at `c3a5e59` | now (B5) | the rule |
+|------|---------------|-----------|----------|
+| free dictionary cells after `s" lila" need` | 21,556 | **9,635** | every batch lands with at least 12,000 free (B5 is under it; see below) |
+| the compiler's own cells | 12,290 | **23,350** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **108,390 chars, 3,187 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 37 (50–86) | under 60 (the flash holds 512) |
+| the image | 75 slices | 93 slices | no limit of its own |
+| the tests | 1,060 | **1,093** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -917,15 +952,28 @@ B1 cost 1,319 cells and B2 1,535, which is about their estimate. **B3 cost
 frames, the pool of the names and the parse of the function statement cost
 more than the plan allowed for. The rule says that a batch that goes over its
 estimate by half stops and is measured before it goes on, and this one was
-measured. The consequence is in the table above: the free cells are 12,393,
-and the rule wants at least 12,000 after every batch. **B4 cost 701 cells and
-one slice, against an estimate of 350 and one**: the check of the loop and
-the parse of the statement cost twice what the plan allowed for, and the
-frame of the top level came with it. B5, B6 and B7 are estimated at 2,300
-cells together, which would leave about 10,000 — under the rule, so one of
-them has to come in under its estimate, or the stack has to give some of its
-1,024 cells back, or a part of the profile has to move to the heap. This is
-the open question of the next batches.
+measured. **B4 cost 701 cells and one slice, against an estimate of 350 and
+one**: the check of the loop and the parse of the statement cost twice what
+the plan allowed for, and the frame of the top level came with it. **B5 cost
+2,758 cells and seven slices, against an estimate of 900 and three**: the
+six-cell header, the descriptor of every target, the second print opcode and
+the vararg area cost more than the plan allowed for.
+
+The consequence is in the table: the free cells are 9,635, and the rule
+wants at least 12,000 after every batch, so B5 does not meet it. B6 and B7
+are estimated at 1,400 cells together, which would leave about 8,200. The
+open question of the next batches is therefore one of these three, decided
+when B6 or B7 first needs the room:
+
+- shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
+  allows about thirty nested calls with four locals each;
+- move a part of the profile to the heap (the code blocks already live
+  there, so the candidate is the opcode table or the name pool);
+- let the estimate stand and lower the rule for the remaining batches with
+  the measured figure recorded here.
+
+The first is the cheapest and is the default unless B6 shows that thirty
+nested calls are too few.
 
 The estimates are rough: the tables batch cost 1,475 cells and the collector
 927, so the rule is that a batch that goes over its estimate by half stops and
@@ -984,8 +1032,12 @@ The plan covers the request and stops there. The following are not in it:
    the batch cost 701 cells and one opcode — against an estimate of 350 cells
    and one slice. The top level grew a frame, and the `repeat` inside a
    `repeat` bug of B2 is closed.
-5. **B5** — the multiple values and the varargs.
-6. **B6** — the iteration over a table.
+5. **B5** — the multiple values and the varargs. **Done** (2026-12-02): the
+   compiler is 23,350 cells, 9,635 are free, the source is 108,390
+   characters in 37 slices, and the batch cost 2,758 cells and seven opcodes
+   — against an estimate of 900 cells and three slices. The frame grew its
+   sixth cell and `SELECT` took opcode 53.
+6. **B6** — the iteration over a table. Its `FORSTEP` is opcode 54.
 7. **B7** — the table constructors and the nested assignment.
 8. **B8** — the closures, if they are wanted.
 
