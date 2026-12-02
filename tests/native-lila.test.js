@@ -1120,3 +1120,59 @@ test('the long function leaves the data stack at depth 0', () => {
   h.runProgram(lines, 60_000_000, false, 40_000_000);
   assert.equal(h.depth(), 0);
 });
+
+// The environment of the session: the ! commands and the numbered lines of
+// the program buffer.  Typed LILA still runs at once.
+const env = (lines, ...rest) => h.runProgram(lines, 40_000_000, false, 20_000_000, ...rest);
+
+test('the help and the directory answer', () => {
+  assert.match(env(['!help']), /!run/);
+  assert.match(env(['!help']), /a line with a number/);
+  assert.match(env(['!dir']), /hello/);
+});
+
+test('a numbered line goes to the buffer, not to the compiler', () => {
+  assert.equal(env(['10 x = 1', '20 x = x + 2', '!list']),
+               '   10  x = 1\n   20  x = x + 2');
+});
+
+test('the buffer runs and its numbers sort', () => {
+  assert.equal(env(['10 x = 1', '20 x = x + 10', '15 x = x * 2', '!list']),
+               '   10  x = 1\n   15  x = x * 2\n   20  x = x + 10');
+  assert.equal(env(['10 x = 1', '20 x = x + 10', '15 x = x * 2', '!run', 'print(x)']),
+               '12');
+});
+
+test('a number replaces a line and a bare number deletes one', () => {
+  assert.equal(env(['10 x = 1', '10 x = 5', '!run', 'print(x)']), '5');
+  assert.equal(env(['10 x = 1', '20 y = 2', '15 z = 3', '20', '!list']),
+               '   10  x = 1\n   15  z = 3');
+});
+
+test('!new empties the buffer', () => {
+  assert.equal(env(['10 x = 1', '!new', '!list', 'print("empty")']), 'empty');
+});
+
+test('a program reports the line of its error', () => {
+  assert.equal(env(['10 x = ', '!run']), '10 : LERR -23 ');
+  assert.equal(env(['10 x = 1', '20 y = )', '!run']), '20 : LERR -9 ');
+});
+
+test('a missing slice and an unknown command are named', () => {
+  assert.equal(env(['!run nope']), 'no such slice: nope');
+  assert.equal(env(['!zzz']), '? zzz');
+});
+
+test('a text slice is listed and run', () => {
+  assert.match(env(['!list hello']), /^   10  \\ screens\/flash\/hello\.fth/);
+  assert.equal(env(['!run hello']), '10 : LERR -13 ');
+});
+
+test('plain LILA still runs at once', () => {
+  assert.equal(env(['x = 3', 'print(x)', '10 y = 4', 'print(y)']), '3\nnil');
+});
+
+test('the environment leaves the data stack at depth 0', () => {
+  env(['!help', '!dir', '10 x = 1', '!list', '!run', '!new', '!run nope', '!zzz']);
+  assert.equal(h.depth(), 0);
+});

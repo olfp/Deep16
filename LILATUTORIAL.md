@@ -59,6 +59,40 @@ L>
 A new `lila` call starts a new session: the heap is emptied and the globals
 are nil again.
 
+**The session has a few commands and a program buffer.** A line that starts
+with `!` is a command, and a line that starts with a digit is a program line;
+every other line is LILA, as above:
+
+```text
+L> 10 x = 1
+L> 20 x = x + 2
+L> !list
+   10  x = 1
+   20  x = x + 2
+L> !run
+L> print(x)
+3
+```
+
+The numbered lines go into the program buffer instead of running. A number
+replaces the line with that number, a line of just the number deletes it, and
+the numbers step by 10 so `15 x = 0` fits between two of them. The commands
+are:
+
+| command | what it does |
+|---|---|
+| `!run` | run the program buffer |
+| `!run name` | run the text slice `name` |
+| `!list` | list the buffer with the line numbers |
+| `!list name` | load the slice into the buffer and list it |
+| `!dir` | list the slices |
+| `!new` | empty the buffer |
+| `!help` | a short reminder |
+
+A slice is one 4 KB config-flash sector (2,040 characters) and may be a chain
+of them; its lines are numbered 10, 20, 30 in the listing and in an error,
+which names the line: `20 : LERR -9`.
+
 ## 2. Values and types
 
 | type | literal | notes |
@@ -636,6 +670,7 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`, `for`) cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 | -56 | expected `in` after the names of a generic `for` |
+| -57 | the program buffer is full |
 
 `-23` is not a failure: the session waits for the next line, so the block may
 be finished there.
@@ -649,12 +684,13 @@ the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 | area | limit |
 |---|---|
 | source | 1,800 characters per pending statement, 120 per line |
-| tokens | 512 per pending statement |
+| tokens | 448 per pending statement |
 | global names | 128 |
 | local names | 32 alive at once |
 | nested functions | 8 deep |
 | bytecode | 1024 cells per line |
-| values on the stack | 340 |
+| values on the stack | 170 |
+| program lines | 128 lines, 2,296 cells |
 | strings, tables and function bodies | the heap of segment `0xB000` (64 K cells) |
 
 The strings, the tables and the code of the functions live in a heap in the

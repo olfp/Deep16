@@ -48,12 +48,43 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 29.6k dictionary cells after the kernel
-boots, leaving about 3.4k free.
+depth 0. The compiler takes about 30.6k dictionary cells after the kernel
+boots, leaving about 1.4k free.
+
+## The session
+
+The prompt is `L> `.  A line is dispatched by its first character:
+
+- `!` starts a command;
+- a digit starts a program line;
+- anything else is LILA and runs at once.
+
+The sigil is free because a LILA statement always starts with a name.
+
+| command | what it does |
+|---|---|
+| `!run` | run the program buffer |
+| `!run name` | read the text slice `name` and run it |
+| `!list` | list the buffer with its line numbers |
+| `!list name` | load the slice into the buffer and list it |
+| `!dir` | list the slices |
+| `!new` | empty the program buffer |
+| `!help` | the two lines of the table |
+
+A numbered line goes into the program buffer instead of running: `10 x = 1`
+inserts or replaces line 10, a line of just `10` deletes it, and the numbers
+step by 10 so `15` fits between `10` and `20`.  `!run` feeds the buffer through
+the same compiler as the prompt, so a program behaves like the same lines
+typed at `L>`; an error names its line (`20 : LERR -9`).  A text slice holds
+2,040 characters in LF-separated lines and may be a chain of slices; its lines
+are numbered 10, 20, 30 in the listing and in the errors.
+
+`!load` (a slice into the buffer), `!save` (the buffer into a TEXT slice) and
+`!edit` (the existing editor on the slice) are the next batch.
 
 ## On the device
 
-The compiler is 119,754 characters, so it needs forty-one source slices. It
+The compiler is 129,619 characters, so it needs forty-four source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +102,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is forty-one slices long, but the loader has no
+line by line. The chain is forty-four slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +115,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 119,754. The stack
+its `text-buf` holds 22,528 characters and the source is 129,619. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -409,15 +440,16 @@ heap — and walks the code of the line instead.
 
 | area | limit |
 |------|-------|
-| source text | 1,800 characters per pending statement, input lines up to 120 |
-| tokens | 512 |
+| source text | 1,300 characters per pending statement, input lines up to 120 |
+| tokens | 448 |
 | global names | 128 |
 | length of a name | 15 characters |
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
 | scopes open at once | 32 |
 | nested functions | 8 |
 | bytecode | 1024 cells |
-| values on the stack | 340 (1,024 cells, three cells a value) |
+| values on the stack | 170 (512 cells, three cells a value) |
+| program lines | 128 lines, 2,296 cells (one text slice) |
 | frames of the calls | on the same stack: a frame takes its locals and its varargs, three cells each, and its operands |
 | strings | the heap of segment `0xB000` |
 | tables | the heap of segment `0xB000` (about 960 tables) |
@@ -530,6 +562,7 @@ statement, and the session waits for the next line.
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
 | -56 | expected `in` after the names of a generic `for` |
+| -57 | the program buffer is full |
 
 ## Verified
 

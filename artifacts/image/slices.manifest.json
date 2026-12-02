@@ -1,8 +1,8 @@
 {
-  "build_id": "261202-1656 5d68e41b",
+  "build_id": "261202-1530 1afc5adf",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 98,
+  "slices": 101,
   "objects": {
     "start": {
       "first": 1,
@@ -84,8 +84,8 @@
     },
     "lila": {
       "first": 57,
-      "count": 41,
-      "chars": 80818
+      "count": 44,
+      "chars": 88905
     }
   },
   "dicts": [
@@ -98,8 +98,8 @@
       "end": 29273,
       "build": 900666324,
       "check": [
-        21133,
-        25261
+        21260,
+        22578
       ]
     }
   ],

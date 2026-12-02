@@ -74,15 +74,19 @@
 \ The pending statement: the lines of a statement that is not finished
 \ yet.  A line is at most 120 characters, and the cap leaves the room for
 \ the longest line and the newline, so the buffer cannot overflow.
-2048 constant l-src-max
-1800 constant l-src-cap
+1536 constant l-src-max
+1300 constant l-src-cap
 create l-src l-src-max allot
 variable l-src-n drop
+create l-lbuf 128 allot     \ the line that accept has just read
+variable l-progline drop    \ the line of a program that is running, 0 at the prompt
+variable l-perr drop        \ 1 when the last line of a program failed
+variable l-pgpend drop      \ the pending flag of the last line of a program
 variable l-ti drop
 \ The tokens of the pending statement.  A statement of 1,800 characters
 \ has room for 512 tokens of three characters and the spaces between
 \ them, which is the shape of a long function body.
-512 constant l-tok-max
+448 constant l-tok-max
 create l-tok-a l-tok-max allot
 create l-tok-n l-tok-max allot
 create l-tok-k l-tok-max allot
@@ -92,7 +96,7 @@ create l-code 1024 allot
 variable l-pc drop
 variable l-cp drop
 variable l-cblimit drop       \ the room of the line buffer: a thousand cells
-create l-vstk 1024 allot      \ the value stack of the VM
+create l-vstk 512 allot       \ the value stack of the VM: 170 values
 variable l-vsp drop           \ the index of the top of it
 \ The globals of a session: the name table and the three-cell slots.  The
 \ limit is a single number here, so raising it is a one-line change.  The
@@ -268,6 +272,7 @@ variable l-gsel drop        \ the form of a select: 0 the index, 1 the count
 2 constant HT-SLOTS
 3 constant HT-STR
 4 constant HT-CODE
+6 constant HT-PROG      \ the program buffer: a root, the collector does not look inside
 variable l-hp drop       \ the bump pointer: the next free header
 variable l-hf drop       \ the free list: the head of the free blocks
 variable l-hn drop       \ the payload size asked for
@@ -495,6 +500,33 @@ variable l-ts drop
 variable l-nid drop      \ the id of the native that is called
 variable l-gn drop       \ the number of the loop variables of a generic for
 variable l-gctl drop     \ the slot of the control variable of a generic for
+variable l-pg drop       \ the payload of the program buffer
+variable l-pg-cap drop   \ its capacity in cells
+variable l-pg-used drop  \ the cells in use, the terminator included
+variable l-pg-n drop     \ the number of its lines
+variable l-pgoff drop    \ an offset in the program buffer
+variable l-pgnum drop    \ a line number
+variable l-pglen drop    \ a length
+variable l-pgtmp drop    \ a temporary
+variable l-pgold drop    \ the old length of a line
+variable l-pgdelta drop  \ the change of the length of a line
+variable l-hsrc drop     \ the source of a heap copy
+variable l-hdst drop     \ its destination
+variable l-hn drop       \ its length
+variable l-hi drop       \ its cursor
+variable l-pa drop       \ the base of a text that is being run
+variable l-plen drop     \ its length
+variable l-pi drop       \ the cursor in it
+variable l-pj drop       \ the length of the line that starts there
+variable l-pline drop    \ the number of the line that is running
+variable l-pgcur drop    \ the slice that is being loaded
+variable l-mode drop     \ 1 runs a program, 0 lists it
+variable l-cva drop      \ the verb of a command
+variable l-vn drop       \ its length
+variable l-aa drop       \ the argument of a command
+variable l-an drop       \ its length
+variable l-ta drop       \ the address while a line is trimmed
+variable l-tn drop       \ its length while it is trimmed
 variable l-ctb drop      \ the slot of the table of a constructor
 variable l-ci drop       \ the index of the next array item of a constructor
 variable l-ci2 drop      \ the first index of the values of TPACK
@@ -563,13 +595,20 @@ create s-next  110 c, 101 c, 120 c, 116 c,
 create s-pairs 112 c, 97 c, 105 c, 114 c, 115 c,
 create s-ipairs 105 c, 112 c, 97 c, 105 c, 114 c, 115 c,
 create s-nexti 110 c, 101 c, 120 c, 116 c, 105 c,
+create s-run    114 c, 117 c, 110 c,
+create s-list   108 c, 105 c, 115 c, 116 c,
+create s-dir    100 c, 105 c, 114 c,
+create s-help   104 c, 101 c, 108 c, 112 c,
+create s-new    110 c, 101 c, 119 c,
 create s-hash   35 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
 create s-func 60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
 
 \ --- helpers ---
-: l-err ( code -- ) m-lerr 4 type space . cr ;
+: l-err ( code -- )
+  l-progline @ if l-progline @ . ." : " then
+  m-lerr 4 type space . cr ;
 
 : l-ws? ( c -- f )
   dup 32 = over 10 = or over 9 = or swap 13 = or ;
@@ -671,15 +710,20 @@ create l-opsz
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
 : l-prompt ( -- ) ." L> " ;
 
-\ Read one line into the pending source; true when the line was empty.
-: l-line ( -- f )
-  l-src-n @ l-src + 120 accept l-got !
-  cr
-  l-got @ 0= if true exit then
-  l-src l-src-n @ + l-got @ + 10 swap c!
-  l-src-n @ l-got @ + 1+ l-src-n !
-  l-src-n @ l-src-cap > if -1 l-err 0 l-src-n ! then
-  false ;
+\ Append a line and its newline to the pending source.  A source that
+\ grows past the cap is dropped with -1.
+: l-feed ( a n -- )
+  l-sn ! l-sa !
+  l-src-n @ l-src-cap > 0= if
+    l-sa @ l-src l-src-n @ + l-sn @ cmove
+    l-src l-src-n @ + l-sn @ + 10 swap c!
+    l-src-n @ l-sn @ + 1+ l-src-n !
+  then
+  l-src-n @ l-src-cap > if -1 l-err 0 l-src-n ! then ;
+
+\ Read one line into l-lbuf.  The line is dispatched by the session: a
+\ command, a numbered program line, or LILA.
+: l-read ( -- ) l-lbuf 120 accept l-got ! cr ;
 
 \ --- tokenizer ---
 : l-tok-add ( start len kind -- )
@@ -2603,6 +2647,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   gc-mark-globals
   gc-mark-stack
   gc-mark-code
+  l-pg @ 0<> if l-pg @ 4 - l-gmb @ execute then
   gc-sweep
   l-hused @ l-gcfloor ! ;
 
@@ -3469,12 +3514,269 @@ create l-ops
   ['] l-compile catch ?dup if
     l-save-nsym @ l-nsym !
     dup -23 = if drop true exit then
-    l-err
+    l-err 1 l-perr !
   else
-    ['] l-run catch ?dup if l-err then
+    ['] l-run catch ?dup if l-err 1 l-perr ! then
   then
   0 l-src-n !
   false ;
+
+\ --- the program buffer ---
+\ A line typed with a number in front goes into the program buffer instead
+\ of running.  A record is the number, the length and the characters, and a
+\ zero number ends the buffer.  The numbers are the ones the user typed; a
+\ slice is numbered 10, 20, 30 when it is listed or loaded.
+: pg-addr ( off -- a ) l-pg @ + ;
+: pg-num@ ( off -- n ) pg-addr hget ;
+: pg-len@ ( off -- n ) 1+ pg-addr hget ;
+\ Copy a line into the dictionary, where the compiler and `type` read it.
+: pg-copy ( off -- a n )
+  dup pg-len@ 120 min l-pglen !
+  l-pglen @ 0 ?do
+    dup 2 + i + pg-addr hget l-lbuf i + c!
+  loop
+  drop l-lbuf l-pglen @ ;
+: pg-next ( off -- off' ) dup pg-len@ 2 + + ;
+: pg-clear ( -- ) 0 l-pg @ hset 1 l-pg-used ! 0 l-pg-n ! ;
+: pg-init ( -- )
+  256 HT-PROG halloc l-pg !
+  256 l-pg-cap !
+  pg-clear ;
+
+: pg-grow ( need -- )
+  l-pgnum !
+  begin l-pg-cap @ l-pgnum @ u< while l-pg-cap @ 2* l-pg-cap ! repeat
+  l-pg-cap @ HT-PROG halloc l-pgtmp !
+  l-pg @ l-pgtmp @ l-pg-used @ hmove
+  l-pg @ hfree
+  l-pgtmp @ l-pg ! ;
+
+\ The room for the cells asked for; a buffer past the size of a slice is
+\ -57, so a program always fits in a text slice.
+: pg-room ( extra -- )
+  l-pg-used @ + dup 2296 u> if drop -57 throw then
+  dup l-pg-cap @ u> if pg-grow else drop then ;
+
+\ Copy from the dictionary into the heap: the text of a line comes from
+\ l-lbuf or from a slice, and both are in the dictionary.
+: hmove-in ( src dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + c@ l-hdst @ i + es!
+  loop
+  IO-SEG seg-base! ;
+
+\ A copy that goes from the end, for a move that goes up.  It keeps its
+\ own variables: the caller's are still needed after the move.
+: hmove-back ( src dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  l-hn @ 0 ?do
+    l-hn @ 1- i - l-hi !
+    l-hsrc @ l-pg @ + l-hi @ + hget
+    l-hdst @ l-pg @ + l-hi @ + hset
+  loop ;
+
+\ The offset of the first record whose number is not below num.
+: pg-seek ( num -- off )
+  l-pgnum !
+  0
+  begin
+    dup pg-num@ dup 0<> over l-pgnum @ u< and
+  while
+    drop dup pg-len@ 2 + +
+  repeat
+  drop ;
+
+\ Insert, replace or delete a line.  A length of zero deletes.
+: pg-put ( num a n -- )
+  l-pglen ! l-pgtmp ! l-pgnum !
+  l-pgnum @ pg-seek l-pgoff !
+  l-pgoff @ pg-num@ l-pgnum @ = if
+    l-pgoff @ pg-len@ l-pgold !
+    l-pglen @ 0= if
+      \ delete the record
+      l-pgoff @ 2 + l-pgold @ + l-pg @ +
+      l-pgoff @ l-pg @ +
+      l-pg-used @ l-pgoff @ - l-pgold @ - 2 - hmove
+      l-pg-used @ l-pgold @ - 2 - l-pg-used !
+      -1 l-pg-n +!
+    else
+      l-pglen @ l-pgold @ - l-pgdelta !
+      l-pgdelta @ 0> if
+        l-pgdelta @ pg-room
+        l-pgoff @ 2 + l-pgold @ + l-pgoff @ 2 + l-pglen @ +
+        l-pg-used @ l-pgoff @ - l-pgold @ - 2 - hmove-back
+      else
+        l-pgoff @ 2 + l-pgold @ + l-pg @ +
+        l-pgoff @ 2 + l-pglen @ + l-pg @ +
+        l-pg-used @ l-pgoff @ - l-pgold @ - 2 - hmove
+      then
+      l-pgdelta @ l-pg-used +!
+      l-pgnum @ l-pgoff @ pg-addr hset
+      l-pglen @ l-pgoff @ 1+ pg-addr hset
+      l-pgtmp @ l-pgoff @ 2 + pg-addr l-pglen @ hmove-in
+    then
+  else
+    l-pg-n @ 127 > if -57 throw then
+    l-pglen @ 2 + pg-room
+    l-pgoff @ l-pgoff @ 2 + l-pglen @ +
+    l-pg-used @ l-pgoff @ - hmove-back
+    l-pgnum @ l-pgoff @ pg-addr hset
+    l-pglen @ l-pgoff @ 1+ pg-addr hset
+    l-pgtmp @ l-pgoff @ 2 + pg-addr l-pglen @ hmove-in
+    l-pglen @ 2 + l-pg-used +!
+    1 l-pg-n +!
+  then ;
+
+\ List the buffer (mode 0) or run it (mode 1).  The line number goes to the
+\ error message.
+: l-buffer ( -- )
+  0 l-pgoff !
+  begin
+    l-pgoff @ pg-num@ dup 0<> l-perr @ 0= and
+  while
+    drop
+    l-pgoff @ pg-num@ l-progline !
+    l-mode @ if
+      l-pgoff @ pg-copy l-feed
+      l-perr @ 0= if l-pending l-pgpend ! then
+    else
+      l-progline @ 5 .r space space
+      l-pgoff @ pg-copy type cr
+    then
+    l-pgoff @ pg-next l-pgoff !
+  repeat drop ;
+
+: l-run-prog ( -- )
+  0 l-perr ! 0 l-pgpend ! 1 l-mode ! l-buffer
+  l-perr @ 0= if l-pgpend @ if -23 l-err then then
+  0 l-progline ! ;
+
+: l-list-prog ( -- ) 0 l-perr ! 0 l-mode ! l-buffer ;
+
+\ --- a text slice as a program ---
+\ The text of a slice is LF-separated lines padded with LFs; the length ends
+\ at the last line.  A slice is read into the program buffer, numbered 10, 20,
+\ 30, so `!run`, `!list` and (later) `!save` all work on the same object.
+: l-text-len ( -- n )
+  2040
+  begin
+    dup 0> while
+    dup 1- slice-buf 8 cells + + c@ 10 <> if exit then
+    1-
+  repeat ;
+
+: l-load ( n -- )
+  pg-clear
+  1 l-pline !
+  l-pgcur !
+  begin
+    l-pgcur @ 0xffff <>
+  while
+    l-pgcur @ slice drop
+    slice-buf 8 cells + l-text-len
+    l-plen ! l-pa !
+    0 l-pi !
+    begin l-pi @ l-plen @ < while
+      0 l-pj !
+      begin
+        l-pi @ l-pj @ + l-plen @ <
+        l-pa @ l-pi @ + l-pj @ + c@ 10 <> and
+      while 1 l-pj +! repeat
+      l-pline @ 10 * l-pa @ l-pi @ + l-pj @ pg-put
+      1 l-pline +!
+      l-pi @ l-pj @ + 1+ l-pi !
+    repeat
+    slice-buf slice-link l-pgcur !
+  repeat ;
+
+\ --- the commands ---
+: l-trim ( a n -- a n )
+  l-tn ! l-ta !
+  begin l-tn @ 0> l-ta @ c@ 32 = and while
+    1 l-ta +! -1 l-tn +!
+  repeat
+  begin l-tn @ 0> l-ta @ l-tn @ + 1- c@ 32 = and while
+    -1 l-tn +!
+  repeat
+  l-ta @ l-tn @ ;
+
+\ Split the command line into the verb and the argument.
+: l-split ( a n -- )
+  l-an ! l-aa !
+  l-aa @ l-an @ l-trim l-an ! l-aa !
+  l-aa @ l-cva !
+  0 l-vn !
+  begin
+    l-vn @ l-an @ < l-aa @ l-vn @ + c@ 32 <> and
+  while 1 l-vn +! repeat
+  l-aa @ l-vn @ + l-an @ l-vn @ - l-trim l-an ! l-aa ! ;
+
+: l-help ( -- )
+  cr
+  ." !run [n]  !list [n]  !dir  !new  !help" cr
+  ." a line with a number is a program line: 10 x = 1" cr ;
+
+: l-named ( -- n )
+  l-aa @ l-an @ find dup 0xffff = if
+    ." no such slice: " l-aa @ l-an @ type cr
+  then ;
+
+: l-cmd-run ( -- )
+  l-an @ 0> if
+    l-named dup 0xffff = if drop else l-load l-run-prog then
+  else
+    l-run-prog
+  then ;
+
+: l-cmd-list ( -- )
+  l-an @ 0> if
+    l-named dup 0xffff = if drop else l-load l-list-prog then
+  else
+    l-list-prog
+  then ;
+
+: l-command0 ( -- )
+  l-lbuf 1+ l-got @ 1- l-split
+  l-vn @ 0= if l-help exit then
+  l-cva @ l-vn @ s-run 3 compare 0= if l-cmd-run exit then
+  l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
+  l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then
+  l-cva @ l-vn @ s-help 4 compare 0= if l-help exit then
+  l-cva @ l-vn @ s-new 3 compare 0= if pg-clear exit then
+  ." ? " l-cva @ l-vn @ type cr ;
+
+: l-command ( -- ) ['] l-command0 catch ?dup if l-err then ;
+
+\ A line that starts with a number is a program line: 10 x = 1 inserts or
+\ replaces line 10, and a line of just the number deletes it.
+: l-edit ( -- )
+  0 l-pi !
+  0 l-pgnum !
+  begin
+    l-pi @ l-got @ <
+    l-lbuf l-pi @ + c@ l-digit? and
+  while
+    l-pgnum @ 10 * l-lbuf l-pi @ + c@ 48 - + l-pgnum !
+    1 l-pi +!
+  repeat
+  l-pgnum @ 0= if ." ? a line number first" cr exit then
+  l-pi @ l-got @ < if
+    l-lbuf l-pi @ + c@ 32 <> if ." ? a space after the line number" cr exit then
+  then
+  begin
+    l-pi @ l-got @ < l-lbuf l-pi @ + c@ 32 = and
+  while 1 l-pi +! repeat
+  l-pgnum @ l-lbuf l-pi @ + l-got @ l-pi @ - pg-put ;
+
+\ A command, a numbered line, or LILA.  The flag says whether the line
+\ goes to the compiler.
+: l-dispatch ( -- f )
+  l-got @ 0= if false exit then
+  l-lbuf c@ 33 = if l-command false exit then
+  l-lbuf c@ l-digit? if l-edit false exit then
+  l-lbuf l-got @ l-feed true ;
 
 \ The natives are globals of the session: `next`, `pairs`, `ipairs` and
 \ `nexti` are values, so a program can pass them around, and a program that
@@ -3497,16 +3799,20 @@ create l-ops
   decimal
   h-probe 0= if -35 l-err exit then
   0 l-nsym ! 0 l-src-n !
+  0 l-progline ! 0 l-perr !
   l-vars l-gmax 3 * 0 fill
   h-init
   l-native-globals
+  pg-init
   begin
     l-prompt
-    l-line if
+    l-read
+    l-got @ 0= if
       l-src-n @ 0> if -23 l-err then
+      l-pg @ 0<> if l-pg @ hfree 0 l-pg ! then
       exit
     then
-    l-pending drop
+    l-dispatch if l-pending drop then
   again ;
 
 \ --- the flag of the collector ---

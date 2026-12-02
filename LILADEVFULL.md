@@ -52,11 +52,11 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B5b (the figures move with the kernel; each batch
+Measured at B9 (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,544 lines, 119,754
-  characters, 41 source slices (50–90), 29,555 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 3,850 lines, 129,619
+  characters, 44 source slices (57–100), 30,598 dictionary cells;
 - 56 opcodes (0–55), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -66,9 +66,9 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -56, and the ones of B7 are -27;
-- 3,430 dictionary cells are free after `s" lila" need`; the image is 97
-  slices of the 512 the config flash holds; the suite is 1,105 tests, and the
+- the error codes run from -1 to -57, and the one of B9 is -57;
+- 1,441 dictionary cells are free after `s" lila" need`; the image is 101
+  slices of the 512 the config flash holds; the suite is 1,118 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -351,6 +351,7 @@ The codes -1 to -37 keep their meaning. The new ones:
 | -54 | a reserved word cannot be a name | B2 |
 | -55 | expected `until` after a `repeat` body | B2 |
 | -56 | expected `in` after the names of a generic `for` | B6 |
+| -57 | the program buffer is full | B9 |
 
 A batch may renumber a code that has not landed yet; the table above is the
 plan of record for the codes that are assigned.
@@ -859,8 +860,9 @@ user asked why, and whether the heap can lift it. The token cap was the real
 limit: a function body of sixty statements is 699 characters but 300 tokens,
 so it hit `-2` before it hit `-1`.
 
-**What it does.** The source buffer is 2,048 cells with a cap of 1,800
-characters, and the token arrays hold 512 tokens. The cap leaves room for
+**What it does.** The source buffer is 1,536 cells with a cap of 1,300
+characters, and the token arrays hold 512 tokens. (It started at 2,048 cells
+and 1,800 characters and was trimmed when the environment needed the room.) The cap leaves room for
 the longest line (120 characters) and the newline, so a line can no longer
 write past the buffer. A pending statement of 1,800 characters and 512 tokens
 compiles now; the old limits were 700 and 256.
@@ -1008,19 +1010,74 @@ added at the end without touching them: a closure is a function value whose
 code block carries a list of captured slots, and the `LGET`/`LSET` opcodes
 grow an "upvalue" form.
 
+### B9 — The session environment
+
+**Why it is here.** The user wants to run a LILA program from a text slice, and
+to list, load, save and edit programs from the REPL. That is an environment on
+top of the language, not a language feature, so it comes after the batches.
+
+**The syntax.** A line that starts with `!` is a command; a line that starts
+with a digit is a program line; every other line is LILA, exactly as before.
+LILA statements always start with a name, so neither `!` nor a digit can begin
+one: no reserved word and no lookahead is needed, and a global named `run` is
+still a global.
+
+**The commands.** `!run [name]` runs the program buffer, or the text slice
+`name`; `!list [name]` lists the buffer, or the slice, with line numbers;
+`!dir` lists the slices; `!new` empties the buffer; `!help` prints the table.
+`!load`, `!save` and `!edit` are the next batch.
+
+**The program buffer.** A heap block of records `[number][length][characters]`,
+kept in the order of the numbers, 128 lines and 2,296 cells at most — one text
+slice. A typed line `10 x = 1` inserts or replaces line 10, and a line of just
+`10` deletes it. The numbers step by 10 by convention (and by construction when
+a slice is loaded), so a line can be inserted between two others: `15` goes
+between `10` and `20`.
+
+**A slice as a program.** A text slice is read with `slice`, followed with
+`slice-link`, and loaded into the buffer by `l-load`; its LF-separated lines
+are numbered 10, 20, 30. `!run name` and `!list name` load first, so the four
+commands all work on the same object. The runner feeds each line to the
+compiler through the same `l-feed` and `l-pending` path as the prompt, so a
+program behaves exactly like the same lines typed at `L>`. An error stops the
+run and names its line: `20 : LERR -9`.
+
+**The implementation.** `l-line` split into `l-read` (the line in `l-lbuf`) and
+`l-feed` (append a line to the pending source); `l-dispatch` chooses a command,
+a numbered line or LILA. `pg-put` inserts, replaces or deletes a record, with a
+backwards heap copy for a move that goes up; `l-text` is one walker for listing
+and for running.
+
+**The cost.** 1,043 cells and three source slices, against the rough estimate
+of 300–400. The free cells fell to 1,441, so the value stack went from 1,024
+to 512 cells (170 values), the pending source from 2,048 to 1,536 cells
+(1,300 characters) and the token arrays from 512 to 448, to keep a margin.
+
+**The tests.** `!help` and `!dir`; a numbered line that does not run; the buffer
+listed in number order; insert, replace and delete; `!run`; `!new`; the line
+number of a `-23` and of a `-9`; a missing slice; an unknown command; a slice
+listed and run; plain LILA still immediate; the data stack at depth 0.
+
+**Done when.** A program can be typed with numbers, listed, run and corrected
+from the REPL, and a text slice can be listed and run by name.
+
+**Next.** `!load` (a slice into the buffer, numbered 10, 20, 30), `!save` (the
+buffer into a TEXT slice, through `slice-create`, `slice-name!` and
+`slice-flush`) and `!edit` (the existing full-screen editor on the slice).
+
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B5b) | the rule |
+| item | at `c3a5e59` | now (B9) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **3,430** | every batch lands with at least 12,000 free (B5 to B5b are under it; see below) |
-| the compiler's own cells | 12,290 | **29,555** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **119,754 chars, 3,544 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 41 (50–90) | under 60 (the flash holds 512) |
-| the image | 75 slices | 97 slices | no limit of its own |
-| the tests | 1,060 | **1,105** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **1,441** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
+| the compiler's own cells | 12,290 | **30,598** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **129,619 chars, 3,850 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 44 (57–100) | under 60 (the flash holds 512) |
+| the image | 75 slices | 101 slices | no limit of its own |
+| the tests | 1,060 | **1,118** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1133,9 +1190,11 @@ The plan covers the request and stops there. The following are not in it:
    the intermediate places of `t[x][y] = z`; the compiler is 25,611 cells and
    7,374 are free, and the batch cost 7 cells and no source slice.
 5b. **B5b** — the source text of a statement. **Done** (2026-12-02): the
-   buffer is 2,048 cells (1,800 characters) and the token arrays hold 512;
-   the compiler is 29,555 cells and 3,430 are free, the source is 119,754
-   characters in 41 slices, and the batch cost 2,089 cells and one slice.
+   buffer is 1,536 cells (1,300 characters) and the token arrays hold 512;
+   the compiler is 29,555 cells and 3,430 are free at the batch, the source
+   is 119,754 characters in 41 slices, and the batch cost 2,089 cells and one
+   slice. The environment of B9 later took 512 cells of the buffer back and
+   trimmed the tokens to 448.
 6. **B6** — the iteration over a table. **Done** (2026-12-02): `next`,
    `pairs`, `ipairs`, `nexti` and the generic `for ... in`; `FORSTEP` is
    opcode 54. The compiler is 27,002 cells and 5,983 are free, the source is
@@ -1147,6 +1206,12 @@ The plan covers the request and stops there. The following are not in it:
    119,239 characters in 40 slices, and the batch cost 464 cells and one
    slice — against an estimate of 600 and two.
 8. **B8** — the closures, if they are wanted.
+9. **B9** — the session environment. **Done** (2026-12-02): `!run`, `!list`,
+   `!dir`, `!new`, `!help` and the numbered program buffer. The compiler is
+   30,598 cells and 1,441 are free, the source is 129,619 characters in 44
+   slices, and the batch cost 1,043 cells and three slices — against a rough
+   estimate of 300–400. To keep the margin, the value stack is 512 cells, the
+   pending source 1,536 and the tokens 448.
 
 After every batch:
 

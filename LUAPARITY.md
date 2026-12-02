@@ -190,8 +190,8 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   is running and the chain of the frames of the calls.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
-- **A session is bounded.** 128 global names, 1,800 characters of source and
-  512 tokens per pending statement, and 1,024 cells of bytecode per line;
+- **A session is bounded.** 128 global names, 1,300 characters of source and
+  448 tokens per pending statement, and 1,024 cells of bytecode per line;
   the strings, the tables
   and the code blocks are bounded by the heap. A function may hold 32 live
   local names, open 32 scopes at once and nest eight deep.
@@ -199,6 +199,13 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The session environment:** the REPL gained `!run`, `!list`, `!dir`,
+  `!new` and `!help`, and a program buffer of numbered lines that `!run`
+  compiles through the same path as the prompt. A text slice can be listed
+  and run by name. The batch cost 1,043 dictionary cells and four source
+  slices; the value stack, the pending source and the tokens were trimmed to
+  keep the margin.
 
 - **The source buffers:** the pending source is 2,048 cells (1,800
   characters) and the token arrays hold 512 tokens, against 768 cells and
@@ -376,8 +383,8 @@ these in Forth, so each one is a port rather than a design.
 
 1. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
-2. **The source text in the heap.** The pending source is a 2,048-cell
-   dictionary buffer (1,800 characters) with 512 tokens. A heap-backed
+2. **The source text in the heap.** The pending source is a 1,536-cell
+   dictionary buffer (1,300 characters) with 448 tokens. A heap-backed
    buffer would lift the cap further and give the cells back, but the
    tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
    dictionary addresses, so it is a rewrite of the address model.
