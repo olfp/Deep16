@@ -280,7 +280,8 @@ export function buildSlices(options = {}) {
       if (ct) d = new Date(Number(ct) * 1000);
     } catch {}
     const pad = (n) => String(n).padStart(2, '0');
-    const stamp = `${String(d.getFullYear()).slice(-2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    // UTC so the stamp is the same on every machine that builds the image.
+    const stamp = `${String(d.getUTCFullYear()).slice(-2)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
     return `${stamp} ${digest}`;
   })();
   const essentials = essentialsRaw + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
