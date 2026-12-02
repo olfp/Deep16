@@ -190,14 +190,21 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   is running and the chain of the frames of the calls.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
-- **A session is bounded.** 128 global names, 700 characters of source,
-  256 tokens and 1,024 cells of bytecode per line; the strings, the tables
+- **A session is bounded.** 128 global names, 1,800 characters of source and
+  512 tokens per pending statement, and 1,024 cells of bytecode per line;
+  the strings, the tables
   and the code blocks are bounded by the heap. A function may hold 32 live
   local names, open 32 scopes at once and nest eight deep.
 
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The source buffers:** the pending source is 2,048 cells (1,800
+  characters) and the token arrays hold 512 tokens, against 768 cells and
+  256 tokens. The token cap was the real limit — a function body of sixty
+  statements is 699 characters but 300 tokens. The batch cost 2,089
+  dictionary cells and one source slice.
 
 - **The table constructors:** `{1, 2, 3}`, `{name = "x"}`, the mixed form,
   the trailing comma and the last-field expansion (`{1, f()}`), plus one
@@ -369,9 +376,11 @@ these in Forth, so each one is a port rather than a design.
 
 1. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
-2. **The source text in the heap.** The source of a session is a fixed
-   768-cell buffer and stops at 700 characters; a heap-backed buffer lifts
-   the limit and gives the dictionary the 768 cells back.
+2. **The source text in the heap.** The pending source is a 2,048-cell
+   dictionary buffer (1,800 characters) with 512 tokens. A heap-backed
+   buffer would lift the cap further and give the cells back, but the
+   tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
+   dictionary addresses, so it is a rewrite of the address model.
 3. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
 4. **A string library.** `string.sub`, `string.upper`, `string.lower` and

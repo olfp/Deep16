@@ -52,11 +52,11 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B7 (the figures move with the kernel; each batch
+Measured at B5b (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,535 lines, 119,239
-  characters, 40 source slices (50–89), 27,466 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 3,544 lines, 119,754
+  characters, 41 source slices (50–90), 29,555 dictionary cells;
 - 56 opcodes (0–55), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -56, and the ones of B7 are -27;
-- 5,519 dictionary cells are free after `s" lila" need`; the image is 96
-  slices of the 512 the config flash holds; the suite is 1,103 tests, and the
+- 3,430 dictionary cells are free after `s" lila" need`; the image is 97
+  slices of the 512 the config flash holds; the suite is 1,105 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -851,28 +851,35 @@ before the store; a mixed target list; two nested targets; a group as the
 value; a missing intermediate table is `-29`; nil deletes the key; a call of
 the element.
 
-### B5b — The source text in the heap
+### B5b — The source text of a statement
 
-**Why it is here.** The source of a session is a fixed 768-cell buffer,
-byte-packed, and `evaluate` refuses a source over 700 characters with `-1`.
-The user asked why, and whether the heap can lift it. It can: the heap has
-65,536 cells and the source is the only thing that still needs a fixed
-dictionary arena.
+**Why it is here.** The pending source of a statement was a fixed 768-cell
+buffer with a 700-character cap, and the token array held 256 tokens. The
+user asked why, and whether the heap can lift it. The token cap was the real
+limit: a function body of sixty statements is 699 characters but 300 tokens,
+so it hit `-2` before it hit `-1`.
 
-**What it does.** `l-src` becomes a heap block that grows by doubling when a
-line does not fit; the session frees it when it ends. The 768 dictionary cells
-come back, the 700-character limit goes, and a long program is bounded by the
-heap instead. A source that does not fit is `-34` (the heap is full) rather
-than `-1`.
+**What it does.** The source buffer is 2,048 cells with a cap of 1,800
+characters, and the token arrays hold 512 tokens. The cap leaves room for
+the longest line (120 characters) and the newline, so a line can no longer
+write past the buffer. A pending statement of 1,800 characters and 512 tokens
+compiles now; the old limits were 700 and 256.
 
-**The cost.** The allocation and the growth path, a few hundred cells; the
-768 cells of the old buffer come back. The risk is the collector: the source
-block has to be a root while a line is compiled, and the compiler never
-collects, so it can be allocated outside the collected set or marked
-explicitly.
+**Why not the heap.** Moving the source to the heap is possible, but the
+tokenizer, `compare`, `cmove`, the kernel's `evaluate` for a number and the
+escape decoder all take a dictionary address. A heap source therefore needs
+a heap-aware copy of each of them, which is a rewrite of the tokenizer's
+address model, not a size change. The dictionary buffers cost 2,089 cells and
+deliver the same practical result for the programs the device can hold.
 
-**The tests.** A source over 700 characters compiles and runs; the source of a
-session is gone after the session ends; the free cells are measured again.
+**The cost.** 2,089 cells — the extra source and the extra tokens — and one
+source slice. The free cells are 3,430, the smallest margin of the whole
+plan; the compiler is feature-complete apart from the optional B8, so the
+margin is not spent again.
+
+**The tests.** A function body of sixty statements (699 characters, 300
+tokens) compiles and runs; the same function leaves the data stack at depth
+0.
 
 ### B6 — The iteration over a table
 
@@ -1006,14 +1013,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B7) | the rule |
+| item | at `c3a5e59` | now (B5b) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **5,519** | every batch lands with at least 12,000 free (B5 to B7 are under it; see below) |
-| the compiler's own cells | 12,290 | **27,466** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **119,239 chars, 3,535 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 40 (50–89) | under 60 (the flash holds 512) |
-| the image | 75 slices | 96 slices | no limit of its own |
-| the tests | 1,060 | **1,103** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **3,430** | every batch lands with at least 12,000 free (B5 to B5b are under it; see below) |
+| the compiler's own cells | 12,290 | **29,555** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **119,754 chars, 3,544 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 41 (50–90) | under 60 (the flash holds 512) |
+| the image | 75 slices | 97 slices | no limit of its own |
+| the tests | 1,060 | **1,105** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1040,11 +1047,11 @@ the plan allowed for, and the frame of the top level came with it. **B5 cost
 six-cell header, the descriptor of every target, the second print opcode and
 the vararg area cost more than the plan allowed for.
 
-The consequence is in the table: the free cells are 5,519 after B7, and the
-rule wants at least 12,000 after every batch, so B5 to B7 do not meet it. The
-only batch left is B5b (the source text in the heap) and the optional B8, and
-they are what the room is kept for. The question of the next steps is
-therefore one of these three, decided when the room runs out:
+The consequence is in the table: the free cells are 3,430 after B5b, and the
+rule wants at least 12,000 after every batch, so no batch from B5 on meets
+it. The compiler is feature-complete apart from the optional B8, and the
+margin is what is left for it. If the room ever has to grow again, the three
+ways are:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
   allows about thirty nested calls with four locals each;
@@ -1125,7 +1132,10 @@ The plan covers the request and stops there. The following are not in it:
 5c. **B5c** — the nested assignment. **Done** (2026-12-02): `l-index` reads
    the intermediate places of `t[x][y] = z`; the compiler is 25,611 cells and
    7,374 are free, and the batch cost 7 cells and no source slice.
-5b. **B5b** — the source text in the heap.
+5b. **B5b** — the source text of a statement. **Done** (2026-12-02): the
+   buffer is 2,048 cells (1,800 characters) and the token arrays hold 512;
+   the compiler is 29,555 cells and 3,430 are free, the source is 119,754
+   characters in 41 slices, and the batch cost 2,089 cells and one slice.
 6. **B6** — the iteration over a table. **Done** (2026-12-02): `next`,
    `pairs`, `ipairs`, `nexti` and the generic `for ... in`; `FORSTEP` is
    opcode 54. The compiler is 27,002 cells and 5,983 are free, the source is

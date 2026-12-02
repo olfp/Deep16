@@ -1102,3 +1102,21 @@ test('the table constructors leave the data stack at depth 0', () => {
     assert.equal(h.depth(), 0, name);
   }
 });
+
+// The pending source of a statement: a function body of sixty statements is
+// 699 characters and 300 tokens, which the old 700-character and 256-token
+// limits refused.  The caps are now 1,800 characters and 512 tokens.
+test('a long function body compiles', () => {
+  const lines = ['function f()', 'local n = 0'];
+  for (let i = 0; i < 60; i++) lines.push(`n = n + ${i}`);
+  lines.push('return n', 'end', 'print(f())');
+  assert.equal(h.runProgram(lines, 60_000_000, false, 40_000_000), '1770');
+});
+
+test('the long function leaves the data stack at depth 0', () => {
+  const lines = ['function f()', 'local n = 0'];
+  for (let i = 0; i < 60; i++) lines.push(`n = n + ${i}`);
+  lines.push('return n', 'end', 'f()');
+  h.runProgram(lines, 60_000_000, false, 40_000_000);
+  assert.equal(h.depth(), 0);
+});

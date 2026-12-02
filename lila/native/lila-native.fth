@@ -71,12 +71,21 @@
 55 constant OP-TPACK
 
 \ --- storage ---
-create l-src 768 allot
+\ The pending statement: the lines of a statement that is not finished
+\ yet.  A line is at most 120 characters, and the cap leaves the room for
+\ the longest line and the newline, so the buffer cannot overflow.
+2048 constant l-src-max
+1800 constant l-src-cap
+create l-src l-src-max allot
 variable l-src-n drop
 variable l-ti drop
-create l-tok-a 256 allot
-create l-tok-n 256 allot
-create l-tok-k 256 allot
+\ The tokens of the pending statement.  A statement of 1,800 characters
+\ has room for 512 tokens of three characters and the spaces between
+\ them, which is the shape of a long function body.
+512 constant l-tok-max
+create l-tok-a l-tok-max allot
+create l-tok-n l-tok-max allot
+create l-tok-k l-tok-max allot
 variable l-ntok drop
 variable l-pos drop
 create l-code 1024 allot
@@ -669,12 +678,12 @@ create l-opsz
   l-got @ 0= if true exit then
   l-src l-src-n @ + l-got @ + 10 swap c!
   l-src-n @ l-got @ + 1+ l-src-n !
-  l-src-n @ 700 > if -1 l-err 0 l-src-n ! then
+  l-src-n @ l-src-cap > if -1 l-err 0 l-src-n ! then
   false ;
 
 \ --- tokenizer ---
 : l-tok-add ( start len kind -- )
-  l-ntok @ 255 > if -2 throw then
+  l-ntok @ l-tok-max 1- > if -2 throw then
   l-ntok @ l-tok-k + !
   l-ntok @ l-tok-n + !
   l-ntok @ l-tok-a + !

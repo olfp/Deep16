@@ -648,8 +648,8 @@ the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 
 | area | limit |
 |---|---|
-| source | 700 characters, 120 per line |
-| tokens | 256 per line |
+| source | 1,800 characters per pending statement, 120 per line |
+| tokens | 512 per pending statement |
 | global names | 128 |
 | local names | 32 alive at once |
 | nested functions | 8 deep |

@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 119,239 characters, so it does not fit in one source slice
+The compiler is 119,754 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is forty slices long, but the loader
+interprets it line by line. The chain is forty-one slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 27.5k cells, leaving about 5.5k
+After the load the compiler has taken about 29.6k cells, leaving about 3.4k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,17 +147,17 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 147k cells: the 119,239 characters plus the 27,466 of the
+wants about 149k cells: the 119,754 characters plus the 29,555 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the forty slices of the
-compiler hold 81,600 characters. The slice type table already has
+A source slice stores one character per cell, so the forty-one slices of
+the compiler hold 83,640 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to twenty slices. It does not work yet:
+would halve the compiler to twenty-one slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -895,13 +895,13 @@ lets a block span several lines, and it is why the pending source is kept in
 
 | array | cells | use |
 |---|---:|---|
-| `l-src` | 768 | concatenated source, LF after each line |
-| `l-tok-a`, `l-tok-n`, `l-tok-k` | 256 each | token start, length, kind |
+| `l-src` | 2048 | concatenated source, LF after each line |
+| `l-tok-a`, `l-tok-n`, `l-tok-k` | 512 each | token start, length, kind |
 | `l-code` | 1024 | bytecode |
 | `l-vstk` | 1024 | the value stack of the VM |
-| `l-sym` | 256 | 16 name entries of 16 cells |
-| `l-sym-n` | 16 | name lengths |
-| `l-vars` | 48 | 16 three-cell slots |
+| `l-sym` | 2048 | 128 name entries of 16 cells |
+| `l-sym-n` | 128 | name lengths |
+| `l-vars` | 384 | 128 three-cell slots |
 
 The tables and the strings are not in this table any more: they live in the
 heap of segment `0xB000` (`LUAHEAP.md`).
@@ -1012,8 +1012,10 @@ The collector costs 927 dictionary cells and one opcode. A collection is
 
 `l-line` calls `120 accept` into `l-src + l-src-n`, appends an LF, advances
 `l-src-n`, and returns. A line that is empty ends the session. The
-700-character source limit is enforced here (`-1`): a source that grows past
-it is dropped and the session carries on with the next line. `accept` reads at
+1,800-character source limit is enforced here (`-1`): a source that grows past
+it is dropped and the session carries on with the next line. The buffer is
+2,048 cells, so the longest line and its newline still fit when the cap is
+reached. `accept` reads at
 most 120 characters and cuts a longer line at that boundary, so the rest of
 the line is lost — keep source lines shorter than 120 characters.
 
@@ -1841,9 +1843,9 @@ reports `-23` first, so the user learns why the session ended.
 
 | area | limit | reason |
 |---|---|---|
-| source text | 700 characters | `l-src` reserves 768 cells; the source is byte-packed |
+| source text | 1,800 characters (per pending statement) | `l-src` reserves 2,048 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
-| tokens | 256 | three 256-cell token arrays |
+| tokens | 512 | three 512-cell token arrays |
 | global names | 128 names, 15 characters each | `l-gmax` name entries in `l-sym` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
@@ -1881,7 +1883,7 @@ bounded.
 The strings took the same road. The two arenas — 500 cells for the literals
 of a session and 200 for the concatenations — are gone, and the strings live
 in the heap as well, so the compiler shrank by 530 cells to 10,774 and a
-session is no longer bounded by 700 bytes of text.
+session is no longer bounded by the old fixed arenas.
 
 The collector took 927 cells of that back: the compiler was 11,701 cells and
 23,071 were still free. What the collector buys is the room of the objects
@@ -1946,6 +1948,13 @@ The table constructors took 464 more: the compiler is 27,466 cells and 5,519
 are still free. The hidden local of the constructor, the `TPACK` opcode and
 the parser of the fields cost less than the estimate of 600; the source grew
 by 2,656 characters, which cost one more source slice.
+
+The source buffers took 2,089 more: the compiler is 29,555 cells and 3,430
+are still free. The pending source is 2,048 cells with a cap of 1,800
+characters and the token arrays hold 512 tokens, against 768 cells and 256
+tokens before. The token cap was the real limit: a function body of sixty
+statements is 699 characters but 300 tokens. The source grew by 515
+characters, which cost one more source slice.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -2026,6 +2035,8 @@ the globals reclaimed.
     end, and a constructor in a function;
 25. checks the errors of the constructors: a field without a comma (`-27`)
     and a bracketed key (`-9`).
+26. compiles a function body of sixty statements — 699 characters and 300
+    tokens — and checks its result and the depth of the data stack.
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

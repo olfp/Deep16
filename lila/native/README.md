@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 27.5k dictionary cells after the kernel
-boots, leaving about 5.5k free.
+depth 0. The compiler takes about 29.6k dictionary cells after the kernel
+boots, leaving about 3.4k free.
 
 ## On the device
 
-The compiler is 119,239 characters, so it needs forty source slices. It
+The compiler is 119,754 characters, so it needs forty-one source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is forty slices long, but the loader has no
+line by line. The chain is forty-one slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 119,239. The stack
+its `text-buf` holds 22,528 characters and the source is 119,754. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -409,8 +409,8 @@ heap — and walks the code of the line instead.
 
 | area | limit |
 |------|-------|
-| source text | 700 characters, input lines up to 120 |
-| tokens | 256 |
+| source text | 1,800 characters per pending statement, input lines up to 120 |
+| tokens | 512 |
 | global names | 128 |
 | length of a name | 15 characters |
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
