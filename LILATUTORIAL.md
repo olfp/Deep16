@@ -245,8 +245,15 @@ print(scores["missing"])                 -- nil
 - A missing key reads as nil, and **assigning nil deletes the key**.
 - There is no constructor with contents: `{1, 2, 3}` and `{x = 1}` are
   rejected. Fill the table instead.
-- Nested **reads** work (`t["a"]["b"]`), nested **assignment** does not
-  (`t["a"]["b"] = 1` is rejected): assign the inner table to a variable first.
+- Nested reads (`t["a"]["b"]`) and nested assignment (`t["a"]["b"] = 1`) both
+  work, at any depth. The inner tables have to exist already.
+
+```lisp
+m = {}
+m["a"] = {}
+m["a"]["b"] = 3
+print(m["a"]["b"])    -- 3
+```
 - `#t` is the **border**, not the count: the largest `n` for which the keys
   `1 .. n` are all present. A table of string keys has border 0.
 
@@ -651,7 +658,7 @@ prints as `<table>` and a function as `<function>`, not as an address.
 | Most languages | a `for` copies the control variable each turn | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
 | Most languages | `return` ends the function | it may sit anywhere in the function |
 | Python, JavaScript | `a, b = 1, 2` declares two names | the `local` takes one name here, so the list is `-13`; `a, b = 1, 2` works |
-| everyone | `t.a.b = 1` | nested assignment is rejected; use a variable for the inner table |
+| everyone | `t.a.b = 1` | there is no dot syntax, but `t["a"]["b"] = 1` works; the inner table has to exist |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 
 ## 13. Where to go next

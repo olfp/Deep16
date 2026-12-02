@@ -73,9 +73,9 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   and no `table` library. A table is read one key at a time.
 - **No metatables or metamethods.** There is no `setmetatable`,
   `getmetatable`, `rawget`, `rawset` or `rawequal`.
-- **Nested assignment remains unsupported.** `t["a"]["b"] = 1` is rejected
-  with `-21`; assign the inner table to a variable first. Nested reads such as
-  `t["a"]["b"]` do work.
+- **Nested assignment works.** `t["a"]["b"] = 1` reads `t["a"]` first and
+  stores into it, at any depth; a missing intermediate table is `-29`. The
+  intermediate places are read before the value, as in Lua.
 - **The tables live in the heap and grow.** A table doubles its slots when
   three quarters of them are taken, so it holds as many entries as the memory
   allows; the tables live in a heap in the PSRAM of segment `0xB000`
@@ -196,6 +196,11 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The nested assignment:** `t[x][y] = z` now works at any depth, in the
+  single assignment and in the target list. The compiler reads each
+  intermediate place before the store, so `t[i][j] = v` uses the keys of the
+  moment. The batch cost 7 dictionary cells and no source slice.
 
 - **The 128 globals:** the name table of a session grew from sixteen names to
   128 (`l-gmax`), so a program with more than a handful of helpers no longer
@@ -348,10 +353,8 @@ these in Forth, so each one is a port rather than a design.
 
 1. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
    generic `for ... in`. The host has all of them.
-2. **The table constructors with contents and the nested assignment.**
-   `{1, 2}` and `{name = "x"}` are rejected with `-27` today, and
-   `t["a"]["b"] = 1` needs an lvalue path beyond the current single-index
-   form.
+2. **The table constructors with contents.** `{1, 2}` and `{name = "x"}` are
+   rejected with `-27` today.
 3. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
 4. **The source text in the heap.** The source of a session is a fixed

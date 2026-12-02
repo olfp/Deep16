@@ -52,11 +52,11 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B5a (the figures move with the kernel; each batch
+Measured at B5c (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,192 lines, 108,725
-  characters, 37 source slices (50–86), 25,604 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 3,201 lines, 109,134
+  characters, 37 source slices (50–86), 25,611 dictionary cells;
 - 54 opcodes (0–53), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -55, and the ones of B5 are -47 and -48;
-- 7,381 dictionary cells are free after `s" lila" need`; the image is 93
-  slices of the 512 the config flash holds; the suite is 1,095 tests, and the
+- 7,374 dictionary cells are free after `s" lila" need`; the image is 93
+  slices of the 512 the config flash holds; the suite is 1,097 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -827,6 +827,29 @@ on, which is why the next batch moves the source text to the heap.
 **The tests.** Sixty-four globals assigned and read back; the 129th name is
 `-6`.
 
+### B5c — The nested assignment
+
+**Why it is here.** `t[x][y] = z` was rejected with `-21`: the target grammar
+took one index. The user asked what it would take. The answer turned out to
+be a chain of indices: the compiler walks `t[x][y][z]`, reads every step but
+the last, and stores into the last table with the last key.
+
+**What it does.** The target of an assignment parses `[key]` and, while
+another `[` follows, emits `TGET` to read the place it has, so the next key
+indexes into it. The last table and key are left on the stack for `TSET`, or
+for a call of the element. A multiple-assignment target works the same way:
+its descriptor is followed by the table value of the last step and the last
+key, which is exactly the nine-cell shape that `ASSIGN` already read.
+
+**The cost.** 409 characters and 7 cells: the whole batch is one word
+(`l-index`) that the single and the multiple target share. The free cells are
+7,374.
+
+**The tests.** Two and three levels; string keys; the key that is the value
+before the store; a mixed target list; two nested targets; a group as the
+value; a missing intermediate table is `-29`; nil deletes the key; a call of
+the element.
+
 ### B5b — The source text in the heap
 
 **Why it is here.** The source of a session is a fixed 768-cell buffer,
@@ -849,26 +872,6 @@ explicitly.
 
 **The tests.** A source over 700 characters compiles and runs; the source of a
 session is gone after the session ends; the free cells are measured again.
-
-### B5c — The nested assignment
-
-**Why it is here.** `t[x][y] = z` is rejected with `-21`: the target grammar
-takes one index. The user asked what it would take. The answer is a chain of
-indices: the compiler has to walk `t[x][y][z]`, keeping the table and the key
-of every step but the last, then store into the last.
-
-**What it does.** The target of an assignment becomes a list of index
-expressions. The parser evaluates them left to right, keeping every
-intermediate table and key on the value stack, and the store uses the last
-pair. A nil or a missing intermediate table is `-29` when the store runs, as
-it is for a read.
-
-**The cost.** The descriptor of an indexed target grows from three cells to a
-chain, and `ASSIGN` walks it. About 300 cells.
-
-**The tests.** `t[x][y] = z` at two and three levels; the keys evaluated
-before any store; a missing intermediate table is `-29`; a mixed target list
-`a, t[x][y] = 1, 2`.
 
 ### B6 — The iteration over a table
 
@@ -989,14 +992,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B5a) | the rule |
+| item | at `c3a5e59` | now (B5c) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **7,381** | every batch lands with at least 12,000 free (B5 and B5a are under it; see below) |
-| the compiler's own cells | 12,290 | **25,604** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **108,725 chars, 3,192 lines** | the longest line stays under 128 |
+| free dictionary cells after `s" lila" need` | 21,556 | **7,374** | every batch lands with at least 12,000 free (B5, B5a and B5c are under it; see below) |
+| the compiler's own cells | 12,290 | **25,611** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **109,134 chars, 3,201 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 37 (50–86) | under 60 (the flash holds 512) |
 | the image | 75 slices | 93 slices | no limit of its own |
-| the tests | 1,060 | **1,095** | every batch adds tests, none are removed |
+| the tests | 1,060 | **1,097** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1023,17 +1026,17 @@ the plan allowed for, and the frame of the top level came with it. **B5 cost
 six-cell header, the descriptor of every target, the second print opcode and
 the vararg area cost more than the plan allowed for.
 
-The consequence is in the table: the free cells are 7,381 after B5a, and the
-rule wants at least 12,000 after every batch, so B5 and B5a do not meet it.
-B6, B7 and the small batches of B5a are estimated at about 1,700 cells
-together, which would leave about 5,700. The open question of the next
-batches is therefore one of these three, decided when the room runs out:
+The consequence is in the table: the free cells are 7,374 after B5c, and the
+rule wants at least 12,000 after every batch, so B5, B5a and B5c do not meet
+it. B6 and B7 are estimated at about 1,400 cells together, which would leave
+about 6,000. The open question of the next batches is therefore one of these
+three, decided when the room runs out:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
   allows about thirty nested calls with four locals each;
-- move a part of the profile to the heap (B5b already moves the source text
-  into the heap and gives back 768 dictionary cells; the name pool is the
-  next candidate);
+- move a part of the profile to the heap (the planned B5b moves the source
+  text into the heap and gives back 768 dictionary cells; the name pool is
+  the next candidate);
 - let the estimate stand and lower the rule for the remaining batches with
   the measured figure recorded here.
 
@@ -1105,8 +1108,10 @@ The plan covers the request and stops there. The following are not in it:
 5a. **B5a** — the globals of a session. **Done** (2026-12-02): the limit is
    128 names, the compiler is 25,604 cells and 7,381 are free, and the batch
    cost 2,254 cells and no source slice.
+5c. **B5c** — the nested assignment. **Done** (2026-12-02): `l-index` reads
+   the intermediate places of `t[x][y] = z`; the compiler is 25,611 cells and
+   7,374 are free, and the batch cost 7 cells and no source slice.
 5b. **B5b** — the source text in the heap.
-5c. **B5c** — the nested assignment.
 6. **B6** — the iteration over a table. Its `FORSTEP` is opcode 54.
 7. **B7** — the table constructors and the nested assignment.
 8. **B8** — the closures, if they are wanted.

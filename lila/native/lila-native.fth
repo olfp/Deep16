@@ -1394,6 +1394,25 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ place (0 a global, 1 a local, 2 an indexed place) and the slot.
 : l-desc ( kind slot -- ) OP-PUSH code, swap code, code, ;
 
+\ An index of an assignment target: [key], and while another `[` follows,
+\ the place is read so that the next key indexes into it.  The table is
+\ on the stack when this word starts; the key is on the stack when it
+\ ends, and the table is still below it.  So `t[a][b] = v` reads t[a]
+\ first and leaves the table and the key of the last step.
+: l-index ( -- )
+  1 l-pos +!                      \ the [
+  begin
+    l-min @ >r l-bop @ >r         \ the key is an expression of its own
+    l-expr0
+    r> l-bop ! r> l-min !
+    l-fix1
+    p-rb 1 -28 l-op!               \ -23 at the end, -28 for anything else
+    p-lb 1 l-op? if                \ a deeper place: read this one
+      1 l-pos +!
+      OP-TGET code,
+    else exit then
+  again ;
+
 \ The target of a multiple assignment: a name, a local or an indexed
 \ place.  The descriptor of the target goes on the stack, and the table
 \ and the key of an indexed place are evaluated before the values.
@@ -1405,12 +1424,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
     2 0 l-desc                   \ the kind of an indexed place
     l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
-    1 l-pos +!
-    l-min @ >r l-bop @ >r
-    l-expr0                      \ the key
-    r> l-bop ! r> l-min !
-    l-fix1
-    p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
+    l-index
     6 l-ndesc +!
   else
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
@@ -1475,12 +1489,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   p-lb 1 l-op? if                \ a table slot: t[key] = value
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
     l-alocal @ if l-fslot @ OP-LGET code2, else l-fslot @ OP-LOAD code2, then
-    1 l-pos +!
-    l-min @ >r l-bop @ >r
-    l-expr0
-    r> l-bop ! r> l-min !
-    l-fix1
-    p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
+    l-index
     p-lp 1 l-op? if             \ a call of the element: t[key](x)
       OP-TGET code,
       l-call-args

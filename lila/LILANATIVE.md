@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 108,725 characters, so it does not fit in one source slice
+The compiler is 109,134 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -147,7 +147,7 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 134k cells: the 108,725 characters plus the 25,604 of the
+wants about 135k cells: the 109,134 characters plus the 25,611 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
@@ -548,10 +548,12 @@ t[1], x = 10, 20
 i, t[i] = 2, 3      -- the key is the old i
 ```
 
-Every target's table and key are evaluated before any store. A target that
-gets no value is nil, and the extra values are dropped. The target list may
-not start with `local` (`local a, b = ...` is `-13`); `local x = expr` still
-declares one name.
+Every target's table and key are evaluated before any store. An indexed
+place may be nested: `t[a][b] = v` reads `t[a]` first, and a chain of any
+depth works, in the single assignment and in the target list alike. A target
+that gets no value is nil, and the extra values are dropped. The target list
+may not start with `local` (`local a, b = ...` is `-13`); `local x = expr`
+still declares one name.
 
 **The varargs.** A function declared `function f(a, ...)` receives the
 arguments beyond `a` as a group. `...` is the first vararg in a single-value
@@ -709,7 +711,6 @@ only far enough to reject them:
 | a call of a value that is not a function | `x = 5 x(1)` | -41 |
 | a table constructor with contents | `t = {1, 2}` | -27 |
 | a missing `]` | `t["x" = 1` | -28 |
-| a nested assignment | `t["a"]["b"] = 1` | -21 |
 | `local` with a list of names | `local a, b = 1, 2` | -13 |
 | `...` outside a vararg function | `print(...)` | -47 |
 | `select` with an index of zero | `select(0, ...)` | -48 |
@@ -800,8 +801,9 @@ exceptions:
 - **A table constructor has no contents.** Only `{}`; `{1, 2, 3}` and
   `{name = "x"}` are rejected with `-27`. The archived host prototype rejected
   them too, but with a different message.
-- **Nested assignment is rejected.** `t["a"]["b"] = 1` is `-21`, as the
-  archived host prototype did. Nested reads work.
+- **Nested assignment works.** `t["a"]["b"] = 1` reads `t["a"]` and then
+  stores into it; every intermediate place is read before the value is, so
+  the keys are the values they had before the statement.
 - **A table prints as `<table>`.** Lua prints its address.
 - **A function prints as `<function>`.** Lua prints its address.
 - **A nested function does not see the locals of the function that holds it.**
@@ -1891,6 +1893,12 @@ The globals took 2,254 more: the compiler is 25,604 cells and 7,381 are still
 free. The name table grew from sixteen names to 128 — the name cells, the
 length cells and the three-cell slots — and the source grew by 335
 characters, which the thirty-seven slices still hold.
+
+The nested assignment took 7 more: the compiler is 25,611 cells and 7,374 are
+still free. The whole batch is one word, `l-index`, which the single target
+and the target list share: it parses `[key]` and reads the place while
+another `[` follows. The source grew by 409 characters, which the
+thirty-seven slices still hold.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and

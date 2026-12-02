@@ -955,3 +955,41 @@ test('the globals stop at the limit', () => {
   for (let i = 1; i <= 129; i++) lines.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(lines), 'LERR -6 ');
 });
+
+// The nested assignment: t[x][y] = z, and deeper.  The intermediate places
+// are read before the store, so the keys are the values they had before.
+const nested = [
+  ['two levels', ['t = {} t[1] = {} t[1][2] = 5 print(t[1][2])'], '5'],
+  ['three levels',
+   ['t = {} t[1] = {} t[1][2] = {} t[1][2][3] = 7 print(t[1][2][3])'], '7'],
+  ['string keys', ['t = {} t["a"] = {} t["a"]["b"] = 9 print(t["a"]["b"])'], '9'],
+  ['the key is the old value',
+   ['i = 1 t = {} t[i] = {} t[i][i] = 8 print(t[1][1], i)'], '8\t1'],
+  ['a mixed target list',
+   ['t = {} t[1] = {} t[1][2], x = 4, 5 print(t[1][2], x)'], '4\t5'],
+  ['two nested targets',
+   ['t = {} u = {} t[1] = {} u[1] = {} t[1][2], u[1][2] = 3, 4 print(t[1][2], u[1][2])'],
+   '3\t4'],
+  ['a group as the value',
+   ['function p() return 5, 6 end t = {} t[1] = {} t[1][2], x = p() print(t[1][2], x)'],
+   '5\t6'],
+  ['a missing intermediate table', ['t = {} t[1][2] = 5 print(t[1][2])'], 'LERR -29 '],
+  ['nil deletes the key',
+   ['t = {} t[1] = {} t[1][2] = 3 t[1][2] = nil print(t[1][2])'], 'nil'],
+  ['the element is called',
+   ['function f(x) return x + 1 end t = {} t[1] = {} t[1][2] = f print(t[1][2](4))'],
+   '5'],
+];
+
+test('the nested assignment works', () => {
+  for (const [name, prog, expected] of nested) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the nested assignment leaves the data stack at depth 0', () => {
+  for (const [name, prog] of nested) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});

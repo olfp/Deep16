@@ -53,7 +53,7 @@ boots, leaving about 7.4k free.
 
 ## On the device
 
-The compiler is 108,725 characters, so it needs thirty-seven source slices. It
+The compiler is 109,134 characters, so it needs thirty-seven source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 108,725. The stack
+its `text-buf` holds 22,528 characters and the source is 109,134. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -236,7 +236,9 @@ Supported today:
 - the multiple assignment: `a, b = 1, 2`, `t[1], x = 10, 20`. The targets may
   mix names, locals and indexed places, every target's table and key are
   evaluated before any store, a target that gets no value is nil and the
-  extra values are dropped. A target list that starts with `local` is `-13`
+  extra values are dropped. An indexed place may be nested, at any depth:
+  `t[a][b] = v` reads `t[a]` first. A target list that starts with `local`
+  is `-13`
 - the varargs: `function f(a, ...)` takes the arguments beyond `a` as a
   group. `...` is the first vararg in a single-value context and the whole
   group in a multi-value context; `return ...` returns them and `f(...)`
@@ -270,9 +272,7 @@ Supported today:
 Everything else is rejected with a negative code rather than given a new
 meaning. In particular this profile has no generic `for` and no libraries. A
 table
-constructor with contents (`{1, 2}`) is rejected with `-27`, and a nested
-assignment (`t[a][b] = v`) is rejected with `-21`, as the archived host
-prototype did. Arithmetic
+constructor with contents (`{1, 2}`) is rejected with `-27`. Arithmetic
 rejects a non-numeric operand with `-26`, and a comparison rejects an operand
 that is neither a number nor a string with `-26`; only `..` concatenates, and
 it needs two strings — anything else is `-36`, as the archived host prototype
@@ -558,7 +558,10 @@ vararg function (`-47`), `select` with an index of zero (`-48`), a negative
 index past the start (`-48`) and the `local` list that is not implemented
 (`-13`).
 It covers the globals as well: sixty-four globals in one session, and the
-129th name is `-6`.
+129th name is `-6`. It covers the nested assignment too: two and three
+levels, string keys, the key that is the value before the store, a mixed
+target list, a group as the value, a missing intermediate table (`-29`) and
+a call of the element.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.
