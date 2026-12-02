@@ -56,15 +56,15 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x6EA7` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, `0xA672` with the operators batch, `0xBC5A` with the functions batch, `0xBF17` with the numeric `for` batch, `0xC9DD` with the multiple values batch, `0xD2AB` with the globals batch, **`0xD2B2` with the nested assignment batch** |
-| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, 18,702 after the operators batch, 13,094 after the functions batch, 12,393 after the numeric `for` batch, 9,635 after the multiple values batch, 7,381 after the globals batch, **7,374 after the nested assignment batch** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, `0xA672` with the operators batch, `0xBC5A` with the functions batch, `0xBF17` with the numeric `for` batch, `0xC9DD` with the multiple values batch, `0xD2AB` with the globals batch, `0xD2B2` with the nested assignment batch, **`0xD821` with the generic `for` batch** |
+| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, 18,702 after the operators batch, 13,094 after the functions batch, 12,393 after the numeric `for` batch, 9,635 after the multiple values batch, 7,381 after the globals batch, 7,374 after the nested assignment batch, **5,983 after the generic `for` batch** |
 
 > The E3 and E5 figures were measured before the kernel grew by 926 cells
 > (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`,
 > and the staged BDOS chapter).
 > They are kept as they were measured; the last column is the current tree.
 > The kernel grows from time to time, and the figures of this table move with
-> it; the last column was measured at the nested assignment batch (B5c).
+> it; the last column was measured at the generic `for` batch (B6).
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower

@@ -37,11 +37,11 @@ two are left for B6 and B7.
 | 8 | the bitwise operators | **done** | B2 |
 | 9 | varargs | **done** | B5 |
 | 10 | multiple values | **done** | B5 |
-| 11 | iteration over a table | missing | B6 |
+| 11 | iteration over a table | **done** | B6 |
 | 12 | string comparison | **done** (`1d31a87`) | — |
 | 13 | `length()` | **done** (`1d31a87`) | — |
 | 14 | table constructors with contents | missing | B7 |
-| 15 | nested assignment | missing | B7 |
+| 15 | nested assignment | **done** | B5c |
 
 Three things come with the entries and are named here so that they are not
 lost in the batches: `return` (a function without it), the native functions
@@ -52,12 +52,12 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B5c (the figures move with the kernel; each batch
+Measured at B6 (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,201 lines, 109,134
-  characters, 37 source slices (50–86), 25,611 dictionary cells;
-- 54 opcodes (0–53), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 3,441 lines, 116,583
+  characters, 39 source slices (50–88), 27,002 dictionary cells;
+- 55 opcodes (0–54), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
   global names and 128 three-cell global slots;
@@ -66,9 +66,10 @@ refreshes them):
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -55, and the ones of B5 are -47 and -48;
-- 7,374 dictionary cells are free after `s" lila" need`; the image is 93
-  slices of the 512 the config flash holds; the suite is 1,097 tests, and the
+- the error codes run from -1 to -56, and the ones of B6 are -49, -50 and
+  -56;
+- 5,983 dictionary cells are free after `s" lila" need`; the image is 95
+  slices of the 512 the config flash holds; the suite is 1,101 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -350,6 +351,7 @@ The codes -1 to -37 keep their meaning. The new ones:
 | -53 | expected `=` or `,` in a table constructor | B7 |
 | -54 | a reserved word cannot be a name | B2 |
 | -55 | expected `until` after a `repeat` body | B2 |
+| -56 | expected `in` after the names of a generic `for` | B6 |
 
 A batch may renumber a code that has not landed yet; the table above is the
 plan of record for the codes that are assigned.
@@ -897,45 +899,54 @@ the key (or the index).
 
 | op | word | operands | what it does |
 |----|------|----------|--------------|
-| 54 | `FORSTEP` | the target, the first slot, the number of the loop variables | the step of a generic `for` |
+| 54 | `FORSTEP` | the target, the first slot, the number of the loop variables, the slot of the control | the step of a generic `for` |
 
-(`SELECT` took 53 in B5; `FORSTEP` moves to 54.)
-
-The compiler emits:
+(`SELECT` took 53 in B5.) The compiler emits:
 
 ```
 L_top:
   <the iterator> <the state> <the control>
   CALL 2 keep-all
-  FORSTEP <the target> <the first slot> <the number of the loop variables>
+  FORSTEP <the target> <the first slot> <the number of the loop variables> <the control slot>
   <the body>
   JMP L_top
 L_end:
 ```
 
 `FORSTEP` looks at the first result: nil means the loop is over and it
-jumps; otherwise it stores the results into the loop's locals (the control
-first, then the loop variables) and continues.
+jumps; otherwise it stores the first result into the control local and the
+results into the loop variables, and continues. The loop keeps three hidden
+locals (the iterator, the state and the control) and then the loop variables;
+the hidden ones are declared first, so the expression list after `in` is
+evaluated in the enclosing scope, as in Lua.
 
-The native handlers live in a table of execution tokens like `l-ops`, and
-the native id selects the word.
+The natives are globals of the session: `next`, `pairs`, `ipairs` and
+`nexti` hold function values with a native id and a code block of 0, so they
+can be passed around, and an assignment to one of the names shadows it. The
+call handler dispatches a native by its id instead of building a frame.
+`next` walks the slots after the key it was given, `pairs` gives `next, t,
+nil`, `ipairs` gives `nexti, t, 0`, and `nexti(t, i)` gives `i+1` and the
+value at it, or nil at the first hole.
 
-**The cost.** About 800 cells, about 2 source slices, 1 new opcode.
+**The cost.** 1,391 cells and two source slices, against an estimate of 800
+cells and two slices. The free cells are 5,983.
 
 **The tests.** `for k, v in pairs(t)` over a table with three entries;
-`for i, v in ipairs(t)` over an array part; a table with a hole; a table
-that is empty; the loop variables are locals; `break` inside the loop; a
-nested loop over two tables; `next` on a value that is not a table is -49;
-`next` with a key that is not in the table is -50; the order of the
-iteration is the order of the slots.
+`for i, v in ipairs(t)` over an array part; a table with a hole; a table that
+is empty; the loop variables are locals and are gone after the loop; `break`
+inside the loop; a nested loop over two tables; `pairs` and `next` used as
+values; `next` on a value that is not a table is -49; `next` with a key that
+is not in the table is -50; a generic for without `in` is -56; the order of
+the iteration is the order of the slots.
 
-**Done when.** the iteration visits every entry exactly once and the
-results match `lua5.4` for the same program (the order may differ, and the
-test says so).
+**Done when.** The iteration visits every entry exactly once and the results
+match `lua5.4` for the same program (the order of `pairs` may differ, and the
+test pins the slot order instead).
 
-### B7 — The table constructors and the nested assignment
+### B7 — The table constructors
 
-**What it adds.** `{1, 2}`, `{name = "x"}` and `t[a][b] = v`.
+**What it adds.** `{1, 2}` and `{name = "x"}`. The nested assignment was
+closed early, in B5c.
 
 **The semantics.**
 
@@ -992,14 +1003,14 @@ grow an "upvalue" form.
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B5c) | the rule |
+| item | at `c3a5e59` | now (B6) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **7,374** | every batch lands with at least 12,000 free (B5, B5a and B5c are under it; see below) |
-| the compiler's own cells | 12,290 | **25,611** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **109,134 chars, 3,201 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 37 (50–86) | under 60 (the flash holds 512) |
-| the image | 75 slices | 93 slices | no limit of its own |
-| the tests | 1,060 | **1,097** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **5,983** | every batch lands with at least 12,000 free (B5 to B6 are under it; see below) |
+| the compiler's own cells | 12,290 | **27,002** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **116,583 chars, 3,441 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 39 (50–88) | under 60 (the flash holds 512) |
+| the image | 75 slices | 95 slices | no limit of its own |
+| the tests | 1,060 | **1,101** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1026,11 +1037,11 @@ the plan allowed for, and the frame of the top level came with it. **B5 cost
 six-cell header, the descriptor of every target, the second print opcode and
 the vararg area cost more than the plan allowed for.
 
-The consequence is in the table: the free cells are 7,374 after B5c, and the
-rule wants at least 12,000 after every batch, so B5, B5a and B5c do not meet
-it. B6 and B7 are estimated at about 1,400 cells together, which would leave
-about 6,000. The open question of the next batches is therefore one of these
-three, decided when the room runs out:
+The consequence is in the table: the free cells are 5,983 after B6, and the
+rule wants at least 12,000 after every batch, so B5 to B6 do not meet it. B7
+is estimated at about 600 cells, which would leave about 5,400. The open
+question of the next batches is therefore one of these three, decided when
+the room runs out:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
   allows about thirty nested calls with four locals each;
@@ -1112,8 +1123,12 @@ The plan covers the request and stops there. The following are not in it:
    the intermediate places of `t[x][y] = z`; the compiler is 25,611 cells and
    7,374 are free, and the batch cost 7 cells and no source slice.
 5b. **B5b** — the source text in the heap.
-6. **B6** — the iteration over a table. Its `FORSTEP` is opcode 54.
-7. **B7** — the table constructors and the nested assignment.
+6. **B6** — the iteration over a table. **Done** (2026-12-02): `next`,
+   `pairs`, `ipairs`, `nexti` and the generic `for ... in`; `FORSTEP` is
+   opcode 54. The compiler is 27,002 cells and 5,983 are free, the source is
+   116,583 characters in 39 slices, and the batch cost 1,391 cells and two
+   slices — against an estimate of 800 and two.
+7. **B7** — the table constructors.
 8. **B8** — the closures, if they are wanted.
 
 After every batch:

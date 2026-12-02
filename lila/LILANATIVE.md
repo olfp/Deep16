@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 109,134 characters, so it does not fit in one source slice
+The compiler is 116,583 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is thirty-seven slices long, but the loader
+interprets it line by line. The chain is thirty-nine slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 25.6k cells, leaving about 7.4k
+After the load the compiler has taken about 27.0k cells, leaving about 6.0k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,17 +147,17 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 135k cells: the 109,134 characters plus the 25,611 of the
+wants about 144k cells: the 116,583 characters plus the 27,002 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the thirty-seven slices of
-the compiler hold 112,200 characters. The slice type table already has
+A source slice stores one character per cell, so the thirty-nine slices of
+the compiler hold 79,560 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
-would halve the compiler to twenty-seven slices. It does not work yet:
+would halve the compiler to twenty slices. It does not work yet:
 
 - `p-screen` loads one slice at a time. `included` cannot span a definition
   across two calls, so a packed chain would have to be split on definition
@@ -495,6 +495,33 @@ The compiler emits the initialisation and then the loop:
 `FORCHK` reads the three locals, refuses a step of zero and jumps to the end
 of the loop when the control variable has passed the limit.
 
+**`for ... in`.** The generic form iterates with an iterator function:
+
+```text
+for k, v in pairs(t) do ... end
+for i, v in ipairs(t) do ... end
+```
+
+The expression list is evaluated once and gives three values: the iterator,
+the state and the first control. They live in three hidden locals of the
+loop. Each turn calls the iterator with the state and the control, and
+`FORSTEP` puts the first result into the control local and the results into
+the loop variables; the loop ends when the first result is nil. The loop
+variables are locals of the body and are gone after the loop.
+
+The iterator and the state are what make `pairs` and `ipairs` need no
+closure: `pairs(t)` gives `next, t, nil`, and `ipairs(t)` gives `nexti, t, 0`.
+`next(t, k)` walks the slots of the table after the key `k`; `nexti(t, i)`
+answers `i+1` and the value at it, or nil at the first hole. `next` on a
+value that is not a table is `-49`, and a key that is not in the table is
+`-50`. A generic `for` without `in` is `-56`.
+
+The four natives are globals of the session: they are function values with
+the code block 0 and a native id, so a program can pass `pairs` around, and
+an assignment to the name shadows it. A call of a native does not build a
+frame: the call handler dispatches on the id and trims the results with the
+keep flag, like a `RET`.
+
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
 of the loops it is inside and emits a `JMP` that it patches when the loop
 ends. A loop remembers where the list of its breaks starts, so the breaks of
@@ -564,8 +591,8 @@ negative `n` counts from the end. An index of `0`, or a negative index past
 the start, is `-48`; an index past the end is the empty group. `...` in a
 function that is not a vararg function is `-47`.
 
-There is no generic `for` and no method call yet (they are B6). The chained
-assignment `a = b = 1` is rejected, but a list of targets works.
+There is no method call and no `goto`. The chained assignment `a = b = 1` is
+rejected, but a list of targets and a generic `for ... in` work.
 
 `if` requires `then`; `else` is optional; `end` is required. `while` requires
 `do` and re-evaluates its condition before each iteration. `repeat` requires
@@ -821,9 +848,10 @@ exceptions:
   new value. Lua keeps a counter of its own and only copies the value into
   the variable, so a change of the variable does not move the loop there. The
   archived host prototype behaves like the device.
-- **There is no generic `for`, long string, long comment, or library.** Each
-  is rejected with a code. The multiple values, the varargs and the multiple
-  assignment are implemented; `local a, b = ...` is the one list that is not.
+- **There is no long string, long comment, or library.** Each is rejected
+  with a code. The multiple values, the varargs, the multiple assignment, the
+  nested assignment and the generic `for` are implemented; `local a, b = ...`
+  is the one list that is not.
 
 ## How it is implemented
 
@@ -1371,7 +1399,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 54 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 55 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1430,10 +1458,11 @@ is 16 bits on the target.
 | 51 | `VARARGS` | 0 | push the varargs as a group |
 | 52 | `VARARG1` | 0 | push the first vararg, or nil |
 | 53 | `SELECT` | 1 | `select`: form 0 the index, form 1 the count |
+| 54 | `FORSTEP` | 4 | the step of a generic `for`: the target, the first slot, the count and the control slot |
 
-`PUSH`, `PUSHF`, `CALL`, `FUNC` and `FORCHK` have two operands, `ASSIGN` has
-four, and every other opcode has at most one. `PUSH` and `PUSHF` are the
-ones that push a literal payload directly.
+`PUSH`, `PUSHF`, `CALL`, `FUNC` and `FORCHK` have two operands, `ASSIGN` and
+`FORSTEP` have four, and every other opcode has at most one. `PUSH` and
+`PUSHF` are the ones that push a literal payload directly.
 Branches are absolute,
 so patching is a single cell store. The emission checks the buffer: a line
 whose bytecode does not fit in the 1024 cells is refused with `-37`, because
@@ -1740,6 +1769,7 @@ every `print` ends with a newline.
 | -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
+| -56 | expected `in` after the names of a generic `for` |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1783,6 +1813,10 @@ at once or when the functions are nested more than eight deep.
 The loop codes are `-51` and `-52`. `-51` is thrown by the VM when the bounds
 or the step of a numeric `for` are not numbers, and `-52` when the step is
 zero.
+
+The iteration codes are `-49`, `-50` and `-56`. `-49` is thrown when `next`
+or `nexti` is given a value that is not a table, `-50` when the key is not
+in the table, and `-56` when a generic `for` has no `in` after its names.
 
 The multiple-value codes are `-47` and `-48`. `-47` is thrown by the compiler
 when `...` appears in a function that does not declare it. `-48` is thrown by
@@ -1900,6 +1934,11 @@ and the target list share: it parses `[key]` and reads the place while
 another `[` follows. The source grew by 409 characters, which the
 thirty-seven slices still hold.
 
+The generic `for` took 1,391 more: the compiler is 27,002 cells and 5,983 are
+still free. The natives, the call path for a native and the `FORSTEP` opcode
+cost nearly twice the estimate of 800; the source grew by 7,449 characters,
+which cost two more source slices.
+
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
 it is also what bounds a session: 128 names for the whole session, none of
@@ -1965,7 +2004,14 @@ the globals reclaimed.
     function without a `return` and the empty `print`;
 21. checks the errors of the groups: `...` outside a vararg function (`-47`),
     `select` with an index of zero (`-48`), a negative index past the start
-    (`-48`) and the `local` list that is not implemented (`-13`).
+    (`-48`) and the `local` list that is not implemented (`-13`);
+22. runs the generic `for`: `pairs` over three entries, `ipairs` over an
+    array and up to a hole, an empty table, one loop variable, `break`
+    inside, nested loops, `pairs` and `next` as values, the loop variables
+    as locals that are gone after the loop;
+23. checks the errors of the iteration: `next` on a value that is not a
+    table (`-49`), a key that is not in the table (`-50`) and a generic
+    `for` without `in` (`-56`).
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

@@ -483,6 +483,13 @@ prints a group whole, `ASSIGN` (50) performs the multiple assignment,
 `VARARGS` (51) and `VARARG1` (52) push the varargs of the frame as a group
 and as their first value, and `SELECT` (53) implements `select`.
 
+The generic `for` is there as well, with the natives `next`, `pairs`,
+`ipairs` and `nexti`. A native is a function value with the code block 0 and
+an id instead; the call handler dispatches on the id, and the keep flag trims
+the results, so a native costs no frame. `FORSTEP` (54) is the step of the
+loop: it reads the results of the iterator as a group and writes the first
+one into the control local and the rest into the loop variables.
+
 The numeric `for` is in the profile too. It keeps three locals of the frame:
 the control variable that the program sees, and the limit and the step, which
 are hidden right after it. The sixth opcode `FORCHK` reads the three of them

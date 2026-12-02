@@ -48,12 +48,12 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 25.6k dictionary cells after the kernel
-boots, leaving about 7.4k free.
+depth 0. The compiler takes about 27.0k dictionary cells after the kernel
+boots, leaving about 6.0k free.
 
 ## On the device
 
-The compiler is 109,134 characters, so it needs thirty-seven source slices. It
+The compiler is 116,583 characters, so it needs thirty-nine source slices. It
 is registered in the config-flash catalog as the TEXT object `lila`:
 
 ```sh
@@ -71,7 +71,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the slice chain one slice at a time into `slice-buf` and interprets it
-line by line. The chain is thirty-seven slices long, but the loader has no
+line by line. The chain is thirty-nine slices long, but the loader has no
 length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
@@ -84,7 +84,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 109,134. The stack
+its `text-buf` holds 22,528 characters and the source is 116,583. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -254,6 +254,15 @@ Supported today:
   step are evaluated once, the loop is inclusive, and the control variable is
   a local of the loop body. A float bound is `-51` and a step of zero is `-52`
 - `break` leaves the innermost loop. A `break` outside a loop is `-43`
+- the generic `for`: `for k, v in pairs(t) do ... end` and
+  `for i, v in ipairs(t) do ... end`. The expression list gives the
+  iterator, the state and the first control; the loop calls the iterator and
+  ends when its first result is nil. The loop variables are locals of the
+  body and are gone after the loop. A generic `for` without `in` is `-56`
+- the natives `next`, `pairs`, `ipairs` and `nexti`: they are function
+  values, so they can be passed around, and a global or a local of the name
+  shadows one. `next` on a value that is not a table is `-49`, and a key
+  that is not in the table is `-50`
 - `do ... end`
 - a semicolon separates the statements of a line. It is optional: the
   statements of a line may follow each other without one, and an empty
@@ -270,7 +279,7 @@ Supported today:
 - `--` comments to the end of the line
 
 Everything else is rejected with a negative code rather than given a new
-meaning. In particular this profile has no generic `for` and no libraries. A
+meaning. In particular this profile has no libraries. A
 table
 constructor with contents (`{1, 2}`) is rejected with `-27`. Arithmetic
 rejects a non-numeric operand with `-26`, and a comparison rejects an operand
@@ -299,7 +308,9 @@ absolute target; `CALL` stores the number of the arguments and then the keep
 flag; `RET` stores the number of the results; `LGET` and `LSET` store the
 slot of the local; `FUNC` stores the address of the code block and the native
 id; `FORCHK` stores the target of the end of the loop and the slot of the
-control variable; `PRINTA` stores the number of the values already printed;
+control variable; `FORSTEP` stores the target, the first slot, the count of
+the loop variables and the slot of the control; `PRINTA` stores the number of
+the values already printed;
 `ASSIGN` stores the number of the targets, the size of the descriptor region,
 the number of the fixed values and the count of the last group; `SELECT`
 stores the form. Every other opcode has no operand.
@@ -333,6 +344,7 @@ stores the form. Every other opcode has no operand.
 | 48 | `ONE` | 49 | `PRINTA` |
 | 50 | `ASSIGN` | 51 | `VARARGS` |
 | 52 | `VARARG1` | 53 | `SELECT` |
+| 54 | `FORSTEP` | | |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -508,10 +520,13 @@ statement, and the session waits for the next line.
 | -46 | the value stack is full (or a handler asked for a value that is not there) |
 | -47 | `...` outside a vararg function |
 | -48 | `select`: the index is zero, or counts past the end |
+| -49 | `next`: the value is not a table |
+| -50 | `next`: the key is not in the table |
 | -51 | `for`: the bounds or the step are not numbers |
 | -52 | `for`: the step is zero |
 | -54 | a reserved word cannot be a name |
 | -55 | expected `until` after a `repeat` body |
+| -56 | expected `in` after the names of a generic `for` |
 
 ## Verified
 
@@ -558,10 +573,12 @@ vararg function (`-47`), `select` with an index of zero (`-48`), a negative
 index past the start (`-48`) and the `local` list that is not implemented
 (`-13`).
 It covers the globals as well: sixty-four globals in one session, and the
-129th name is `-6`. It covers the nested assignment too: two and three
+limit is `-6`. It covers the nested assignment too: two and three
 levels, string keys, the key that is the value before the store, a mixed
 target list, a group as the value, a missing intermediate table (`-29`) and
-a call of the element.
+a call of the element. It covers the generic `for`: `pairs` and `ipairs`,
+ a hole, an empty table, one loop variable, `break`, nested loops, the
+ natives as values, and the errors `-49`, `-50` and `-56`.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

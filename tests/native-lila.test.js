@@ -533,7 +533,8 @@ const newErrors = [
   ['a float bound of a for', 'for i = 1, 3.5 do print(i) end', -51],
   ['a float step of a for', 'for i = 1, 3, 1.5 do print(i) end', -51],
   ['a step of zero', 'for i = 1, 3, 0 do print(i) end', -52],
-  ['a for without an equals', 'for i 1, 3 do print(i) end', -21],
+  ['a for without an equals or an in', 'for i 1, 3 do print(i) end', -56],
+  ['a generic for without an in', 'for i, v t do end', -56],
   ['a for without a comma', 'for i = 1 3 do print(i) end', -39],
   ['a for without a do', 'for i = 1, 3 print(i) end', -16],
   ['for as a name', 'for = 1', -54],
@@ -951,9 +952,14 @@ test('the globals go past sixteen', () => {
 });
 
 test('the globals stop at the limit', () => {
+  // The four natives take four of the 128 names, so a program has 124.
   const lines = [];
-  for (let i = 1; i <= 129; i++) lines.push(`h${i} = ${i}`);
-  assert.equal(h.runProgram(lines), 'LERR -6 ');
+  for (let i = 1; i <= 124; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h124)');
+  assert.equal(h.runProgram(lines), '1\t124');
+  const over = [];
+  for (let i = 1; i <= 125; i++) over.push(`h${i} = ${i}`);
+  assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 
 // The nested assignment: t[x][y] = z, and deeper.  The intermediate places
@@ -989,6 +995,73 @@ test('the nested assignment works', () => {
 
 test('the nested assignment leaves the data stack at depth 0', () => {
   for (const [name, prog] of nested) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+// The generic for and the iterators of B6.
+const iteration = [
+  ['pairs over three entries',
+   ['t = {} t["a"] = 1 t["b"] = 2 t["c"] = 3',
+    'for k, v in pairs(t) do print(k, v) end'], 'a\t1\nb\t2\nc\t3'],
+  ['ipairs over an array',
+   ['t = {} t[1] = "x" t[2] = "y" t[3] = "z"',
+    'for i, v in ipairs(t) do print(i, v) end'], '1\tx\n2\ty\n3\tz'],
+  ['ipairs stops at a hole',
+   ['t = {} t[1] = "x" t[2] = "y" t[4] = "w"',
+    'for i, v in ipairs(t) do print(i, v) end'], '1\tx\n2\ty'],
+  ['an empty table',
+   ['t = {}', 'for k, v in pairs(t) do print(k, v) end', 'print("done")'], 'done'],
+  ['one loop variable',
+   ['t = {} t["a"] = 1 t["b"] = 2', 'for k in pairs(t) do print(k) end'], 'a\nb'],
+  ['break inside the loop',
+   ['t = {} t[1] = 1 t[2] = 2 t[3] = 3',
+    'for i, v in ipairs(t) do if i == 2 then break end print(i) end'], '1'],
+  ['nested loops',
+   ['t = {} t[1] = 1 t[2] = 2 u = {} u[1] = 10 u[2] = 20',
+    'for i, a in ipairs(t) do for j, b in ipairs(u) do print(i * j) end end'],
+   '1\n2\n2\n4'],
+  ['pairs as a value',
+   ['t = {} t["x"] = 7', 'f = pairs', 'for k, v in f(t) do print(k, v) end'], 'x\t7'],
+  ['next directly',
+   ['t = {} t["a"] = 5', 'k, v = next(t, nil) print(k, v)',
+    'k2, v2 = next(t, k) print(k2, v2)'], 'a\t5\nnil\tnil'],
+  ['the loop variables are locals',
+   ['i = 99 t = {} t[1] = 1', 'for i, v in ipairs(t) do print(i) end', 'print(i)'],
+   '1\n99'],
+  ['the names are gone after the loop',
+   ['t = {} t[1] = 1', 'for i, v in ipairs(t) do end', 'print(i, v)'], 'nil\tnil'],
+];
+
+test('the generic for iterates', () => {
+  for (const [name, prog, expected] of iteration) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the generic for leaves the data stack at depth 0', () => {
+  for (const [name, prog] of iteration) {
+    h.runProgram(prog);
+    assert.equal(h.depth(), 0, name);
+  }
+});
+
+const iterationErrors = [
+  ['next on a value that is not a table', ['k, v = next(5, nil)'], 'LERR -49 '],
+  ['next with a key that is not in the table',
+   ['t = {} t["a"] = 5', 'k, v = next(t, "zz")'], 'LERR -50 '],
+  ['a generic for without an in', ['for i, v t do end'], 'LERR -56 '],
+];
+
+test('the generic for fails where it should', () => {
+  for (const [name, prog, expected] of iterationErrors) {
+    assert.equal(h.runProgram(prog), expected, name);
+  }
+});
+
+test('the generic for errors leave the data stack at depth 0', () => {
+  for (const [name, prog] of iterationErrors) {
     h.runProgram(prog);
     assert.equal(h.depth(), 0, name);
   }

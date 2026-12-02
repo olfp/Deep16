@@ -266,8 +266,7 @@ t[2] = nil
 print(#t)             -- 1
 ```
 
-A table has no iteration yet: a table is read one key at a time. A table
-prints as `<table>`.
+A table prints as `<table>`.
 
 ## 6. Strings
 
@@ -387,6 +386,35 @@ print(i)                -- 3
 ```
 
 A `break` outside a loop is an error (`-43`).
+
+**`for k, v in pairs(t) do ... end` iterates a table.** `pairs` visits every
+entry, and `ipairs` visits the array part from `1` up to the first hole:
+
+```lisp
+t = {}
+t["a"] = 1
+t["b"] = 2
+for k, v in pairs(t) do
+  print(k, v)           -- a   1, then b   2
+end
+
+u = {}
+u[1] = "x"
+u[2] = "y"
+for i, v in ipairs(u) do
+  print(i, v)           -- 1   x, then 2   y
+end
+```
+
+The loop variables are locals of the body, and they are gone after the loop.
+`pairs` walks the slots of the table in their own order, so the order of the
+keys is the order the table keeps, not the order they were written in.
+`ipairs` stops at the first missing index.
+
+The iterators are ordinary values: `pairs` and `ipairs` can be stored and
+passed, and `next(t, k)` gives the key after `k` and its value. `next` on a
+value that is not a table is an error (`-49`), and a key that is not in the
+table is `-50`. A generic `for` without `in` is `-56`.
 
 `do ... end` is a block that groups statements. It opens a scope, like every
 other block: a `local` declared inside it dies with it.
@@ -585,7 +613,7 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -4 | an invalid escape in a string |
 | -13 | a statement must start with a name |
 | -14 | expected `then` in `if` |
-| -21 | an expected `=` is missing, or an unsupported statement such as a generic `for` |
+| -21 | an expected `=` is missing |
 | -23 | the line ended in the middle of a statement — not an error |
 | -24 | division by zero |
 | -26 | an operand that is not a number (and not a string, in a comparison) |
@@ -599,10 +627,13 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 | -44 | `local` outside a function |
 | -47 | `...` outside a vararg function |
 | -48 | `select`: the index is zero, or counts past the end |
+| -49 | `next` needs a table |
+| -50 | `next`: the key is not in the table |
 | -51 | `for`: the bounds or the step are not numbers |
 | -52 | `for`: the step is zero |
 | -54 | a reserved word (`and`, `or`, `not`, `repeat`, `until`, `break`, `local`, `return`, `function`, `for`) cannot be a name |
 | -55 | expected `until` after a `repeat` body |
+| -56 | expected `in` after the names of a generic `for` |
 
 `-23` is not a failure: the session waits for the next line, so the block may
 be finished there.

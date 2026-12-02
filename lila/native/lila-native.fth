@@ -67,6 +67,7 @@
 51 constant OP-VARARGS
 52 constant OP-VARARG1
 53 constant OP-SELECT
+54 constant OP-FORSTEP
 
 \ --- storage ---
 create l-src 768 allot
@@ -167,6 +168,11 @@ variable l-na drop          \ the address of a name
 variable l-nn drop          \ the length of a name
 variable l-fna drop         \ the name of the control variable of a for loop
 variable l-fnn drop         \ the length of that name
+variable l-nn0 drop         \ the token of the first name of a generic for
+variable l-nn1 drop         \ the number of the loop variables of a generic for
+variable l-fh drop          \ the first slot of the hidden locals of a for
+variable l-fs0 drop         \ the first slot of the loop variables of a for
+create l-fnames 8 allot     \ the tokens of the names of a generic for
 variable l-narg drop        \ the number of arguments of a call
 variable l-nparams drop     \ the number of parameters of a function
 variable l-bstart drop      \ the first cell of the body that is compiled
@@ -476,6 +482,12 @@ variable l-w1 drop
 variable l-w2 drop
 variable l-wt drop
 variable l-ts drop
+variable l-nid drop      \ the id of the native that is called
+variable l-gn drop       \ the number of the loop variables of a generic for
+variable l-gctl drop     \ the slot of the control variable of a generic for
+variable l-ni1 drop      \ the index of nexti
+variable l-ni2 drop      \ the high half of the index of nexti
+variable l-ni3 drop      \ the tag of the index of nexti
 variable l-ct1 drop      \ the tag of the first operand of a concatenation
 variable l-ct2 drop      \ the tag of the second operand
 
@@ -493,6 +505,7 @@ create k-or    111 c, 114 c,
 create k-not   110 c, 111 c, 116 c,
 create k-repeat 114 c, 101 c, 112 c, 101 c, 97 c, 116 c,
 create k-for    102 c, 111 c, 114 c,
+create k-in     105 c, 110 c,
 create k-until 117 c, 110 c, 116 c, 105 c, 108 c,
 create k-break 98 c, 114 c, 101 c, 97 c, 107 c,
 create k-function 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c,
@@ -533,6 +546,10 @@ create s-true  116 c, 114 c, 117 c, 101 c,
 create s-false 102 c, 97 c, 108 c, 115 c, 101 c,
 create s-length 108 c, 101 c, 110 c, 103 c, 116 c, 104 c,
 create s-select 115 c, 101 c, 108 c, 101 c, 99 c, 116 c,
+create s-next  110 c, 101 c, 120 c, 116 c,
+create s-pairs 112 c, 97 c, 105 c, 114 c, 115 c,
+create s-ipairs 105 c, 112 c, 97 c, 105 c, 114 c, 115 c,
+create s-nexti 110 c, 101 c, 120 c, 116 c, 105 c,
 create s-hash   35 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
@@ -635,6 +652,7 @@ create l-opsz
 2 c, 1 c, 1 c, 1 c, 2 c,
 2 c,
 0 c, 1 c, 4 c, 0 c, 0 c, 1 c,
+4 c,
 
 \ --- source input ---
 \ The prompt is "L> "; lila prints the newline the BIOS does not.
@@ -783,6 +801,7 @@ create l-opsz
     2dup k-for 3 l-eq? if 2drop true exit then
     2drop false exit then
   dup 2 = if 2dup k-or 2 l-eq? if 2drop true exit then
+    2dup k-in 2 l-eq? if 2drop true exit then
     2drop false exit then
   dup 5 = if
     2dup k-break 5 l-eq? if 2drop true exit then
@@ -1632,7 +1651,15 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup OP-JZ = if drop true exit then
   dup OP-JFALSY = if drop true exit then
   dup OP-FORCHK = if drop true exit then
+  dup OP-FORSTEP = if drop true exit then
   OP-JTRUTHY = ;
+
+\ The operands that follow the target of a jump and that are not
+\ rebased: the slot of a numeric for, and the first slot and the count
+\ of a generic for.
+: l-extra-ops ( op -- n )
+  dup OP-FORCHK = if drop 1 exit then
+  OP-FORSTEP = if 3 else 0 then ;
 
 \ Copy the body of a function into a code block in the heap.  The block
 \ holds the number of the locals, the number of the parameters, the
@@ -1654,10 +1681,11 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-bcop @ l-jump? if
       l-code l-bcp @ + @ l-bstart @ - l-gcb @ hset
       1 l-bcp +! 1 l-gcb +!
-      l-bcop @ OP-FORCHK = if      \ the slot of the control variable
+      l-bcop @ l-extra-ops l-mov !
+      l-mov @ 0 ?do
         l-code l-bcp @ + @ l-gcb @ hset
         1 l-bcp +! 1 l-gcb +!
-      then
+      loop
     else
       l-bcop @ l-opsz + c@ l-mov !
       l-mov @ 0 > if
@@ -1785,57 +1813,118 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ the program sees, the limit and the step.  The control variable is the
 \ counter of the loop: the body may change it, and the change counts for
 \ the next iteration, as in the host prototype.
-: l-for-stmt ( -- )
-  1 l-pos +!                \ the name of the control variable
+\ A name of a generic `for`: the token index is returned, and the text is
+\ still in the source, so it can be declared after the expression list.
+: l-forname ( -- i )
   l-eof? if -23 throw then
   l-kind@ 2 <> if -13 throw then
   l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
-  l-pos @ l-tstart l-fna ! l-pos @ l-tlen l-fnn !
-  1 l-pos +!
-  p-set 1 l-op? if 1 l-pos +! else -21 throw then
-  l-expr0                    \ the first value
-  l-fix1
-  p-comma 1 l-op? if 1 l-pos +! else -39 throw then
-  l-expr0                    \ the limit
-  l-fix1
-  p-comma 1 l-op? if
+  l-pos @ 1 l-pos +! ;
+
+\ The generic `for`: for a, b in explist do ... end.  The expression list
+\ gives the iterator, the state and the first control value; they live in
+\ three hidden locals, which are declared before the visible names so that
+\ the expression list is evaluated in the enclosing scope.  The loop
+\ variables are locals of the body.  FORSTEP reads the results of the call
+\ and ends the loop when the first one is nil.
+: l-forin-stmt ( -- )
+  0 l-nn1 !
+  begin
+    p-comma 1 l-op?
+  while
     1 l-pos +!
-    l-expr0                \ the step
-    l-fix1
-  else
-    1 0 OP-PUSH code, swap code, code,   \ the step is one
-  then
-  k-do 2 -16 l-want
+    l-nn1 @ 8 > if -45 throw then
+    l-forname l-nn1 @ l-fnames + !
+    1 l-nn1 +!
+  repeat
+  k-in 2 -56 l-want
   l-scope-open
-  l-fna @ l-fnn @ l-declare l-fslot !    \ the control variable
-  1 l-nlocals +! 1 l-nlocals +!        \ the limit and the step are hidden
-  l-nlocals @ 3 * 5 + 1024 > if -45 throw then
-  l-fslot @ 2 + OP-LSET code2,          \ the step
-  l-fslot @ 1 + OP-LSET code2,          \ the limit
-  l-fslot @ OP-LSET code2,              \ the control variable
-  here-cp                    \ the top of the loop
-  OP-FORCHK code,
-  l-jslot                    \ the slot of the target of the check
-  l-fslot @ code,            \ the slot of the control variable
-  \ The slot of the control variable goes on the data stack: the body
-  \ may open a loop of its own, and the increment of this loop is
-  \ compiled after the body.  The stack of the compiler is balanced, so
-  \ the three copies are still there when the body is done.
-  l-fslot @ l-fslot @ l-fslot @
+  l-nlocals @ l-fh !
+  1 l-nlocals +! 1 l-nlocals +! 1 l-nlocals +!   \ iterator, state, control
+  1 l-fh @ l-desc
+  1 l-fh @ 1+ l-desc
+  1 l-fh @ 2 + l-desc
+  l-vlist
+  l-gexp @ l-nfix @ 9 3 OP-ASSIGN code4,
+  0 l-just !
+  k-do 2 -16 l-want
+  l-nn0 @ l-tstart l-nn0 @ l-tlen l-declare l-fs0 !
+  l-nn1 @ 0 ?do
+    l-fnames i + @ l-tstart l-fnames i + @ l-tlen l-declare drop
+  loop
+  l-nlocals @ 3 * 6 + 1024 > if -45 throw then
+  here-cp
+  l-fh @ OP-LGET code2,
+  l-fh @ 1+ OP-LGET code2,
+  l-fh @ 2 + OP-LGET code2,
+  2 2 OP-CALL code3,
+  OP-FORSTEP code,
+  l-jslot
+  l-fs0 @ code,
+  l-nn1 @ 1+ code,
+  l-fh @ 2 + code,
+  >r
   l-loop-open
   l-block
-  \ the increment: the control variable plus the step
-  OP-LGET code2,
-  2 + OP-LGET code2,
-  OP-ADD code,
-  OP-LSET code2,
   OP-JMP code,
-  >r
   code,
-  r> l-patch
   l-loop-close
+  r> l-patch
   l-scope-close
   k-end 3 -17 l-want ;        \ -23 at the end, -17 for anything else
+
+: l-for-stmt ( -- )
+  1 l-pos +!
+  l-forname l-nn0 !
+  p-set 1 l-op? if
+    l-nn0 @ l-tstart l-nn0 @ l-tlen l-fnn ! l-fna !
+    1 l-pos +!
+    l-expr0                    \ the first value
+    l-fix1
+    p-comma 1 l-op? if 1 l-pos +! else -39 throw then
+    l-expr0                    \ the limit
+    l-fix1
+    p-comma 1 l-op? if
+      1 l-pos +!
+      l-expr0                \ the step
+      l-fix1
+    else
+      1 0 OP-PUSH code, swap code, code,   \ the step is one
+    then
+    k-do 2 -16 l-want
+    l-scope-open
+    l-fna @ l-fnn @ l-declare l-fslot !    \ the control variable
+    1 l-nlocals +! 1 l-nlocals +!        \ the limit and the step are hidden
+    l-nlocals @ 3 * 6 + 1024 > if -45 throw then
+    l-fslot @ 2 + OP-LSET code2,          \ the step
+    l-fslot @ 1 + OP-LSET code2,          \ the limit
+    l-fslot @ OP-LSET code2,              \ the control variable
+    here-cp                    \ the top of the loop
+    OP-FORCHK code,
+    l-jslot                    \ the slot of the target of the check
+    l-fslot @ code,            \ the slot of the control variable
+    \ The slot of the control variable goes on the data stack: the body
+    \ may open a loop of its own, and the increment of this loop is
+    \ compiled after the body.  The stack of the compiler is balanced, so
+    \ the three copies are still there when the body is done.
+    l-fslot @ l-fslot @ l-fslot @
+    l-loop-open
+    l-block
+    \ the increment: the control variable plus the step
+    OP-LGET code2,
+    2 + OP-LGET code2,
+    OP-ADD code,
+    OP-LSET code2,
+    OP-JMP code,
+    >r
+    code,
+    r> l-patch
+    l-loop-close
+    l-scope-close
+    k-end 3 -17 l-want       \ -23 at the end, -17 for anything else
+  else
+    l-forin-stmt
+  then ;
 
 \ A call as a statement: the results are dropped.
 : l-call-stmt ( -- )
@@ -2146,6 +2235,77 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     0 l-k2 ! 1 l-kt !
     l-tz @ t-find 0= until
   l-k1 @ 1- ;
+
+\ --- the native functions ---
+\ A native function is a function value whose code block is 0: the id of
+\ the native is the second cell.  A native takes its arguments from the
+\ value stack and leaves its results there, and the count of the results
+\ is in l-nres; the call handler trims them the way the keep flag says.
+\
+\ next(t, k): the next key of the table and its value, in the order of the
+\ slots.  A nil key starts at the first slot, and a key that is not in the
+\ table is -50.
+: n-next ( -- )
+  v-pop l-kt ! l-k2 ! l-k1 !
+  v-pop l-tt ! l-tz ! l-tb !
+  l-tt @ 4 <> if -49 throw then
+  l-kt @ 0= if
+    0 l-gci !
+  else
+    l-tb @ t-find 0= if -50 throw then
+    l-ts @ l-tb @ t-slots@ - 7 / 1+ l-gci !
+  then
+  begin
+    l-gci @ l-tb @ t-cap@ u<
+  while
+    l-tb @ t-slots@ l-gci @ 7 * + l-ts !
+    l-ts @ 6 + hget if
+      l-ts @ hget l-ts @ 1+ hget l-ts @ 2 + hget v-push
+      l-ts @ 3 + hget l-ts @ 4 + hget l-ts @ 5 + hget v-push
+      2 l-nres !
+      exit
+    then
+    1 l-gci +!
+  repeat
+  0 0 0 v-push
+  1 l-nres ! ;
+
+\ nexti(t, i): the value at i+1 and i+1, or nil.  It is the iterator that
+\ ipairs uses, and it stops at the first hole.
+: n-nexti ( -- )
+  v-pop l-ni3 ! l-ni2 ! l-ni1 !
+  v-pop l-tt ! l-tz ! l-tb !
+  l-tt @ 4 <> if -49 throw then
+  l-ni3 @ 1 <> if -26 throw then
+  l-ni2 @ 0<> if -26 throw then
+  l-ni1 @ 1+ l-ni1 !
+  l-ni1 @ l-k1 ! 0 l-k2 ! 1 l-kt !
+  l-tb @ t-find if
+    l-ni1 @ 0 1 v-push
+    l-ts @ 3 + hget l-ts @ 4 + hget l-ts @ 5 + hget v-push
+    2 l-nres !
+  else
+    0 0 0 v-push
+    1 l-nres !
+  then ;
+
+\ pairs(t): the iterator, the table and nil.
+: n-pairs ( -- )
+  v-pop l-tt ! l-tz ! l-tb !
+  l-tt @ 4 <> if -49 throw then
+  0 1 6 v-push
+  l-tb @ l-tz @ l-tt @ v-push
+  0 0 0 v-push
+  3 l-nres ! ;
+
+\ ipairs(t): the array iterator, the table and zero.
+: n-ipairs ( -- )
+  v-pop l-tt ! l-tz ! l-tb !
+  l-tt @ 4 <> if -49 throw then
+  0 4 6 v-push
+  l-tb @ l-tz @ l-tt @ v-push
+  0 0 1 v-push
+  3 l-nres ! ;
 
 \ --- the collector ---
 \ The collector is the archived host prototype's mark and sweep with one
@@ -2606,6 +2766,32 @@ create l-icmp ' d= , ' d< ,
   l-fb @ 2 + l-vstk + @ l-ctag !
   l-ctag @ 6 <> if -41 throw then
   l-fb @ l-vstk + @ l-cblk !
+  l-cblk @ 0= if
+    \ a native function: its id is in the second cell, and its arguments
+    \ are above the callee.  A native leaves its results on the stack and
+    \ the keep flag of the call trims them.
+    l-fb @ 1+ l-vstk + @ l-nid !
+    l-fb @ 2 + l-vstk + @ 1 rshift 3 and l-keep !
+    l-nid @ 1 = if n-next then
+    l-nid @ 2 = if n-pairs then
+    l-nid @ 3 = if n-ipairs then
+    l-nid @ 4 = if n-nexti then
+    l-keep @ 0= if
+      l-fb @ l-vsp !
+    else
+      l-nres @ 0= if 0 0 0 v-push 1 l-nres ! then
+      l-keep @ 1 = if 1 l-nres ! then
+      l-vsp @ 3 l-nres @ * - l-va !
+      l-nres @ 0 ?do
+        l-va @ i 3 * + l-vstk + @ l-fb @ i 3 * + l-vstk + !
+        l-va @ i 3 * + 1+ l-vstk + @ l-fb @ i 3 * + 1+ l-vstk + !
+        l-va @ i 3 * + 2 + l-vstk + @ l-fb @ i 3 * + 2 + l-vstk + !
+      loop
+      l-fb @ 3 l-nres @ * + l-vsp !
+    then
+    3 l-pc +!
+    exit
+  then
   l-cblk @ hget l-nloc !
   l-cblk @ 1+ hget l-nparams !
   l-narg @ l-nparams @ - l-nvar !     \ the number of the varargs
@@ -2896,6 +3082,46 @@ create l-icmp ' d= , ' d< ,
 \ program that wants the heap to grow without a sweep.
 : op-collect l-gc? @ if gc-maybe then 1 l-pc +! ;
 
+\ Store a value into a local of the frame: ( v1 v2 tag slot -- ).
+: l-set-local ( v1 v2 tag slot -- )
+  3 * l-fp @ 6 + + l-vstk + >r
+  r@ 2 + ! r@ 1+ ! r@ ! r> drop ;
+
+\ The step of a generic for.  The results of the iterator are a group on
+\ the value stack.  The first result is the new control value: when it is
+\ nil the loop ends.  Otherwise the results are the loop variables, and
+\ the control goes into the hidden local after them.
+: op-forstep
+  l-pc @ 1+ c-fetch l-gjmp !
+  l-pc @ 2 + c-fetch l-mov !
+  l-pc @ 3 + c-fetch l-gn !
+  l-pc @ 4 + c-fetch l-gctl !
+  l-nres @ l-ntot !
+  l-vsp @ 3 l-ntot @ * - l-va !
+  l-ntot @ 0= if
+    l-va @ l-vsp !
+    l-gjmp @ l-pc ! exit
+  then
+  l-va @ 2 + l-vstk + @ 0= if
+    l-va @ l-vsp !
+    l-gjmp @ l-pc ! exit
+  then
+  l-gn @ 0 ?do
+    i l-ntot @ u< if
+      l-va @ i 3 * + l-vstk + @
+      l-va @ i 3 * + 1+ l-vstk + @
+      l-va @ i 3 * + 2 + l-vstk + @
+    else
+      0 0 0
+    then
+    l-mov @ i + l-set-local
+  loop
+  l-va @ l-vstk + @ l-va @ 1+ l-vstk + @ l-va @ 2 + l-vstk + @
+  l-gctl @ l-set-local
+  l-va @ l-vsp !
+  0 l-nres !
+  5 l-pc +! ;
+
 \ --- the table opcodes ---
 \ A new table takes a block from the heap and a slot array of eight
 \ slots.  The value of a table is (block 0 table).
@@ -3085,7 +3311,7 @@ create l-ops
 ' op-band , ' op-bor , ' op-bxor , ' op-bnot , ' op-shl , ' op-shr ,
 ' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
 ' op-forchk , ' op-one , ' op-printa , ' op-assign , ' op-varargs ,
-' op-vararg1 , ' op-select ,
+' op-vararg1 , ' op-select , ' op-forstep ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
@@ -3147,6 +3373,19 @@ create l-ops
   0 l-src-n !
   false ;
 
+\ The natives are globals of the session: `next`, `pairs`, `ipairs` and
+\ `nexti` are values, so a program can pass them around, and a program that
+\ assigns one of the names shadows the native with a value of its own.
+: l-native-store ( a n id -- )
+  l-nid ! l-slot >r
+  0 l-nid @ 6 r> v-store ;
+
+: l-native-globals ( -- )
+  s-next 4 1 l-native-store
+  s-pairs 5 2 l-native-store
+  s-ipairs 6 3 l-native-store
+  s-nexti 5 4 l-native-store ;
+
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the
 \ strings of the last session are gone with it.  A board without RAM in the
@@ -3157,6 +3396,7 @@ create l-ops
   0 l-nsym ! 0 l-src-n !
   l-vars l-gmax 3 * 0 fill
   h-init
+  l-native-globals
   begin
     l-prompt
     l-line if

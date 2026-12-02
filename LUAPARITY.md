@@ -11,8 +11,7 @@ against Lua 5.4, and ends with an ordered next-step plan.
 
 The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
-Lua it is still a small core language: no library, no iteration over a table
-and no closures.
+Lua it is still a small core language: no library and no closures.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -32,8 +31,8 @@ numeric tower of Lua 5.4, strings with Lua's escape set, tables, `#` and
 `length()`, `print`, the functions, the locals, the `return`, the multiple
 values, the varargs and the `select`. The remaining core-language gaps are:
 
-- **No generic `for`.** The numeric `for` is there, in its two forms; the
-  generic `for k, v in pairs(t)` is not, and the iterators are not either.
+- **No method call.** The generic `for` is there, with `next`, `pairs`, `ipairs`
+  and `nexti`; `t:m()` is not.
 - **`local a, b = 1, 2` is rejected.** The multiple assignment itself is
   there: `a, b = 1, 2` works, with names, locals and indexed places as the
   targets, but the `local` statement still takes one name, so a target list
@@ -69,8 +68,10 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   rather than providing Lua's arbitrary-hole result.
 - **No table constructors with contents.** Only `{}`; `{1, 2, 3}` and
   `{name = "x"}` are rejected with `-27`.
-- **No iteration over a table.** There is no `next`, no `pairs`, no `ipairs`,
-  and no `table` library. A table is read one key at a time.
+- **Iteration is there.** `next`, `pairs`, `ipairs` and `nexti` are natives of
+  the session, and `for k, v in pairs(t)` works. There is still no `table`
+  library, and the order of `pairs` is the order of the slots (Lua does not
+  define an order either).
 - **No metatables or metamethods.** There is no `setmetatable`,
   `getmetatable`, `rawget`, `rawset` or `rawequal`.
 - **Nested assignment works.** `t["a"]["b"] = 1` reads `t["a"]` first and
@@ -196,6 +197,14 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 ## 7. Change history
 
 Completed work, newest first:
+
+- **The iteration over a table:** the natives `next`, `pairs`, `ipairs` and
+  `nexti`, and the generic `for k, v in ... do ... end`. The expression list
+  gives the iterator, the state and the first control; the loop ends when the
+  first result is nil. The natives are globals of the session, so they can be
+  passed around and a program can shadow them. One new opcode, `FORSTEP`
+  (54), and the call path learned to run a native without a frame. The batch
+  cost 1,391 dictionary cells and two source slices.
 
 - **The nested assignment:** `t[x][y] = z` now works at any depth, in the
   single assignment and in the target list. The compiler reads each
@@ -351,24 +360,22 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The iteration over a table.** `next`, `pairs` and `ipairs`, and then a
-   generic `for ... in`. The host has all of them.
-2. **The table constructors with contents.** `{1, 2}` and `{name = "x"}` are
+1. **The table constructors with contents.** `{1, 2}` and `{name = "x"}` are
    rejected with `-27` today.
-3. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
+2. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
    assignment is there, but the `local` statement still takes one name.
-4. **The source text in the heap.** The source of a session is a fixed
+3. **The source text in the heap.** The source of a session is a fixed
    768-cell buffer and stops at 700 characters; a heap-backed buffer lifts
    the limit and gives the dictionary the 768 cells back.
-5. **The closures.** The optional last batch of the plan: a function value
+4. **The closures.** The optional last batch of the plan: a function value
    that carries its environment.
-6. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+5. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-7. **Metatables.** A large feature, and the archived host prototype's
+6. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-8. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+7. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 
