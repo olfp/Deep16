@@ -249,39 +249,10 @@ forth_start:
     SWI
 
 .ifdef D16D
-    ; The keyboard reset waits for seconds, so binit no longer does it: BDOS
-    ; function 9 runs the state machine here, with I=1, before the menu or the
-    ; prompt can be reached. A missing keyboard is not an error.
-    LSI R10, 0               ; return CS = the kernel
-    LDI ps2_init_back
-    MOV R11, R0              ; return PC
-    .ifdef D16NANO
-
-    LDI 9                    ; function 9: ps2-init
-
-    MOV R7, R0
-
-    LDI bdos_call
-
-    MOV PC, R0
-
-    NOP
-
-    .else
-
-    LSI R2, 0
-
-    LDI bdos_entry
-
-    MOV R3, R0
-
-    LDI 9                    ; function 9: ps2-init
-
-    JML R2
-
-    NOP
-
-    .endif
+    ; The keyboard reset waits for seconds, so it belongs in BDOS (function 9).
+    ; The boot image stages only the read-slice core, so the call now runs from
+    ; `ps2-init` after `bd` has loaded the full chapter; what remains here is
+    ; the post-binit cleanup.
 ps2_init_back:
     ; BDOS may clobber R2..R9. SCR (R8) is the tile console's cursor and the
     ; menu/banner expect it homed; R9 is its extra-segment twin under ER=8.
@@ -3316,10 +3287,15 @@ h_image_id:
     .text "image-id"
     .word word_image_id
 h_dict_publish:
-    .word h_dtos
+    .word h_ps2_init
     .word 12
     .text "dict-publish"
     .word word_dict_publish
+h_ps2_init:
+    .word h_dtos
+    .word 3
+    .text "ps2"
+    .word word_ps2_init
 ; The rest of the double family, chained in at the same place. Only 2literal is
 ; immediate; the others are ordinary words, and d. and d.r print through the hold
 ; area `#` uses.
@@ -23068,7 +23044,54 @@ wdpub_ok:
     LDI next
     MOV PC, R0
     NOP
+
+; ps2-init ( -- ): run BDOS function 9 now that the full chapter is loaded.
+; The kernel's early call runs before `bd` stages the chapter, so on the
+; core-only boot image it meets the unknown-function stub; this is the call
+; that actually resets and enables the keyboard. BDOS may clobber R2..R9, and
+; R8 is the tile console's cursor, so home SCR afterwards.
+word_ps2_init:
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    ; The board image is the one without CONSOLE_MIRROR; the simulator/IDE
+    ; mirror build has no keyboard model, so this is a no-op there. BDOS may
+    ; clobber R2..R9: >IN (R5) and TIB (R6) belong to the running interpreter,
+    ; so park them the way call-far does.
+    LDI far_r5
+    MOV R2, R0
+    ST >IN, R2, 0
+    LDI far_r6
+    MOV R2, R0
+    ST TIB, R2, 0
+    LSI R10, 0
+    LDI pinit_back
+    MOV R11, R0
+    .ifdef D16NANO
+    LDI 9
+    MOV R7, R0
+    LDI bdos_call
+    MOV PC, R0
     NOP
+    .else
+    LSI R2, 0
+    LDI bdos_entry
+    MOV R3, R0
+    LDI 9
+    JML R2
+    NOP
+    .endif
+pinit_back:
+    LDI 0x1000
+    MOV SCR, R0
+    LSI R9, 0
+    LDI far_r5
+    MOV R2, R0
+    LD >IN, R2, 0
+    LDI far_r6
+    MOV R2, R0
+    LD TIB, R2, 0
+  .endif
+.endif
     LDI next
     MOV PC, R0
     NOP

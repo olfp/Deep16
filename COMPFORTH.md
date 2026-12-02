@@ -712,6 +712,12 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
+- The **PS/2 init moved**. The kernel used to call BDOS function 9 right after
+  `binit`, but the boot image stages only the read-slice core, so that call met
+  the unknown-function stub. `ps2` now runs it after `bd` has loaded the
+  chapter, from `boot-finish`; the board image (no `CONSOLE_MIRROR`) runs it,
+  the simulator/IDE mirror build makes it a no-op because it has no keyboard
+  model.
 - The **IDE** assembles the same kernel in the browser, but it has no source
   hash to stamp. `js/deep16_ui_core.js` fetches `slices.manifest.json` with the
   slice image and copies the shipped 32-bit build id into `image_build_id`

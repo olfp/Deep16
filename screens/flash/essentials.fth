@@ -49,7 +49,7 @@ variable spi-div-val drop
 
 \ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
 \ needs it without loading graphics, so it lives here with the console words.
-0x3C5D constant text-attr
+0x3C64 constant text-attr
 
 create dir-tmp 8 cells allot
 variable add-n drop
@@ -145,7 +145,7 @@ create bd-sec 0 ,
 \ On a snapshot restore the source slice is no longer in slice-buf, so put
 \ back the slice number the source load had; bd then saves the same cells it
 \ saved on the source path.
-: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ;
+: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ps2 ;
 ' boot-finish snapshot-init !
 
 0xFFFF constant no-link

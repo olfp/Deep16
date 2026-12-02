@@ -1160,15 +1160,17 @@ test('the PS/2 sender stays in the BIOS and BDOS runs the init', () => {
   assert.ok(lastCode < sym.ps2_r5,
     `PS/2 code 0x${lastCode.toString(16)} runs into the cells at 0x${sym.ps2_r5.toString(16)}`);
 
-  // The boot calls BDOS function 9 after binit, before the menu.
-  const at = (name) => sym[name];
-  const calls = kernel.listing.filter((row) => typeof row.address === 'number'
-    && row.address >= at('forth_start') && row.address < at('bios_entry')
-    && /LDI 9\b/.test(row.line || ''));
-  assert.ok(calls.length >= 1, 'the kernel boot calls BDOS function 9');
+  // The keyboard init moved out of the early boot: the boot image stages only
+  // the read-slice core, so `ps2` runs BDOS function 9 after `bd` has loaded
+  // the full chapter.
+  const src = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
+  assert.match(src, /word_ps2_init:[\s\S]*?LDI 9\b/,
+               'the ps2 word calls BDOS function 9');
+  const essentials = fs.readFileSync(path.join(ROOT, 'screens', 'flash', 'essentials.fth'), 'utf8');
+  assert.match(essentials, /: boot-finish \( -- \)[^\n]*\bps2\b/,
+               'boot-finish runs the keyboard init after bd');
 
   // The simulator guard is the 0xFFFF comparison, not the CLK/DATA levels.
-  const src = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
   assert.match(src, /CMP R0, R2\s*\n\s*JZ bps2_done/, 'BDOS ps2-init keeps the erased-memory guard');
 });
 

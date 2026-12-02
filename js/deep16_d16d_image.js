@@ -177,6 +177,9 @@ class Deep16D16DImage {
       outOfWindow: linked.flatView.outOfWindow,
       bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
       sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow } : null,
+      // The DS copy runs up to the dictionary pointer; scatterD16SEG needs it
+      // to carry the whole baked boot script, which now reaches it.
+      dictFree: result.symbols.dict_free,
       headerRanges: relocated.headerRanges,
       headerMap: relocated.headerMap,
       headerBase: relocated.headerBase,
