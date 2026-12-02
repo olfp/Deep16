@@ -1176,3 +1176,58 @@ test('the environment leaves the data stack at depth 0', () => {
   env(['!help', '!dir', '10 x = 1', '!list', '!run', '!new', '!run nope', '!zzz']);
   assert.equal(h.depth(), 0);
 });
+
+// Saving, loading, renaming and renumbering the program buffer.
+const after = (text, marker) => {
+  const at = text.indexOf(marker);
+  return at < 0 ? text : text.slice(at + marker.length);
+};
+
+test('!save writes a slice and !list reads it back', () => {
+  const out = env(['10 x = 1', '20 x = x + 2', '!save t1', '!new', '!list t1']);
+  assert.equal(after(out, 'saved t1\n'), '   10  x = 1\n   20  x = x + 2');
+});
+
+test('!load brings a saved program back and !run runs it', () => {
+  const out = env(['10 x = 4', '!save t2', '!new', '!load t2', '!run', 'print(x)']);
+  assert.match(out, /saved t2/);
+  assert.equal(out.slice(-1), '4');
+});
+
+test('!save with no name writes back to the named slice', () => {
+  const out = env(['10 x = 7', '!save t3', '10 x = 9', '!save', '!new', '!load t3',
+                   '!run', 'print(x)']);
+  assert.equal(out.slice(-1), '9');
+});
+
+test('!rename changes the name of a slice', () => {
+  const out = env(['10 x = 1', '!save t4', '!rename t4 t5', '!list t5']);
+  assert.match(out, /renamed/);
+  assert.equal(after(out, 'renamed\n'), '   10  x = 1');
+  const gone = env(['10 x = 1', '!save t6', '!rename t6 t7', '!list t6']);
+  assert.equal(gone.slice(-17), 'no such slice: t6');
+});
+
+test('!renumber steps the lines by ten', () => {
+  assert.equal(env(['10 a = 1', '20 b = 2', '15 c = 3', '!renumber', '!list']),
+               'renumbered\n   10  a = 1\n   20  c = 3\n   30  b = 2');
+});
+
+test('!edit says that the editor is being reworked', () => {
+  assert.match(env(['!edit hello']), /being reworked/);
+});
+
+test('the save commands report a bad name', () => {
+  assert.equal(env(['10 x = 1', '!save']), '? a name: !save name');
+  assert.equal(env(['!load nope']), 'no such slice: nope');
+  assert.equal(env(['!rename nope x']), 'no such slice: nope');
+  assert.equal(env(['!rename hello abcdefghijklm']),
+               '? a slice name is at most 12 characters');
+  assert.equal(env(['10 x = 1', '!save abcdefghijklm']),
+               '? a slice name is at most 12 characters');
+});
+
+test('the save commands leave the data stack at depth 0', () => {
+  env(['10 x = 1', '!save t8', '!rename t8 t9', '!renumber', '!load t9', '!run', '!new']);
+  assert.equal(h.depth(), 0);
+});

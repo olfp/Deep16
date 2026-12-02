@@ -87,9 +87,12 @@ variable l-ti drop
 \ has room for 512 tokens of three characters and the spaces between
 \ them, which is the shape of a long function body.
 448 constant l-tok-max
-create l-tok-a l-tok-max allot
-create l-tok-n l-tok-max allot
-create l-tok-k l-tok-max allot
+\ The token arrays live in the kernel's slice buffer.  It holds 2,048 cells
+\ and is used only while a slice is being read, never while a line is
+\ compiled, and the tokens are recomputed from the source on every compile.
+slice-buf constant l-tok-a
+slice-buf l-tok-max + constant l-tok-n
+slice-buf l-tok-max 2* + constant l-tok-k
 variable l-ntok drop
 variable l-pos drop
 create l-code 1024 allot
@@ -520,6 +523,9 @@ variable l-pi drop       \ the cursor in it
 variable l-pj drop       \ the length of the line that starts there
 variable l-pline drop    \ the number of the line that is running
 variable l-pgcur drop    \ the slice that is being loaded
+create l-pgname 12 allot  \ the name of the program: the slice it came from
+variable l-pgnl drop      \ its length
+variable l-psoff drop     \ the cursor of a save
 variable l-mode drop     \ 1 runs a program, 0 lists it
 variable l-cva drop      \ the verb of a command
 variable l-vn drop       \ its length
@@ -600,6 +606,11 @@ create s-list   108 c, 105 c, 115 c, 116 c,
 create s-dir    100 c, 105 c, 114 c,
 create s-help   104 c, 101 c, 108 c, 112 c,
 create s-new    110 c, 101 c, 119 c,
+create s-load   108 c, 111 c, 97 c, 100 c,
+create s-save   115 c, 97 c, 118 c, 101 c,
+create s-rename 114 c, 101 c, 110 c, 97 c, 109 c, 101 c,
+create s-edit   101 c, 100 c, 105 c, 116 c,
+create s-renum  114 c, 101 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create s-hash   35 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
@@ -3691,6 +3702,35 @@ create l-ops
     slice-buf slice-link l-pgcur !
   repeat ;
 
+\ --- the name of the program and saving it ---
+\ The name of the program is the slice it came from or the one it was saved
+\ to.  `!save` with no name writes back to it.
+: l-set-name ( a n -- )
+  12 min dup l-pgnl ! 0 ?do dup i + c@ l-pgname i + c! loop drop ;
+
+\ Copy the text of the buffer into the payload of slice-buf, with an LF after
+\ every line.  slice-create has already padded it with LFs.
+: l-save-text ( -- )
+  0 l-psoff !
+  0 l-pgoff !
+  begin l-pgoff @ pg-num@ dup 0<> while
+    drop
+    l-pgoff @ pg-copy nip l-pglen !
+    l-pglen @ 0 ?do
+      l-lbuf i + c@ edit-buf l-psoff @ + i + c!
+    loop
+    l-pglen @ l-psoff +!
+    l-psoff @ 2040 < if 10 edit-buf l-psoff @ + c! 1 l-psoff +! then
+    l-pgoff @ pg-next l-pgoff !
+  repeat drop ;
+
+\ Write the buffer into slice n as a TEXT slice named l-pgname.
+: l-save ( n -- )
+  3 slice-create
+  l-pgname l-pgnl @ slice-name!
+  l-save-text
+  slice-flush ;
+
 \ --- the commands ---
 : l-trim ( a n -- a n )
   l-tn ! l-ta !
@@ -3715,7 +3755,7 @@ create l-ops
 
 : l-help ( -- )
   cr
-  ." !run [n]  !list [n]  !dir  !new  !help" cr
+  ." !run !list !load !save !rename !edit !renumber !dir !new !help" cr
   ." a line with a number is a program line: 10 x = 1" cr ;
 
 : l-named ( -- n )
@@ -3725,26 +3765,95 @@ create l-ops
 
 : l-cmd-run ( -- )
   l-an @ 0> if
-    l-named dup 0xffff = if drop else l-load l-run-prog then
+    l-named dup 0xffff = if drop else
+      dup l-load drop
+      l-aa @ l-an @ l-set-name
+      l-run-prog
+    then
   else
     l-run-prog
   then ;
 
 : l-cmd-list ( -- )
   l-an @ 0> if
-    l-named dup 0xffff = if drop else l-load l-list-prog then
+    l-named dup 0xffff = if drop else
+      dup l-load drop
+      l-aa @ l-an @ l-set-name
+      l-list-prog
+    then
   else
     l-list-prog
   then ;
+
+: l-cmd-load ( -- )
+  l-an @ 0= if ." ? a name: !load name" cr exit then
+  l-aa @ l-an @ l-set-name
+  l-pgname l-pgnl @ find dup 0xffff = if
+    drop ." no such slice: " l-pgname l-pgnl @ type cr exit
+  then
+  l-load ;
+
+: l-cmd-save ( -- )
+  l-an @ 12 > if ." ? a slice name is at most 12 characters" cr exit then
+  l-an @ 0> if l-aa @ l-an @ l-set-name then
+  l-pgnl @ 0= if ." ? a name: !save name" cr exit then
+  l-pgname l-pgnl @ find dup 0xffff = if
+    drop
+    slice-alloc dup 0= if drop ." no free slice" cr exit then
+    dup l-save
+    dir-add
+  else
+    l-save
+  then
+  ." saved " l-pgname l-pgnl @ type cr ;
+
+: l-cmd-rename ( -- )
+  l-aa @ l-an @ l-split
+  l-vn @ 0= if ." ? !rename from to" cr exit then
+  l-an @ 0= if ." ? !rename from to" cr exit then
+  l-an @ 12 > if ." ? a slice name is at most 12 characters" cr exit then
+  l-cva @ l-vn @ find dup 0xffff = if
+    drop ." no such slice: " l-cva @ l-vn @ type cr exit
+  then
+  dup slice drop
+  l-aa @ l-an @ slice-name!
+  slice-flush
+  dup dir-remove
+  dir-add
+  l-pgname l-pgnl @ l-cva @ l-vn @ compare 0= if
+    l-aa @ l-an @ l-set-name
+  then
+  ." renamed" cr ;
+
+: l-cmd-edit ( -- )
+  ." !edit: the text editor is being reworked, use !load and the lines" cr ;
+
+: l-cmd-renumber ( -- )
+  10 l-pgnum !
+  0 l-pgoff !
+  begin l-pgoff @ pg-num@ dup 0<> while
+    drop
+    l-pgnum @ l-pgoff @ pg-addr hset
+    l-pgnum @ 10 + l-pgnum !
+    l-pgoff @ pg-next l-pgoff !
+  repeat drop
+  ." renumbered" cr ;
+
+: l-cmd-new ( -- ) pg-clear 0 l-pgnl ! ;
 
 : l-command0 ( -- )
   l-lbuf 1+ l-got @ 1- l-split
   l-vn @ 0= if l-help exit then
   l-cva @ l-vn @ s-run 3 compare 0= if l-cmd-run exit then
   l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
+  l-cva @ l-vn @ s-load 4 compare 0= if l-cmd-load exit then
+  l-cva @ l-vn @ s-save 4 compare 0= if l-cmd-save exit then
+  l-cva @ l-vn @ s-rename 6 compare 0= if l-cmd-rename exit then
+  l-cva @ l-vn @ s-edit 4 compare 0= if l-cmd-edit exit then
+  l-cva @ l-vn @ s-renum 8 compare 0= if l-cmd-renumber exit then
   l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then
   l-cva @ l-vn @ s-help 4 compare 0= if l-help exit then
-  l-cva @ l-vn @ s-new 3 compare 0= if pg-clear exit then
+  l-cva @ l-vn @ s-new 3 compare 0= if l-cmd-new exit then
   ." ? " l-cva @ l-vn @ type cr ;
 
 : l-command ( -- ) ['] l-command0 catch ?dup if l-err then ;
@@ -3799,7 +3908,7 @@ create l-ops
   decimal
   h-probe 0= if -35 l-err exit then
   0 l-nsym ! 0 l-src-n !
-  0 l-progline ! 0 l-perr !
+  0 l-progline ! 0 l-perr ! 0 l-pgnl !
   l-vars l-gmax 3 * 0 fill
   h-init
   l-native-globals

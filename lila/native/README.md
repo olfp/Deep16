@@ -64,9 +64,15 @@ The sigil is free because a LILA statement always starts with a name.
 | command | what it does |
 |---|---|
 | `!run` | run the program buffer |
-| `!run name` | read the text slice `name` and run it |
+| `!run name` | load the text slice `name` and run it |
 | `!list` | list the buffer with its line numbers |
 | `!list name` | load the slice into the buffer and list it |
+| `!load name` | read the slice into the buffer |
+| `!save` | write the buffer back to the slice it came from |
+| `!save name` | write the buffer into the slice `name` |
+| `!rename from to` | rename a slice (at most 12 characters) |
+| `!edit name` | the text editor (a placeholder until it is reworked) |
+| `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the program buffer |
 | `!help` | the two lines of the table |
@@ -79,8 +85,11 @@ typed at `L>`; an error names its line (`20 : LERR -9`).  A text slice holds
 2,040 characters in LF-separated lines and may be a chain of slices; its lines
 are numbered 10, 20, 30 in the listing and in the errors.
 
-`!load` (a slice into the buffer), `!save` (the buffer into a TEXT slice) and
-`!edit` (the existing editor on the slice) are the next batch.
+`!save` writes a TEXT slice through `slice-create`, `slice-name!`,
+`slice-flush` and `dir-add`; `!rename` rewrites the name in the slice's header
+and in its directory entry.  The token arrays live in the kernel's `slice-buf`
+(2,048 cells, used only while a slice is read), which keeps their 1,344 cells
+out of the dictionary.
 
 ## On the device
 
@@ -617,7 +626,9 @@ a call of the element. It covers the generic `for`: `pairs` and `ipairs`,
  natives as values, and the errors `-49`, `-50` and `-56`. It covers the
  table constructors: the array and record parts, a mixed constructor, a
  trailing comma, a nested constructor, a call as the last value (and as the
- only one), and a constructor in a function.
+ only one), and a constructor in a function. It covers the environment: the ! commands, the numbered lines, the errors
+ with their line, `!save` and `!load`, `!rename`, `!renumber` and the `!edit`
+ placeholder.
 `tests/native-lila-slice.test.js`
 repeats the program, the float profile, the table profile and the depth check
 with the compiler loaded from the config flash.

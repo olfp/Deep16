@@ -82,9 +82,15 @@ are:
 | command | what it does |
 |---|---|
 | `!run` | run the program buffer |
-| `!run name` | run the text slice `name` |
+| `!run name` | load the text slice `name` and run it |
 | `!list` | list the buffer with the line numbers |
 | `!list name` | load the slice into the buffer and list it |
+| `!load name` | read the slice into the buffer |
+| `!save` | write the buffer back to its slice |
+| `!save name` | write the buffer into the slice `name` |
+| `!rename from to` | rename a slice (at most 12 characters) |
+| `!edit name` | the text editor (not ready yet) |
+| `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the buffer |
 | `!help` | a short reminder |
@@ -92,6 +98,11 @@ are:
 A slice is one 4 KB config-flash sector (2,040 characters) and may be a chain
 of them; its lines are numbered 10, 20, 30 in the listing and in an error,
 which names the line: `20 : LERR -9`.
+
+`!save name` writes the buffer to a TEXT slice, `!load name` reads one back,
+`!rename from to` renames one, and `!renumber` numbers the buffer 10, 20, 30
+again. After a load or a save the session remembers the name, so `!save` alone
+writes back to it.
 
 ## 2. Values and types
 

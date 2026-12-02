@@ -30,10 +30,12 @@ The session reads one line at a time. The globals carry from one line to the
 next, an empty line ends the session, and a line that stops in the middle of a
 statement waits for the rest of it.
 
-A line that starts with `!` is a command (`!run`, `!list`, `!dir`, `!new`,
-`!help`) and a line that starts with a digit is a program line: `10 x = 1`
-fills the program buffer, `!list` shows it with its numbers, and `!run` runs
-it or a text slice by name. See [`native/README.md`](native/README.md).
+A line that starts with `!` is a command (`!run`, `!list`, `!load`, `!save`,
+`!rename`, `!edit`, `!renumber`, `!dir`, `!new`, `!help`) and a line that
+starts with a digit is a program line: `10 x = 1` fills the program buffer,
+`!list` shows it with its numbers, `!save name` writes it to a text slice, and
+`!run` runs the buffer or a slice by name. See
+[`native/README.md`](native/README.md).
 
 The profile has the globals, the operators, the tables, the strings, the
 functions, the locals, the `return`, the numeric `for`, the multiple values,

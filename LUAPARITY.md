@@ -200,12 +200,13 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 
 Completed work, newest first:
 
-- **The session environment:** the REPL gained `!run`, `!list`, `!dir`,
-  `!new` and `!help`, and a program buffer of numbered lines that `!run`
-  compiles through the same path as the prompt. A text slice can be listed
-  and run by name. The batch cost 1,043 dictionary cells and four source
-  slices; the value stack, the pending source and the tokens were trimmed to
-  keep the margin.
+- **The session environment:** the REPL gained `!run`, `!list`, `!load`,
+  `!save`, `!rename`, `!edit` (a placeholder), `!renumber`, `!dir`, `!new` and
+  `!help`, and a program buffer of numbered lines that `!run` compiles through
+  the same path as the prompt. A text slice can be listed, run, saved and
+  renamed by name. The batch cost 1,043 dictionary cells and three source
+  slices at V1; V2 moved the token arrays into the kernel's `slice-buf` and the
+  compiler ends at 30,220 cells.
 
 - **The source buffers:** the pending source is 2,048 cells (1,800
   characters) and the token arrays hold 512 tokens, against 768 cells and

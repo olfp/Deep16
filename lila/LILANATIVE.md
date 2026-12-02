@@ -105,7 +105,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 129,619 characters, so it does not fit in one source slice
+The compiler is 133,093 characters, so it does not fit in one source slice
 (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -123,7 +123,7 @@ Loading lila
 
 `need` finds the object in the master directory and calls `screen`, which
 reads the whole slice chain into `slice-buf` one slice at a time and
-interprets it line by line. The chain is forty-four slices long, but the loader
+interprets it line by line. The chain is forty-six slices long, but the loader
 has no length cap: it follows the links until the chain ends, and the source
 text never sits in the dictionary. A board that already carries an older boot
 loader needs `npm run flash:tile` for the new loader.
@@ -139,7 +139,7 @@ the old loader left 12,257 of them free and the new one leaves 32,985. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 30.6k cells, leaving about 1.4k
+After the load the compiler has taken about 30.2k cells, leaving about 1.8k
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -147,15 +147,15 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 160k cells: the 129,619 characters plus the 30,598 of the
+wants about 164k cells: the 133,093 characters plus the 30,220 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
 
 ### Packed slices are future work
 
-A source slice stores one character per cell, so the forty-four slices of
-the compiler hold 89,760 characters. The slice type table already has
+A source slice stores one character per cell, so the forty-six slices of
+the compiler hold 93,840 characters. The slice type table already has
 `PACKED` (type 8) and `p-screen` unpacks two characters per cell, which
 would halve the compiler to twenty-one slices. It does not work yet:
 
@@ -896,7 +896,7 @@ lets a block span several lines, and it is why the pending source is kept in
 | array | cells | use |
 |---|---:|---|
 | `l-src` | 1536 | concatenated source, LF after each line |
-| `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each | token start, length, kind |
+| `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
 | `l-code` | 1024 | bytecode |
 | `l-vstk` | 512 | the value stack of the VM: 170 values |
 | `l-sym` | 2048 | 128 name entries of 16 cells |
@@ -1046,10 +1046,12 @@ a digit both give `-13` at the start of a statement, so no reserved word and
 no lookahead is needed.
 
 The commands are `!run [name]` (the program buffer, or the text slice `name`),
-`!list [name]` (the buffer, or the slice, with line numbers), `!dir` (the
-slice catalog), `!new` (empty the buffer) and `!help`. `l-split` splits the
-line into the verb and the argument, and the verbs are compared as short
-strings, so a command costs no name slot.
+`!list [name]` (the buffer, or the slice, with line numbers), `!load name`,
+`!save [name]`, `!rename from to`, `!edit name` (a placeholder: the text editor
+itself hangs at its first clear in this build), `!renumber`, `!dir` (the slice
+catalog), `!new` (empty the buffer) and `!help`. `l-split` splits the line into
+the verb and the argument, and the verbs are compared as short strings, so a
+command costs no name slot.
 
 The program buffer is a heap block of records `[number][length][characters]`,
 kept in number order, with a zero number as the end. `pg-put` inserts,
@@ -1065,6 +1067,20 @@ numbers the lines 10, 20, 30. `!run name` and `!list name` load first, so all
 the commands work on the same object. The runner uses the same
 `l-feed`/`l-pending` path as the prompt, so a program behaves like the same
 lines typed at `L>`, and an error is reported with the number of its line.
+
+`!save name` writes the buffer as a TEXT slice: `slice-create` builds the
+header and pads the payload with LFs, `slice-name!` puts the name in it,
+`l-save-text` copies the lines with an LF after each, `slice-flush` writes the
+sector and `dir-add` adds the directory entry of a new name. The name of the
+program is remembered, so `!save` with no argument writes back to it.
+`!rename from to` rewrites the name in the header, flushes it, and removes and
+re-adds the directory entry. A name is at most 12 characters, the size the
+header has. `!renumber` steps the records by 10 in place.
+
+The token arrays are constants into the kernel's `slice-buf` rather than arrays
+of their own: it holds 2,048 cells, it is used only while a slice is read, and
+the tokens are recomputed from the source on every compile, so the two never
+need the buffer at the same time. That gives 1,344 cells back.
 
 ### Tokenizer
 
@@ -1880,7 +1896,7 @@ reports `-23` first, so the user learns why the session ended.
 |---|---|---|
 | source text | 1,300 characters (per pending statement) | `l-src` reserves 1,536 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
-| tokens | 448 | three 448-cell token arrays |
+| tokens | 448 | three 448-cell arrays in the kernel's `slice-buf` |
 | global names | 128 names, 15 characters each | `l-gmax` name entries in `l-sym` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
@@ -1992,11 +2008,14 @@ tokens before. The token cap was the real limit: a function body of sixty
 statements is 699 characters but 300 tokens. The source grew by 515
 characters, which cost one more source slice.
 
-The environment took 1,043 more: the compiler is 30,598 cells and 1,441 are
-still free. The program buffer in the heap, the numbered lines, the commands
-and the slice loader cost more than the rough estimate, so the value stack went
-from 1,024 to 512 cells, the pending source from 2,048 to 1,536 and the tokens
-from 512 to 448 to keep a margin. The source grew by 9,865 characters, which cost three more source slices.
+The environment took 1,043 cells and three source slices at V1: the program
+buffer in the heap, the numbered lines, the commands and the slice loader. To
+keep a margin the value stack went from 1,024 to 512 cells, the pending source
+from 2,048 to 1,536 and the tokens from 512 to 448. V2 added the saving and
+renaming commands and moved the token arrays into the kernel's `slice-buf`,
+which gave 1,344 cells back; the compiler ends at 30,220 cells with 1,819 free.
+The source grew by 13,339 characters in all, which cost five more source
+slices.
 
 The name budget and the globals are per *session*, not
 per line. That is what makes the state carry from one line to the next, and
@@ -2084,6 +2103,9 @@ the globals reclaimed.
     `!new`, the line number of a `-23` and of a `-9`, a missing slice, an
     unknown command, a text slice listed and run, and plain LILA still
     immediate.
+28. saves, loads and renames: `!save` and the read back, `!load` and `!run`,
+    `!save` with no name, `!rename` and the old name gone, `!renumber`, the
+    `!edit` placeholder, and the bad-name messages.
 
 To add a language case, add its lines to `program` and its expected lines to
 `expected` in the test, keeping them in `lua5.4` agreement. A float case does

@@ -166,11 +166,11 @@ the environment after that:
 
 | | after the loader | after the tables | after the heap | after the strings | after the collector | after the language | after the value stack | after the operators | after the functions | after the numeric for | after the multiple values | after the globals | after the nested assignment | after the generic for | after the table constructors | after the source buffers | after the environment |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | 12,393 | 9,635 | 7,381 | 7,374 | 5,983 | 5,519 | 3,430 | **1,441** |
-| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | 20,592 | 23,350 | 25,604 | 25,611 | 27,002 | 27,466 | 29,555 | **30,598** |
+| free dictionary cells after `s" lila" need` | 25,491 | 24,016 | 23,468 | 23,998 | 23,071 | 21,556 | 20,237 | 18,702 | 13,094 | 12,393 | 9,635 | 7,381 | 7,374 | 5,983 | 5,519 | 3,430 | **1,819** |
+| cells the compiler itself takes | 9,281 | 10,756 | 11,304 | 10,774 | 11,701 | 12,290 | 13,609 | 15,144 | 19,891 | 20,592 | 23,350 | 25,604 | 25,611 | 27,002 | 27,466 | 29,555 | **30,220** |
 | data stack depth after the load | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | 88,725 chars | 108,390 chars | 108,725 chars | 109,134 chars | 116,583 chars | 119,239 chars | 119,754 chars | **129,619 chars** |
-| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | 30 (50–79) | 37 (50–86) | 37 (50–86) | 37 (50–86) | 39 (50–88) | 40 (50–89) | 41 (50–90) | **44 (57–100)** |
+| source | 22,226 chars | 27,482 chars | 33,853 chars | 36,614 chars | 44,961 chars | 48,626 chars | 50,075 chars | 57,876 chars | 82,770 chars | 88,725 chars | 108,390 chars | 108,725 chars | 109,134 chars | 116,583 chars | 119,239 chars | 119,754 chars | **133,093 chars** |
+| source slices | 11 (48–58) | 14 (48–61) | 17 (48–64) | 19 (48–66) | 23 (48–70) | 25 (49–73) | 25 (49–73) | 29 (49–77) | 29 (50–78) | 30 (50–79) | 37 (50–86) | 37 (50–86) | 37 (50–86) | 39 (50–88) | 40 (50–89) | 41 (50–90) | **46 (57–102)** |
 | longest source line | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
 
 The first column is the loader-cut batch: the same boot with the smaller
@@ -216,10 +216,13 @@ is 1,536 cells (1,300 characters) and the token arrays hold 512 tokens. The
 old limits were 700 characters and 256 tokens, and the token cap was the one
 a long function body hit first. The free cells are 3,430.
 
-The environment costs 1,043 cells and three source slices: the program buffer
-in the heap, the numbered lines, the `!` commands and the slice loader. To
-keep a margin the value stack went to 512 cells, the pending source to 1,536
-cells (1,300 characters) and the tokens to 448. The free cells are 1,441.
+The environment cost 1,043 cells and three source slices at V1: the program
+buffer in the heap, the numbered lines, the `!` commands and the slice loader.
+To keep a margin the value stack went to 512 cells, the pending source to 1,536
+cells (1,300 characters) and the tokens to 448. V2 added the saving and
+renaming commands and moved the token arrays into the kernel's `slice-buf`,
+which gave 1,344 cells back, so the compiler ends at 30,220 cells: smaller
+than after V1. The free cells are 1,819.
 
 In the D16SEG map the dictionary and the data stack share their cells: the
 gap between the dictionary base `0x3fba` and the stack top `0xef80` is
@@ -230,7 +233,7 @@ Tests: the suite is green on this tree apart from two tests in an archived
 front end (`archive/frontend-serial-text/tests/`), which import a `helpers.js`
 that was never committed; they fail the same way at `02548e3`, so they are not
 a regression. The project's own command (`npm test`, which is `node --test
-tests/*.test.js`) does not reach them. The count is 1,118 tests: the four the
+tests/*.test.js`) does not reach them. The count is 1,126 tests: the four the
 value stack batch added (a deep expression and a long concatenation, each with
 its depth check), the eight the operators batch added, the eight the
 functions batch added (six in
@@ -244,7 +247,8 @@ matrix and its errors, each with its depth check) and the two the table
 constructors batch added (the constructor matrix, and its depth check) and
 the two the source buffer batch added (a function body of sixty statements,
 and its depth check) and the ten the environment batch added (the commands,
-the numbered lines, the errors and the slice). The
+the numbered lines, the errors, the slice, the saving commands and the
+ renaming). The
 segmented group
 has a test of its own for the failed
 load: a source slice with a bad word in the middle must run the line before

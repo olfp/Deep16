@@ -55,8 +55,8 @@ that the iteration runs on.
 Measured at B9 (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,850 lines, 129,619
-  characters, 44 source slices (57–100), 30,598 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 3,958 lines, 133,093
+  characters, 46 source slices (57–102), 30,220 dictionary cells;
 - 56 opcodes (0–55), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -57, and the one of B9 is -57;
-- 1,441 dictionary cells are free after `s" lila" need`; the image is 101
-  slices of the 512 the config flash holds; the suite is 1,118 tests, and the
+- 1,819 dictionary cells are free after `s" lila" need`; the image is 103
+  slices of the 512 the config flash holds; the suite is 1,126 tests, and the
   two that fail are the archived front end's, whose helper file was never
   committed (they fail the same way at `02548e3`, and `npm test` does not
   reach them).
@@ -1022,48 +1022,73 @@ LILA statements always start with a name, so neither `!` nor a digit can begin
 one: no reserved word and no lookahead is needed, and a global named `run` is
 still a global.
 
-**The commands.** `!run [name]` runs the program buffer, or the text slice
-`name`; `!list [name]` lists the buffer, or the slice, with line numbers;
-`!dir` lists the slices; `!new` empties the buffer; `!help` prints the table.
-`!load`, `!save` and `!edit` are the next batch.
+**The commands.**
+
+| command | what it does |
+|---|---|
+| `!run [name]` | run the buffer, or the slice `name` (loaded first) |
+| `!list [name]` | list the buffer, or the slice (loaded first), with numbers |
+| `!load name` | read the slice into the buffer |
+| `!save [name]` | write the buffer into the slice `name`, or back to its own |
+| `!rename from to` | rename a slice (its header and its directory entry) |
+| `!edit name` | the text editor: a placeholder until the editor is reworked |
+| `!renumber` | step the buffer's numbers by 10 again |
+| `!dir` | the slice catalog |
+| `!new` | empty the buffer |
+| `!help` | the two lines of the table |
 
 **The program buffer.** A heap block of records `[number][length][characters]`,
 kept in the order of the numbers, 128 lines and 2,296 cells at most — one text
 slice. A typed line `10 x = 1` inserts or replaces line 10, and a line of just
 `10` deletes it. The numbers step by 10 by convention (and by construction when
-a slice is loaded), so a line can be inserted between two others: `15` goes
-between `10` and `20`.
+a slice is loaded or `!renumber` runs), so a line can be inserted between two
+others: `15` goes between `10` and `20`.
+
+**Saving.** `!save name` writes the buffer as a TEXT slice: `slice-create`,
+`slice-name!`, the lines with an LF after each, `slice-flush`, and `dir-add` for
+a new name. The name of the program is remembered, so `!save` with no argument
+writes back to the slice it was loaded from or saved to. `!rename` rewrites the
+name in the slice's header and removes and re-adds its directory entry. The
+editor that `!edit` will open is the text editor of the `edit` slice; it hangs
+at its first clear in the current build (from the Forth prompt as well), so the
+command says so and the editor is its own job.
 
 **A slice as a program.** A text slice is read with `slice`, followed with
-`slice-link`, and loaded into the buffer by `l-load`; its LF-separated lines
-are numbered 10, 20, 30. `!run name` and `!list name` load first, so the four
-commands all work on the same object. The runner feeds each line to the
-compiler through the same `l-feed` and `l-pending` path as the prompt, so a
-program behaves exactly like the same lines typed at `L>`. An error stops the
-run and names its line: `20 : LERR -9`.
+`slice-link`, and loaded into the buffer by `l-load`, which trims the LF padding
+with `l-text-len` and numbers the lines 10, 20, 30. `!run name` and `!list name`
+load first, so all the commands work on the same object. The runner feeds each
+line to the compiler through the same `l-feed` and `l-pending` path as the
+prompt, so a program behaves exactly like the same lines typed at `L>`. An
+error stops the run and names its line: `20 : LERR -9`.
 
 **The implementation.** `l-line` split into `l-read` (the line in `l-lbuf`) and
 `l-feed` (append a line to the pending source); `l-dispatch` chooses a command,
 a numbered line or LILA. `pg-put` inserts, replaces or deletes a record, with a
-backwards heap copy for a move that goes up; `l-text` is one walker for listing
-and for running.
+backwards heap copy for a move that goes up; `l-buffer` is one walker for
+listing and for running.
 
-**The cost.** 1,043 cells and three source slices, against the rough estimate
-of 300–400. The free cells fell to 1,441, so the value stack went from 1,024
-to 512 cells (170 values), the pending source from 2,048 to 1,536 cells
-(1,300 characters) and the token arrays from 512 to 448, to keep a margin.
+**The cost.** V1 cost 1,043 cells and three source slices against the rough
+estimate of 300–400, so the value stack went from 1,024 to 512 cells, the
+pending source from 2,048 to 1,536 (1,300 characters) and the token arrays from
+512 to 448. V2 added the saving and renaming commands; to pay for them the
+token arrays moved into the kernel's `slice-buf`, which holds 2,048 cells and is
+only used while a slice is read — never while a line is compiled, and the
+tokens are recomputed from the source on every compile. That gave 1,344 cells
+back, so the compiler ends at 30,220 cells with 1,819 free, smaller than after
+V1.
 
 **The tests.** `!help` and `!dir`; a numbered line that does not run; the buffer
 listed in number order; insert, replace and delete; `!run`; `!new`; the line
 number of a `-23` and of a `-9`; a missing slice; an unknown command; a slice
-listed and run; plain LILA still immediate; the data stack at depth 0.
+listed and run; `!save` and the read back; `!load` and `!run`; `!save` with no
+name; `!rename` and the old name gone; `!renumber`; the `!edit` placeholder;
+plain LILA still immediate; the data stack at depth 0.
 
-**Done when.** A program can be typed with numbers, listed, run and corrected
-from the REPL, and a text slice can be listed and run by name.
+**Done when.** A program can be typed with numbers, listed, saved, loaded,
+renamed, renumbered and run from the REPL, and a text slice can be listed, run
+and saved by name.
 
-**Next.** `!load` (a slice into the buffer, numbered 10, 20, 30), `!save` (the
-buffer into a TEXT slice, through `slice-create`, `slice-name!` and
-`slice-flush`) and `!edit` (the existing full-screen editor on the slice).
+**Next.** `!edit` when the text editor is fixed, and a `!delete` for a slice.
 
 ## 5. The budgets
 
@@ -1072,12 +1097,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now (B9) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **1,441** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
-| the compiler's own cells | 12,290 | **30,598** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **129,619 chars, 3,850 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 44 (57–100) | under 60 (the flash holds 512) |
-| the image | 75 slices | 101 slices | no limit of its own |
-| the tests | 1,060 | **1,118** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **1,819** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
+| the compiler's own cells | 12,290 | **30,220** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **133,093 chars, 3,958 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 46 (57–102) | under 60 (the flash holds 512) |
+| the image | 75 slices | 103 slices | no limit of its own |
+| the tests | 1,060 | **1,126** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1208,10 +1233,11 @@ The plan covers the request and stops there. The following are not in it:
 8. **B8** — the closures, if they are wanted.
 9. **B9** — the session environment. **Done** (2026-12-02): `!run`, `!list`,
    `!dir`, `!new`, `!help` and the numbered program buffer. The compiler is
-   30,598 cells and 1,441 are free, the source is 129,619 characters in 44
-   slices, and the batch cost 1,043 cells and three slices — against a rough
-   estimate of 300–400. To keep the margin, the value stack is 512 cells, the
-   pending source 1,536 and the tokens 448.
+   30,220 cells and 1,819 are free, the source is 133,093 characters in 46
+   slices, and the batch cost 1,043 cells and three slices for V1; V2 added
+   the saving commands and moved the token arrays into the kernel's slice
+   buffer, which is why the compiler ends smaller than after V1. The value
+   stack is 512 cells and the pending source 1,536.
 
 After every batch:
 
