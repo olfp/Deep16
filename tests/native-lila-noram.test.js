@@ -24,7 +24,7 @@ test('a board without RAM in the heap segment refuses the session', () => {
   h.sim.memory.length = HEAP_SEG_PHYS;
   assert.equal(h.sim.memory.length, HEAP_SEG_PHYS);
 
-  const out = h.type('lila', 4_000_000, false);
+  const out = h.line('lila', 4_000_000);
   assert.match(out, /LERR -35/, out.replace(/\r/g, ''));
   assert.ok(h.sim.running);
 });

@@ -57,6 +57,28 @@ test('a successful run leaves the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
 });
 
+// The device reported only the first letter of a multi-byte string.  The
+// string is the whole block, and the length is the block's first cell, so
+// the regression is one line.
+test('a multi-character string prints whole', () => {
+  assert.equal(h.runProgram(['print("Hello")']), 'Hello');
+  assert.equal(h.runProgram(['s = "Hello" print(s)']), 'Hello');
+});
+
+// An empty line is not a quit: a pending statement is -23 and the session
+// stays open; `!quit` is the way out.
+test('an empty line does not end the session', () => {
+  assert.equal(h.runProgram(['', 'print(1)']), '1');
+  assert.equal(h.runProgram(['x = 1', '', 'print(x)']), '1');
+});
+
+// After `!quit` the profile is still in the dictionary and `lila` starts a
+// new session without another `need`.
+test('a session can be started again after !quit', () => {
+  assert.equal(h.runProgram(['print(1)']), '1');
+  assert.equal(h.runProgram(['print(2)']), '2');
+});
+
 // The float profile. The kernel's f. prints four decimals and a trailing
 // space, not Lua's %.14g, so these expectations are the kernel's, not Lua's.
 const floats = [

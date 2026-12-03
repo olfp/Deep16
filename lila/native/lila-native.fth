@@ -77,7 +77,7 @@
 \ The pending statement: the lines of a statement that is not finished
 \ yet.  A line is at most 120 characters, and the cap leaves the room for
 \ the longest line and the newline, so the buffer cannot overflow.
-1536 constant l-src-max
+1472 constant l-src-max
 1300 constant l-src-cap
 create l-src l-src-max allot
 variable l-src-n drop
@@ -109,7 +109,7 @@ variable l-vsp drop           \ the index of the top of it
 \ plan's budget note says the free cells are tight; 128 names cost 2,240
 \ cells more than the 16 of the first profile.
 128 constant l-gmax
-create l-sym l-gmax 16 * allot
+create l-sym l-gmax 15 * allot
 create l-sym-n l-gmax allot
 variable l-nsym drop
 create l-vars l-gmax 3 * allot
@@ -537,6 +537,8 @@ variable l-pline drop    \ the number of the line that is running
 variable l-pgcur drop    \ the slice that is being loaded
 create l-pgname 12 allot  \ the name of the program: the slice it came from
 variable l-pgnl drop      \ its length
+variable l-quit drop      \ `!quit` asks the session to end
+variable l-prompts drop   \ print the "L> " prompt (a test hook)
 variable l-nup drop       \ the upvalues of the function being compiled
 create l-ups 4 allot      \ the enclosing slot of each
 variable l-upi drop       \ the place of an upvalue that was found
@@ -627,6 +629,8 @@ create s-list   108 c, 105 c, 115 c, 116 c,
 create s-dir    100 c, 105 c, 114 c,
 create s-help   104 c, 101 c, 108 c, 112 c,
 create s-new    110 c, 101 c, 119 c,
+create s-cancel 99 c, 97 c, 110 c, 99 c, 101 c, 108 c,
+create s-quit   113 c, 117 c, 105 c, 116 c,
 create s-load   108 c, 111 c, 97 c, 100 c,
 create s-save   115 c, 97 c, 118 c, 101 c,
 create s-rename 114 c, 101 c, 110 c, 97 c, 109 c, 101 c,
@@ -740,8 +744,10 @@ create l-opsz
 1 c, 1 c, 6 c,
 
 \ --- source input ---
-\ The prompt is "L> "; lila prints the newline the BIOS does not.
-: l-prompt ( -- ) ." L> " ;
+\ The session prints "Lila ready." once and then reads lines without a
+\ prompt.  `l-prompts` is a test hook: the console harness turns it on so
+\ that it can tell when a line is done.
+: l-prompt ( -- ) l-prompts @ if ." L> " then ;
 
 \ Append a line and its newline to the pending source.  A source that
 \ grows past the cap is dropped with -1.
@@ -875,7 +881,7 @@ create l-opsz
   begin l-ti @ l-src-n @ < while l-token repeat ;
 
 \ --- symbol table ---
-: l-sym-addr ( i -- a ) 16 * l-sym + ;
+: l-sym-addr ( i -- a ) 15 * l-sym + ;
 : l-sym-len@ ( i -- n ) l-sym-n + @ ;
 
 \ The reserved words cannot be names: they are the words of the language
@@ -3939,7 +3945,8 @@ create l-ops
 
 : l-help ( -- )
   cr
-  ." !run !list !load !save !rename !edit !renumber !dir !new !help" cr
+  ." !run !list !load !save !rename !edit !renumber" cr
+  ." !dir !new !cancel !quit !help" cr
   ." a line with a number is a program line: 10 x = 1" cr ;
 
 : l-named ( -- n )
@@ -4024,6 +4031,8 @@ create l-ops
   ." renumbered" cr ;
 
 : l-cmd-new ( -- ) pg-clear 0 l-pgnl ! ;
+: l-cmd-cancel ( -- ) 0 l-src-n ! 0 l-perr ! ." cancelled" cr ;
+: l-cmd-quit ( -- ) 1 l-quit ! ;
 
 : l-command0 ( -- )
   l-lbuf 1+ l-got @ 1- l-split
@@ -4038,6 +4047,8 @@ create l-ops
   l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then
   l-cva @ l-vn @ s-help 4 compare 0= if l-help exit then
   l-cva @ l-vn @ s-new 3 compare 0= if l-cmd-new exit then
+  l-cva @ l-vn @ s-cancel 6 compare 0= if l-cmd-cancel exit then
+  l-cva @ l-vn @ s-quit 4 compare 0= if l-cmd-quit exit then
   ." ? " l-cva @ l-vn @ type cr ;
 
 : l-command ( -- ) ['] l-command0 catch ?dup if l-err then ;
@@ -4097,15 +4108,22 @@ create l-ops
   h-init
   l-native-globals
   pg-init
+  0 l-quit !
+  ." Lila ready." cr
   begin
     l-prompt
     l-read
     l-got @ 0= if
+      \ an empty line is not a quit: a pending statement is -23 and stays
       l-src-n @ 0> if -23 l-err then
+    else
+      l-dispatch if l-pending drop then
+    then
+    l-quit @ if
       l-pg @ 0<> if l-pg @ hfree 0 l-pg ! then
+      ." Lila ended. Type lila to start again." cr
       exit
     then
-    l-dispatch if l-pending drop then
   again ;
 
 \ --- the flag of the collector ---

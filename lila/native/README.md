@@ -10,32 +10,31 @@ No part of the user program is compiled by the host.
 `LILATUTORIAL.md` at the root is the tutorial for the language; this file is
 the reference for the profile.
 
-Load the file into a booted DeepForth and type `lila`. The word prints a CR
-and its own prompt `L> ` before every source line, and echoes a CR for the
-Return the user pressed — the BIOS stops at the Return without echoing the
-newline, so the compiler does it itself:
+Load the file into a booted DeepForth and type `lila`. The word prints
+`Lila ready.` once and then reads source lines without a prompt; it echoes a
+CR for the Return the user pressed — the BIOS stops at the Return without
+echoing the newline, so the compiler does it itself:
 
 ```text
 lila
-L> x = 3
-L> print(x)
+Lila ready.
+x = 3
+print(x)
 3
-L> 
- ok
 ```
 
-An empty line ends the session. A line that ends in the middle of a statement
-is not an error: the session asks for another line and tries the whole pending
-source again, so a block can be spread over several lines:
+An empty line is not a quit: `!quit` ends the session, and `lila` starts a new
+one without loading the compiler again. A line that ends in the middle of a
+statement is not an error: the session asks for another line and tries the
+whole pending source again, so a block can be spread over several lines:
 
 ```text
 lila
-L> if x > 2 then
-L> print("big")
-L> end
+Lila ready.
+if x > 2 then
+print("big")
+end
 big
-L> 
- ok
 ```
 
 The regression test does exactly that in the JS simulator and needs no host
@@ -48,12 +47,13 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 30.6k dictionary cells after the kernel
-boots, leaving about 1.4k free.
+depth 0. The compiler takes about 31.0k dictionary cells after the kernel
+boots, leaving about 1.1k free.
 
 ## The session
 
-The prompt is `L> `.  A line is dispatched by its first character:
+The session prints `Lila ready.` once and then reads without a prompt.  A line
+is dispatched by its first character:
 
 - `!` starts a command;
 - a digit starts a program line;
@@ -75,13 +75,15 @@ The sigil is free because a LILA statement always starts with a name.
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the program buffer |
+| `!cancel` | drop the statement that is waiting for more lines |
+| `!quit` | end the session |
 | `!help` | the two lines of the table |
 
 A numbered line goes into the program buffer instead of running: `10 x = 1`
 inserts or replaces line 10, a line of just `10` deletes it, and the numbers
 step by 10 so `15` fits between `10` and `20`.  `!run` feeds the buffer through
 the same compiler as the prompt, so a program behaves like the same lines
-typed at `L>`; an error names its line (`20 : LERR -9`).  A text slice holds
+typed at the console; an error names its line (`20 : LERR -9`).  A text slice holds
 2,040 characters in LF-separated lines and may be a chain of slices; its lines
 are numbered 10, 20, 30 in the listing and in the errors.
 

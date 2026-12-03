@@ -21,17 +21,18 @@ Run it on the board:
 ```text
 > s" lila" need
 > lila
-L> print("hello, lila")
+Lila ready.
+print("hello, lila")
 hello, lila
-L>
 ```
 
 The session reads one line at a time. The globals carry from one line to the
-next, an empty line ends the session, and a line that stops in the middle of a
-statement waits for the rest of it.
+next, an empty line is not a quit (`!quit` ends it), and a line that stops in
+the middle of a statement waits for the rest of it (`!cancel` drops it).
 
 A line that starts with `!` is a command (`!run`, `!list`, `!load`, `!save`,
-`!rename`, `!edit`, `!renumber`, `!dir`, `!new`, `!help`) and a line that
+`!rename`, `!edit`, `!renumber`, `!dir`, `!new`, `!cancel`, `!quit`, `!help`)
+and a line that
 starts with a digit is a program line: `10 x = 1` fills the program buffer,
 `!list` shows it with its numbers, `!save name` writes it to a text slice, and
 `!run` runs the buffer or a slice by name. See

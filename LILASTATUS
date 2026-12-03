@@ -15,9 +15,11 @@ device the two forms of the numeric loop, again at the generic `for` batch
 `for ... in`, again at the table constructors batch (2026-12-02), which gave
 the device `{1, 2}` and `{x = 1}`, again at the session environment batch
 (2026-12-02), which gave the device the numbered program buffer and the `!`
-commands, and again at the closures batch (2026-12-03), which gave the local
-list `local a, b = ...` and the closures that copy the enclosing locals into
-an environment. It says where the work stands, what was measured, and what the
+commands, again at the closures batch (2026-12-03), which gave the local list
+`local a, b = ...` and the closures that copy the enclosing locals into an
+environment, and again at the session usability batch (2026-12-03), which
+removed the per-line prompt, made an empty line a no-op and added `!quit` and
+`!cancel`. It says where the work stands, what was measured, and what the
 next batch has to do. The tables, heap, collector, language, value stack,
 operators, functions, numeric `for`, generic `for`, table constructor, session
 environment and closure batches are done.
@@ -51,7 +53,8 @@ commit it was measured at. The batches after the numeric `for` are the ones of
 | source and token buffers (the statement text, 448 tokens) | done, pushed | `2093533` |
 | session environment (`!run`, `!list`, numbered lines) | done, pushed | `70a3766` |
 | save, load, rename, renumber (`!save`, `!load`, `!rename`) | done, pushed | `d3eb8da` |
-| local list (`local a, b = ...`) and closures (B8) | done, this batch | this batch |
+| local list (`local a, b = ...`) and closures (B8) | done, pushed | `dcbf793` |
+| session usability (no prompt, empty line, `!quit`, `!cancel`) | done, this batch | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -830,9 +833,12 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The budgets are still inside: 1,113 free cells after the load, the source
-is 139,298 characters in 48 slices, and the longest line is 127 characters.
-The compiler is 30,926 cells. The closure batch cost 1,013 cells net of the
+The budgets are still inside: 1,072 free cells after the load, the source
+is 140,102 characters in 49 slices, and the longest line is 127 characters.
+The compiler is 30,967 cells. The session batch recovered 128 cells by
+packing the global names 15 bytes apart (the name limit is 15) and 64 by
+trimming the pending-source buffer to 1,472 cells; it added the ready/ended
+messages and the two commands. The closure batch cost 1,013 cells net of the
 689 the name pool and the context stack gave back when they moved into the
 kernel's `slice-buf`; the local list cost 184 and two slices.
 

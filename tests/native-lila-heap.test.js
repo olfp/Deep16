@@ -141,11 +141,11 @@ test('the heap is full in a session: the compiler reports -34', () => {
   // The collector is off here: with it on, the tables that the loop drops
   // are reclaimed as they are dropped.
   forth('lila-gc off');
-  h.type('lila', 2_000_000, false);
+  h.startSession();
   h.type('i = 0', 4_000_000, false);
   const out = h.type('while i < 1200 do t = {} i = i + 1 end', 120_000_000, false);
   assert.match(out, /LERR -34/, out.replace(/\r/g, ''));
-  h.type('', 4_000_000, true);       // the blank line ends the session
+  h.type('!quit', 4_000_000, true);  // `!quit` ends the session
   forth('lila-gc on');
   // The machine is still alive.
   assert.equal(forth('1 2 + .'), '3');

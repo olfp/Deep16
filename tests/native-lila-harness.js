@@ -25,6 +25,7 @@ export const PROGRAM = [
   'print(x)',
   'print("a" .. "b")',
   'print("a" .. "b" .. "c")',
+  'print("Hello")',
   'print(y > 10)',
   'print(1 ~= 2, 2 <= 2)',
   'print(-y)',
@@ -44,6 +45,7 @@ export const EXPECTED = [
   '6',
   'ab',
   'abc',
+  'Hello',
   'true',
   'true\ttrue',
   '-11',
@@ -153,6 +155,14 @@ export function bootNative() {
     return keepCR ? body : body.replace(/\r/g, '');
   }
 
+  // The session no longer prints a prompt on the device.  The harness turns
+  // the prompt on with the profile's test hook, then starts the session; the
+  // hook line is typed before the captured output begins.
+  function startSession() {
+    type('1 l-prompts !', 2_000_000, true);
+    return type('lila', 2_000_000, false);
+  }
+
   // Type a source program one line at a time. `lila` compiles and runs
   // every line as soon as it is complete, so the output appears while the
   // lines are typed. The result is the program's own output, without the
@@ -162,24 +172,27 @@ export function bootNative() {
   // than the usual four million.
   function runProgram(lines, cap = 20_000_000, keepCR = false, lineCap = 4_000_000) {
     const parts = [];
-    type('lila', 2_000_000, false);
+    startSession();
     for (const input of lines) {
       parts.push(lineOutput(type(input, lineCap, false), keepCR));
     }
-    type('', cap, true);            // the blank line ends the session
+    type('!quit', cap, true);       // `!quit` ends the session
     const body = parts.join('').replace(/\n$/, '');
     return keepCR ? body : body.replace(/\r/g, '');
   }
 
   // Type a source program and return everything the console showed, from
-  // the `lila` echo on. A blank line ends the session.
+  // the `lila` echo on.  An empty line reports -23 for a pending statement
+  // and keeps the session; `!quit` then ends it.
   function runSource(src, cap = 20_000_000) {
+    type('1 l-prompts !', 2_000_000, true);
     const from = out.length;
     type('lila', 2_000_000, false);
     for (const input of src.split('\n')) {
       if (input !== '') type(input, 3_000_000, false);
     }
-    type('', cap, true);
+    type('', 4_000_000, false);
+    type('!quit', cap, true);
     return out.slice(from).replace(/\r/g, '');
   }
 
@@ -203,6 +216,7 @@ export function bootNative() {
     boot,
     type,
     line,
+    startSession,
     runProgram,
     runSource,
     lineOutput,

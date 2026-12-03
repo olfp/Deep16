@@ -28,9 +28,9 @@ Loading lila
 
  ok
 > lila
-L> print("hello, lila")
+Lila ready.
+print("hello, lila")
 hello, lila
-L>
 ```
 
 The session reads **one line at a time**. Everything on a line is compiled and
@@ -38,22 +38,22 @@ run before the next line is read, and the globals carry from one line to the
 next:
 
 ```text
-L> x = 3
-L> print(x)
+x = 3
+print(x)
 3
-L>
 ```
 
-An empty line ends the session. A line that stops in the middle of a statement
-is not an error: the session asks for the rest of it, so a block can be spread
-over several lines.
+The session prints `Lila ready.` once and then reads lines without a prompt.
+An empty line is not a quit: `!quit` ends the session, and `lila` starts a new
+one without loading the compiler again. A line that stops in the middle of a
+statement is not an error: the session asks for the rest of it, so a block can
+be spread over several lines.
 
 ```text
-L> if x > 2 then
-L> print("big")
-L> end
+if x > 2 then
+print("big")
+end
 big
-L>
 ```
 
 A new `lila` call starts a new session: the heap is emptied and the globals
@@ -64,13 +64,13 @@ with `!` is a command, and a line that starts with a digit is a program line;
 every other line is LILA, as above:
 
 ```text
-L> 10 x = 1
-L> 20 x = x + 2
-L> !list
+10 x = 1
+20 x = x + 2
+!list
    10  x = 1
    20  x = x + 2
-L> !run
-L> print(x)
+!run
+print(x)
 3
 ```
 
@@ -93,6 +93,8 @@ are:
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the buffer |
+| `!cancel` | drop the statement that is waiting for more lines |
+| `!quit` | end the session |
 | `!help` | a short reminder |
 
 A slice is one 4 KB config-flash sector (2,040 characters) and may be a chain

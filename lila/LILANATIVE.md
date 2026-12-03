@@ -42,37 +42,33 @@ line is a program of its own and the state carries from one line to the next:
 
 ```text
 lila
-L> x = 3
-L> y = x + 4 * 2
-L> print(y)
+Lila ready.
+x = 3
+y = x + 4 * 2
+print(y)
 11
-L> print("a" .. "b" .. "c")
+print("a" .. "b" .. "c")
 abc
-L> print(z)
+print(z)
 nil
-L> 
- ok
 ```
 
-`lila` prints a CR when it starts and its own prompt, `L> `, before every
-line it reads; it echoes a CR for the Return the user pressed, because the
-BIOS stops at the Return without echoing the newline. The prompt is the
-DeepForth prompt `> ` with an `L` in front of it, so the two are easy to tell
-apart. An empty line ends the session. A line of spaces is whitespace, not a
-terminator.
+`lila` prints `Lila ready.` once and then reads lines without a prompt; it
+echoes a CR for the Return the user pressed, because the BIOS stops at the
+Return without echoing the newline. An empty line is not a quit: `!quit` ends
+the session. A line of spaces is whitespace, not a terminator.
 
 A line that ends in the middle of a statement is not an error. The session
 asks for another line and tries the whole pending source again, so a block can
-be spread over as many lines as it takes:
+be spread over as many lines as it takes; `!cancel` drops it:
 
 ```text
 lila
-L> if x > 2 then
-L> print("big")
-L> end
+Lila ready.
+if x > 2 then
+print("big")
+end
 big
-L> 
- ok
 ```
 
 The state that carries from line to line is the symbol table and the globals:
@@ -1022,20 +1018,22 @@ The collector costs 927 dictionary cells and one opcode. A collection is
 ### Input
 
 `l-read` calls `120 accept` into `l-lbuf`; `l-feed` appends the line and an LF
-to `l-src`, advances `l-src-n`, and returns. A line that is empty ends the session. The
-1,300-character source limit is enforced here (`-1`): a source that grows past
-it is dropped and the session carries on with the next line. The buffer is
-1,536 cells, so the longest line and its newline still fit when the cap is
-reached. `accept` reads at
+to `l-src`, advances `l-src-n`, and returns. An empty line is not a quit: it
+continues the session, and reports `-23` if a statement is still pending.
+`!quit` ends the session and frees the program buffer. The 1,300-character
+source limit is enforced here (`-1`): a source that grows past it is dropped
+and the session carries on with the next line. The buffer is 1,472 cells, so
+the longest line and its newline still fit when the cap is reached. `accept` reads at
 most 120 characters and cuts a longer line at that boundary, so the rest of
 the line is lost — keep source lines shorter than 120 characters.
 
 The console echoes the characters as they are typed, but the BIOS stops at the
 Return without echoing the newline: the cursor would stay on the line the user
-just typed, and the next output would land on top of it. So `l-line` echoes a
-CR of its own after every `accept`, and `l-session` prints the prompt `L> `
-before each line it reads. The prompt is printed by `l-prompt`, which is
-`." L> "`.
+just typed, and the next output would land on top of it. So `l-read` echoes a
+CR of its own after every `accept`. The session prints `Lila ready.` once and
+then reads without a prompt; `l-prompt` is empty on the device. The console
+harness sets the profile's `l-prompts` variable, and `l-prompt` then prints
+`L> ` so the harness can tell when a line is done.
 
 The stored source is a flat byte sequence, not an array of lines. The LF is
 kept so the tokenizer can end `--` comments, and every subsequent line is
@@ -1060,7 +1058,8 @@ The commands are `!run [name]` (the program buffer, or the text slice `name`),
 `!list [name]` (the buffer, or the slice, with line numbers), `!load name`,
 `!save [name]`, `!rename from to`, `!edit name` (a placeholder: the text editor
 itself hangs at its first clear in this build), `!renumber`, `!dir` (the slice
-catalog), `!new` (empty the buffer) and `!help`. `l-split` splits the line into
+catalog), `!new` (empty the buffer), `!cancel` (drop the pending statement),
+`!quit` (end the session) and `!help`. `l-split` splits the line into
 the verb and the argument, and the verbs are compared as short strings, so a
 command costs no name slot.
 
@@ -1077,7 +1076,8 @@ the program buffer by `l-load`, which trims the LF padding with `l-text-len` and
 numbers the lines 10, 20, 30. `!run name` and `!list name` load first, so all
 the commands work on the same object. The runner uses the same
 `l-feed`/`l-pending` path as the prompt, so a program behaves like the same
-lines typed at `L>`, and an error is reported with the number of its line.
+lines typed at the console, and an error is reported with the number of its
+line.
 
 `!save name` writes the buffer as a TEXT slice: `slice-create` builds the
 header and pads the payload with LFs, `slice-name!` puts the name in it,
@@ -1089,9 +1089,13 @@ re-adds the directory entry. A name is at most 12 characters, the size the
 header has. `!renumber` steps the records by 10 in place.
 
 The token arrays are constants into the kernel's `slice-buf` rather than arrays
-of their own: it holds 2,048 cells, it is used only while a slice is read, and
+of their own: it holds 2,049 cells, it is used only while a slice is read, and
 the tokens are recomputed from the source on every compile, so the two never
-need the buffer at the same time. That gives 1,344 cells back.
+need the buffer at the same time. That gave 1,344 cells back. The local name
+pool (`l-lsym`), the scope stack, the context stack and the upvalue arrays
+follow the tokens in the same buffer, because they are live only while a line
+is compiled and a slice is read before its lines are compiled; that gave 689
+more.
 
 ### Tokenizer
 
@@ -1912,10 +1916,10 @@ reports `-23` first, so the user learns why the session ended.
 
 | area | limit | reason |
 |---|---|---|
-| source text | 1,300 characters (per pending statement) | `l-src` reserves 1,536 cells; the cap leaves room for the longest line and the newline |
+| source text | 1,300 characters (per pending statement) | `l-src` reserves 1,472 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 448 | three 448-cell arrays in the kernel's `slice-buf` |
-| global names | 128 names, 15 characters each | `l-gmax` name entries in `l-sym` |
+| global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in `l-sym` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |

@@ -52,12 +52,12 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at B9 (the figures move with the kernel; each batch
+Measured at the session batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 3,958 lines, 133,093
-  characters, 46 source slices (57–102), 30,220 dictionary cells;
-- 56 opcodes (0–55), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 4,160 lines, 140,102
+  characters, 49 source slices (57–105), 30,967 dictionary cells;
+- 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
   global names and 128 three-cell global slots;
@@ -67,11 +67,9 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -57, and the one of B9 is -57;
-- 1,819 dictionary cells are free after `s" lila" need`; the image is 103
-  slices of the 512 the config flash holds; the suite is 1,126 tests, and the
-  two that fail are the archived front end's, whose helper file was never
-  committed (they fail the same way at `02548e3`, and `npm test` does not
-  reach them).
+- 1,072 dictionary cells are free after `s" lila" need`; the image is 106
+  slices of the 512 the config flash holds; the suite is 1,130 tests and all
+  of them pass.
 
 ### 2.2 What is missing, and why the order is not free
 
@@ -1076,8 +1074,8 @@ command says so and the editor is its own job.
 with `l-text-len` and numbers the lines 10, 20, 30. `!run name` and `!list name`
 load first, so all the commands work on the same object. The runner feeds each
 line to the compiler through the same `l-feed` and `l-pending` path as the
-prompt, so a program behaves exactly like the same lines typed at `L>`. An
-error stops the run and names its line: `20 : LERR -9`.
+prompt, so a program behaves exactly like the same lines typed at the
+console. An error stops the run and names its line: `20 : LERR -9`.
 
 **The implementation.** `l-line` split into `l-read` (the line in `l-lbuf`) and
 `l-feed` (append a line to the pending source); `l-dispatch` chooses a command,
@@ -1087,7 +1085,7 @@ listing and for running.
 
 **The cost.** V1 cost 1,043 cells and three source slices against the rough
 estimate of 300–400, so the value stack went from 1,024 to 512 cells, the
-pending source from 2,048 to 1,536 (1,300 characters) and the token arrays from
+pending source from 2,048 to 1,472 (1,300 characters) and the token arrays from
 512 to 448. V2 added the saving and renaming commands; to pay for them the
 token arrays moved into the kernel's `slice-buf`, which holds 2,048 cells and is
 only used while a slice is read — never while a line is compiled, and the
@@ -1106,7 +1104,58 @@ plain LILA still immediate; the data stack at depth 0.
 renamed, renumbered and run from the REPL, and a text slice can be listed, run
 and saved by name.
 
-**Next.** `!edit` when the text editor is fixed, and a `!delete` for a slice.
+**Next.** `!edit` when the text editor is fixed. The editor should then grow
+C64-style full-screen movement and editing: the cursor keys move over the text
+in place, Return splits a line, Backspace joins two, and the screen scrolls
+under the cursor. That is a later batch of its own, not part of the session
+environment. `!delete` for a slice is the other small follow-up.
+
+### B10 — Far memory and the Forth FFI (planned)
+
+**Why.** The profile has no library, and a device program sometimes has to read
+a memory-mapped register, look at a string or a table in place, or use a kernel
+word that the profile does not wrap. These are device-level facilities, not
+Lua features, and they are deliberately unsafe.
+
+**Far memory.** A far address is `segment:offset`, packed in a 32-bit LILA
+integer as `(seg << 16) | off`; physical = `seg*16 + off`. Memory is
+word-addressed, so the unit is a 16-bit cell:
+
+| call | meaning |
+|---|---|
+| `far(seg, off)` | pack a segment and an offset; each is `0..65535`, else `-58` |
+| `peek(a)` | the cell at `a`, as `0..65535` |
+| `poke(a, v)` | write the low 16 bits of the integer `v`; a non-integer is `-26` |
+| `ptr(x)` | the address of a string's bytes, a table's payload or a function's code block, in segment `0xB000`; `-26` for a scalar |
+
+`peek32`/`poke32` are two cells in little-endian word order and refuse an
+offset of `0xFFFF`, because the next cell is outside the segment. There is no
+far byte: a byte is a cell holding `0..255`, which is how the heap stores a
+string. Every access validates first, then sets ES, reads or writes, and always
+restores `IO-SEG`; a write to segment `0x1000`, `0x2000` or `0x3000` can crash
+the board. The cost is about 200 cells.
+
+**The FFI.** One native, not four:
+
+```text
+forth("name", args...)  ->  the stack effect as a group
+```
+
+It finds `name` with `find`, pushes the arguments as 16-bit cells onto the
+Forth data stack, runs the word under `catch`, and returns every cell the word
+left as a LILA group. It is `fcallall(ffind(name), args...)` without the extra
+names. The call is balanced: on a throw the Forth data stack is cut back and
+the session gets `-60`; on success the results are copied out and the stack is
+cut to them. `flasterr()` gives the Forth code. Arguments and results are
+16-bit cells; a non-integer argument is `-26`. A word that re-enters the
+session (`lila`, `quit`, `load`, `include`) or leaves the return stack
+unbalanced is unsupported. The cost is about 250 cells.
+
+**Budget.** The session batch leaves 1,072 free cells. B10 has to recover room
+first: move `l-brk`, `l-lbase`, `l-fv`, `l-fnames` and `l-fpos` (121 cells)
+into the unused tail of `slice-buf`, or trim `l-vstk` from 512 to 448 and
+`l-src` from 1,472 to 1,408. If that is not enough, the test floor is lowered
+with the measured figure recorded here.
 
 ## 5. The budgets
 
@@ -1117,10 +1166,10 @@ with the current column filled in after each batch:
 |------|---------------|-----------|----------|
 | free dictionary cells after `s" lila" need` | 21,556 | **1,819** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
 | the compiler's own cells | 12,290 | **30,220** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **133,093 chars, 3,958 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 46 (57–102) | under 60 (the flash holds 512) |
-| the image | 75 slices | 103 slices | no limit of its own |
-| the tests | 1,060 | **1,126** | every batch adds tests, none are removed |
+| the source | 48,626 chars, 1,592 lines | **140,102 chars, 4,160 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 49 (57–105) | under 60 (the flash holds 512) |
+| the image | 75 slices | 106 slices | no limit of its own |
+| the tests | 1,060 | **1,130** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
