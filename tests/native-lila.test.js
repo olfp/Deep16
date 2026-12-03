@@ -79,6 +79,28 @@ test('a session can be started again after !quit', () => {
   assert.equal(h.runProgram(['print(2)']), '2');
 });
 
+// The minimal library: log and substr.
+test('log computes the natural logarithm', () => {
+  assert.equal(h.runProgram(['print(log(1))']), '0.0000 ');
+  assert.equal(h.runProgram(['print(log(2.0))']), '0.6931 ');
+  assert.equal(h.runProgram(['print(log(1.0))']), '0.0000 ');
+});
+
+test('substr takes a range with Lua indices', () => {
+  assert.equal(h.runProgram(['print(substr("abcdef", 2, 4))']), 'bcd');
+  assert.equal(h.runProgram(['print(substr("abcdef", 2))']), 'bcdef');
+  assert.equal(h.runProgram(['print(substr("abcdef", -3))']), 'def');
+  assert.equal(h.runProgram(['print(substr("abcdef", 0, 99))']), 'abcdef');
+  assert.equal(h.runProgram(['print(substr("abcdef", -99, 2))']), 'ab');
+  assert.equal(h.runProgram(['print(substr("abcdef", 4, 2))']), '');
+  assert.equal(h.runProgram(['print(substr("", 1))']), '');
+});
+
+test('log and substr reject the wrong types', () => {
+  assert.match(h.runSource('print(log("a"))'), /LERR -26/);
+  assert.match(h.runSource('print(substr(1, 1))'), /LERR -26/);
+});
+
 // The float profile. The kernel's f. prints four decimals and a trailing
 // space, not Lua's %.14g, so these expectations are the kernel's, not Lua's.
 const floats = [
@@ -992,13 +1014,13 @@ test('the globals go past sixteen', () => {
 });
 
 test('the globals stop at the limit', () => {
-  // The four natives take four of the 128 names, so a program has 124.
+  // The six natives take six of the 128 names, so a program has 122.
   const lines = [];
-  for (let i = 1; i <= 124; i++) lines.push(`h${i} = ${i}`);
-  lines.push('print(h1, h124)');
-  assert.equal(h.runProgram(lines), '1\t124');
+  for (let i = 1; i <= 122; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h122)');
+  assert.equal(h.runProgram(lines), '1\t122');
   const over = [];
-  for (let i = 1; i <= 125; i++) over.push(`h${i} = ${i}`);
+  for (let i = 1; i <= 123; i++) over.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 

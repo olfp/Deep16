@@ -41,8 +41,9 @@ starts with a digit is a program line: `10 x = 1` fills the program buffer,
 The profile has the globals, the operators, the tables, the strings, the
 functions, the locals and the local list, the closures, the `return`, the
 numeric `for`, the multiple values, the varargs, the `select`, the nested
-assignment, the generic `for`, the iteration over a table and the table
-constructors with contents. What it still lacks is in
+assignment, the generic `for`, the iteration over a table, the table
+constructors with contents, and the first two library calls, `log` and
+`substr`. What it still lacks is in
 [`LUAPARITY.md`](../LUAPARITY.md): the library, and a closure environment
 that sibling closures share.
 

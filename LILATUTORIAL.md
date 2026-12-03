@@ -342,6 +342,28 @@ table. The name is only a call when a `(` follows it, so a global named
 
 A string compares with `<`, `>`, `<=`, `>=`, `==` and `~=`, by its bytes.
 
+**A small library.** `substr(s, i [, j])` takes a piece of a string, with
+Lua's indices: 1 is the first byte, a negative index counts from the end, and
+a missing `j` is the end. The range is clamped, and `substr(s, 4, 2)` is the
+empty string:
+
+```lisp
+print(substr("abcdef", 2, 4))   -- bcd
+print(substr("abcdef", -3))     -- def
+print(substr("abcdef", 2))      -- bcdef
+```
+
+`log(x)` is the natural logarithm. An integer is converted to a float, and
+the result is a float:
+
+```lisp
+print(log(1))       -- 0.0000
+print(log(2.0))     -- 0.6931
+```
+
+These are ordinary globals, not a `string` or `math` table; a program may
+shadow them.
+
 ## 7. Control flow
 
 The `if` chain runs the first arm whose test is true, and the others do not:

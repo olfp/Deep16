@@ -11,8 +11,9 @@ against Lua 5.4, and ends with an ordered next-step plan.
 
 The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
-Lua it is still a small core language: no library, and the closures copy
-their environment instead of sharing it.
+Lua it is still a small core language: only the first library calls
+(`log` and `substr`) are there, and the closures copy their environment
+instead of sharing it.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -112,11 +113,11 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   with `-36`.
 - **No number/string coercion** in arithmetic or concatenation: `"n=" .. 1` is
   `-36`, and `"n=" + 1` is `-26`.
-- **No string library.** There is no `string.len`, `string.sub`,
-  `string.upper`, `string.lower`, `string.rep`, `string.reverse`,
-  `string.byte`, `string.char`, `string.find`, `string.format`,
-  `string.match`, `string.gmatch` or `string.gsub`, and there are no Lua
-  patterns. `length(s)` and `#s` give the length.
+- **Only `substr` of the string library.** `substr(s, i [, j])` is there;
+  there is no `string.len`, `string.upper`, `string.lower`, `string.rep`,
+  `string.reverse`, `string.byte`, `string.char`, `string.find`,
+  `string.format`, `string.match`, `string.gmatch` or `string.gsub`, and
+  there are no Lua patterns. `length(s)` and `#s` give the length.
 - **`print` is not Lua-like.** It writes each argument and separates the
   arguments with a tab, then writes a newline. A float prints with four
   decimals and a trailing space (`1.5000 `), where Lua prints `1.5`.
@@ -401,15 +402,16 @@ these in Forth, so each one is a port rather than a design.
    buffer would lift the cap further and give the cells back, but the
    tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
    dictionary addresses, so it is a rewrite of the address model.
-3. **A string library.** `string.sub`, `string.upper`, `string.lower` and
-   `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
-   `string.gsub` are the larger ones, and they are a separate project.
+3. **A string library.** `substr` is the first one; `string.upper`,
+   `string.lower` and `string.byte` are the easy ones after it; `string.find`,
+   the Lua pattern engine and `string.gsub` are the larger ones, and they are
+   a separate project.
 4. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-5. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
-    the trigonometry and the logarithms need the kernel's float words, which
-    are there.
+5. **A `math` library.** `log` is the first one; `abs`, `max`, `min`, `floor`
+    and `ceil` are cheap; the trigonometry and the remaining transcendental
+    functions need the kernel's float words, which are there.
 
 ## 9. Out of scope for the tagged-value pass
 

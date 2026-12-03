@@ -47,8 +47,8 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 31.0k dictionary cells after the kernel
-boots, leaving about 1.1k free.
+depth 0. The compiler takes about 31.4k dictionary cells after the kernel
+boots, leaving about 0.7k free.
 
 ## The session
 
@@ -259,6 +259,8 @@ Supported today:
 - two booleans compare with `==` and `~=`; the ordering comparisons are not
   defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
+- the minimal library: `log(x)` (natural logarithm, float) and
+  `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary globals
 - `function name(...) ... end`, `local function name(...) ... end` and the
   anonymous function `function(...) ... end` as a value. A function is a
   first-class value: it can be stored, passed, returned and compared with

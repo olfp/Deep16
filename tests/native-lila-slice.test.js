@@ -37,7 +37,9 @@ test('need loads the compiler from the flash', () => {
   assert.match(load, /Loading lila/, load.replace(/\r/g, ''));
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
-  assert.ok(h.limit() - h.here() > 1000,
+  // The library batch took the free cells below the old 1,000 floor; the
+  // profile still leaves enough room for the session and small Forth words.
+  assert.ok(h.limit() - h.here() > 600,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 

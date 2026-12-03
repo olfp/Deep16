@@ -55,8 +55,8 @@ that the iteration runs on.
 Measured at the session batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,160 lines, 140,102
-  characters, 49 source slices (57–105), 30,967 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,223 lines, 142,124
+  characters, 49 source slices (57–105), 31,373 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -57, and the one of B9 is -57;
-- 1,072 dictionary cells are free after `s" lila" need`; the image is 106
-  slices of the 512 the config flash holds; the suite is 1,130 tests and all
+- 666 dictionary cells are free after `s" lila" need`; the image is 106
+  slices of the 512 the config flash holds; the suite is 1,133 tests and all
   of them pass.
 
 ### 2.2 What is missing, and why the order is not free
@@ -1110,7 +1110,31 @@ in place, Return splits a line, Backspace joins two, and the screen scrolls
 under the cursor. That is a later batch of its own, not part of the session
 environment. `!delete` for a slice is the other small follow-up.
 
-### B10 — Far memory and the Forth FFI (planned)
+### B10 — The minimal library: `log` and `substr`
+
+**Done (2026-12-03).** Two natives and no opcode.
+
+`log(x)` is the natural logarithm: an integer is converted to a float, a float
+is used as it is, and the result is a float. The kernel's `FLOG` gives `-inf`
+for 0 and `nan` for a negative argument. `substr(s, i [, j])` is Lua's
+`string.sub`: the indices are 1-based, a negative index counts from the end,
+the range is clamped, an empty range gives `""`, and a missing `j` is the end
+of the string. It allocates a new heap block, so the result survives the
+source string. Both are ordinary globals and reject an argument of the wrong
+type with `-26`.
+
+**The cost.** 406 cells: the compiler is 31,373 and 666 are free. That is
+below the old 1,000-cell test floor, so the floor is 600 with the reason in
+the test. The next growth has the known recoveries: the compile scratch still
+in the dictionary (121 cells), the token limit 448 → 400 (144), the value
+stack 512 → 448 (64) and the source buffer 1,472 → 1,421 (51).
+
+**The tests.** `log(1)`, `log(2.0)` and `log(1.0)`; the `substr` range, the
+missing `j`, the negative index, the clamp on both sides, the empty range and
+the empty string; `log("a")` and `substr(1, 1)` are `-26`; the globals limit
+moves from 124 user names to 122.
+
+### B11 — Far memory and the Forth FFI (planned)
 
 **Why.** The profile has no library, and a device program sometimes has to read
 a memory-mapped register, look at a string or a table in place, or use a kernel
@@ -1151,11 +1175,12 @@ cut to them. `flasterr()` gives the Forth code. Arguments and results are
 session (`lila`, `quit`, `load`, `include`) or leaves the return stack
 unbalanced is unsupported. The cost is about 250 cells.
 
-**Budget.** The session batch leaves 1,072 free cells. B10 has to recover room
+**Budget.** The library batch leaves 666 free cells. B11 has to recover room
 first: move `l-brk`, `l-lbase`, `l-fv`, `l-fnames` and `l-fpos` (121 cells)
-into the unused tail of `slice-buf`, or trim `l-vstk` from 512 to 448 and
-`l-src` from 1,472 to 1,408. If that is not enough, the test floor is lowered
-with the measured figure recorded here.
+into the unused tail of `slice-buf`, trim the token limit to 400 (144), and
+trim `l-vstk` from 512 to 448 and `l-src` from 1,472 to 1,421 if needed. If
+that is not enough, the test floor is lowered with the measured figure
+recorded here.
 
 ## 5. The budgets
 
@@ -1166,10 +1191,10 @@ with the current column filled in after each batch:
 |------|---------------|-----------|----------|
 | free dictionary cells after `s" lila" need` | 21,556 | **1,819** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
 | the compiler's own cells | 12,290 | **30,220** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **140,102 chars, 4,160 lines** | the longest line stays under 128 |
+| the source | 48,626 chars, 1,592 lines | **142,124 chars, 4,223 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 49 (57–105) | under 60 (the flash holds 512) |
 | the image | 75 slices | 106 slices | no limit of its own |
-| the tests | 1,060 | **1,130** | every batch adds tests, none are removed |
+| the tests | 1,060 | **1,133** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1311,6 +1336,15 @@ The plan covers the request and stops there. The following are not in it:
    the saving commands and moved the token arrays into the kernel's slice
    buffer, which is why the compiler ends smaller than after V1. The value
    stack is 512 cells and the pending source 1,536.
+9a. **The session usability follow-up.** **Done** (2026-12-03): the per-line
+   prompt is gone, `Lila ready.` is printed once, an empty line is a no-op and
+   `!quit`/`!cancel` are the exit; the global names are packed 15 bytes apart
+   and the pending source is 1,472 cells.
+10. **B10** — the minimal library. **Done** (2026-12-03): `log` and `substr`.
+   The compiler is 31,373 cells and 666 are free, the source is 142,124
+   characters in 49 slices, and the batch cost 406 cells and no slice. The
+   free-cell test floor is 600 from here.
+11. **B11** — far memory and the Forth FFI. **Planned**, see the section above.
 
 After every batch:
 

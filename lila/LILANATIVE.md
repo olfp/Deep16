@@ -516,11 +516,15 @@ answers `i+1` and the value at it, or nil at the first hole. `next` on a
 value that is not a table is `-49`, and a key that is not in the table is
 `-50`. A generic `for` without `in` is `-56`.
 
-The four natives are globals of the session: they are function values with
-the code block 0 and a native id, so a program can pass `pairs` around, and
-an assignment to the name shadows it. A call of a native does not build a
-frame: the call handler dispatches on the id and trims the results with the
-keep flag, like a `RET`.
+The natives are globals of the session: they are function values with the
+code block 0 and a native id, so a program can pass `pairs` around, and an
+assignment to the name shadows it. A call of a native does not build a frame:
+the call handler dispatches on the id and trims the results with the keep
+flag, like a `RET`. The table natives are `next`, `pairs`, `ipairs` and
+`nexti`; `log` and `substr` are the first library natives. `log` converts an
+integer with `v-i2f` and calls the kernel's `FLOG`; `substr` computes the
+clamped range, allocates a block with `h-str` and copies the bytes with
+`hmove`.
 
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
 of the loops it is inside and emits a `JMP` that it patches when the loop
@@ -614,6 +618,23 @@ i = 1 total = 0 while i <= 5 do total = total + i i = i + 1 end print(total)
 ```
 
 prints `15`.
+
+### Standard library
+
+The profile has a minimal library, not the full Lua `math` and `string`
+tables:
+
+| call | result |
+|---|---|
+| `log(x)` | the natural logarithm of an integer or a float, as a float |
+| `substr(s, i [, j])` | the bytes of `s` from `i` through `j`, 1-based |
+
+`substr` follows Lua's `string.sub`: a negative index counts from the end,
+the range is clamped to the string, an empty range gives `""`, and a missing
+`j` is the end of the string. `log(0)` is `-inf` and `log(-1)` is `nan`, as
+the FPU gives them. Both functions reject an argument of the wrong type with
+`-26`. The names are ordinary globals, so a program may shadow them; there
+are no `math` or `string` tables to put them in yet.
 
 ### Examples
 
@@ -857,9 +878,10 @@ exceptions:
   new value. Lua keeps a counter of its own and only copies the value into
   the variable, so a change of the variable does not move the loop there. The
   archived host prototype behaves like the device.
-- **There is no long string, long comment, or library.** Each is rejected
-  with a code. The multiple values, the varargs, the multiple assignment, the
-  nested assignment, the generic `for`, the local list and the closures are
+- **There is no long string, long comment, or full library.** The long forms
+  are rejected with a code. The minimal library has `log` and `substr`; the
+  multiple values, the varargs, the multiple assignment, the nested
+  assignment, the generic `for`, the local list and the closures are
   implemented.
 
 ## How it is implemented
@@ -870,7 +892,7 @@ exceptions:
 console lines
     |
     v
-  l-line            prompt "L> ", echo the CR, append the line to l-src
+  l-read            read the line, echo the CR, append it to l-src
     |
     v
 l-tokenize          l-src -> l-tok-a / l-tok-n / l-tok-k
@@ -902,11 +924,11 @@ lets a block span several lines, and it is why the pending source is kept in
 
 | array | cells | use |
 |---|---:|---|
-| `l-src` | 1536 | concatenated source, LF after each line |
+| `l-src` | 1472 | concatenated source, LF after each line |
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
 | `l-code` | 1024 | bytecode |
 | `l-vstk` | 512 | the value stack of the VM: 170 values |
-| `l-sym` | 2048 | 128 name entries of 16 cells |
+| `l-sym` | 1920 | 128 name entries of 15 cells |
 | `l-sym-n` | 128 | name lengths |
 | `l-vars` | 384 | 128 three-cell slots |
 
@@ -2025,7 +2047,7 @@ the parser of the fields cost less than the estimate of 600; the source grew
 by 2,656 characters, which cost one more source slice.
 
 The source buffers took 2,089 more: the compiler is 29,555 cells and 3,430
-are still free. The pending source is 1,536 cells with a cap of 1,300
+are still free. The pending source is 1,472 cells with a cap of 1,300
 characters and the token arrays hold 512 tokens, against 768 cells and 256
 tokens before. The token cap was the real limit: a function body of sixty
 statements is 699 characters but 300 tokens. The source grew by 515
@@ -2034,7 +2056,7 @@ characters, which cost one more source slice.
 The environment took 1,043 cells and three source slices at V1: the program
 buffer in the heap, the numbered lines, the commands and the slice loader. To
 keep a margin the value stack went from 1,024 to 512 cells, the pending source
-from 2,048 to 1,536 and the tokens from 512 to 448. V2 added the saving and
+from 2,048 to 1,472 and the tokens from 512 to 448. V2 added the saving and
 renaming commands and moved the token arrays into the kernel's `slice-buf`,
 which gave 1,344 cells back; the compiler ends at 30,220 cells with 1,819 free.
 The source grew by 13,339 characters in all, which cost five more source

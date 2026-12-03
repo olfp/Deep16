@@ -624,6 +624,8 @@ create s-next  110 c, 101 c, 120 c, 116 c,
 create s-pairs 112 c, 97 c, 105 c, 114 c, 115 c,
 create s-ipairs 105 c, 112 c, 97 c, 105 c, 114 c, 115 c,
 create s-nexti 110 c, 101 c, 120 c, 116 c, 105 c,
+create s-log    108 c, 111 c, 103 c,
+create s-substr 115 c, 117 c, 98 c, 115 c, 116 c, 114 c,
 create s-run    114 c, 117 c, 110 c,
 create s-list   108 c, 105 c, 115 c, 116 c,
 create s-dir    100 c, 105 c, 114 c,
@@ -2831,6 +2833,63 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : v-fb ( -- flo fhi )
   m-blo @ m-bhi @ l-phi @ 5 = if exit then v-i2f ;
 
+\ The natural logarithm.  An integer is converted to a float, a float is
+\ used as it is, and the result is a float.  The kernel's `flog` works on
+\ the two-cell float that the VM already uses.
+: n-log ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 = if
+    l-gv1 @ l-gv2 @ v-i2f
+  else
+    l-ctag @ 5 <> if -26 throw then
+    l-gv1 @ l-gv2 @
+  then
+  flog 5 v-push
+  1 l-nres ! ;
+
+\ An index of substr: a 32-bit integer as a signed 16-bit cell.  A normal
+\ negative index (-1 is the last byte) fits; a value outside the range is
+\ clamped to the nearer end.
+: n-int16 ( -- n )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-gv2 @ 0= if l-gv1 @ exit then
+  l-gv2 @ -1 = if
+    l-gv1 @ 32768 u< if -32768 else l-gv1 @ 65536 - then exit
+  then
+  l-gv2 @ 0< if -32768 else 65535 then ;
+
+\ substr(s, i [, j]): the bytes from i through j, 1-based, with negative
+\ indices counting from the end.  The range is clamped, and an empty range
+\ gives an empty string.  A missing j is the end of the string.  The
+\ result is a new heap block, so it survives the source string.
+: n-substr ( -- )
+  l-narg @ 0< if -26 throw then
+  l-narg @ 2 < if -26 throw then
+  l-narg @ 3 > if -26 throw then
+  l-narg @ 3 = if n-int16 l-mvn ! then
+  n-int16 l-mov !
+  v-pop l-wt ! l-w2 ! l-w1 !
+  l-wt @ 3 <> if -26 throw then
+  l-w2 @ l-fv 6 + !
+  l-narg @ 3 <> if l-w2 @ l-mvn ! then
+  l-mov @ 0< if
+    l-w2 @ l-mov @ + 1+ l-mov !
+  then
+  l-mov @ 1 < if 1 l-mov ! then
+  l-mvn @ 0< if
+    l-w2 @ l-mvn @ + 1+ l-mvn !
+  then
+  l-mvn @ l-w2 @ > if l-w2 @ l-mvn ! then
+  l-mvn @ l-mov @ - 1+ l-fv 7 + !
+  l-fv 7 + @ 0< if 0 l-fv 7 + ! then
+  l-fv 7 + @ h-str l-fv 8 + !
+  l-fv 7 + @ l-fv 8 + @ hset
+  l-w1 @ l-mov @ + 1- l-fv 8 + @ 1+ l-fv 7 + @ hmove
+  l-fv 8 + @ 1+ l-fv 7 + @ 3 v-push
+  1 l-nres ! ;
+
+
 \ Take the two operands off the value stack and check that both are numbers.
 \ The first operand is the deeper one: the compiler emits the left operand
 \ first, so it lies below the right one.
@@ -3050,6 +3109,8 @@ create l-icmp ' d= , ' d< ,
     l-nid @ 2 = if n-pairs then
     l-nid @ 3 = if n-ipairs then
     l-nid @ 4 = if n-nexti then
+    l-nid @ 5 = if n-log then
+    l-nid @ 6 = if n-substr then
     l-keep @ 0= if
       l-fb @ l-vsp !
     else
@@ -4093,7 +4154,9 @@ create l-ops
   s-next 4 1 l-native-store
   s-pairs 5 2 l-native-store
   s-ipairs 6 3 l-native-store
-  s-nexti 5 4 l-native-store ;
+  s-nexti 5 4 l-native-store
+  s-log 3 5 l-native-store
+  s-substr 6 6 l-native-store ;
 
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the
