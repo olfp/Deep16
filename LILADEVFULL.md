@@ -55,8 +55,8 @@ that the iteration runs on.
 Measured at the session batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,353 lines, 145,988
-  characters, 51 source slices (57–107), 31,940 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,385 lines, 146,932
+  characters, 51 source slices (57–107), 30,167 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -57, and the one of B9 is -57;
-- 99 dictionary cells are free after `s" lila" need`; the image is 108
-  slices of the 512 the config flash holds; the suite is 1,136 tests and all
+- 1,872 dictionary cells are free after `s" lila" need`; the image is 108
+  slices of the 512 the config flash holds; the suite is 1,137 tests and all
   of them pass.
 
 ### 2.2 What is missing, and why the order is not free
@@ -1187,6 +1187,27 @@ batch must recover from the **global name pool** (`l-sym`, 1,920 cells) or
 drop the globals from 128 to 112, or shrink `l-code`; the library cannot grow
 without one of those. The source is 145,988 characters in 51 slices.
 
+### B12 — The global names in the heap
+
+**Done (2026-12-03).** The 128 global names (1,920 cells) moved from the
+dictionary to a raw heap block of type `HT-RAW`; the name lengths (`l-sym-n`)
+and the values (`l-vars`) stay in DS. `l-sym-addr` adds the block base, a
+mixed `h-name=` compares a DS name with the heap name, and `h-copy-in` copies
+a new name in. The block is allocated after `h-init`, before the native names,
+and is a collector root; a raw block is marked but not scanned. The hot path
+— loading and storing a global by slot — is unchanged.
+
+**The result.** The compiler is 30,167 cells and **1,872 are free**, so the
+move recovered 1,773 cells after its own code. The heap uses 1,924 cells for
+the block (1,920 plus the header) out of 65,536. Phase 2 (the values in the
+heap, 384 cells, at the price of a segment switch per global access) was not
+needed and stays an option; Phase 3 (library functions as LILA code in heap
+blocks) remains the policy for the library. The test floor is 1,000 again.
+
+**The tests.** Names survive a collection at a low threshold; a new session
+re-allocates the block and re-adds the native names; the global limit; a name
+lookup that misses and still restores ES.
+
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
@@ -1194,12 +1215,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now (B9) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **99** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
-| the compiler's own cells | 12,290 | **31,940** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **145,988 chars, 4,353 lines** | the longest line stays under 128 |
+| free dictionary cells after `s" lila" need` | 21,556 | **1,872** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
+| the compiler's own cells | 12,290 | **30,167** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **146,932 chars, 4,385 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 51 (57–107) | under 60 (the flash holds 512) |
 | the image | 75 slices | 108 slices | no limit of its own |
-| the tests | 1,060 | **1,136** | every batch adds tests, none are removed |
+| the tests | 1,060 | **1,137** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1353,6 +1374,9 @@ The plan covers the request and stops there. The following are not in it:
     `peek`, `poke`, `ptr`, `forth` and `flasterr`. The compiler is 31,940
     cells and 99 are free, the source is 145,988 characters in 51 slices, and
     the batch cost 567 cells after the recovery. The free-cell floor is 50.
+12. **B12** — the global names in the heap. **Done** (2026-12-03): the
+    1,920-cell name table moved to a raw heap block; the compiler is 30,167
+    cells and 1,872 are free. The test floor is 1,000.
 
 After every batch:
 

@@ -958,7 +958,7 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
 | `l-code` | 1024 | bytecode |
 | `l-vstk` | 512 | the value stack of the VM: 170 values |
-| `l-sym` | 1920 | 128 name entries of 15 cells |
+| `l-symblk` | 1,920 in the heap | 128 name entries of 15 bytes, in a raw `HT-RAW` block |
 | `l-sym-n` | 128 | name lengths |
 | `l-vars` | 384 | 128 three-cell slots |
 
@@ -1211,10 +1211,18 @@ name.
 `l-slot` implements a global environment:
 
 1. Reject a name longer than 15 characters (`-6`).
-2. Linear-scan the entries in `l-sym`, comparing length first and then bytes.
+2. Linear-scan the entries in the heap block `l-symblk`, comparing length
+   first and then bytes with `h-name=` (a DS name against a heap name).
 3. If found, return its index.
-4. Otherwise append the name to the next 16-cell entry, store its length in
-   `l-sym-n`, and return the new index. More than `l-gmax` names (128) is `-6`.
+4. Otherwise append the name with `h-copy-in` to the next 15-byte entry,
+   store its length in `l-sym-n`, and return the new index. More than
+   `l-gmax` names (128) is `-6`.
+
+The names moved out of the dictionary in B12: 128 fixed slots of 15 bytes in
+a raw heap block, allocated after `h-init` and before the native names. The
+block is a collector root; a raw block is marked but not scanned. The lengths
+(`l-sym-n`) and the values (`l-vars`) stay in DS, so a global load/store by
+slot does not touch the heap.
 
 A slot index `i` maps to `l-vars + 3*i`, giving three cells for
 `(value1 value2 tag)`. `v-load` reads those three cells; `v-store` writes the
@@ -1973,7 +1981,7 @@ reports `-23` first, so the user learns why the session ended.
 | source text | 1,300 characters (per pending statement) | `l-src` reserves 1,472 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 400 | three 400-cell arrays in the kernel's `slice-buf` |
-| global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in `l-sym` |
+| global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in the heap block `l-symblk` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |

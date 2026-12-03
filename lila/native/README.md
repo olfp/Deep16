@@ -47,8 +47,9 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 31.9k dictionary cells after the kernel
-boots, leaving about 0.1k free.
+depth 0. The compiler takes about 30.2k dictionary cells after the kernel
+boots, leaving about 1.9k free. The 128 global names live in a 1,924-cell raw
+heap block; the values and the hot path stay in DS.
 
 ## The session
 
@@ -469,7 +470,7 @@ heap — and walks the code of the line instead.
 |------|-------|
 | source text | 1,300 characters per pending statement, input lines up to 120 |
 | tokens | 400 |
-| global names | 128 |
+| global names | 128 (in the heap) |
 | length of a name | 15 characters |
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
 | scopes open at once | 32 |

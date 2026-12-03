@@ -109,7 +109,7 @@ variable l-vsp drop           \ the index of the top of it
 \ plan's budget note says the free cells are tight; 128 names cost 2,240
 \ cells more than the 16 of the first profile.
 128 constant l-gmax
-create l-sym l-gmax 15 * allot
+variable l-symblk drop     \ the heap block of the 128 global names
 create l-sym-n l-gmax allot
 variable l-nsym drop
 create l-vars l-gmax 3 * allot
@@ -285,6 +285,7 @@ variable l-gsel drop        \ the form of a select: 0 the index, 1 the count
 4 constant HT-CODE
 6 constant HT-PROG      \ the program buffer: a root, the collector does not look inside
 7 constant HT-ENV       \ a closure environment: values, scanned by the collector
+8 constant HT-RAW       \ raw bytes (the global names): a root, not scanned
 variable l-hp drop       \ the bump pointer: the next free header
 variable l-hf drop       \ the free list: the head of the free blocks
 variable l-hn drop       \ the payload size asked for
@@ -356,7 +357,9 @@ variable l-gmb drop      \ the xt of gc-mark-block
   0 l-hp ! NIL-BLOCK l-hf !
   0 l-hused ! 0 l-gcfloor !
   0 l-vsp !
+  0 l-symblk !
   l-vars l-gmax 3 * 0 fill ;
+
 
 \ Is there RAM in the heap segment?  Write a word and read it back.
 : h-probe ( -- f )
@@ -449,6 +452,11 @@ variable l-gmb drop      \ the xt of gc-mark-block
 
 \ A block for a string of n bytes.
 : h-str ( n -- payload ) 1+ HT-STR halloc ;
+
+\ The 128 global names live in a raw heap block: this is cold data, touched
+\ only while a name is declared or looked up.
+: l-sym-init ( -- )
+  15 l-gmax * HT-RAW halloc l-symblk ! ;
 
 \ Print n bytes from the heap.  The kernel's `type` reads the dictionary, so
 \ a string in the heap needs a loop of its own.  `emit` masks with 0xFF, and
@@ -889,8 +897,30 @@ create l-opsz
   begin l-ti @ l-src-n @ < while l-token repeat ;
 
 \ --- symbol table ---
-: l-sym-addr ( i -- a ) 15 * l-sym + ;
+: l-sym-addr ( i -- a ) 15 * l-symblk @ + ;
 : l-sym-len@ ( i -- n ) l-sym-n + @ ;
+
+\ Copy a DS name into the heap.
+: h-copy-in ( a dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + c@ l-hdst @ i + es!
+  loop
+  IO-SEG seg-base! ;
+
+\ Compare a DS name with a name in the heap.  The lengths are the same, so
+\ the caller has already checked that.  ES goes back to the console segment
+\ whatever the answer is.
+: h-name= ( a n haddr -- f )
+  l-hdst ! l-hn ! l-hsrc !
+  true l-gv1 !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + c@ l-hdst @ i + es@ <> if 0 l-gv1 ! then
+  loop
+  IO-SEG seg-base!
+  l-gv1 @ ;
 
 \ The reserved words cannot be names: they are the words of the language
 \ itself.  The device has no namespaces, so a reserved word cannot be a
@@ -926,14 +956,14 @@ create l-opsz
   l-sa @ l-sn @ l-reserved? if -54 throw then
   l-nsym @ 0 ?do
     l-sn @ i l-sym-len@ = if
-      l-sa @ l-sn @ i l-sym-addr i l-sym-len@ compare 0= if
+      l-sa @ l-sn @ i l-sym-addr h-name= if
         i unloop exit
       then
     then
   loop
   l-nsym @ l-gmax 1- > if -6 throw then
   l-nsym @ >r
-  l-sa @ r@ l-sym-addr l-sn @ cmove
+  l-sa @ r@ l-sym-addr l-sn @ h-copy-in
   l-sn @ r@ l-sym-n + !
   r> 1 l-nsym +! ;
 
@@ -2801,6 +2831,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ One collection: mark the roots, then sweep.
 : gc-collect ( -- )
   gc-mark-globals
+  l-symblk @ 0<> if l-symblk @ 4 - l-gmb @ execute then
   gc-mark-stack
   gc-mark-code
   l-pg @ 0<> if l-pg @ 4 - l-gmb @ execute then
@@ -4299,6 +4330,7 @@ create l-ops
   0 l-progline ! 0 l-perr ! 0 l-pgnl !
   l-vars l-gmax 3 * 0 fill
   h-init
+  l-sym-init
   l-native-globals
   pg-init
   0 l-quit !

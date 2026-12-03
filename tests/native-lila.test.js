@@ -1038,6 +1038,19 @@ test('the globals go past sixteen', () => {
   assert.equal(h.runProgram(lines), '1\t16\t17\t64');
 });
 
+// The global names live in a raw heap block now; the collector has to root
+// it, and a new session has to rebuild it.
+test('the global names live in the heap and survive a collection', () => {
+  h.line('100 l-gcthresh ! 1 l-gcgrow !', 4_000_000);
+  const lines = [];
+  for (let i = 1; i <= 40; i++) lines.push(`gname_${i} = ${i}`);
+  lines.push('print(gname_1, gname_40)');
+  assert.equal(h.runProgram(lines), '1\t40');
+  // A new session re-allocates the block and re-adds the native names.
+  assert.equal(h.runProgram(['g = 7 print(g)']), '7');
+  h.line('49152 l-gcthresh ! 16384 l-gcgrow !', 4_000_000);
+});
+
 test('the globals stop at the limit', () => {
   // The twelve natives take twelve of the 128 names, so a program has 116.
   const lines = [];

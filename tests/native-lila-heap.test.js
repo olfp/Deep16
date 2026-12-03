@@ -305,10 +305,13 @@ test('the collector keeps a function value that is only in a local', () => {
 // The other half: a function value that nothing points at is garbage, and
 // the sweep gives its block back.
 test('the collector reclaims a function value that was dropped', () => {
+  // The global names are a permanent raw block now: 1,920 cells and a
+  // four-cell header.  A collection keeps it, so compare with that floor.
+  const base = Number(forth('h-init l-sym-init l-hused @ .'));
   assert.equal(h.runProgram(['f = function() return 1 end', 'f = nil']), '');
   const before = Number(forth('l-hused @ .'));
-  assert.ok(before > 0, 'the block of the function should be there');
-  assert.equal(forth('gc-collect l-hused @ .'), '0');
+  assert.ok(before > base, 'the block of the function should be there');
+  assert.equal(Number(forth('gc-collect l-hused @ .')), base);
 });
 
 test('the collector keeps every free block', () => {
