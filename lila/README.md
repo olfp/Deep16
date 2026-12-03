@@ -38,11 +38,12 @@ starts with a digit is a program line: `10 x = 1` fills the program buffer,
 [`native/README.md`](native/README.md).
 
 The profile has the globals, the operators, the tables, the strings, the
-functions, the locals, the `return`, the numeric `for`, the multiple values,
-the varargs, the `select`, the nested assignment, the generic `for`, the
-iteration over a table and the table constructors with contents. What it
-still lacks is in [`LUAPARITY.md`](../LUAPARITY.md): the `local` list, the
-closures and the library.
+functions, the locals and the local list, the closures, the `return`, the
+numeric `for`, the multiple values, the varargs, the `select`, the nested
+assignment, the generic `for`, the iteration over a table and the table
+constructors with contents. What it still lacks is in
+[`LUAPARITY.md`](../LUAPARITY.md): the library, and a closure environment
+that sibling closures share.
 
 `lila/VIOLATIONS.md` lists the things the DeepForth kernel cannot do, and why
 the compiler works around them. It is kept as it was written.

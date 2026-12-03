@@ -260,12 +260,18 @@ Supported today:
 - `function name(...) ... end`, `local function name(...) ... end` and the
   anonymous function `function(...) ... end` as a value. A function is a
   first-class value: it can be stored, passed, returned and compared with
-  `==`, and the identity is its code block. The name of a function statement
-  is a global, as in Lua. The parenthesis has to follow the name directly:
-  `f(1)`, not `f (1)`
-- `local x = expr` and `local x`. The expression is evaluated before the name
-  becomes visible, so `local x = x + 1` reads the outer `x`. A block opens a
-  scope, and the locals of a block die with it
+  `==`, and the identity is its code block and its environment. The name of a
+  function statement is a global, as in Lua. The parenthesis has to follow
+  the name directly: `f(1)`, not `f (1)`
+- `local x = expr`, `local x`, and the list `local a, b = ...`. The values
+  are evaluated before the names become visible, so `local x = x + 1` reads
+  the outer `x`; a missing value is nil and a group at the end expands. A
+  block opens a scope, and the locals of a block die with it
+- closures: a nested function reads the locals of the function that holds it.
+  `CLOSURE` copies the captured values into an `HT-ENV` heap block when the
+  function value is made, and `LGETU` / `LSETU` read and write it. The copy
+  is per closure, the search covers the immediate parent, and at most four
+  names are captured (`-45`)
 - `return expr, expr`, anywhere in a function, including inside a block. A
   function without a `return` gives no values, so it is nil in a single-value
   context and an empty group in a multi-value context. A `return` outside a
@@ -416,7 +422,9 @@ caller its stack back; a negative operand says that the last result is a
 group. `LGET` pushes a local of the frame and `LSET` stores
 one; a slot of 32 or more means "store nil", which is how a `local x` without
 a value is compiled. `FUNC` pushes a function value, whose payload is the
-address of the code block. `FORCHK` checks a numeric `for`: it reads the
+address of the code block. `CLOSURE` does the same and also copies the
+captured locals into an environment block; `LGETU` and `LSETU` address that
+block instead of the frame. `FORCHK` checks a numeric `for`: it reads the
 control variable, the limit and the step out of the frame, refuses a bound or
 a step that is not a number (`-51`) and a step of zero (`-52`), and jumps to
 the end of the loop when the control variable has passed the limit.
@@ -434,8 +442,9 @@ The frame of a call lives on the value stack, so a call takes the room of its
 locals, its varargs and its operands out of the same 1,024 cells as everything
 else. The header of a frame is six cells — the place to come back to, the base
 of the code, the flag of the frame, the base of the frame of the
-caller, the number of the locals and the number of the varargs — and the
-locals and the varargs follow it, three cells each. A frame that does not fit
+caller, the number of the locals and the number of the varargs. The locals
+follow it, three cells each, then the hidden local that holds the environment
+block of a closure, then the varargs. A frame that does not fit
 is `-46`. The flag has four parts: the code is in the heap, the keep mode of
 the call (0, 1 or 2), and the frame is the top level.
 
@@ -456,6 +465,7 @@ heap — and walks the code of the line instead.
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
 | scopes open at once | 32 |
 | nested functions | 8 |
+| captured names of a closure | 4 |
 | bytecode | 1024 cells |
 | values on the stack | 170 (512 cells, three cells a value) |
 | program lines | 128 lines, 2,296 cells (one text slice) |

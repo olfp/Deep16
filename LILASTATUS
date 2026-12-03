@@ -10,11 +10,17 @@ again at the operators batch (2026-12-01), which gave the device `and`, `or`,
 `not`, the bitwise operators, `break` and `repeat ... until`, and again at the
 functions batch (2026-12-01), which gave the device `function`, `local` and
 `return`, and again at the numeric `for` batch (2026-12-02), which gave the
-device the two forms of the numeric loop. It
-says where the work stands, what was measured, and what the next batch has to
-do. The tables batch, the heap batch, the collector batch, the language batch,
-the value stack batch, the operators batch, the functions batch and the numeric
-`for` batch are done.
+device the two forms of the numeric loop, again at the generic `for` batch
+(2026-12-02), which gave the device `next`, `pairs`, `ipairs` and
+`for ... in`, again at the table constructors batch (2026-12-02), which gave
+the device `{1, 2}` and `{x = 1}`, again at the session environment batch
+(2026-12-02), which gave the device the numbered program buffer and the `!`
+commands, and again at the closures batch (2026-12-03), which gave the local
+list `local a, b = ...` and the closures that copy the enclosing locals into
+an environment. It says where the work stands, what was measured, and what the
+next batch has to do. The tables, heap, collector, language, value stack,
+operators, functions, numeric `for`, generic `for`, table constructor, session
+environment and closure batches are done.
 The figures are
 refreshed after the phase 5
 memory rework, which moved the dictionary and the stacks in the D16SEG map, and
@@ -39,7 +45,13 @@ commit it was measured at. The batches after the numeric `for` are the ones of
 | value stack (the values of the VM live in `l-vstk`) | done, pushed | `6fe704a` |
 | operators (`and`, `or`, `not`, the bitwise ones, `break`, `repeat`) | done, pushed | `c89a2d9` |
 | functions (`function`, `local`, `return`, the frames) | done, pushed | `b1040c7` |
-| numeric `for` (`for i = a, b do ... end`, the step) | done, pushed | this batch |
+| numeric `for` (`for i = a, b do ... end`, the step) | done, pushed | `0889aef` |
+| generic `for` (`next`, `pairs`, `ipairs`, `for ... in`) | done, pushed | `95c12fb` |
+| table constructors (`{1, 2}`, `{x = 1}`, the last field) | done, pushed | `760cdcc` |
+| source and token buffers (the statement text, 448 tokens) | done, pushed | `2093533` |
+| session environment (`!run`, `!list`, numbered lines) | done, pushed | `70a3766` |
+| save, load, rename, renumber (`!save`, `!load`, `!rename`) | done, pushed | `d3eb8da` |
+| local list (`local a, b = ...`) and closures (B8) | done, this batch | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -809,33 +821,35 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   value stack, and it runs only at a statement boundary. A value that is only
   on the value stack when the collection happens would be lost - but the
   stack is empty there, apart from the frames of the calls.
-- **There are no upvalues.** A nested function does not see the locals of the
-  function that holds it, and the name of a `local function` is not visible in
-  its own body. The closures of B8 are what bring them in.
+- **The closures are copy-on-creation.** A nested function sees the locals of
+  the function that holds it, but the values are copied into the environment
+  when the closure is made. Two closures made by the same call of the host
+  therefore have environments of their own: a write through one is not seen
+  through the other. The classic counter and the read capture work; sibling
+  sharing does not. A closure captures the immediate parent only, up to four
+  names, and the name of a `local function` is still not visible in its own
+  body.
 
-The budgets are still inside: 12,393 free cells after the load, the source
-is 88,725 characters in 30 slices, and the longest line is 127 characters.
+The budgets are still inside: 1,113 free cells after the load, the source
+is 139,298 characters in 48 slices, and the longest line is 127 characters.
+The compiler is 30,926 cells. The closure batch cost 1,013 cells net of the
+689 the name pool and the context stack gave back when they moved into the
+kernel's `slice-buf`; the local list cost 184 and two slices.
 
 ## The next batch
 
-The plan of record is `LILADEVFULL.md`. The next batch is **B5**: the
-multiple values and the varargs. A function can return several values, a
-call in a multi-value context keeps them all, the multiple assignment
-`a, b = ...` lands, and `...` carries the arguments beyond the declared
-parameters. It needs about 900 cells, about three source slices and five
-new opcodes.
+The plan of record is `LILADEVFULL.md`. The language batches of the request
+are done, including the optional B8. The next work is the library, which the
+profile does not have: the string functions, `tonumber`/`tostring`, the table
+helpers and the rest of the standard set. They are larger than the language
+batches because every one of them is new code, and the dictionary headroom is
+only 1,113 cells. The library is the place where the name pool and the
+context stack that moved into `slice-buf` pay for themselves twice.
 
-The batch after that is **B6**: the iteration over a table - `next`,
-`pairs`, `ipairs` and the generic `for ... in`.
-
-The candidates after that are the remaining language gaps - the table
-constructors and the nested assignment - and the library gaps, which are
-larger because the profile has no library at all. The table batch cost
-1,475 dictionary cells, the heap batch 548 more and the strings gave 530
-back, so functions with their frames cost more again, and the dictionary
-headroom is 12,393 cells. The collector took 927 of them, the language
-batch 589, the value stack 1,319, the operators 1,535, the functions 4,747
-and the numeric `for` 701.
+The remaining language gaps are the sibling sharing of a closure environment
+and a capture of a grandparent; both need the environment to be a chain of
+cells that outlives one frame, which is a different design from the copy that
+ships now. The four-name cap is -45.
 
 **The headroom is the open question now.** The rule of the plan is that every
 batch lands with at least 12,000 free cells, and the numeric `for` batch

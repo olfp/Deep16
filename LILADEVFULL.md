@@ -99,7 +99,7 @@ things stood in the way of the naive order:
 The order that follows is B1 (the value stack), B2 (the operators, `break`,
 `repeat`), B3 (the functions, `local`, `return`), B4 (the numeric `for`),
 B5 (the multiple values and the varargs), B6 (the iteration over a table),
-B7 (the table constructors and the nested assignment), and B8 (the closures)
+B7 (the table constructors and the nested assignment), B8 (the local list and the closures)
 as the optional extra that the request does not ask for.
 
 ## 3. The decisions every batch rests on
@@ -611,11 +611,13 @@ Three things of the plan came out differently:
   them back when its body ends. The scopes are a stack of the name base, so
   a block that ends gives its names back. The frame keeps the slots of the
   locals, three cells each, and the name pool keeps the names.
-- **there are no upvalues.** A nested function does not see the locals of
-  the function that holds it: the name resolves as a global there and is
-  nil. The closures of B8 are what bring them in. For the same reason the
-  name of a `local function` is not visible in its own body, so a recursive
-  function has to be the global form.
+- **the closures copy their environment.** B8 brought the upvalues in: a
+  nested function sees the locals of the function that holds it, by copying
+  them into an `HT-ENV` block when the closure is made. The copy is per
+  closure, so two closures made by the same call do not share a write. Only
+  the immediate parent is searched and at most four names are captured
+  (-45). The name of a `local function` is still not visible in its own body,
+  so a recursive function has to be the global form.
 - **the frame is on the value stack, and it is five cells plus the locals.**
   The header holds the place to come back to, the base of the code, the
   flag of the code and of the call, the base of the frame of the caller and
@@ -777,10 +779,8 @@ a vararg function has no vararg area, and `...` in it is -47.
 
 **The deviations from Lua that the batch keeps.**
 
-- `local a, b = ...` is not implemented: the `local` statement still declares
-  one name, so a target list that starts with `local` is -13. The gap is
-  recorded here and in `LUAPARITY.md`, and the fix is small (the same
-  descriptor machinery with a local kind), but it is not in B5.
+- `local a, b = ...` declares the names in order and pads with nil, as Lua
+  does. The gap that B5 recorded here was closed in B8.
 - `select(n, ...)` past the last vararg gives the empty group rather than
   -48; `0`, and a negative index whose magnitude is past the count, are -48.
   Lua 5.4 agrees on the empty group and on `0`.
@@ -996,19 +996,37 @@ values at the end; a constructor in a function; a field without a comma is
 **Done when.** The constructors work for the array part, the record part and
 the mixed form, and the suite is green.
 
-### B8 — The closures (optional, not in the request)
+### B8 — The local list and the closures
 
-The host prototype has them: a nested function captures the locals of the
-function it was defined in, and the captured frame stays alive after that
-function returns. On the device this needs a closure object (a heap block
-that holds the code block and the captured frame), a second level of the
-collector (the captured frames are roots), and a way to read and write the
-captured locals, which today are frame slots of a frame that is gone.
+**Done (2026-12-03).** The batch was asked for after B9 and came with two
+parts.
 
-The plan does not promise B8. The batches are ordered so that it can be
-added at the end without touching them: a closure is a function value whose
-code block carries a list of captured slots, and the `LGET`/`LSET` opcodes
-grow an "upvalue" form.
+**The local list.** `local a, b = f()` declares both names and takes the
+values in order; a missing value is nil and a group expands into the list.
+The names are declared after the values are parsed, so `local x = x + 1`
+still reads the outer `x`. The descriptors of the targets are emitted before
+the values, the slots are patched once the names have them, and the ASSIGN
+opcode of B5c does the rest. The cost is 184 cells.
+
+**The closures.** A nested function reads the locals of the function that
+holds it. The value of a function is still `(code, id, 6)`: a plain function
+has id 0, and a closure puts the payload of a heap block of type `HT-ENV`
+there. `CLOSURE` (58) copies the captured values into that block when the
+function value is made; `LGETU` (56) and `LSETU` (57) read and write it. The
+frame keeps a hidden local after the visible ones for the block, so the
+varargs and the operands move up three cells. An upvalue is the enclosing
+slot; the same slot is captured once, so a read and a write of the name share
+the cell. The collector scans an `HT-ENV` block and marks the values in it.
+
+The limits are deliberate: the environment is copied at creation, so two
+closures made by the same call do not share a cell; only the immediate parent
+is searched; a function captures at most four names (-45); and the name of a
+`local function` is still not visible in its own body.
+
+The compiler is 30,926 cells and 1,113 are free. The name pool and the
+context stack moved into the kernel's `slice-buf`, which is free while a line
+is compiled, and that gave 689 cells back; the closure code itself cost 1,013
+cells net. The artifact is rebuilt at `0xEB27`.
 
 ### B9 — The session environment
 
@@ -1115,7 +1133,8 @@ The estimate of the batches:
 | B5 the multiple values | about 900 | 3 | 5 |
 | B6 the iteration | about 800 | 2 | 1 |
 | B7 the constructors | about 600 | 2 | 0 |
-| **the total** | **about 7,600** | **about 19** | **22** |
+| B8 the local list and the closures | about 1,200 | 2 | 3 |
+| **the total** | **about 8,800** | **about 21** | **25** |
 
 B1 cost 1,319 cells and B2 1,535, which is about their estimate. **B3 cost
 4,747 cells and nine slices, against an estimate of 2,600 and six**: the
@@ -1131,8 +1150,7 @@ the vararg area cost more than the plan allowed for.
 
 The consequence is in the table: the free cells are 3,430 after B5b, and the
 rule wants at least 12,000 after every batch, so no batch from B5 on meets
-it. The compiler is feature-complete apart from the optional B8, and the
-margin is what is left for it. If the room ever has to grow again, the three
+it. The compiler is feature-complete, and the margin is what is left after B8. If the room ever has to grow again, the three
 ways are:
 
 - shrink `l-vstk` from 1,024 to 512 cells, which frees 512 cells and still
@@ -1230,7 +1248,13 @@ The plan covers the request and stops there. The following are not in it:
    55. The compiler is 27,466 cells and 5,519 are free, the source is
    119,239 characters in 40 slices, and the batch cost 464 cells and one
    slice — against an estimate of 600 and two.
-8. **B8** — the closures, if they are wanted.
+8. **B8** — the local list and the closures. **Done** (2026-12-03): the
+   local list takes the values in order and pads with nil; a nested function
+   copies the enclosing locals into an `HT-ENV` block and `LGETU`/`LSETU`
+   read and write it; `CLOSURE` is opcode 58. The compiler is 30,926 cells
+   and 1,113 are free, the source is 139,298 characters in 48 slices, and
+   the batch cost 1,013 cells net and two slices; the name pool and the
+   context stack moved into `slice-buf` and gave 689 cells back.
 9. **B9** — the session environment. **Done** (2026-12-02): `!run`, `!list`,
    `!dir`, `!new`, `!help` and the numbered program buffer. The compiler is
    30,220 cells and 1,819 are free, the source is 133,093 characters in 46

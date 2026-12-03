@@ -96,7 +96,7 @@ room to grow without changing the layout.
 | 3 | string | `c-addr` | `u` | immutable bytes, GC-managed; the native profile keeps the bytes in the heap of segment `0xB000`, collected by its own mark and sweep |
 | 4 | table | header pointer | 0 | GC-managed; the native profile uses the payload address of a heap block instead |
 | 5 | float | low word | high word | IEEE 754 single; high word on top, as `FLOATIMPL.md`; used by the native profile |
-| 6 | function | closure pointer | 0 | GC closure `[seg][off][env]`; the native profile uses the payload address of a code block instead, and has no closures yet |
+| 6 | function | code block pointer | native id or environment | the native profile: the first cell is the payload address of the code block, the second is 0 for a native function or the payload address of an `HT-ENV` block for a LILA closure |
 | 7 | multi | payload pointer | 0 | GC object `[count][v1][v2][v3]...`, count in values |
 | 8… | — | — | — | reserved |
 
@@ -244,9 +244,11 @@ the call, the base of the frame of the caller, the number of the locals and
 the number of the varargs — and the locals and the varargs follow it, three
 cells each. The parameters are the first locals of the frame, so a call with
 fewer arguments fills the missing ones with nil and a call with more drops
-the extra ones. There are no upvalues: a nested function does not see the
-locals of the function that holds it, so the name resolves as a global there
-and is nil. The closures of a later batch are what bring them in.
+the extra ones. A nested function sees the locals of the function that
+holds it: `CLOSURE` copies up to four of them into an `HT-ENV` block when the
+function value is made, and the frame keeps a hidden local for that block.
+`LGETU` and `LSETU` read and write the block. The copy is per closure; only
+the immediate parent is searched.
 
 The native profile has no multi-value tag: a group of values is a run of
 cells on the value stack with a count in `l-nres`, not an object. The frame's
@@ -773,14 +775,14 @@ Anonymous `function(...) ... end` literals are accepted as the whole right-hand
 side of an assignment, inline or multi-line. They are not accepted directly as
 call arguments or return expressions.
 
-**The device profile has the functions and the locals, but not the closures.**
-Its frame is not a GC object of type 3 but a region of the value stack, and its
+**The device profile has the functions, the locals and the closures.** Its
+frame is not a GC object of type 3 but a region of the value stack, and its
 function value points at a code block in the heap rather than at a closure
-object of type 4. A nested function therefore does not see the locals of the
-function that holds it: there is no captured frame, so the name resolves as a
-global there and is nil, and the name of a `local function` is not visible in
-its own body. The closures of a later batch would replace the code block with
-a closure object and add the captured frame to the value.
+object of type 4. A closure carries an `HT-ENV` block in the second cell of
+the value instead of a captured frame, and the block holds copies of the
+enclosing locals. The copy is made when the closure is made: sibling closures
+do not share a cell, and the name of a `local function` is still not visible
+in its own body.
 
 ## 14. Native builtins and runtime errors (implemented)
 

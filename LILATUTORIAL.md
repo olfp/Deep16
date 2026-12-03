@@ -551,8 +551,8 @@ end
 print(fact(5))       -- 120
 ```
 
-**A nested function does not see the locals of the function that holds it.**
-There are no closures yet, so the name resolves as a global there and is nil:
+**A nested function sees the locals of the function that holds it.** The
+values are copied when the closure is made, so the host may return first:
 
 ```lisp
 function outer()
@@ -560,8 +560,19 @@ function outer()
   function inner() return v end
   return inner()
 end
-print(outer())       -- nil
+print(outer())       -- 5
+
+function make()
+  local n = 0
+  return function() n = n + 1 return n end
+end
+c = make()
+print(c(), c(), c()) -- 1   2   3
 ```
+
+Two closures made by the same call have a copy each, so a write through one
+is not seen through the other. Only the immediate parent is searched, and a
+closure captures at most four names.
 
 **Calling a value that is not a function is an error** (`-41`).
 
@@ -610,9 +621,18 @@ i = 1
 i, t[i] = 2, 3     -- i is 2, t[1] is 3
 ```
 
-**`local a, b = ...` is not there yet.** The `local` statement takes one
-name, so a target list that starts with `local` is an error (`-13`). The
-assignment without the `local` works.
+**`local a, b = ...` declares several names.** The values are taken in
+order, a missing one is nil, and a group at the end expands:
+
+```lisp
+function pair() return 4, 5 end
+function f()
+  local a, b = pair()
+  local c, d = 1
+  print(a, b, c, d)  -- 4   5   1   nil
+end
+f()
+```
 
 **The varargs.** A function may take a variable number of arguments with
 `...`:
@@ -733,11 +753,11 @@ prints as `<table>` and a function as `<function>`, not as an address.
 | Most languages | integers are 64-bit | they are 32-bit here, and the bitwise operators wrap at 32 bits |
 | C, Java | a shift by 32 is 0 | the count is taken modulo 32, so a shift by 32 is a shift by 0 bits and `1 << 32` is `1` |
 | Python, JavaScript | `{a: 1}` uses names as keys | `{a = 1}` uses the name as a string key; `{[k] = v}` is not supported |
-| JavaScript, Python | a nested function sees the enclosing locals | there are no closures: it sees the globals, and `local function` is not visible in its own body |
+| JavaScript, Python | a nested function shares the enclosing cell | it copies the value when the closure is made, so two closures from one call do not share; only the immediate parent is searched |
 | Most languages | `f (1)` is a call | the parenthesis has to follow the name: `f(1)` |
 | Most languages | a `for` copies the control variable each turn | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
 | Most languages | `return` ends the function | it may sit anywhere in the function |
-| Python, JavaScript | `a, b = 1, 2` declares two names | the `local` takes one name here, so the list is `-13`; `a, b = 1, 2` works |
+| Python, JavaScript | `a, b = 1, 2` declares two names | `local a, b = 1, 2` declares both names here too |
 | everyone | `t.a.b = 1` | there is no dot syntax, but `t["a"]["b"] = 1` works; the inner table has to exist |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 

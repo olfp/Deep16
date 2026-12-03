@@ -539,6 +539,9 @@ const newErrors = [
   ['a for without a comma', 'for i = 1 3 do print(i) end', -39],
   ['a for without a do', 'for i = 1, 3 print(i) end', -16],
   ['for as a name', 'for = 1', -54],
+  ['more than four captured names',
+   'function f() local a=1 local b=2 local c=3 local d=4 local e=5 return function() return a+b+c+d+e end end',
+   -45],
 ];
 
 test('a new feature outside the profile is rejected with a code', () => {
@@ -718,13 +721,23 @@ test('the functions leave the data stack at depth 0', () => {
   }
 });
 
-// A nested function does not see the locals of the function that holds it:
-// the closures are not in the profile yet, so the name is a global there.
-test('a nested function does not see the locals of its host', () => {
+// A nested function sees the locals of the function that holds it: the
+// value is copied into the environment of the closure when it is made.
+test('a nested function sees the locals of its host', () => {
   assert.equal(h.runProgram([
     'function outer() local v = 5 function inner() return v end return inner() end',
     'print(outer())',
-  ]), 'nil');
+  ]), '5');
+});
+
+// The environment belongs to the closure, so a write from the inner
+// function is seen by the next call and the outer binding is left alone.
+test('a closure keeps its own copy of the captured local', () => {
+  assert.equal(h.runProgram([
+    'function make() local n = 0 return function() n = n + 1 return n end end',
+    'a = make() b = make()',
+    'print(a(), a(), b())',
+  ]), '1\t2\t1');
 });
 
 // A function body that does not fit in the line buffer is -37.  The
@@ -903,8 +916,12 @@ const values = [
   ['the varargs of a nested function',
    ['function v(...) function w(...) print(select("#", ...)) end w(1, 2, 3) end v(9)'], '3'],
   ['a select as a statement', ['function v(...) select(2, ...) end v(1, 2)'], ''],
-  ['a local list is not there yet',
-   ['function f() local a, b = 1, 2 print(a, b) end f()'], 'LERR -13 '],
+  ['a local list takes the values in order',
+   ['function f() local a, b = 1, 2 print(a, b) end f()'], '1\t2'],
+  ['a local list takes a group',
+   ['function p() return 4, 5 end function f() local a, b = p() print(a, b) end f()'], '4\t5'],
+  ['a local list pads with nil',
+   ['function f() local a, b = 1 return b end print(f())'], 'nil'],
 ];
 
 test('the multiple values and the varargs work', () => {

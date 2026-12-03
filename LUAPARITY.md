@@ -11,7 +11,8 @@ against Lua 5.4, and ends with an ordered next-step plan.
 
 The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
-Lua it is still a small core language: no library and no closures.
+Lua it is still a small core language: no library, and the closures copy
+their environment instead of sharing it.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -33,10 +34,8 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 
 - **No method call.** The generic `for` is there, with `next`, `pairs`, `ipairs`
   and `nexti`; `t:m()` is not.
-- **`local a, b = 1, 2` is rejected.** The multiple assignment itself is
-  there: `a, b = 1, 2` works, with names, locals and indexed places as the
-  targets, but the `local` statement still takes one name, so a target list
-  that starts with `local` is `-13`.
+- **`local a, b = 1, 2` works.** The values are taken in order, a missing
+  one is nil, and a group at the end expands.
 - **`=` is assignment only.** Lua uses `=` for assignment and `==` for
   equality; the profile needs `==`, and `if x = 1 then` is a parse error
   (`-14`). The archived host accepted both.
@@ -47,10 +46,12 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 - **A reserved word is not a name either.** `and`, `or`, `not`, `repeat`,
   `until`, `break`, `local`, `return`, `function` and `for` are `-54`. Lua has
   the same rule.
-- **No closures.** A nested function does not see the locals of the function
-  that holds it: there are no upvalues, so the name resolves as a global
-  there and is nil, and the name of a `local function` is not visible in its
-  own body. Lua's closures are the optional last batch of the plan.
+- **The closures copy.** A nested function sees the locals of the function
+  that holds it, but the values are copied into an environment when the
+  closure is made. Two closures made by the same call do not share a cell, so
+  a write through one is not seen through the other. Only the immediate
+  parent is searched, a closure captures at most four names (`-45`), and the
+  name of a `local function` is still not visible in its own body.
 - **`return` may appear anywhere in a function.** Lua requires it to be the
   last statement of a block.
 - **A call has no space before its parenthesis.** `f(1)` is a call and `f (1)`
@@ -278,7 +279,7 @@ Completed work, newest first:
   `local function name(...) ... end`, the anonymous function as a value,
   `local x = expr`, `local x` and `return expr`. A function is a first-class
   value — it can be stored, passed, returned and compared with `==`, and the
-  identity is its code block. The parameters are the first locals of the
+  identity is its code block and its environment. The parameters are the first locals of the
   call; a call with fewer arguments fills the missing ones with nil, and a
   call with more drops the extra ones. `local x = expr` evaluates the
   expression before the name becomes visible, so `local x = x + 1` reads the
@@ -301,6 +302,15 @@ Completed work, newest first:
   `and`, `or`, `not`, `repeat`, `until` and `break` — and a name that is one
   of them is `-54`.
 
+- **The local list and the closures:** `local a, b = ...` declares several
+  names, takes the values in order and pads with nil. A nested function reads
+  the locals of the function that holds it: `CLOSURE` (58) copies up to four
+  of them into an `HT-ENV` heap block when the function value is made, and
+  `LGETU` (56) and `LSETU` (57) read and write the block. The frame keeps a
+  hidden local for the environment, so the varargs and the operands move up
+  three cells. The collector scans the block, so a captured value survives a
+  collection. The copy is per closure; the sharing of one environment by
+  sibling closures is the remaining gap.
 - **The value stack:** the values of the VM moved from the Forth data stack to
   the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is the top). The
   value is the same three cells in the same order, with the tag on top, and
@@ -382,22 +392,22 @@ for the batches; it is dependency-driven, not just a wish list. The archived
 host prototype (`archive/lila-host/`) has a working implementation of most of
 these in Forth, so each one is a port rather than a design.
 
-1. **The `local` list.** `local a, b = 1, 2` is `-13` today; the multiple
-   assignment is there, but the `local` statement still takes one name.
+1. **The shared closure environment.** The local list and the closures are
+   done, but the environment is copied when the closure is made, so two
+   closures from one call do not share a write. A chain of heap cells that
+   outlives the frame would fix it; it is a different design from the copy.
 2. **The source text in the heap.** The pending source is a 1,536-cell
    dictionary buffer (1,300 characters) with 448 tokens. A heap-backed
    buffer would lift the cap further and give the cells back, but the
    tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
    dictionary addresses, so it is a rewrite of the address model.
-3. **The closures.** The optional last batch of the plan: a function value
-   that carries its environment.
-4. **A string library.** `string.sub`, `string.upper`, `string.lower` and
+3. **A string library.** `string.sub`, `string.upper`, `string.lower` and
    `string.byte` are the easy ones; `string.find`, the Lua pattern engine and
    `string.gsub` are the larger ones, and they are a separate project.
-5. **Metatables.** A large feature, and the archived host prototype's
+4. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-6. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
+5. **A `math` library.** `abs`, `max`, `min`, `floor` and `ceil` are cheap;
     the trigonometry and the logarithms need the kernel's float words, which
     are there.
 

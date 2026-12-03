@@ -556,10 +556,18 @@ becomes visible, so `local x = x + 1` reads the outer `x`. `local x` without
 a value declares nil. A block — `if`, `while`, `do`, `repeat`, the body of a
 function — opens a scope, and the locals of a block die with it.
 
-There are **no upvalues**: a nested function does not see the locals of the
-function that holds it, so the name resolves as a global there and is nil.
-For the same reason the name of a `local function` is not visible in its own
-body, and a recursive function has to be the global form.
+A list declares several names at once: `local a, b = f()` takes the values
+in order, a missing value is nil, and a group at the end expands. The
+expressions are parsed before the names are declared, so the outer binding is
+what they read.
+
+**The closures.** A nested function reads the locals of the function that
+holds it. The values are copied into an environment block when the closure
+is made, so the host function may return and the closure keeps them. The
+environment is per closure: two closures made by the same call do not share
+a cell, so a write through one is not seen through the other. Only the
+immediate parent is searched, a function captures at most four names (-45),
+and the name of a `local function` is still not visible in its own body.
 
 **`return`.** It may appear anywhere in a function, including inside a block;
 Lua rejects a `return` that is not the last statement of a block, and the
@@ -583,8 +591,7 @@ Every target's table and key are evaluated before any store. An indexed
 place may be nested: `t[a][b] = v` reads `t[a]` first, and a chain of any
 depth works, in the single assignment and in the target list alike. A target
 that gets no value is nil, and the extra values are dropped. The target list
-may not start with `local` (`local a, b = ...` is `-13`); `local x = expr`
-still declares one name.
+may start with `local`: `local a, b = ...` declares both names.
 
 **The varargs.** A function declared `function f(a, ...)` receives the
 arguments beyond `a` as a group. `...` is the first vararg in a single-value
@@ -741,7 +748,7 @@ only far enough to reject them:
 | a `return` outside a function | `return 1` | -42 |
 | a call of a value that is not a function | `x = 5 x(1)` | -41 |
 | a missing `]` | `t["x" = 1` | -28 |
-| `local` with a list of names | `local a, b = 1, 2` | -13 |
+| more than four captured names | five enclosing locals in one closure | -45 |
 | `...` outside a vararg function | `print(...)` | -47 |
 | `select` with an index of zero | `select(0, ...)` | -48 |
 | `select` with a negative index past the start | `select(-4, ...)` in `v(1, 2, 3)` | -48 |
@@ -808,9 +815,11 @@ exceptions:
   `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8 and
   the whole expression is 0.
 - **`print()` prints an empty line.** Lua allows it and does the same.
-- **`local` takes one name.** `local a, b = 1, 2` is `-13`; the multiple
-  assignment `a, b = 1, 2` works, but the `local` statement still declares a
-  single name.
+- **A closure copies its environment.** `local a, b = 1, 2` works, and a
+  nested function reads the enclosing locals; but two closures made by the
+  same call have separate copies, so they do not share a write. Only the
+  immediate parent is searched, the environment holds at most four names
+  (-45), and `local function` is still not visible in its own body.
 - **A function without `return` gives no values.** That matches Lua: it is
   nil in a single-value context and an empty group in a multi-value context.
 - **Reading an unknown global creates a slot.** The value is nil, as in Lua,
@@ -835,10 +844,12 @@ exceptions:
   the keys are the values they had before the statement.
 - **A table prints as `<table>`.** Lua prints its address.
 - **A function prints as `<function>`.** Lua prints its address.
-- **A nested function does not see the locals of the function that holds it.**
-  There are no upvalues: the name resolves as a global there and is nil, and
-  the name of a `local function` is not visible in its own body. The closures
-  of a later batch are what bring them in.
+- **A closure copies the enclosing locals when it is made.** The host
+  function may return, and the closure keeps the values; but a second closure
+  from the same call has a copy of its own, so the two do not share a cell.
+  Only the immediate parent is searched, the environment holds at most four
+  names (-45), and the name of a `local function` is still not visible in its
+  own body.
 - **A call has no space before its parenthesis.** `f(1)` is a call and `f (1)`
   is not. This is the rule of the archived host prototype.
 - **`return` may appear anywhere in a function.** Lua requires it to be the
@@ -852,8 +863,8 @@ exceptions:
   archived host prototype behaves like the device.
 - **There is no long string, long comment, or library.** Each is rejected
   with a code. The multiple values, the varargs, the multiple assignment, the
-  nested assignment and the generic `for` are implemented; `local a, b = ...`
-  is the one list that is not.
+  nested assignment, the generic `for`, the local list and the closures are
+  implemented.
 
 ## How it is implemented
 
@@ -1176,10 +1187,15 @@ function (`l-ctx`, 9 cells each, 8 deep) with the pools, the locals, the
 breaks, the loops and the name of the function that is being defined; it is
 saved and restored around the body of a nested function.
 
-`l-resolve` is the one place that decides whether a name is a local or a
-global: it searches the pool first and falls back to the global environment.
-There are no upvalues, so a nested function does not see the locals of the
-function that holds it.
+`l-resolve` is the one place that decides whether a name is a local, an
+upvalue of a nested function, or a global: it searches the pool of the
+current function, then the pool of the immediate parent, and falls back to
+the global environment. An upvalue is the slot of the parent; the compiler
+keeps up to four of them in `l-ups` and emits `LGETU` / `LSETU` with the
+place in the environment. The frame has a hidden local after the visible
+ones for the environment block, and `CLOSURE` copies the four values into a
+heap block of type `HT-ENV` when the function value is made. The collector
+scans that block, so the captured values survive a collection.
 
 ### Parser and code generation
 
@@ -1228,8 +1244,10 @@ The parser is recursive descent with precedence climbing:
   the name of the function that is being defined.
 - `l-local-func` is `local function name(...) ... end`: the name is declared
   after the body, so it is not visible in its own body.
-- `l-local-stmt` is `local x = expr` or `local x`: the expression is parsed
-  before the name is declared, so `local x = x + 1` reads the outer `x`.
+- `l-local-stmt` is `local x = expr`, `local x`, or the list
+  `local a, b = ...`: the values are parsed before the names are declared, so
+  `local x = x + 1` reads the outer `x`; the list emits its descriptors first
+  and patches the slots after the names have them.
 - `l-return-stmt` is `return expr`: it may appear anywhere in a function,
   including inside a block.
 - `l-block` calls statements until the current token is `end`, `else`,
@@ -1878,8 +1896,8 @@ The multiple-value codes are `-47` and `-48`. `-47` is thrown by the compiler
 when `...` appears in a function that does not declare it. `-48` is thrown by
 `select` when the index is zero, or when it is negative and its magnitude is
 past the count. An index *past the end* is not an error: it selects the empty
-group, as in Lua. The `local a, b = ...` gap reports `-13`, because the
-`local` statement takes one name and the target list is not recognized.
+group, as in Lua. A closure that needs more than four enclosing names is
+`-45`.
 
 `-23` is the one code that is not a failure. It says the line ended where a
 statement was still open, so the session waits for the next line and tries
@@ -1901,6 +1919,7 @@ reports `-23` first, so the user learns why the session ended.
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |
+| captured names of a closure | 4 | the upvalue table `l-ups` |
 | bytecode | 1024 cells | `l-code` |
 | values on the stack | 170 | `l-vstk` holds 512 cells, three cells a value |
 | program lines | 128 lines, 2,296 cells | the program buffer, one text slice |
