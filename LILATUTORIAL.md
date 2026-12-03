@@ -785,7 +785,31 @@ prints as `<table>` and a function as `<function>`, not as an address.
 | everyone | `t.a.b = 1` | there is no dot syntax, but `t["a"]["b"] = 1` works; the inner table has to exist |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 
-## 13. Where to go next
+## 13. Talking to the machine
+
+The profile can read and write far memory and call Forth words:
+
+```lisp
+s = "ABC"
+a = ptr(s)              -- the address of the string's bytes
+print(peek(a))          -- 65, the first byte
+poke(a, 66)
+print(peek(a))          -- 66
+
+print(forth("+", 2, 3)) -- 5: call the Forth word +
+a, b = forth("dup", 7)  -- the word's whole stack effect
+print(a, b)             -- 7   7
+```
+
+A far address is `segment:offset`, packed by `far(seg, off)`; `ptr(x)` gives
+the segment-`0xB000` address of a string, a table or a function. Memory is
+word-addressed, so `peek` and `poke` move one 16-bit cell; there is no far
+byte. `forth` pushes 16-bit cells and returns every cell the word left as a
+group; a non-integer argument is `-26`, a Forth throw is `-60`, and
+`flasterr()` gives its code. These calls are not sandboxed: a write to segment
+`0x1000`, `0x2000` or `0x3000` can crash the board.
+
+## 14. Where to go next
 
 - `lila/native/README.md` — the reference for the profile: the supported
   subset, the values, the bytecode, the limits, every error code.

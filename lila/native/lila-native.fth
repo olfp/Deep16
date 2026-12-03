@@ -77,7 +77,7 @@
 \ The pending statement: the lines of a statement that is not finished
 \ yet.  A line is at most 120 characters, and the cap leaves the room for
 \ the longest line and the newline, so the buffer cannot overflow.
-1472 constant l-src-max
+1421 constant l-src-max
 1300 constant l-src-cap
 create l-src l-src-max allot
 variable l-src-n drop
@@ -89,7 +89,7 @@ variable l-ti drop
 \ The tokens of the pending statement.  A statement of 1,800 characters
 \ has room for 512 tokens of three characters and the spaces between
 \ them, which is the shape of a long function body.
-448 constant l-tok-max
+400 constant l-tok-max
 \ The token arrays live in the kernel's slice buffer.  It holds 2,048 cells
 \ and is used only while a slice is being read, never while a line is
 \ compiled, and the tokens are recomputed from the source on every compile.
@@ -102,7 +102,7 @@ create l-code 1024 allot
 variable l-pc drop
 variable l-cp drop
 variable l-cblimit drop       \ the room of the line buffer: a thousand cells
-create l-vstk 512 allot       \ the value stack of the VM: 170 values
+create l-vstk 384 allot       \ the value stack of the VM: 128 values
 variable l-vsp drop           \ the index of the top of it
 \ The globals of a session: the name table and the three-cell slots.  The
 \ limit is a single number here, so raising it is a one-line change.  The
@@ -147,14 +147,8 @@ variable l-rlo drop         \ the low half of a result
 variable l-rhi drop         \ the high half of a result
 variable l-shn drop         \ the count of a shift
 variable l-shk drop         \ the count of the second half of a shift
-create l-brk 64 allot       \ the slots of the break jumps
 variable l-nbrk drop        \ how many breaks there are
-create l-lbase 32 allot     \ the base of the break list of every open loop
 variable l-nlpb drop        \ how many loops are open
-\ The numeric for loop: the control variable, the limit and the step are
-\ the three locals of the loop.  The values of the check live in l-fv:
-\ the control variable, the limit and the step, three cells each.
-create l-fv 9 allot
 variable l-dst drop         \ where the value of a local goes
 variable l-gjmp drop        \ the target of the check of a loop
 
@@ -176,8 +170,8 @@ variable l-chheap? drop
 \ before its lines are compiled, so the kernel's slice-buf is free then:
 \ the arrays live past the tokens, which are already there.
 slice-buf 3 l-tok-max * + constant l-lscratch
-l-lscratch constant l-lsym  \ 32 names of 16 bytes
-l-lsym 512 + constant l-lsym-n  \ the lengths of the names
+l-lscratch constant l-lsym  \ 32 names of 15 bytes
+l-lsym 480 + constant l-lsym-n  \ the lengths of the names
 l-lsym-n 32 + constant l-lsym-s \ the slots of the names
 variable l-lnn drop         \ the top of the name pool
 variable l-fnbase drop      \ the first name of the current function
@@ -186,6 +180,11 @@ variable l-lscn drop        \ the top of the scope stack
 variable l-nlocals drop     \ the number of locals of the current function
 variable l-nfn drop         \ how deep the functions are nested
 l-lsc 32 + constant l-ctx   \ the saved state of the outer functions
+l-ctx 81 + constant l-brk   \ the slots of the break jumps
+l-brk 64 + constant l-lbase \ the base of the break list of every open loop
+l-lbase 32 + constant l-fv  \ the three values of the numeric for check
+l-fv 9 + constant l-fnames  \ the tokens of the names of a generic for
+l-fnames 8 + constant l-fpos \ where the slots of a local list are patched
 variable l-ctxn drop
 variable l-sl drop          \ the slot of the name that was found
 variable l-fn drop          \ the name was found
@@ -197,8 +196,6 @@ variable l-nn0 drop         \ the token of the first name of a generic for
 variable l-nn1 drop         \ the number of the loop variables of a generic for
 variable l-fh drop          \ the first slot of the hidden locals of a for
 variable l-fs0 drop         \ the first slot of the loop variables of a for
-create l-fnames 8 allot     \ the tokens of the names of a generic for
-create l-fpos 8 allot       \ where the slots of a local list are patched
 variable l-lo drop          \ the first name of a range of the pool
 variable l-hi2 drop         \ the end of that range
 variable l-narg drop        \ the number of arguments of a call
@@ -539,6 +536,9 @@ create l-pgname 12 allot  \ the name of the program: the slice it came from
 variable l-pgnl drop      \ its length
 variable l-quit drop      \ `!quit` asks the session to end
 variable l-prompts drop   \ print the "L> " prompt (a test hook)
+variable l-ferr drop      \ the code of the last Forth throw
+variable l-fd drop        \ the Forth depth at the start of `forth`
+variable l-fn drop        \ the number of arguments or results of `forth`
 variable l-nup drop       \ the upvalues of the function being compiled
 create l-ups 4 allot      \ the enclosing slot of each
 variable l-upi drop       \ the place of an upvalue that was found
@@ -626,6 +626,12 @@ create s-ipairs 105 c, 112 c, 97 c, 105 c, 114 c, 115 c,
 create s-nexti 110 c, 101 c, 120 c, 116 c, 105 c,
 create s-log    108 c, 111 c, 103 c,
 create s-substr 115 c, 117 c, 98 c, 115 c, 116 c, 114 c,
+create s-far    102 c, 97 c, 114 c,
+create s-peek   112 c, 101 c, 101 c, 107 c,
+create s-poke   112 c, 111 c, 107 c, 101 c,
+create s-ptr    112 c, 116 c, 114 c,
+create s-forth  102 c, 111 c, 114 c, 116 c, 104 c,
+create s-ferr   102 c, 108 c, 97 c, 115 c, 116 c, 101 c, 114 c, 114 c,
 create s-run    114 c, 117 c, 110 c,
 create s-list   108 c, 105 c, 115 c, 116 c,
 create s-dir    100 c, 105 c, 114 c,
@@ -943,7 +949,7 @@ create l-opsz
   l-hi2 @ l-lo @ > 0= if false exit then
   l-hi2 @ l-lo @ ?do
     l-sn @ i l-lsym-n + @ = if
-      l-sa @ l-sn @ i 16 * l-lsym + i l-lsym-n + @ compare 0= if
+      l-sa @ l-sn @ i 15 * l-lsym + i l-lsym-n + @ compare 0= if
         i l-lsym-s + @ l-sl !
         true l-fn !
       then
@@ -1004,7 +1010,7 @@ create l-opsz
   l-sn @ 15 > if -45 throw then
   l-lnn @ 31 > if -45 throw then
   l-sa @ l-sn @ l-reserved? if -54 throw then
-  l-sa @ l-lnn @ 16 * l-lsym + l-sn @ cmove
+  l-sa @ l-lnn @ 15 * l-lsym + l-sn @ cmove
   l-sn @ l-lnn @ l-lsym-n + !
   l-nlocals @ l-lnn @ l-lsym-s + !
   1 l-nlocals +!
@@ -2889,6 +2895,118 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-fv 8 + @ 1+ l-fv 7 + @ 3 v-push
   1 l-nres ! ;
 
+\ Copy bytes from the heap into the dictionary.  `forth` needs the name as
+\ a counted string that `find` can read.
+: h-copy-out ( src dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + es@ l-hdst @ i + c!
+  loop
+  IO-SEG seg-base! ;
+
+\ A far address is segment:offset.  These two helpers do the ES switch and
+\ always put ES back on the console segment.
+: far@ ( seg off -- x )
+  swap seg-base! es@ IO-SEG seg-base! ;
+: far! ( x seg off -- )
+  >r seg-base! r> es! IO-SEG seg-base! ;
+
+\ far(seg, off): pack a segment and an offset into a 32-bit integer.
+: n-far ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-gv2 @ 0<> if -58 throw then
+  l-gv1 @ l-w2 !
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-gv2 @ 0<> if -58 throw then
+  l-w2 @ l-gv1 @ 1 v-push
+  1 l-nres ! ;
+
+\ peek(a): the 16-bit cell at a far address.
+: n-peek ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-gv2 @ l-gv1 @ far@ 0 1 v-push
+  1 l-nres ! ;
+
+\ poke(a, v): write the low 16 bits of v at a far address.
+: n-poke ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-gv1 @ l-w1 !
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 <> if -26 throw then
+  l-w1 @ l-gv2 @ l-gv1 @ far!
+  0 l-nres ! ;
+
+\ ptr(x): the far address of a string's bytes, a table's payload or a
+\ function's code block, in the heap segment.
+: n-ptr ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 3 = l-ctag @ 4 = or l-ctag @ 6 = or 0= if -26 throw then
+  l-gv1 @ 0= if -26 throw then
+  l-gv1 @ HEAP-SEG 1 v-push
+  1 l-nres ! ;
+
+\ forth("name", args...): find the word, push the 16-bit arguments, run it
+\ under catch, and return every cell it left as a group.  A throw is -60
+\ and its code is available from flasterr().
+: n-forth ( -- )
+  l-narg @ 0< if -26 throw then
+  l-narg @ 1 < if -26 throw then
+  l-fb @ 3 + l-vstk + @ l-w1 !
+  l-fb @ 4 + l-vstk + @ l-w2 !
+  l-fb @ 5 + l-vstk + @ l-wt !
+  l-wt @ 3 <> if -26 throw then
+  l-w2 @ 0= if -41 throw then
+  l-w2 @ 15 > if -41 throw then
+  \ `find` in this kernel leaves one cell, not the xt and a flag.  The
+  \ tick parses the name from a line, so evaluate "' name" and take the xt.
+  39 l-lbuf c!
+  32 l-lbuf 1+ c!
+  l-w1 @ l-lbuf 2 + l-w2 @ h-copy-out
+  depth l-fd !
+  l-lbuf l-w2 @ 2 + evaluate
+  depth l-fd @ - 1 <> if
+    depth l-fd @ - dup 0> if 0 ?do drop loop else drop then
+    -41 throw
+  then
+  l-w1 !
+  depth l-fd !
+  l-narg @ 1- l-fn !
+  l-fn @ 0 ?do
+    l-fb @ 6 + i 3 * + l-vstk + @ l-gv1 !
+    l-fb @ 7 + i 3 * + l-vstk + @ l-gv2 !
+    l-fb @ 8 + i 3 * + l-vstk + @ l-ctag !
+    l-ctag @ 1 <> if -26 throw then
+    l-gv2 @ 0<> if l-gv2 @ -1 <> if -26 throw then then
+    l-gv1 @
+  loop
+  l-w1 @ catch
+  dup 0= if
+    drop
+    depth l-fd @ - l-fn !
+    l-fb @ l-vsp !
+    l-fn @ 0 ?do
+      l-fn @ 1- i - pick
+      0 1 v-push
+    loop
+    l-fn @ 0 ?do drop loop
+    l-fn @ l-nres !
+    0 l-ferr !
+  else
+    l-ferr !
+    depth l-fd @ - dup 0> if 0 ?do drop loop else drop then
+    l-fb @ l-vsp !
+    -60 throw
+  then ;
+
+: n-flasterr ( -- )
+  l-ferr @ dup 32768 and if -1 else 0 then 1 v-push
+  1 l-nres ! ;
+
 
 \ Take the two operands off the value stack and check that both are numbers.
 \ The first operand is the deeper one: the compiler emits the left operand
@@ -3111,6 +3229,12 @@ create l-icmp ' d= , ' d< ,
     l-nid @ 4 = if n-nexti then
     l-nid @ 5 = if n-log then
     l-nid @ 6 = if n-substr then
+    l-nid @ 7 = if n-far then
+    l-nid @ 8 = if n-peek then
+    l-nid @ 9 = if n-poke then
+    l-nid @ 10 = if n-ptr then
+    l-nid @ 11 = if n-forth then
+    l-nid @ 12 = if n-flasterr then
     l-keep @ 0= if
       l-fb @ l-vsp !
     else
@@ -4156,7 +4280,13 @@ create l-ops
   s-ipairs 6 3 l-native-store
   s-nexti 5 4 l-native-store
   s-log 3 5 l-native-store
-  s-substr 6 6 l-native-store ;
+  s-substr 6 6 l-native-store
+  s-far 3 7 l-native-store
+  s-peek 4 8 l-native-store
+  s-poke 4 9 l-native-store
+  s-ptr 3 10 l-native-store
+  s-forth 5 11 l-native-store
+  s-ferr 8 12 l-native-store ;
 
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the

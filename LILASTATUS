@@ -20,7 +20,8 @@ commands, again at the closures batch (2026-12-03), which gave the local list
 environment, again at the session usability batch (2026-12-03), which
 removed the per-line prompt, made an empty line a no-op and added `!quit` and
 `!cancel`, and again at the library batch (2026-12-03), which added `log` and
-`substr`. It says where the work stands, what was measured, and what the
+`substr`, and again at the device batch (2026-12-03), which added far
+`peek`/`poke` and the `forth` FFI. It says where the work stands, what was measured, and what the
 next batch has to do. The tables, heap, collector, language, value stack,
 operators, functions, numeric `for`, generic `for`, table constructor, session
 environment and closure batches are done.
@@ -56,7 +57,8 @@ commit it was measured at. The batches after the numeric `for` are the ones of
 | save, load, rename, renumber (`!save`, `!load`, `!rename`) | done, pushed | `d3eb8da` |
 | local list (`local a, b = ...`) and closures (B8) | done, pushed | `dcbf793` |
 | session usability (no prompt, empty line, `!quit`, `!cancel`) | done, pushed | `f8d3114` |
-| minimal library (`log`, `substr`) | done, this batch | this batch |
+| minimal library (`log`, `substr`) | done, pushed | `c43ebe0` |
+| device access (`peek`, `poke`, `forth`, `flasterr`) | done, this batch | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -835,27 +837,30 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The budgets are still inside: 666 free cells after the load, the source
-is 142,124 characters in 49 slices, and the longest line is 127 characters.
-The compiler is 31,373 cells. The library batch cost 406 cells for `log` and
-`substr`; that took the free cells below the old 1,000 test floor, so the
-floor is 600 now (the recovery options are in `LILADEVFULL.md`). The session
-batch before it recovered 128 cells by packing the global names 15 bytes
-apart (the name limit is 15) and 64 by trimming the pending-source buffer to
-1,472 cells. The closure batch cost 1,013 cells net of the 689 the name pool
-and the context stack gave back when they moved into the kernel's `slice-buf`;
-the local list cost 184 and two slices.
+The budget is at the wall: 99 free cells after the load, the source is
+145,988 characters in 51 slices, and the longest line is 127 characters. The
+compiler is 31,940 cells. The device batch cost 567 cells after a recovery of
+476: the compile scratch (`l-brk`, `l-lbase`, `l-fv`, `l-fnames`, `l-fpos`)
+into `slice-buf`, the token limit 448 → 400, the value stack 512 → 384, the
+source buffer 1,472 → 1,421 and the local name pool 15-byte entries. The test
+floor is 50. The next batch has to recover from the global name pool
+(`l-sym`, 1,920 cells), the globals limit (128 → 112) or `l-code` before it
+can add anything. The library batch before it cost 406 cells for `log` and
+`substr`; the session batch recovered 192 by packing the global names 15
+bytes apart and trimming the source buffer.
 
 ## The next batch
 
-The plan of record is `LILADEVFULL.md`. The language batches, the session and
-the first library calls are done. The next planned batch is **B11**, far
-memory (`peek`/`poke`) and the `forth("name", ...)` FFI. It needs a cell
-recovery step first: move the remaining compile scratch into `slice-buf`, and
-trim the token limit or the value stack/source buffer.
+The plan of record is `LILADEVFULL.md`. The language batches, the session,
+the first library calls and the device access are done. The profile is at the
+dictionary wall: **99 free cells** against a floor of 50. The next batch
+cannot start without a recovery, and the candidates are the global name pool
+(`l-sym`, 1,920 cells), dropping the globals from 128 to 112, or shrinking
+`l-code` from 1,024 cells.
 
 The library is the other open end: `log` and `substr` are the first two
-calls; `abs`, `floor`, `ceil`, `sqrt`, `upper`, `lower` and the rest follow.
+calls; `abs`, `floor`, `ceil`, `sqrt`, `upper`, `lower` and the rest follow,
+after the recovery.
 The remaining language gaps are the sibling sharing of a closure environment
 and a capture of a grandparent; both need the environment to be a chain of
 cells that outlives one frame, which is a different design from the copy that

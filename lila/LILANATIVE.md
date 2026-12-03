@@ -521,7 +521,8 @@ code block 0 and a native id, so a program can pass `pairs` around, and an
 assignment to the name shadows it. A call of a native does not build a frame:
 the call handler dispatches on the id and trims the results with the keep
 flag, like a `RET`. The table natives are `next`, `pairs`, `ipairs` and
-`nexti`; `log` and `substr` are the first library natives. `log` converts an
+`nexti`; `log`, `substr`, `far`, `peek`, `poke`, `ptr`, `forth` and
+`flasterr` are the library and device natives. `log` converts an
 integer with `v-i2f` and calls the kernel's `FLOG`; `substr` computes the
 clamped range, allocates a block with `h-str` and copies the bytes with
 `hmove`.
@@ -635,6 +636,35 @@ the range is clamped to the string, an empty range gives `""`, and a missing
 the FPU gives them. Both functions reject an argument of the wrong type with
 `-26`. The names are ordinary globals, so a program may shadow them; there
 are no `math` or `string` tables to put them in yet.
+
+### Far memory and Forth calls
+
+The profile can reach the machine, not just the language. These are device
+extensions; Lua has no equivalent.
+
+| call | meaning |
+|---|---|
+| `far(seg, off)` | pack a segment and an offset into a 32-bit address; each `0..65535`, else `-58` |
+| `peek(a)` | the 16-bit cell at a far address |
+| `poke(a, v)` | write the low 16 bits of `v` at a far address |
+| `ptr(x)` | the far address of a string's bytes, a table's payload or a function's code block, in segment `0xB000` |
+| `forth("name", args...)` | call a Forth word and return its stack effect as a group |
+| `flasterr()` | the code of the last Forth throw, 0 after a success |
+
+The address is `segment:offset`, physical `seg*16 + off`. Memory is
+word-addressed: there is no far byte, and a 32-bit value is two `peek`s or
+`poke`s. Every access restores ES to the console segment. A write to segment
+`0x1000` (the dictionary), `0x2000` (the stack) or `0x3000` (the BIOS) can
+crash the board; the calls are deliberately unsandboxed.
+
+`forth` pushes its arguments as 16-bit cells, runs the word under `catch`,
+and returns every cell it left as a group. An argument that is not a 16-bit
+integer is `-26`; a Forth throw is `-60`. A word that re-enters the session
+(`lila`, `quit`, `load`, `include`) or leaves the return stack unbalanced is
+unsupported. The name is resolved through the kernel's `'` and `evaluate`
+(`"' name"`), because the kernel's `find` in this build returns one cell
+instead of the xt and the flag; a name that is not found reports the kernel's
+`-13` and prints its message.
 
 ### Examples
 
@@ -1870,6 +1900,8 @@ every `print` ends with a newline.
 | -55 | expected `until` after a `repeat` body |
 | -56 | expected `in` after the names of a generic `for` |
 | -57 | the program buffer is full |
+| -58 | a far address is out of range |
+| -60 | a Forth word called by `forth` threw |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -1940,14 +1972,14 @@ reports `-23` first, so the user learns why the session ended.
 |---|---|---|
 | source text | 1,300 characters (per pending statement) | `l-src` reserves 1,472 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
-| tokens | 448 | three 448-cell arrays in the kernel's `slice-buf` |
+| tokens | 400 | three 400-cell arrays in the kernel's `slice-buf` |
 | global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in `l-sym` |
 | local names | 32 alive at once, 15 characters each | the pool `l-lsym` of 32 entries |
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |
 | captured names of a closure | 4 | the upvalue table `l-ups` |
 | bytecode | 1024 cells | `l-code` |
-| values on the stack | 170 | `l-vstk` holds 512 cells, three cells a value |
+| values on the stack | 128 | `l-vstk` holds 384 cells, three cells a value |
 | program lines | 128 lines, 2,296 cells | the program buffer, one text slice |
 | frames of the calls | on the same stack | a six-cell header, the locals and the varargs, three cells each, then the operands |
 | strings | the heap of segment `0xB000` | 65,536 cells, one cell per byte |

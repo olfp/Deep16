@@ -198,6 +198,13 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   and the code blocks are bounded by the heap. A function may hold 32 live
   local names, open 32 scopes at once and nest eight deep.
 
+**Device extensions.** The profile also has `far`, `peek`, `poke`, `ptr`,
+`forth` and `flasterr`, which reach the machine and the Forth word set. They
+are not Lua: a far address is a packed `segment:offset` integer, memory is
+word-addressed, `poke` writes 16 bits, and `forth` returns a Forth word's whole
+stack effect as a group (a throw is `-60`). The calls are deliberately
+unsandboxed.
+
 ## 7. Change history
 
 Completed work, newest first:

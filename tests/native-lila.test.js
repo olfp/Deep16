@@ -101,6 +101,31 @@ test('log and substr reject the wrong types', () => {
   assert.match(h.runSource('print(substr(1, 1))'), /LERR -26/);
 });
 
+// Far memory and the Forth FFI.
+test('peek and poke reach the heap through a far address', () => {
+  assert.equal(h.runProgram(['s = "ABC" a = ptr(s) print(peek(a))']), '65');
+  assert.equal(h.runProgram(['s = "ABC" a = ptr(s) poke(a, 66) print(peek(a))']), '66');
+  assert.equal(h.runProgram(['print(peek("a"))']), 'LERR -26 ');
+  assert.equal(h.runProgram(['print(ptr(1))']), 'LERR -26 ');
+  assert.equal(h.runProgram(['print(far(70000, 0))']), 'LERR -58 ');
+});
+
+test('forth calls a Forth word and returns its stack effect', () => {
+  assert.equal(h.runProgram(['print(forth("dup", 7))']), '7\t7');
+  assert.equal(h.runProgram(['print(forth("+", 2, 3))']), '5');
+  assert.equal(h.runProgram(['a, b = forth("dup", 7) print(a, b)']), '7\t7');
+  assert.equal(h.runProgram(['print(forth("depth"))']), '0');
+  assert.equal(h.runProgram(['print(forth("+", -1, 1))']), '0');
+});
+
+test('forth rejects a bad argument and reports a Forth throw', () => {
+  assert.match(h.runSource('print(forth("+", 2.5, 1))'), /LERR -26/);
+  assert.match(h.runSource('print(forth("+", 70000, 1))'), /LERR -26/);
+  const out = h.runSource('forth("abort")\nprint(flasterr())');
+  assert.match(out, /LERR -60/);
+  assert.match(out, /-1/);
+});
+
 // The float profile. The kernel's f. prints four decimals and a trailing
 // space, not Lua's %.14g, so these expectations are the kernel's, not Lua's.
 const floats = [
@@ -1014,13 +1039,13 @@ test('the globals go past sixteen', () => {
 });
 
 test('the globals stop at the limit', () => {
-  // The six natives take six of the 128 names, so a program has 122.
+  // The twelve natives take twelve of the 128 names, so a program has 116.
   const lines = [];
-  for (let i = 1; i <= 122; i++) lines.push(`h${i} = ${i}`);
-  lines.push('print(h1, h122)');
-  assert.equal(h.runProgram(lines), '1\t122');
+  for (let i = 1; i <= 116; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h116)');
+  assert.equal(h.runProgram(lines), '1\t116');
   const over = [];
-  for (let i = 1; i <= 123; i++) over.push(`h${i} = ${i}`);
+  for (let i = 1; i <= 117; i++) over.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 

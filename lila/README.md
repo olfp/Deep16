@@ -42,8 +42,10 @@ The profile has the globals, the operators, the tables, the strings, the
 functions, the locals and the local list, the closures, the `return`, the
 numeric `for`, the multiple values, the varargs, the `select`, the nested
 assignment, the generic `for`, the iteration over a table, the table
-constructors with contents, and the first two library calls, `log` and
-`substr`. What it still lacks is in
+constructors with contents, the first two library calls (`log` and
+`substr`), and the device access (`peek`/`poke` on far addresses and
+`forth("name", ...)`, which calls any Forth word and returns its stack
+effect). What it still lacks is in
 [`LUAPARITY.md`](../LUAPARITY.md): the library, and a closure environment
 that sibling closures share.
 

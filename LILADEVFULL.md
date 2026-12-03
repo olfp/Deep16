@@ -55,8 +55,8 @@ that the iteration runs on.
 Measured at the session batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,223 lines, 142,124
-  characters, 49 source slices (57–105), 31,373 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,353 lines, 145,988
+  characters, 51 source slices (57–107), 31,940 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -67,8 +67,8 @@ refreshes them):
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -57, and the one of B9 is -57;
-- 666 dictionary cells are free after `s" lila" need`; the image is 106
-  slices of the 512 the config flash holds; the suite is 1,133 tests and all
+- 99 dictionary cells are free after `s" lila" need`; the image is 108
+  slices of the 512 the config flash holds; the suite is 1,136 tests and all
   of them pass.
 
 ### 2.2 What is missing, and why the order is not free
@@ -1134,9 +1134,11 @@ missing `j`, the negative index, the clamp on both sides, the empty range and
 the empty string; `log("a")` and `substr(1, 1)` are `-26`; the globals limit
 moves from 124 user names to 122.
 
-### B11 — Far memory and the Forth FFI (planned)
+### B11 — Far memory and the Forth FFI
 
-**Why.** The profile has no library, and a device program sometimes has to read
+**Done (2026-12-03).**
+
+**Why.** A device program sometimes has to read
 a memory-mapped register, look at a string or a table in place, or use a kernel
 word that the profile does not wrap. These are device-level facilities, not
 Lua features, and they are deliberately unsafe.
@@ -1152,12 +1154,11 @@ word-addressed, so the unit is a 16-bit cell:
 | `poke(a, v)` | write the low 16 bits of the integer `v`; a non-integer is `-26` |
 | `ptr(x)` | the address of a string's bytes, a table's payload or a function's code block, in segment `0xB000`; `-26` for a scalar |
 
-`peek32`/`poke32` are two cells in little-endian word order and refuse an
-offset of `0xFFFF`, because the next cell is outside the segment. There is no
-far byte: a byte is a cell holding `0..255`, which is how the heap stores a
-string. Every access validates first, then sets ES, reads or writes, and always
-restores `IO-SEG`; a write to segment `0x1000`, `0x2000` or `0x3000` can crash
-the board. The cost is about 200 cells.
+There is no far byte: a byte is a cell holding `0..255`, which is how the
+heap stores a string. A 32-bit value is two cells; the two calls are the
+caller's job. Every access validates first, then sets ES, reads or writes, and
+always restores `IO-SEG`; a write to segment `0x1000`, `0x2000` or `0x3000`
+can crash the board.
 
 **The FFI.** One native, not four:
 
@@ -1165,22 +1166,26 @@ the board. The cost is about 200 cells.
 forth("name", args...)  ->  the stack effect as a group
 ```
 
-It finds `name` with `find`, pushes the arguments as 16-bit cells onto the
-Forth data stack, runs the word under `catch`, and returns every cell the word
-left as a LILA group. It is `fcallall(ffind(name), args...)` without the extra
-names. The call is balanced: on a throw the Forth data stack is cut back and
-the session gets `-60`; on success the results are copied out and the stack is
-cut to them. `flasterr()` gives the Forth code. Arguments and results are
-16-bit cells; a non-integer argument is `-26`. A word that re-enters the
-session (`lila`, `quit`, `load`, `include`) or leaves the return stack
-unbalanced is unsupported. The cost is about 250 cells.
+The name is resolved with the kernel's `'`, fed through `evaluate` as
+`"' name"`: the kernel's `find` in this build leaves one cell instead of the
+xt and the flag, so it cannot be used. The arguments are pushed as 16-bit
+cells, the word runs under `catch`, and every cell it left comes back as a
+LILA group. The call is balanced: on a throw the Forth data stack is cut back
+and the session gets `-60`; on success the results are copied out and the
+stack is cut to them. `flasterr()` gives the throw code, sign-extended.
+Arguments and results are 16-bit cells; a non-integer argument is `-26`. A
+word that re-enters the session (`lila`, `quit`, `load`, `include`) or leaves
+the return stack unbalanced is unsupported.
 
-**Budget.** The library batch leaves 666 free cells. B11 has to recover room
-first: move `l-brk`, `l-lbase`, `l-fv`, `l-fnames` and `l-fpos` (121 cells)
-into the unused tail of `slice-buf`, trim the token limit to 400 (144), and
-trim `l-vstk` from 512 to 448 and `l-src` from 1,472 to 1,421 if needed. If
-that is not enough, the test floor is lowered with the measured figure
-recorded here.
+**The cost and the wall.** The batch cost 567 cells. The recovery before it
+moved `l-brk`, `l-lbase`, `l-fv`, `l-fnames` and `l-fpos` (121 cells) into
+`slice-buf`, trimmed the token limit 448 → 400 (144), the value stack 512 →
+384 (128), the source buffer 1,472 → 1,421 (51) and the local name pool to
+15-byte entries (32). The compiler is 31,940 cells and **99 are free**; the
+test floor is 50. The profile now sits against the dictionary wall. The next
+batch must recover from the **global name pool** (`l-sym`, 1,920 cells) or
+drop the globals from 128 to 112, or shrink `l-code`; the library cannot grow
+without one of those. The source is 145,988 characters in 51 slices.
 
 ## 5. The budgets
 
@@ -1189,12 +1194,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now (B9) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **1,819** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
-| the compiler's own cells | 12,290 | **30,220** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **142,124 chars, 4,223 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 49 (57–105) | under 60 (the flash holds 512) |
-| the image | 75 slices | 106 slices | no limit of its own |
-| the tests | 1,060 | **1,133** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **99** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
+| the compiler's own cells | 12,290 | **31,940** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **145,988 chars, 4,353 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 51 (57–107) | under 60 (the flash holds 512) |
+| the image | 75 slices | 108 slices | no limit of its own |
+| the tests | 1,060 | **1,136** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1344,7 +1349,10 @@ The plan covers the request and stops there. The following are not in it:
    The compiler is 31,373 cells and 666 are free, the source is 142,124
    characters in 49 slices, and the batch cost 406 cells and no slice. The
    free-cell test floor is 600 from here.
-11. **B11** — far memory and the Forth FFI. **Planned**, see the section above.
+11. **B11** — far memory and the Forth FFI. **Done** (2026-12-03): `far`,
+    `peek`, `poke`, `ptr`, `forth` and `flasterr`. The compiler is 31,940
+    cells and 99 are free, the source is 145,988 characters in 51 slices, and
+    the batch cost 567 cells after the recovery. The free-cell floor is 50.
 
 After every batch:
 

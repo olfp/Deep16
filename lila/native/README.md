@@ -47,8 +47,8 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 31.4k dictionary cells after the kernel
-boots, leaving about 0.7k free.
+depth 0. The compiler takes about 31.9k dictionary cells after the kernel
+boots, leaving about 0.1k free.
 
 ## The session
 
@@ -261,6 +261,11 @@ Supported today:
 - `print(...)` with comma-separated expressions (tab separated, one line)
 - the minimal library: `log(x)` (natural logarithm, float) and
   `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary globals
+- far memory and the Forth FFI: `far(seg, off)`, `peek(a)`, `poke(a, v)`,
+  `ptr(x)`, `forth("name", args...)` and `flasterr()`. Memory is
+  word-addressed and every access restores ES; the calls are unsandboxed.
+  `forth` returns the word's whole stack effect as a group and turns a
+  Forth throw into `-60`
 - `function name(...) ... end`, `local function name(...) ... end` and the
   anonymous function `function(...) ... end` as a value. A function is a
   first-class value: it can be stored, passed, returned and compared with
@@ -463,7 +468,7 @@ heap — and walks the code of the line instead.
 | area | limit |
 |------|-------|
 | source text | 1,300 characters per pending statement, input lines up to 120 |
-| tokens | 448 |
+| tokens | 400 |
 | global names | 128 |
 | length of a name | 15 characters |
 | local names alive at once | 32 (the pool of the names is shared by the nested functions) |
@@ -471,7 +476,7 @@ heap — and walks the code of the line instead.
 | nested functions | 8 |
 | captured names of a closure | 4 |
 | bytecode | 1024 cells |
-| values on the stack | 170 (512 cells, three cells a value) |
+| values on the stack | 128 (384 cells, three cells a value) |
 | program lines | 128 lines, 2,296 cells (one text slice) |
 | frames of the calls | on the same stack: a frame takes its locals and its varargs, three cells each, and its operands |
 | strings | the heap of segment `0xB000` |

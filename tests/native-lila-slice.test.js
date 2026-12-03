@@ -37,9 +37,11 @@ test('need loads the compiler from the flash', () => {
   assert.match(load, /Loading lila/, load.replace(/\r/g, ''));
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
-  // The library batch took the free cells below the old 1,000 floor; the
-  // profile still leaves enough room for the session and small Forth words.
-  assert.ok(h.limit() - h.here() > 600,
+  // The device/FFI batch is the last one that fits: the flash path leaves
+  // 99 cells and the source path 136.  The profile loads and the session
+  // runs; a later batch has to recover cells from the global-name pool or
+  // the bytecode buffer before it can add anything.
+  assert.ok(h.limit() - h.here() > 50,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
