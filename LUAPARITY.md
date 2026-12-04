@@ -13,9 +13,9 @@ The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
 Lua it is still a small core language: the base library (`type`, `tostring`,
 `tonumber`, `error`, `assert`, `floor`, `log`, `substr`) and an optional
-prelude with the math, string and table helpers are there, but the string
-library beyond `substr`, `pcall` and the metatables are not, and the closures
-copy their environment instead of sharing it.
+prelude with the math, string, table and float-conversion helpers are there,
+but the string library beyond `substr`, `pcall` and the metatables are not,
+and the closures copy their environment instead of sharing it.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -161,6 +161,13 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   `max`, `log`, `sqrt`, `exp`, `floor`, `ceil` and `pi`; `floor` and `log`
   are natives. There is no `math.type`, `math.random`, trigonometry or
   `math.tointeger`.
+- **Float conversions are in the prelude.** After `!lib`, `tostring(1.5)` is
+  `1.5000`, values outside the fixed-point range use scientific notation
+  (`1.0000e6`), and `tonumber("1.5")` is `1.5`. The base natives are
+  integer-only. A float literal whose integer part exceeds 32767 is still
+  wrong in the kernel builder; use exponent notation (`3.2768e4`).
+- **Equality with nil is Lua-like.** `nil == 1` and `1 == nil` are false,
+  and `nil ~= 1` is true; the ordering comparisons with nil are `-26`.
 - **No `NaN` and no infinities.**
 
 ## 5. Errors and runtime facilities
@@ -187,7 +194,7 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 - **The value ABI is three cells.** `(value1 value2 tag)`, with the tags nil
   0, number 1, boolean 2, string 3, table 4, float 5 and function 6
   (`TYPEPLAN.md`).
-- **The values live in the profile's own stack**, `l-vstk` (1,024 cells),
+- **The values live in the profile's own stack**, `l-vstk` (384 cells),
   not on the Forth data stack: the collector has to see the values that are
   alive, and the kernel has no word that reads the depth of the Forth stack.
   A value is three cells with the tag on top, and the stack is empty at every
@@ -198,7 +205,7 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   is running and the chain of the frames of the calls.
 - **The target has 16-bit cells**, so 64-bit integers need two cells per
   value and doubles need two as well.
-- **A session is bounded.** 128 global names, 1,300 characters of source and
+- **A session is bounded.** 128 global names, 1,200 characters of source and
   448 tokens per pending statement, and 1,024 cells of bytecode per line;
   the strings, the tables
   and the code blocks are bounded by the heap. A function may hold 32 live
@@ -411,7 +418,7 @@ these in Forth, so each one is a port rather than a design.
    closures from one call do not share a write. A chain of heap cells that
    outlives the frame would fix it; it is a different design from the copy.
 2. **The source text in the heap.** The pending source is a 1,536-cell
-   dictionary buffer (1,300 characters) with 448 tokens. A heap-backed
+   dictionary buffer (1,200 characters) with 448 tokens. A heap-backed
    buffer would lift the cap further and give the cells back, but the
    tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
    dictionary addresses, so it is a rewrite of the address model.

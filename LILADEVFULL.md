@@ -1,6 +1,6 @@
 # LILADEVFULL — the plan for the full LILA language on the device
 
-Status: plan of record, 30 Nov 2026; refreshed at the library batch, 4 Dec
+Status: plan of record, 30 Nov 2026; refreshed at the float batch, 4 Dec
 2026. The on-device profile
 (`lila/native/lila-native.fth`) is the reference implementation of LILA; the
 gforth host prototype in `archive/lila-host/` is the design reference for the
@@ -56,8 +56,8 @@ that the iteration runs on.
 Measured at the library batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,573 lines, 153,341
-  characters, 54 source slices (52–105), 31,401 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,589 lines, 153,803
+  characters, 54 source slices (52–105), 31,339 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -70,8 +70,9 @@ refreshes them):
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -61, and the one of the library batch is
   -61 (`error` and `assert`);
-- 638 dictionary cells are free after `s" lila" need`; the image is 107
-  slices of the 512 the config flash holds; the four LILA suites are green.
+- 700 dictionary cells are free after `s" lila" need`; the image is 109
+  source slices of the 512 the config flash holds (114 with the DICT
+  snapshot); the four LILA suites are green.
 
 ### 2.2 What is missing, and why the order is not free
 
@@ -1254,19 +1255,61 @@ block and the collector roots), 2 in `tests/native-lila-noram.test.js` and 8
 in `tests/native-lila-slice.test.js` (the flash path of `!lib` and the
 600-cell floor).
 
+### B14 — Float conversions and the space survey
+
+**Done (2026-12-04).** The base library gained no dictionary: the float work
+lives in the prelude. `tostring(float)` formats four fixed decimals
+(`1.5000`, `-2.2500`, `2.0000`), switches to scientific notation outside the
+fixed-point range (`1.0000e6`, `5.0000e-5`) and names `nan`/`inf`/`-inf`.
+`tonumber` accepts decimal fractions and exponents (`"1.5"`, `"-2.25"`,
+`"1e3"`, `"0.0015"`). The prelude now spans three flash slices, and `l-lib`
+walks the slice chain instead of assuming one slice; the pending source
+survives a slice boundary.
+
+Two language fixes came with it: the tokenizer now accepts a point after a
+multi-digit integer part (`12.5`, `1000.0`, `12.5e2`), and equality with nil
+is false/true as in Lua (`nil == 1`, `1 == nil`, `nil ~= 1`) while ordering
+with nil is still `-26`. The internal `_isfloat` native lets the prelude pick
+the float formatter.
+
+The dictionary was trimmed by 129 cells: the pending-source cap went from
+1,300 to 1,200 characters (100 cells) and the duplicate `s-true`/`s-false`/
+`s-nil`/`s-table`/`s-func` strings were replaced by the type-name strings
+(29 cells). The multi-slice loader and `_isfloat` cost some of that back.
+
+**The result.** The compiler is 31,339 cells and **700 are free**, 100 above
+the 600-cell floor. The source is 153,803 characters (108,918 after comments)
+in 54 slices; the prelude is 4,787 characters in 3 slices; the image is 109
+source slices (114 with the DICT snapshot).
+
+**The space survey.** The boot loads `dict`, `essentials` and `edit`.
+Recompiling each slice on the booted image measures `essentials` at 3,028 DS
+cells and `edit` at 5,133. Lila needs only a subset of `essentials` and does
+not need `edit` at all. `asm/editor.asm` is a native editor (1,928-word code
+block, one 4 KB slice) that boots directly in `tests/editor.test.js` but is
+parked; wiring it in would free 5,133 DS cells and 7 flash slices, at the cost
+of `edit`/`xmodem`/`list`/`type-slice` being on-demand. A Lila-only boot
+profile that skips `edit` and a reduced `essentials` is the next big space
+step; the name-length move (128 cells) and the constant-string move (~254
+cells) are the next cheap ones. `LILASTATUS` has the measured table.
+
+**The tests.** 104 tests in `tests/native-lila.test.js` (the float
+conversions, nil equality and the multi-digit literal), 29 in the heap file,
+2 in the no-RAM file and 8 in the slice file.
+
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B13) | the rule |
+| item | at `c3a5e59` | now (B14) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **638** | the executable floor is 600; new calls go to the prelude |
-| the compiler's own cells | 12,290 | **31,401** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **153,341 chars, 4,573 lines** | the longest line stays under 128 |
+| free dictionary cells after `s" lila" need` | 21,556 | **700** | the executable floor is 600; new calls go to the prelude |
+| the compiler's own cells | 12,290 | **31,339** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **153,803 chars, 4,589 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 54 (52–105) | under 60 (the flash holds 512) |
-| the image | 75 slices | 107 slices | no limit of its own |
-| the tests | 1,060 | **1,143** | every batch adds tests, none are removed |
+| the image | 75 slices | 109 slices | no limit of its own |
+| the tests | 1,060 | **1,144** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1427,8 +1470,14 @@ The plan covers the request and stops there. The following are not in it:
     `type`, `tostring`, `tonumber`, `error`, `assert` and `floor`, the
     `!lib` prelude with the `math`/`string`/`table` tables, and the global
     values in an `HT-ENV` heap block. The compiler is 31,401 cells and 638
-    are free, 38 above the 600-cell floor; the source is 153,341 characters
-    in 54 slices and the image is 107 slices. The plan is `LILALIB.md`.
+    were free; the source was 153,341 characters in 54 slices. The plan is
+    `LILALIB.md`.
+14. **B14** — float conversions and the space survey. **Done** (2026-12-04):
+    float `tostring`/`tonumber` in the three-slice prelude, the multi-slice
+    `l-lib`, `_isfloat`, Lua-like nil equality and the multi-digit float
+    literal fix. The compiler is 31,339 cells and 700 are free, 100 above the
+    600-cell floor; the source is 153,803 characters in 54 slices and the
+    image is 109 source slices. The space survey is in `LILASTATUS`.
 
 After every batch:
 

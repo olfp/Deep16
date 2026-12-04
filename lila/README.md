@@ -44,9 +44,9 @@ numeric `for`, the multiple values, the varargs, the `select`, the nested
 assignment, the generic `for`, the iteration over a table, the table
 constructors with contents, the base library (`type`, `tostring`, `tonumber`,
 `error`, `assert`, `floor`, `log` and `substr`), the `!lib` prelude with the
-`math`/`string`/`table` helpers, and the device access (`peek`/`poke` on far
-addresses and `forth("name", ...)`, which calls any Forth word and returns its
-stack effect). What it still lacks is in
+`math`/`string`/`table` helpers and float-aware `tostring`/`tonumber`, and the
+device access (`peek`/`poke` on far addresses and `forth("name", ...)`, which
+calls any Forth word and returns its stack effect). What it still lacks is in
 [`LUAPARITY.md`](../LUAPARITY.md): the rest of the string library, the
 patterns, `pcall`, the metatables, and a closure environment that sibling
 closures share.

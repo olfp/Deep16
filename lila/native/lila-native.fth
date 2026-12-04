@@ -77,8 +77,8 @@
 \ The pending statement: the lines of a statement that is not finished
 \ yet.  A line is at most 120 characters, and the cap leaves the room for
 \ the longest line and the newline, so the buffer cannot overflow.
-1421 constant l-src-max
-1300 constant l-src-cap
+1321 constant l-src-max
+1200 constant l-src-cap
 create l-src l-src-max allot
 variable l-src-n drop
 create l-lbuf 128 allot     \ the line that accept has just read
@@ -634,8 +634,6 @@ create p-lc    123 c,
 create p-rc    125 c,
 create p-dots  46 c, 46 c, 46 c,
 create m-lerr  76 c, 69 c, 82 c, 82 c,
-create s-true  116 c, 114 c, 117 c, 101 c,
-create s-false 102 c, 97 c, 108 c, 115 c, 101 c,
 create s-length 108 c, 101 c, 110 c, 103 c, 116 c, 104 c,
 create s-select 115 c, 101 c, 108 c, 101 c, 99 c, 116 c,
 create s-next  110 c, 101 c, 120 c, 116 c,
@@ -657,6 +655,7 @@ create s-error  101 c, 114 c, 114 c, 111 c, 114 c,
 create s-assert 97 c, 115 c, 115 c, 101 c, 114 c, 116 c,
 create s-afail  97 c, 115 c, 115 c, 101 c, 114 c, 116 c, 105 c, 111 c, 110 c, 32 c, 102 c, 97 c, 105 c, 108 c, 101 c, 100 c,
 create s-floor  102 c, 108 c, 111 c, 111 c, 114 c,
+create s-ufloat 95 c, 105 c, 115 c, 102 c, 108 c, 111 c, 97 c, 116 c,
 create t-nil    110 c, 105 c, 108 c,
 create t-num    110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create t-bool   98 c, 111 c, 111 c, 108 c, 101 c, 97 c, 110 c,
@@ -685,9 +684,6 @@ create s-renum  114 c, 101 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create s-lib    108 c, 105 c, 108 c, 97 c, 45 c, 108 c, 105 c, 98 c,
 create s-libcmd 108 c, 105 c, 98 c,
 create s-hash   35 c,
-create s-nil   110 c, 105 c, 108 c,
-create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
-create s-func 60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
 
 \ --- helpers ---
 : l-err ( code -- )
@@ -848,8 +844,8 @@ create l-opsz
     1 l-ti +!
   repeat
   1 l-alen !
-  r@ 1+ l-src@ 46 = r@ 1+ 1+ l-src@ l-digit? and if
-    2 l-ti +!
+  l-ti @ l-src@ 46 = l-ti @ 1+ l-src@ l-digit? and if
+    1 l-ti +!
     begin l-ti @ l-src@ l-digit? while
       1 l-ti +!
     repeat
@@ -1494,11 +1490,11 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 2 = if drop
     l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
     l-sn @ 4 = if                \ the literal `true`
-      l-sa @ l-sn @ s-true 4 compare 0= if
+      l-sa @ l-sn @ t-true 4 compare 0= if
         -1 OP-PUSHB code2, 1 l-pos +! 0 l-just ! exit then
     then
     l-sn @ 5 = if                \ the literal `false`
-      l-sa @ l-sn @ s-false 5 compare 0= if
+      l-sa @ l-sn @ t-false 5 compare 0= if
         0 OP-PUSHB code2, 1 l-pos +! 0 l-just ! exit then
     then
     l-sn @ 8 = if                \ the anonymous function
@@ -1702,8 +1698,8 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ --- statements ---
 \ A literal is not a name: it cannot be the target of an assignment.
 : l-notlit? ( a n -- a n f )
-  2dup s-true 4 compare 0= if drop drop false exit then
-  2dup s-false 5 compare 0= if drop drop false exit then
+  2dup t-true 4 compare 0= if drop drop false exit then
+  2dup t-false 5 compare 0= if drop drop false exit then
   true ;
 
 \ The descriptor of a target: a value on the stack with the kind of the
@@ -2457,10 +2453,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   dup 5 = if drop f. exit then
   dup 1 = if drop 0 d.r exit then
   dup 3 = if drop h-print exit then
-  dup 2 = if drop drop if s-true 4 type else s-false 5 type then exit then
-  dup 4 = if drop 2drop s-table 7 type exit then
-  dup 6 = if drop 2drop s-func 10 type exit then
-  drop 2drop s-nil 3 type ;
+  dup 2 = if drop drop if t-true 4 type else t-false 5 type then exit then
+  dup 4 = if drop 2drop t-ttab 7 type exit then
+  dup 6 = if drop 2drop t-tfn 10 type exit then
+  drop 2drop t-nil 3 type ;
 \ A string literal is one cell in the bytecode: the address of the block in
 \ the heap.  The length is the first cell of the block, and the bytes are
 \ the cells after it.
@@ -3172,6 +3168,14 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-gv1 @ l-gv2 @ v-ffloor
   dup 0< if -1 else 0 then 1 v-push 1 l-nres ! ;
 
+\ The float predicate: true for tag 5 and false for everything else.  The
+\ prelude uses it to send a float to its formatter and the other values to
+\ the native `tostring`.
+: n-isfloat ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 5 = if -1 else 0 then 0 2 v-push
+  1 l-nres ! ;
+
 
 \ Take the two operands off the value stack and check that both are numbers.
 \ The first operand is the deeper one: the compiler emits the left operand
@@ -3249,9 +3253,13 @@ create l-icmp ' d= , ' d< ,
         0 m-ahi ! 0 m-blo ! 0 m-bhi !
         1 l-plo ! 1 l-phi !
       else
-        l-plo @ 0 = l-phi @ 0 = and if
-          l-qlo @ 8 > if -26 throw then
-          0 m-alo ! 0 m-ahi ! 0 m-blo ! 0 m-bhi !
+        l-plo @ 0 = l-phi @ 0 = or if
+          l-qlo @ 7 = l-qlo @ 8 = or 0= if -26 throw then
+          l-plo @ 0 = l-phi @ 0 = and if
+            0 m-alo ! 0 m-ahi ! 0 m-blo ! 0 m-bhi !
+          else
+            1 m-alo ! 0 m-ahi ! 0 m-blo ! 0 m-bhi !
+          then
           1 l-plo ! 1 l-phi !
         else
           l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
@@ -3406,6 +3414,7 @@ create l-icmp ' d= , ' d< ,
     l-nid @ 16 = if n-error then
     l-nid @ 17 = if n-assert then
     l-nid @ 18 = if n-floor then
+    l-nid @ 19 = if n-isfloat then
     l-keep @ 0= if
       l-fb @ l-vsp !
     else
@@ -4254,33 +4263,39 @@ create l-ops
 : l-lib ( -- )
   s-lib 8 slice-find
   dup 0< if drop exit then
-  slice drop
-  l-text-len l-plen !
-  l-plen @ 0= if exit then
-  l-plen @ HT-RAW halloc l-libblk !
-  slice-buf 8 cells + l-libblk @ l-plen @ hmove-in
-  0 l-pi ! 0 l-src-n ! 0 l-perr ! 0 l-mov !
-  begin l-pi @ l-plen @ < while
-    0 l-pj !
-    HEAP-SEG seg-base!
-    begin
-      l-pi @ l-pj @ + l-plen @ <
-      l-libblk @ l-pi @ + l-pj @ + es@ 10 <> and
-    while 1 l-pj +! repeat
-    0 l-gci !
-    begin l-gci @ l-pj @ < while
-      l-libblk @ l-pi @ + l-gci @ + es@ l-lbuf l-gci @ + c!
-      1 l-gci +!
-    repeat
-    IO-SEG seg-base!
-    l-lbuf l-pj @ l-feed
-    l-pending drop
-    l-perr @ if 1 l-mov ! 0 l-perr ! then
-    l-pi @ l-pj @ + 1+ l-pi !
+  l-pgcur !
+  1 l-lib? !
+  0 l-src-n ! 0 l-perr !
+  begin l-pgcur @ 0xffff <> while
+    l-pgcur @ slice drop
+    slice-buf slice-link l-pgcur !
+    l-text-len l-plen !
+    l-plen @ 0> if
+      l-plen @ HT-RAW halloc l-libblk !
+      slice-buf 8 cells + l-libblk @ l-plen @ hmove-in
+      0 l-pi !
+      begin l-pi @ l-plen @ < while
+        0 l-pj !
+        HEAP-SEG seg-base!
+        begin
+          l-pi @ l-pj @ + l-plen @ <
+          l-libblk @ l-pi @ + l-pj @ + es@ 10 <> and
+        while 1 l-pj +! repeat
+        0 l-gci !
+        begin l-gci @ l-pj @ < while
+          l-libblk @ l-pi @ + l-gci @ + es@ l-lbuf l-gci @ + c!
+          1 l-gci +!
+        repeat
+        IO-SEG seg-base!
+        l-lbuf l-pj @ l-feed
+        l-pending drop
+        l-perr @ if 0 l-lib? ! 0 l-perr ! then
+        l-pi @ l-pj @ + 1+ l-pi !
+      repeat
+      l-libblk @ hfree 0 l-libblk !
+    then
   repeat
-  l-libblk @ hfree 0 l-libblk !
-  0 l-src-n ! 0 l-perr ! 0 l-progline !
-  l-mov @ 0= if 1 l-lib? ! then ;
+  0 l-src-n ! 0 l-perr ! 0 l-progline ! ;
 
 \ --- the name of the program and saving it ---
 \ The name of the program is the slice it came from or the one it was saved
@@ -4502,7 +4517,8 @@ create l-ops
   s-tonum 8 15 l-native-store
   s-error 5 16 l-native-store
   s-assert 6 17 l-native-store
-  s-floor 5 18 l-native-store ;
+  s-floor 5 18 l-native-store
+  s-ufloat 8 19 l-native-store ;
 
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the

@@ -22,10 +22,11 @@ removed the per-line prompt, made an empty line a no-op and added `!quit` and
 `!cancel`, and again at the library batch (2026-12-03), which added `log` and
 `substr`, again at the device batch (2026-12-03), which added far `peek`/`poke` and the
 `forth` FFI, and again at the space-saving batch (2026-12-03), which moved the
-global names into the heap, and again at the library batch (2026-12-04),
-which added `type`, `tostring`, `tonumber`, `error`, `assert` and `floor`, the
-`!lib` prelude with the `math`/`string`/`table` tables, and moved the global
-values into the heap. It says where the work stands, what was measured, and what the
+global names into the heap, again at the library batch (2026-12-04), which
+added `type`, `tostring`, `tonumber`, `error`, `assert` and `floor`, the `!lib`
+prelude with the `math`/`string`/`table` tables, and moved the global values
+into the heap, and again at the float batch (2026-12-04), which added float
+`tostring`/`tonumber`, the multi-slice prelude and the space measurements. It says where the work stands, what was measured, and what the
 next batch has to do. The tables, heap, collector, language, value stack,
 operators, functions, numeric `for`, generic `for`, table constructor, session
 environment and closure batches are done.
@@ -64,7 +65,8 @@ commit it was measured at. The batches after the numeric `for` are the ones of
 | minimal library (`log`, `substr`) | done, pushed | `c43ebe0` |
 | device access (`peek`, `poke`, `forth`, `flasterr`) | done, pushed | `d359f99` |
 | global names in the heap | done, pushed | `b55127e` |
-| base library and prelude (`type`, `tostring`, `tonumber`, `assert`, `error`, `floor`, `!lib`) | done, this batch | this batch |
+| base library and prelude (`type`, `tostring`, `tonumber`, `assert`, `error`, `floor`, `!lib`) | done, pushed | `3492e21` |
+| float conversions and space notes (`tostring`/`tonumber` floats, multi-slice `!lib`) | done, this batch | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -843,35 +845,89 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The library batch is the current tree: 638 free cells after the load, the
-source is 153,341 characters in 54 slices (52–105), and the longest line is
-127 characters. The compiler is 31,401 cells and the data stack is at depth 0.
-The space-saving batch moved the 128 global names (1,920 cells) into a raw
-heap block of type `HT-RAW`; the lengths stay in DS. The block is a collector
-root and costs 1,924 heap cells. This batch applied Phase 2 of the same plan:
-the 128 global values (384 cells) moved into an `HT-ENV` block, so one `ES`
-switch wraps each global load or store and the collector scans the values.
-The base natives and the `!lib` loader cost more than the recovered cells, so
-the executable floor is **600 cells**, and the tree is 58 cells above it.
-Phase 3 (library functions as LILA code in heap blocks) is the policy for new
-library calls.
+The float batch is the current tree: **700 free cells** after the load, the
+source is 153,803 characters (108,918 after comments) in 54 slices (52–105),
+the prelude is 4,787 characters in 3 slices, and the compiler is 31,339
+cells; the image is 109 source slices (114 with the DICT snapshot), the data
+stack is at depth 0, and the executable floor is 600 cells. The previous
+library batch is `3492e21`; it added the base library, the `!lib` prelude and
+the `HT-ENV` global values. This batch added float `tostring`/`tonumber` in
+the prelude, the multi-slice `l-lib`, `_isfloat`, Lua-like nil equality and
+the multi-digit float literal fix. It reduced the pending-source cap from
+1,300 to 1,200 characters (100 cells) and reused the type-name strings for
+the printed words (29 cells).
+
+## Where the DS goes
+
+Measured by recompiling each slice on the booted image:
+
+| slice | DS cells if compiled | flash slices |
+|---|---:|---:|
+| `dict` loader | — | 2 |
+| `essentials` | 3,028 | 6 |
+| `edit` | 5,133 | 8 |
+| `graphics` (not booted) | 946 | 2 |
+| `audio` (not booted) | 744 | 2 |
+| `lila` | 31,339 | 54 |
+| `lila-lib` | 0 (heap code) | 3 |
+
+The boot loads the `dict` loader and its snapshot, `essentials` and `edit`.
+Lila needs the kernel, `need`/`screen`/`slice`/`slice-find`, and from
+`essentials` only `find`, `dir`, `slice-create`, `slice-name!`,
+`slice-flush`, `dir-add`, `dir-remove`, `slice-alloc`, `slice-run`/`nedit`
+and `bd`/`boot-finish`. It does not need the editor, the serial/XMODEM code,
+`list`/`type-slice`, `save-dict`, the SD layer, `unpack`, `p-screen`, or the
+graphics/game helpers. The app slices are flash-only, not booted.
+
+### Leaving out the edit slice
+
+`edit` costs **5,133 DS cells** and **8 flash slices**. `asm/editor.asm` is a
+native editor: a 1,928-word code block, one 4 KB slice. `tests/editor.test.js`
+boots it directly and passes, but it is parked — it handles one slice only,
+has no save-as, and is not registered in the image. Wiring it in would free
+5,133 DS cells and 7 flash slices (8 edit slices to 1 editor slice), keep
+`nedit` (already in `essentials`) and let `!edit` call it. It would remove
+`edit`, `text-edit`, `list`, `type-slice` and `xmodem`/`serial` from the
+prompt unless the `edit` slice is loaded on demand; the slice can stay on
+flash. The segmented tests that use `list`/`type-slice`/`xmodem` would need to
+load `edit` first, or those words move to a small serial/list slice.
+
+Recommendation: a **Lila-only boot profile** that skips `edit` and a reduced
+`essentials`, while the full Forth image keeps both. That profile would free
+roughly 5,000–7,000 DS cells and leave the current image unchanged.
+
+### Other DS ideas
+
+| idea | save | cost / risk |
+|---|---:|---|
+| name lengths into the 15-byte name entries (16 bytes) | 128 | +128 heap cells, about 30 code cells |
+| move the constant `s-*`/`t-*` strings to a heap block | ~254 | loader/copy code, names become heap addresses |
+| `l-vstk` 384 -> 256 cells | 128 | 85 values instead of 128 |
+| `l-code` 1,024 -> 896 cells | 128 | bytecode cap; measure the longest line |
+| type tables/strings (`l-tsrc`, `l-tnames`, `l-typec`) | ~47 | code |
+| move `l-src` and `l-code` to the heap | 2,345 | tokenizer/kernel address rewrite |
+| omit app slices from a Lila-only flash image | flash only | not DS |
+
+The biggest safe wins are the edit slice (5,133) and a reduced `essentials`;
+the name-length and constant-string moves are the next cheap DS wins.
 
 ## The next batch
 
 The plan of record is `LILADEVFULL.md`, and the library plan is `LILALIB.md`.
-The language batches, the session, the device access, the space-saving move
-and the base library are done. The profile has **658 free dictionary cells**,
-38 above the 600-cell test floor. New general helpers should be written as
-**LILA functions in the heap** (Phase 3 of the space plan); only calls that
-need a tag, the heap or the kernel should be natives. A native batch of the
-same size as this one would not fit.
+The language batches, the session, the device access, the space-saving move,
+the base library and the float conversions are done. The profile has **700
+free dictionary cells**, 100 above the 600-cell floor. New general helpers
+should be written as **LILA functions in the heap** (Phase 3 of the space
+plan); only calls that need a tag, the heap or the kernel should be natives.
 
 The next library calls are `string.upper`, `lower`, `rep`, `reverse`, `byte`
-and `char`, `table.sort` and a float `tostring`; `pcall` needs a runtime
-batch. The remaining language gaps are the sibling sharing of a closure
-environment and a capture of a grandparent; both need the environment to be a
-chain of cells that outlives one frame, which is a different design from the
-copy that ships now. The four-name cap is -45.
+and `char`, `table.sort` and `math.random`; `pcall` needs a runtime batch. The
+next space step is the Lila-only boot profile (skip `edit`, reduced
+`essentials`), then the name-length and constant-string moves. The remaining
+language gaps are the sibling sharing of a closure environment and a capture
+of a grandparent; both need the environment to be a chain of cells that
+outlives one frame, which is a different design from the copy that ships now.
+The four-name cap is -45.
 
 The heap itself has no open end left: the **collector** gives the memory of
 dropped tables and dropped strings back. It is on by default and can be

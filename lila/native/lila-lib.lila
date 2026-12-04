@@ -71,3 +71,153 @@ math["pi"] = pi
 
 string = { sub = substr }
 table = { insert = insert, remove = remove, concat = concat }
+
+_ntostring = tostring
+_ntonumber = tonumber
+
+function ftostr(x)
+  local sign = ""
+  if x < 0 then sign = "-" x = -x end
+  local i = floor(x)
+  local f = floor((x - i) * 10000 + 0.5)
+  if f >= 10000 then i = i + 1 f = f - 10000 end
+  local fs = _ntostring(f)
+  while #fs < 4 do fs = "0" .. fs end
+  return sign .. _ntostring(i) .. "." .. fs
+end
+
+function sci(x)
+  local sign = ""
+  if x < 0 then sign = "-" x = -x end
+  local e = floor(log(x) / 2.3026)
+  local p = 1.0
+  local k = 0
+  if e >= 0 then
+    while k < e do p = p * 10.0 k = k + 1 end
+  else
+    while k < -e do p = p / 10.0 k = k + 1 end
+  end
+  local m = x / p
+  if m >= 10.0 then m = m / 10.0 e = e + 1 end
+  if m < 1.0 then m = m * 10.0 e = e - 1 end
+  if m >= 9.99995 then m = 1.0 e = e + 1 end
+  return sign .. ftostr(m) .. "e" .. _ntostring(e)
+end
+
+function tostring(x)
+  if _isfloat(x) then
+    if x ~= x then return "nan" end
+    if x > 3.0e38 then return "inf" end
+    if x < -3.0e38 then return "-inf" end
+    if x == 0.0 then return "0.0000" end
+    if x >= 3.2768e4 or x <= -3.2768e4 or (x > 0.0 and x < 0.0001) or (x < 0.0 and x > -0.0001) then
+      return sci(x)
+    end
+    return ftostr(x)
+  end
+  return _ntostring(x)
+end
+
+function tonum_int(s, i, len)
+  local v = 0.0
+  local any = false
+  while i <= len do
+    local d = _ntonumber(substr(s, i, i))
+    if not d then break end
+    v = v * 10.0 + d
+    any = true
+    i = i + 1
+  end
+  return v, i, any
+end
+
+function tonum_frac(s, i, len)
+  local v = 0.0
+  local scale = 0.1
+  local any = false
+  while i <= len do
+    local d = _ntonumber(substr(s, i, i))
+    if not d then break end
+    v = v + d * scale
+    scale = scale * 0.1
+    any = true
+    i = i + 1
+  end
+  return v, i, any
+end
+
+function tonum_exp(s, i, len)
+  local esign = 1
+  local c = substr(s, i, i)
+  if c ~= "e" and c ~= "E" then return 0, 1, i, true end
+  i = i + 1
+  if i <= len then
+    c = substr(s, i, i)
+    if c == "-" then esign = -1 i = i + 1
+    elseif c == "+" then i = i + 1 end
+  end
+  local e = 0
+  local any = false
+  while i <= len do
+    local d = _ntonumber(substr(s, i, i))
+    if not d then break end
+    e = e * 10 + d
+    any = true
+    i = i + 1
+  end
+  if not any then return 0, 1, i, false end
+  return e, esign, i, true
+end
+
+function tonum_scale(v, e, esign)
+  local p = 1.0
+  local k = 0
+  if esign < 0 then
+    while k < e do p = p / 10.0 k = k + 1 end
+  else
+    while k < e do p = p * 10.0 k = k + 1 end
+  end
+  return v * p
+end
+
+function tonum_float(s)
+  local len = #s
+  if len == 0 then return nil end
+  local i = 1
+  local sign = 1
+  local c = substr(s, i, i)
+  if c == "-" then sign = -1 i = i + 1
+  elseif c == "+" then i = i + 1 end
+  local v, i2, any = tonum_int(s, i, len)
+  i = i2
+  local hasfloat = false
+  if i <= len then
+    if substr(s, i, i) == "." then
+      hasfloat = true
+      i = i + 1
+      local f, i3, anyf = tonum_frac(s, i, len)
+      v = v + f
+      i = i3
+      any = any or anyf
+    end
+  end
+  if not any then return nil end
+  if i <= len then
+    c = substr(s, i, i)
+    if c == "e" or c == "E" then hasfloat = true end
+  end
+  local e, esign, i4, ok = tonum_exp(s, i, len)
+  i = i4
+  if not ok then return nil end
+  if i <= len then return nil end
+  if not hasfloat and e == 0 then return nil end
+  if e ~= 0 then v = tonum_scale(v, e, esign) end
+  return sign * v
+end
+
+function tonumber(s)
+  local n = _ntonumber(s)
+  if n then return n end
+  if type(s) ~= "string" then return nil end
+  return tonum_float(s)
+end

@@ -135,7 +135,7 @@ the old loader left 12,257 of them free and the new one leaves 32,039. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 31.4k cells, leaving about 638
+After the load the compiler has taken about 31.4k cells, leaving about 700
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -185,9 +185,11 @@ token kinds:
 
 Names start with an ASCII letter or `_` and continue with letters, digits or
 `_`. They are case-sensitive. Numbers are unsigned decimal digit strings; a
-leading `-` is the unary operator, not part of the literal. A float is a digit
-string with a point and at least one fraction digit, or with an exponent, or
-with both; `1.`, `.5` and `1.5e` are not literals and are rejected. Strings are
+leading `-` is the unary operator, not part of the literal. A float is one or
+more integer digits, a point and at least one fraction digit, or an exponent,
+or both; `12.5`, `1000.0` and `12.5e2` are literals, while `1.`, `.5` and
+`1.5e` are rejected. The tokenizer scans all the integer digits before it
+looks for the point. Strings are
 double-quoted byte strings and carry the escape sequences listed under
 [String escapes](#string-escapes). A newline inside a string is an error, and
 so is an unterminated string.
@@ -226,7 +228,7 @@ Every value is three cells, `( value1 value2 tag )`, matching `archive/lila-host
 | 5 | float | low 16 bits | high 16 bits |
 | 6 | function | address of the code block | 0 |
 
-The values live in the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is
+The values live in the profile's own stack, `l-vstk` (384 cells, `l-vsp` is
 the top), not on the Forth data stack. The tag is the last cell of the three,
 so a value is pushed as `(value1 value2 tag)` and read back the same way. The
 stack is empty at every statement boundary, which is where the collector runs
@@ -521,9 +523,11 @@ code block 0 and a native id, so a program can pass `pairs` around, and an
 assignment to the name shadows it. A call of a native does not build a frame:
 the call handler dispatches on the id and trims the results with the keep
 flag, like a `RET`. The table natives are `next`, `pairs`, `ipairs` and
-`nexti`; `log`, `substr`, `type`, `tostring`, `tonumber`, `error`, `assert`
-and `floor` are the library natives; `far`, `peek`, `poke`, `ptr`, `forth` and
-`flasterr` are the device natives. `log` converts an integer with `v-i2f` and
+`nexti`; `log`, `substr`, `type`, `tostring`, `tonumber`, `error`, `assert`,
+`floor` and `_isfloat` are the library natives; `far`, `peek`, `poke`, `ptr`,
+`forth` and `flasterr` are the device natives. `_isfloat` is the small
+predicate the prelude uses to pick the float formatter. `log` converts an
+integer with `v-i2f` and
 calls the kernel's `FLOG`; `substr` computes the clamped range, allocates a
 block with `h-str` and copies the bytes with `hmove`. `type` maps the tag
 through `l-typec` to one of the ten type-name strings in the heap; `tostring`
@@ -532,7 +536,8 @@ words; `tonumber` parses the leading decimal digits after an optional sign and
 returns nil when anything else is left; `error` and `assert` print their
 message and throw `-61`; `floor` uses `v-ffloor`. The optional prelude
 (`!lib`) adds LILA functions in the heap on top of these; they are not
-natives.
+natives. The prelude's `tostring` and `tonumber` shadow the native names with
+float-aware LILA functions.
 
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
 of the loops it is inside and emits a `JMP` that it patches when the loop
@@ -637,8 +642,8 @@ calls are natives, so they are always available:
 | `log(x)` | the natural logarithm of an integer or a float, as a float |
 | `substr(s, i [, j])` | the bytes of `s` from `i` through `j`, 1-based |
 | `type(x)` | `"nil"`, `"number"`, `"boolean"`, `"string"`, `"table"` or `"function"` |
-| `tostring(x)` | a string; an integer in decimal; `"nil"`, `"true"`, `"false"`, `"<table>"` or `"<function>"` |
-| `tonumber(s)` | a decimal integer parsed from `s`, or nil; a number is returned as it is |
+| `tostring(x)` | a string; an integer in decimal; `"nil"`, `"true"`, `"false"`, `"<table>"` or `"<function>"`; the prelude adds floats |
+| `tonumber(s)` | a decimal integer parsed from `s`, or nil; the prelude adds decimal fractions and exponents |
 | `error(x)` | print `x` and throw `-61` |
 | `assert(v [, msg])` | when `v` is false or nil, print `msg` (or `assertion failed`) and throw `-61` |
 | `floor(x)` | the floor of a float, or an integer unchanged |
@@ -646,9 +651,10 @@ calls are natives, so they are always available:
 `substr` follows Lua's `string.sub`: a negative index counts from the end,
 the range is clamped to the string, an empty range gives `""`, and a missing
 `j` is the end of the string. `log(0)` is `-inf` and `log(-1)` is `nan`, as
-the FPU gives them. `tostring` has no float formatter yet, so a float is
-`-26`; `tonumber` parses integers only, so `"1.5"` is nil, and a value that
-does not fit the 32-bit range is nil too.
+the FPU gives them. The base `tostring` has no float formatter, so a float is
+`-26`; the base `tonumber` parses integers only, so `"1.5"` is nil. The
+prelude replaces both with float-aware versions. A value that does not fit
+the 32-bit integer range is nil.
 
 The calls are ordinary globals, so a program may shadow them. There is no dot
 syntax in the profile, and the namespace tables are ordinary tables reached
@@ -657,10 +663,10 @@ with brackets.
 #### The optional prelude (`!lib`)
 
 The rest of the library is `lila/native/lila-lib.lila`, a TEXT object in the
-config flash. The session compiles it only when the user types `!lib`; it
-takes about 17 seconds on the JS simulator, and a session that does not use it
-does not pay that. The functions, tables and strings live in the heap, so the
-prelude costs the dictionary nothing.
+config flash. The session compiles it only when the user types `!lib`; the
+three-slice prelude takes about two minutes on the JS simulator, and a session
+that does not use it does not pay that. The functions, tables and strings live
+in the heap, so the prelude costs the dictionary nothing.
 
 | global | result |
 |---|---|
@@ -672,10 +678,20 @@ prelude costs the dictionary nothing.
 | `math["abs"]`, `"min"`, `"max"`, `"log"`, `"sqrt"`, `"exp"`, `"floor"`, `"ceil"`, `"pi"` | the `math` table |
 | `string["sub"]` | the `string` table, aliasing `substr` |
 | `table["insert"]`, `"remove"`, `"concat"` | the `table` table |
+| `tostring(float)`, `tonumber("1.5")` | four-decimal fixed point, scientific notation outside the range, and decimal/exponent parsing |
 
 `min`/`max`/`concat`/`insert`/`remove` accept the optional arguments of the
 Lua calls they mirror where the language can express them. `!lib` is
 idempotent: a second `!lib` reports that the library is already loaded.
+
+The float formatter follows `print`: `1.5000`, `-2.2500`, `2.0000`; values
+outside the fixed-point range use scientific notation (`1.0000e6`,
+`5.0000e-5`), and `nan`/`inf`/`-inf` are named. `tonumber` accepts decimal
+fractions and exponents (`"1.5"`, `"-2.25"`, `"1e3"`, `"0.0015"`). The
+prelude splits the parser into small functions because one function body must
+fit the 1,200-character pending-source buffer. A float literal whose integer
+part exceeds 32767 is still wrong in the kernel builder; use exponent notation
+(`3.2768e4`) for those values.
 
 ### Far memory and Forth calls
 
@@ -884,8 +900,10 @@ exceptions:
 - **Comparisons answer for strings and booleans.** `==` and the relationals
   compare two strings by their bytes and two booleans by their flag, as Lua
   does; the ordering comparisons are not defined for booleans and are
-  rejected with `-26`. A value of a different type on either side, and nil,
-  are rejected with `-26`; Lua answers `false` for values of different types.
+  rejected with `-26`. Equality and inequality with nil follow Lua:
+  `nil == 1` and `1 == nil` are false, `nil ~= 1` and `1 ~= nil` are true.
+  The ordering comparisons with nil are `-26`, and so is a comparison of two
+  different non-nil types (Lua answers false for those).
 - **Literals are range-checked.** `2147483648` is rejected with `-22` instead
   of wrapping to `-2147483648`, and `-2147483648` therefore has to be written
   as `-2147483647 - 1`. Runtime arithmetic still wraps, and it wraps at 32
@@ -996,7 +1014,7 @@ lets a block span several lines, and it is why the pending source is kept in
 
 | array | cells | use |
 |---|---:|---|
-| `l-src` | 1472 | concatenated source, LF after each line |
+| `l-src` | 1321 | concatenated source, LF after each line |
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
 | `l-code` | 1024 | bytecode |
 | `l-vstk` | 384 | the value stack of the VM: 128 values |
@@ -1012,7 +1030,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x7259`: the boot loader keeps no copy of the
 source text in the dictionary, and 32,039 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 31,401 cells, leaving 638 free; typing
+the compiler from the flash takes 31,339 cells, leaving 700 free; typing
 it in takes the same number of cells plus the source text in the dictionary.
 
 ### The heap
@@ -1114,9 +1132,9 @@ The collector costs 927 dictionary cells and one opcode. A collection is
 `l-read` calls `120 accept` into `l-lbuf`; `l-feed` appends the line and an LF
 to `l-src`, advances `l-src-n`, and returns. An empty line is not a quit: it
 continues the session, and reports `-23` if a statement is still pending.
-`!quit` ends the session and frees the program buffer. The 1,300-character
+`!quit` ends the session and frees the program buffer. The 1,200-character
 source limit is enforced here (`-1`): a source that grows past it is dropped
-and the session carries on with the next line. The buffer is 1,472 cells, so
+and the session carries on with the next line. The buffer is 1,321 cells, so
 the longest line and its newline still fit when the cap is reached. `accept` reads at
 most 120 characters and cuts a longer line at that boundary, so the rest of
 the line is lost — keep source lines shorter than 120 characters.
@@ -1513,7 +1531,9 @@ kernel's own number scanner with `evaluate`, which reads `1.5`, `0.25`,
 `1.5e3` and `1e3` exactly as the kernel reads them, and leaves the pair on the
 stack as `(low high)`. The compiler emits those two cells as a `PUSHF`
 operand. `evaluate` inside a colon word works, and the kernel's scanner
-accepts the same forms the tokenizer recognizes, so the two agree.
+accepts the same forms the tokenizer recognizes, so the two agree. One kernel
+limit remains: the literal builder treats an integer part above 32767 as
+signed, so `32768.0` is wrong; write `3.2768e4` instead.
 
 ### Compiled strings
 
@@ -1699,7 +1719,7 @@ flag, and only the equality opcodes are allowed for them.
 special-cased before dispatch. Each handler is responsible for advancing
 `l-pc` by its own size, so a mistake in a handler shows up immediately as an
 instruction-boundary error. The VM's value stack is the profile's own stack,
-`l-vstk` (1,024 cells, `l-vsp` is the top); a value is three cells there, in
+`l-vstk` (384 cells, `l-vsp` is the top); a value is three cells there, in
 `(value1 value2 tag)` order, with the tag on top.
 
 The four helpers of the stack are:
@@ -1758,7 +1778,7 @@ The function handlers are `op-call`, `op-ret`, `op-lget`, `op-lset` and
 `op-func`, the loop handler is `op-forchk`, and the multiple-value handlers
 are `op-one`, `op-printa`, `op-assign`, `op-varargs`, `op-vararg1` and
 `op-select`. The frame of a call lives on the value stack, so a call takes the
-room of its locals, its varargs and its operands out of the same 1,024 cells
+room of its locals, its varargs and its operands out of the same 384 cells
 as everything else. The header of a frame is six cells:
 
 ```text
@@ -2024,7 +2044,7 @@ reports `-23` first, so the user learns why the session ended.
 
 | area | limit | reason |
 |---|---|---|
-| source text | 1,300 characters (per pending statement) | `l-src` reserves 1,472 cells; the cap leaves room for the longest line and the newline |
+| source text | 1,200 characters (per pending statement) | `l-src` reserves 1,321 cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 400 | three 400-cell arrays in the kernel's `slice-buf` |
 | global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in the heap block `l-symblk` |
@@ -2133,7 +2153,7 @@ the parser of the fields cost less than the estimate of 600; the source grew
 by 2,656 characters, which cost one more source slice.
 
 The source buffers took 2,089 more: the compiler is 29,555 cells and 3,430
-are still free. The pending source is 1,472 cells with a cap of 1,300
+are still free. The pending source is 1,321 cells with a cap of 1,200
 characters and the token arrays hold 512 tokens, against 768 cells and 256
 tokens before. The token cap was the real limit: a function body of sixty
 statements is 699 characters but 300 tokens. The source grew by 515
@@ -2142,7 +2162,7 @@ characters, which cost one more source slice.
 The environment took 1,043 cells and three source slices at V1: the program
 buffer in the heap, the numbered lines, the commands and the slice loader. To
 keep a margin the value stack went from 1,024 to 512 cells, the pending source
-from 2,048 to 1,472 and the tokens from 512 to 448. V2 added the saving and
+from 2,048 to 1,321 and the tokens from 512 to 448. V2 added the saving and
 renaming commands and moved the token arrays into the kernel's `slice-buf`,
 which gave 1,344 cells back; the compiler ends at 30,220 cells with 1,819 free.
 The source grew by 13,339 characters in all, which cost five more source

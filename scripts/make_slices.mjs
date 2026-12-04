@@ -382,15 +382,9 @@ export function buildSlices(options = {}) {
                                    poleBench.seg, 1);
   }
   // The LILA prelude goes after the developer harness so the app slices keep
-  // their numbers.  The session finds it by name.
+  // their numbers.  The session finds it by name and follows its link chain.
   const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
   const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
-  // l-lib copies one slice into a heap block; a prelude that grows past the
-  // payload would need the chain walk (and a second copy pass).
-  if (lilaLibSlices.length !== 1) {
-    throw new Error(`lila/native/lila-lib.lila is ${lilaLib.length} chars, `
-      + `past the ${SLICE_PAYLOAD} a single prelude slice holds`);
-  }
 
   // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
   let nextDictFirst = dictFirst + dictSlices.length;

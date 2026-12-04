@@ -48,7 +48,7 @@ It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
 depth 0. The compiler takes about 31.4k dictionary cells after the kernel
-boots, leaving about 638 free. The 128 global names live in a 1,924-cell raw
+boots, leaving about 700 free. The 128 global names live in a 1,924-cell raw
 heap block and the global values in a 384-cell `HT-ENV` block, so the
 collector scans the values; the hot path pays one segment switch per global
 load or store.
@@ -131,7 +131,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 153,341. The stack
+its `text-buf` holds 22,528 characters and the source is 153,803. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -161,7 +161,7 @@ Values use the three-cell ABI from `archive/lila-host/value.fs`, `( value1 value
 | 6 | function | address of the code block | 0 |
 
 The values live in the profile's own stack, not on the Forth data stack. The
-stack is `l-vstk`, 1,024 cells, and `l-vsp` is the index of its top. A value
+stack is `l-vstk`, 384 cells, and `l-vsp` is the index of its top. A value
 is three cells with the tag on top, and the four helpers are:
 
 | word | stack effect | what it does |
@@ -265,15 +265,16 @@ Supported today:
   defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
 - the base library: `type(x)`, `tostring(x)`, `tonumber(s)`, `error(x)`,
-  `assert(v [, msg])` and `floor(x)`, plus `log(x)` (natural logarithm,
-  float) and `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary
-  globals; `error` and `assert` throw `-61`
+  `assert(v [, msg])`, `floor(x)` and the internal `_isfloat(x)`, plus
+  `log(x)` (natural logarithm, float) and `substr(s, i [, j])` (the Lua
+  `string.sub` range), as ordinary globals; `error` and `assert` throw `-61`
 - the optional prelude, loaded with `!lib`: `abs`, `min`, `max`, `sqrt`,
   `exp`, `ceil`, `pi`, `insert`, `remove`, `concat`, and the tables `math`
   (with `abs`, `min`, `max`, `log`, `sqrt`, `exp`, `floor`, `ceil`, `pi`),
-  `string` (with `sub`) and `table` (with `insert`, `remove`, `concat`).
-  The profile has no dot syntax, so the tables are reached as `math["abs"]`
-  and so on. A float `tostring` and a float `tonumber` are still missing.
+  `string` (with `sub`) and `table` (with `insert`, `remove`, `concat`),
+  plus float-aware `tostring` and `tonumber` (`1.5000`, `1.0000e6`,
+  `tonumber("1.5")`). The profile has no dot syntax, so the tables are
+  reached as `math["abs"]` and so on.
 - far memory and the Forth FFI: `far(seg, off)`, `peek(a)`, `poke(a, v)`,
   `ptr(x)`, `forth("name", args...)` and `flasterr()`. Memory is
   word-addressed and every access restores ES; the calls are unsandboxed.
@@ -461,7 +462,7 @@ value. `SELECT` implements `select`: form 0 reads the index and form 1 pushes
 the count.
 
 The frame of a call lives on the value stack, so a call takes the room of its
-locals, its varargs and its operands out of the same 1,024 cells as everything
+locals, its varargs and its operands out of the same 384 cells as everything
 else. The header of a frame is six cells — the place to come back to, the base
 of the code, the flag of the frame, the base of the frame of the
 caller, the number of the locals and the number of the varargs. The locals
@@ -480,7 +481,7 @@ heap — and walks the code of the line instead.
 
 | area | limit |
 |------|-------|
-| source text | 1,300 characters per pending statement, input lines up to 120 |
+| source text | 1,200 characters per pending statement, input lines up to 120 |
 | tokens | 400 |
 | global names | 128 (in the heap) |
 | length of a name | 15 characters |

@@ -1,8 +1,8 @@
 {
-  "build_id": "261204-0614 e936e901",
+  "build_id": "261204-1423 170ea532",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 112,
+  "slices": 114,
   "objects": {
     "start": {
       "first": 1,
@@ -85,12 +85,12 @@
     "lila": {
       "first": 57,
       "count": 54,
-      "chars": 108631
+      "chars": 108918
     },
     "lila-lib": {
       "first": 111,
-      "count": 1,
-      "chars": 1310
+      "count": 3,
+      "chars": 4787
     }
   },
   "dicts": [
@@ -103,8 +103,8 @@
       "end": 29273,
       "build": 900666324,
       "check": [
-        21083,
-        30577
+        21068,
+        18829
       ]
     }
   ],

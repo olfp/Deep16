@@ -354,11 +354,11 @@ print(floor(1.8), floor(-1.2))        -- 1, -2
 
 `type` returns `"nil"`, `"number"`, `"boolean"`, `"string"`, `"table"` or
 `"function"`. `tostring` turns an integer, a boolean, nil, a table or a
-function into a string; a float is not formatted yet and gives `-26`.
-`tonumber` parses a decimal integer with an optional sign and returns nil for
-anything else, including `"1.5"` and a value outside the 32-bit range.
-`assert(v, msg)` and `error(x)` throw `-61`
-with the message; `assert(false)` prints `assertion failed`.
+function into a string. `tonumber` parses a decimal integer with an optional
+sign and returns nil for anything else, including `"1.5"` and a value outside
+the 32-bit range. The optional prelude adds float formatting and float
+parsing. `assert(v, msg)` and `error(x)` throw `-61` with the message;
+`assert(false)` prints `assertion failed`.
 
 **Strings and logarithms.** `substr(s, i [, j])` takes a piece of a string,
 with Lua's indices: 1 is the first byte, a negative index counts from the end,
@@ -388,11 +388,13 @@ print(math["abs"](-3), math["pi"])        -- 3, 3.1416
 print(table["concat"]({1, 2, 3}, ","))    -- 1,2,3
 print(string["sub"]("abcdef", 2, 4))      -- bcd
 print(sqrt(4), min(3, 1, 2), max(3, 1, 2)) -- 2.0000, 1, 3
+print(tostring(1.5), tonumber("1.5"))     -- 1.5000, 1.5000
+print(tostring(1e6), tonumber("1e3"))     -- 1.0000e6, 1000.0000
 ```
 
 The prelude adds the globals `abs`, `min`, `max`, `sqrt`, `exp`, `ceil`,
-`pi`, `insert`, `remove` and `concat`, and the tables `math`, `string` and
-`table`. The profile has no dot syntax, so a table member is reached with
+`pi`, `insert`, `remove` and `concat`, the tables `math`, `string` and
+`table`, and float-aware `tostring`/`tonumber`. The profile has no dot syntax, so a table member is reached with
 brackets: `math["abs"]`, not `math.abs`. The names are ordinary globals, so a
 program may shadow them. A float prints with four decimals and a trailing
 space, as `print` already showed.

@@ -69,10 +69,12 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     '!lib',
     'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
     'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
-  ], 400_000_000, false, 200_000_000);
+    'print(tostring(1.5), tonumber("1.5"))',
+  ], 800_000_000, false, 600_000_000);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);
+  assert.match(out, /1\.5000\t1\.5000 /);
 });
 
 test('the compiler loaded from the flash decodes the string escapes', () => {

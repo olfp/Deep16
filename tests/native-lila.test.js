@@ -124,8 +124,11 @@ test('assert, error and floor', () => {
   assert.equal(h.runProgram(['print(floor(1.8), floor(-1.2), floor(3))']), '1\t-2\t3');
 });
 
-test('nil compares with itself', () => {
-  assert.equal(h.runProgram(['print(nil == nil, nil ~= nil)']), 'true\tfalse');
+test('nil compares with itself, and equality with nil is false', () => {
+  assert.equal(h.runProgram([
+    'print(nil == nil, nil ~= nil, nil == 1, 1 == nil, nil ~= 1)',
+  ]), 'true\tfalse\tfalse\tfalse\ttrue');
+  assert.match(h.runSource('print(nil < nil)'), /LERR -26/);
 });
 
 // The optional prelude.  It is loaded on demand with !lib because compiling
@@ -137,12 +140,32 @@ test('!lib loads the math and table prelude', { timeout: 300_000 }, () => {
     'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
     't = {} table["insert"](t, 5) table["insert"](t, 1) print(table["concat"](t, "-"), #t)',
     'print(sqrt(4), exp(0), abs(-3), min(3,1,2), max(3,1,2))',
-  ], 400_000_000, false, 200_000_000);
+  ], 800_000_000, false, 600_000_000);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);
   assert.match(out, /5-1\t2/);
   assert.match(out, /2\.0000 \t1\.0000 \t3\t1\t3/);
+});
+
+// Float conversion lives in the prelude so the base stays inside its
+// dictionary budget.  The formatter follows print's four decimals and uses
+// scientific notation outside the fixed-point range.
+test('!lib adds float tostring and tonumber', { timeout: 300_000 }, () => {
+  const out = h.runProgram([
+    '!lib',
+    'print(tostring(1.5), tostring(-2.25), tostring(2.0), tostring(0.0015))',
+    'print(tostring(1000.0), tostring(1e6), tostring(0.00005))',
+    'print(tonumber("1.5"), tonumber("-2.25"), tonumber("1e3"), tonumber("1.5x"))',
+    'print(tonumber("1e-3"), tonumber(".5"), tonumber("1."))',
+    'print(tonumber("12"), type(tonumber("1.5")), tonumber("99999999999"))',
+  ], 800_000_000, false, 600_000_000);
+  assert.match(out, /library loaded/);
+  assert.match(out, /1\.5000\t-2\.2500\t2\.0000\t0\.0015/);
+  assert.match(out, /1000\.0000\t1\.0000e6\t5\.0000e-5/);
+  assert.match(out, /1\.5000 \t-2\.2500 \t1000\.0000 \tnil/);
+  assert.match(out, /0\.0010 \t0\.5000 \t1\.0000 /);
+  assert.match(out, /12\tnumber\tnil/);
 });
 
 // Far memory and the Forth FFI.
@@ -174,6 +197,7 @@ test('forth rejects a bad argument and reports a Forth throw', () => {
 // space, not Lua's %.14g, so these expectations are the kernel's, not Lua's.
 const floats = [
   ['a float literal', 'print(1.5)', '1.5000 '],
+  ['a two-digit literal', 'print(12.5)', '12.5000 '],
   ['a fraction', 'print(0.25)', '0.2500 '],
   ['an exponent', 'print(1.5e3)', '1500.0000 '],
   ['an exponent without a point', 'print(1e3)', '1000.0000 '],
@@ -1096,14 +1120,14 @@ test('the global names live in the heap and survive a collection', () => {
 });
 
 test('the globals stop at the limit', () => {
-  // The eighteen base natives take eighteen of the 128 names, so a program
-  // has 110 before the optional prelude adds its own names.
+  // The nineteen base natives take nineteen of the 128 names, so a program
+  // has 109 before the optional prelude adds its own names.
   const lines = [];
-  for (let i = 1; i <= 110; i++) lines.push(`h${i} = ${i}`);
-  lines.push('print(h1, h110)');
-  assert.equal(h.runProgram(lines), '1\t110');
+  for (let i = 1; i <= 109; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h109)');
+  assert.equal(h.runProgram(lines), '1\t109');
   const over = [];
-  for (let i = 1; i <= 111; i++) over.push(`h${i} = ${i}`);
+  for (let i = 1; i <= 110; i++) over.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 
