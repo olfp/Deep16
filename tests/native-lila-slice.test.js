@@ -37,11 +37,9 @@ test('need loads the compiler from the flash', () => {
   assert.match(load, /Loading lila/, load.replace(/\r/g, ''));
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
-  // The device/FFI batch is the last one that fits: the flash path leaves
-  // 99 cells and the source path 136.  The profile loads and the session
-  // runs; a later batch has to recover cells from the global-name pool or
-  // the bytecode buffer before it can add anything.
-  assert.ok(h.limit() - h.here() > 50,
+  // The base library and the value-block move leave about 650 cells; the
+  // prelude is flash and heap, not dictionary.
+  assert.ok(h.limit() - h.here() > 600,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -59,6 +57,22 @@ test('the compiler loaded from the flash has the table profile', () => {
   assert.equal(h.runProgram(['t = {}', 't["x"] = 1', 'print(t["x"])']), '1');
   assert.equal(h.runProgram(['t = {}', 't[1] = 1', 't[2] = 2', 'print(#t)']), '2');
   assert.equal(h.runProgram(['t = {}', 'print(t["x"])']), 'nil');
+});
+
+// The prelude is a second flash object, loaded on demand.  The device path
+// has to find it in the same directory and compile it in the session.
+test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
+  const lib = h.slices.manifest.objects['lila-lib'];
+  assert.ok(lib, 'no lila-lib object in the slice manifest');
+  assert.ok(lib.count >= 1);
+  const out = h.runProgram([
+    '!lib',
+    'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
+    'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
+  ], 400_000_000, false, 200_000_000);
+  assert.match(out, /library loaded/);
+  assert.match(out, /3\t3\.1416 \t1\t2/);
+  assert.match(out, /1,2,3\tbcd/);
 });
 
 test('the compiler loaded from the flash decodes the string escapes', () => {

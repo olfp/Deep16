@@ -56,15 +56,17 @@ ceiling, so the figures below are the board's:
 | data stack top (`sp0_base`) | `0xF000` |
 | the gap the dictionary and the data stack share | **44,998 cells** |
 | `here` after the boot | `0x6EA7` |
-| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, `0xA672` with the operators batch, `0xBC5A` with the functions batch, `0xBF17` with the numeric `for` batch, `0xC9DD` with the multiple values batch, `0xD2AB` with the globals batch, `0xD2B2` with the nested assignment batch, `0xD821` with the generic `for` batch, `0xD9F1` with the table constructors batch, `0xE21A` with the source buffers batch, `0xE865` with the environment batch, `0xEB27` with the closures batch, `0xEB50` with the session batch, `0xECE6` with the library batch, `0xEF1D` with the device batch, **`0xE830` with the heap-name batch** |
-| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, 18,702 after the operators batch, 13,094 after the functions batch, 12,393 after the numeric `for` batch, 9,635 after the multiple values batch, 7,381 after the globals batch, 7,374 after the nested assignment batch, 5,983 after the generic `for` batch, 5,519 after the table constructors batch, 3,430 after the source buffers batch, 1,819 after the environment batch, 1,113 after the closures batch, 1,072 after the session batch, 666 after the library batch, 99 after the device batch, **1,872 after the heap-name batch** |
+| `here` after `s" lila" need` | `0x91B0` before the heap, `0x91C2` with it, `0x9561` with the collector, `0x9B54` with the language batch, `0xA073` with the value stack batch, `0xA672` with the operators batch, `0xBC5A` with the functions batch, `0xBF17` with the numeric `for` batch, `0xC9DD` with the multiple values batch, `0xD2AB` with the globals batch, `0xD2B2` with the nested assignment batch, `0xD821` with the generic `for` batch, `0xD9F1` with the table constructors batch, `0xE21A` with the source buffers batch, `0xE865` with the environment batch, `0xEB27` with the closures batch, `0xEB50` with the session batch, `0xECE6` with the library batch, `0xEF1D` with the device batch, `0xE830` with the heap-name batch, **`0xED02` with the base-library batch** |
+| free cells after the compiler is loaded | 23,998 after E3, 23,071 after E5, 21,556 after the language batch, 20,237 after the value stack batch, 18,702 after the operators batch, 13,094 after the functions batch, 12,393 after the numeric `for` batch, 9,635 after the multiple values batch, 7,381 after the globals batch, 7,374 after the nested assignment batch, 5,983 after the generic `for` batch, 5,519 after the table constructors batch, 3,430 after the source buffers batch, 1,819 after the environment batch, 1,113 after the closures batch, 1,072 after the session batch, 666 after the library batch, 99 after the device batch, 1,872 after the heap-name batch, **638 with the base-library batch** |
 
 > The E3 and E5 figures were measured before the kernel grew by 926 cells
 > (the quick-win words of `forth/start.fth` and `screens/flash/essentials.fth`,
 > and the staged BDOS chapter).
 > They are kept as they were measured; the last column is the current tree.
 > The kernel grows from time to time, and the figures of this table move with
-> it; the last column was measured at the heap-name batch (B12): the names moved to a 1,924-cell raw block and the dictionary got 1,872 cells back.
+> it; the last column was measured at the base-library batch (B13): the names
+> moved to a 1,924-cell raw block, the values to a 384-cell `HT-ENV` block,
+> and the dictionary has 638 cells free after the load.
 
 > The prose in `MEMLAYOUT.md`, `MEMMAP.md`, `HARDWARE.md` and `MEMFIXPLAN.md`
 > said `dict_free = 0x3FC4`. The assembled value is `0x3FBA`, ten words lower
@@ -294,13 +296,14 @@ value stack is empty there, so nothing that is still in use can be lost. A
 collection point inside a loop body is emitted for every iteration of the
 loop.
 
-**The roots.** The globals of the session (sixteen names, three cells each),
-the string literals of the line that is running, the code blocks that the line
-defines and the chain of the frames of the calls. The literals live in
-the bytecode as the operand of `PUSHS`, so the bytecode is walked with a
-table of the opcode sizes — one entry per opcode, 47 of them. The frames live
-on the value stack, and the collector walks them from the innermost out: every
-frame holds the code block of the function that runs and its locals.
+**The roots.** The globals of the session (128 names, three cells each, in the
+`HT-ENV` block `l-varsblk`), the string literals of the line that is running,
+the code blocks that the line defines and the chain of the frames of the
+calls. The literals live in the bytecode as the operand of `PUSHS`, so the
+bytecode is walked with a table of the opcode sizes — one entry per opcode, 47
+of them. The frames live on the value stack, and the collector walks them
+from the innermost out: every frame holds the code block of the function that
+runs and its locals.
 
 The values of the VM live in the profile's own stack (`l-vstk`, 1,024 cells),
 not on the Forth data stack, so the collector does not have to look at the
@@ -333,7 +336,10 @@ a signed cell.
 **The flag.** `lila-gc off` and `lila-gc on` at the DeepForth prompt, before a
 session. A session now starts with a **1,924-cell raw block** for the 128
 global names. It is a root of the collector and is not scanned: it holds
-bytes, not values. The global values stay in DS (`l-vars`).
+bytes, not values. The global values live in an **`HT-ENV` block**
+(`l-varsblk`, 384 cells); `v-load` and `v-store` switch to the heap segment
+for each access, and `gc-mark-globals` marks the block, so the collector
+scans the values.
 
 The collector is **on** by default; the flag makes it optional. The
 word takes the name of the flag and runs it, so `true` and `false` work as

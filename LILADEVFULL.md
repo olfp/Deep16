@@ -1,6 +1,7 @@
 # LILADEVFULL — the plan for the full LILA language on the device
 
-Status: plan of record, 30 Nov 2026. The on-device profile
+Status: plan of record, 30 Nov 2026; refreshed at the library batch, 4 Dec
+2026. The on-device profile
 (`lila/native/lila-native.fth`) is the reference implementation of LILA; the
 gforth host prototype in `archive/lila-host/` is the design reference for the
 parts the device does not have yet, not a second implementation to maintain.
@@ -22,8 +23,8 @@ for the profile), `lila/LILANATIVE.md` (how the compiler and the VM work),
 ## 1. The request
 
 The request lists fifteen entries. Three were already on the device (the
-language batch of 30 Nov 2026, `1d31a87`); B1–B5 have closed ten more, and
-two are left for B6 and B7.
+language batch of 30 Nov 2026, `1d31a87`); B1–B7 closed the rest, and B8–B13
+then closed the library, the session and the heap work around them.
 
 | # | entry | state | the batch that closed it |
 |---|-------|-------|---------------------------|
@@ -52,29 +53,30 @@ that the iteration runs on.
 
 ### 2.1 The facts the plan rests on
 
-Measured at the session batch (the figures move with the kernel; each batch
+Measured at the library batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,385 lines, 146,932
-  characters, 51 source slices (57–107), 30,167 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,573 lines, 153,341
+  characters, 54 source slices (52–105), 31,401 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
-  global names and 128 three-cell global slots;
+  global names and 128 three-cell global slots (the slots live in an `HT-ENV`
+  heap block now);
 - the heap is 65,536 cells in the PSRAM segment `0xB000`; the collector is
   precise and runs at a statement boundary;
 - **the VM's value stack is the profile's own stack** — `l-vstk` holds 1,024
   cells, `l-vsp` is the top, and a value sits there in
   `(value1 value2 tag)` order;
-- the error codes run from -1 to -57, and the one of B9 is -57;
-- 1,872 dictionary cells are free after `s" lila" need`; the image is 108
-  slices of the 512 the config flash holds; the suite is 1,137 tests and all
-  of them pass.
+- the error codes run from -1 to -61, and the one of the library batch is
+  -61 (`error` and `assert`);
+- 638 dictionary cells are free after `s" lila" need`; the image is 107
+  slices of the 512 the config flash holds; the four LILA suites are green.
 
 ### 2.2 What is missing, and why the order is not free
 
-The profile has no iterator; the calls, the locals and the `return` arrived
-with B3 and the numeric `for` with B4. Three
+When this plan was written the profile had no iterator; the calls, the locals
+and the `return` arrived with B3 and the numeric `for` with B4. Three
 things stood in the way of the naive order:
 
 1. **The collector's premise dies with the first call.** The collector is
@@ -1191,7 +1193,8 @@ without one of those. The source is 145,988 characters in 51 slices.
 
 **Done (2026-12-03).** The 128 global names (1,920 cells) moved from the
 dictionary to a raw heap block of type `HT-RAW`; the name lengths (`l-sym-n`)
-and the values (`l-vars`) stay in DS. `l-sym-addr` adds the block base, a
+and the values (`l-vars`) stayed in DS at that batch. B13 later moved the
+values to an `HT-ENV` block. `l-sym-addr` adds the block base, a
 mixed `h-name=` compares a DS name with the heap name, and `h-copy-in` copies
 a new name in. The block is allocated after `h-init`, before the native names,
 and is a collector root; a raw block is marked but not scanned. The hot path
@@ -1199,28 +1202,71 @@ and is a collector root; a raw block is marked but not scanned. The hot path
 
 **The result.** The compiler is 30,167 cells and **1,872 are free**, so the
 move recovered 1,773 cells after its own code. The heap uses 1,924 cells for
-the block (1,920 plus the header) out of 65,536. Phase 2 (the values in the
-heap, 384 cells, at the price of a segment switch per global access) was not
-needed and stays an option; Phase 3 (library functions as LILA code in heap
-blocks) remains the policy for the library. The test floor is 1,000 again.
+the block (1,920 plus the header) out of 65,536. B13 later applied Phase 2
+(the values in the heap, 384 cells, at the price of a segment switch per
+global access); Phase 3 (library functions as LILA code in heap blocks) is
+the policy for the library.
 
 **The tests.** Names survive a collection at a low threshold; a new session
 re-allocates the block and re-adds the native names; the global limit; a name
 lookup that misses and still restores ES.
+
+### B13 — The base library and the heap prelude
+
+**Done (2026-12-04).** The plan of record is `LILALIB.md`. The profile got the
+base library it was missing: `type`, `tostring`, `tonumber`, `error`,
+`assert` and `floor`, all natives. The type-name strings and the
+`<table>`/`<function>` words live in a small heap block that the collector
+roots. `tostring` formats integers; a float is `-26` until a float formatter
+lands. `tonumber` parses a decimal integer with an optional sign and returns
+nil for the rest. `assert` and `error` throw the new code `-61`.
+
+Phase 2 of the space plan was applied in the same batch: the 128 global values
+(384 cells) moved from the dictionary to an `HT-ENV` heap block
+(`l-varsblk`), and `v-load`/`v-store` wrap the access in one `ES` switch.
+`gc-mark-globals` marks the block, so the collector scans the values.
+
+The pure-LILA helpers are in `lila/native/lila-lib.lila`, a new TEXT object in
+the config flash. The session compiles it only when the user types `!lib`
+(about 17 seconds on the JS simulator, so not at every start). The prelude
+defines `abs`, `min`, `max`, `sqrt`, `exp`, `ceil`, `pi`, `insert`, `remove`,
+`concat` and the tables `math`, `string` and `table`; the functions and
+tables live in the heap, so they cost the dictionary nothing. Because there is
+no dot syntax, the tables are reached with brackets: `math["abs"]`,
+`string["sub"]`, `table["concat"]`.
+
+The loader needs the prelude text at a stable address while the tokenizer
+works, so `l-lib` copies the slice into an `HT-RAW` block, compiles from
+there, and frees the block at the end. A board with an older flash has no
+`lila-lib` slice; the session still starts, and `!lib` simply reports
+nothing.
+
+**The result.** The compiler is 31,401 cells and **638 are free**, 38 above
+the 600-cell executable floor. The source is 153,341 characters in 54 slices;
+the image is 107 slices. The batch cost more than the 1,000-cell target
+because the base natives, the type strings and the loader were larger than
+the estimate, even after Phase 2 recovered the value block. New library calls
+should therefore be prelude functions unless they need the kernel.
+
+**The tests.** 103 tests in `tests/native-lila.test.js` (the base library,
+nil equality and `!lib`), 29 in `tests/native-lila-heap.test.js` (the values
+block and the collector roots), 2 in `tests/native-lila-noram.test.js` and 8
+in `tests/native-lila-slice.test.js` (the flash path of `!lib` and the
+600-cell floor).
 
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B9) | the rule |
+| item | at `c3a5e59` | now (B13) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **1,872** | every batch lands with at least 12,000 free (B5 on are under it; see below) |
-| the compiler's own cells | 12,290 | **30,167** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **146,932 chars, 4,385 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 51 (57–107) | under 60 (the flash holds 512) |
-| the image | 75 slices | 108 slices | no limit of its own |
-| the tests | 1,060 | **1,137** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **638** | the executable floor is 600; new calls go to the prelude |
+| the compiler's own cells | 12,290 | **31,401** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **153,341 chars, 4,573 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 54 (52–105) | under 60 (the flash holds 512) |
+| the image | 75 slices | 107 slices | no limit of its own |
+| the tests | 1,060 | **1,143** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1376,7 +1422,13 @@ The plan covers the request and stops there. The following are not in it:
     the batch cost 567 cells after the recovery. The free-cell floor is 50.
 12. **B12** — the global names in the heap. **Done** (2026-12-03): the
     1,920-cell name table moved to a raw heap block; the compiler is 30,167
-    cells and 1,872 are free. The test floor is 1,000.
+    cells and 1,872 are free.
+13. **B13** — the base library and the heap prelude. **Done** (2026-12-04):
+    `type`, `tostring`, `tonumber`, `error`, `assert` and `floor`, the
+    `!lib` prelude with the `math`/`string`/`table` tables, and the global
+    values in an `HT-ENV` heap block. The compiler is 31,401 cells and 638
+    are free, 38 above the 600-cell floor; the source is 153,341 characters
+    in 54 slices and the image is 107 slices. The plan is `LILALIB.md`.
 
 After every batch:
 

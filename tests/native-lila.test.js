@@ -28,7 +28,7 @@ let loaded = '';
 for (const src of compiler) {
   const echoed = h.type(src, 8_000_000, true);
   loaded += echoed;
-  if (/undefined word|stack underflow|error -?\d+|redefined/i.test(echoed) &&
+  if (/undefined word|stack underflow|(^|\n)\s*Err\b|redefined/i.test(echoed) &&
       !/^: \S+ \(/.test(src)) {
     loadFails.push({ src, echoed: echoed.replace(/\r/g, '').trim().slice(0, 160) });
   }
@@ -99,6 +99,50 @@ test('substr takes a range with Lua indices', () => {
 test('log and substr reject the wrong types', () => {
   assert.match(h.runSource('print(log("a"))'), /LERR -26/);
   assert.match(h.runSource('print(substr(1, 1))'), /LERR -26/);
+});
+
+// The base library: type, tostring, tonumber, assert, error, floor.
+test('type and tostring describe the value', () => {
+  assert.equal(h.runProgram([
+    'print(type(nil), type(1), type(1.5), type(true), type("s"), type({}), type(type))',
+  ]), 'nil\tnumber\tnumber\tboolean\tstring\ttable\tfunction');
+  assert.equal(h.runProgram([
+    'print(tostring(42), tostring(-7), tostring(true), tostring(false), tostring(nil))',
+  ]), '42\t-7\ttrue\tfalse\tnil');
+});
+
+test('tonumber parses a decimal integer and rejects the rest', () => {
+  assert.equal(h.runProgram([
+    'print(tonumber("123"), tonumber("-45"), tonumber("12x"), tonumber("1.5"), tonumber("99999999999"), tonumber(7))',
+  ]), '123\t-45\tnil\tnil\tnil\t7');
+});
+
+test('assert, error and floor', () => {
+  assert.equal(h.runProgram(['assert(true) print(1)']), '1');
+  assert.match(h.runSource('assert(false)'), /assertion failed[\s\S]*LERR -61/);
+  assert.match(h.runSource('error("boom")'), /boom[\s\S]*LERR -61/);
+  assert.equal(h.runProgram(['print(floor(1.8), floor(-1.2), floor(3))']), '1\t-2\t3');
+});
+
+test('nil compares with itself', () => {
+  assert.equal(h.runProgram(['print(nil == nil, nil ~= nil)']), 'true\tfalse');
+});
+
+// The optional prelude.  It is loaded on demand with !lib because compiling
+// it at every session start costs more than the profile load.
+test('!lib loads the math and table prelude', { timeout: 300_000 }, () => {
+  const out = h.runProgram([
+    '!lib',
+    'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
+    'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
+    't = {} table["insert"](t, 5) table["insert"](t, 1) print(table["concat"](t, "-"), #t)',
+    'print(sqrt(4), exp(0), abs(-3), min(3,1,2), max(3,1,2))',
+  ], 400_000_000, false, 200_000_000);
+  assert.match(out, /library loaded/);
+  assert.match(out, /3\t3\.1416 \t1\t2/);
+  assert.match(out, /1,2,3\tbcd/);
+  assert.match(out, /5-1\t2/);
+  assert.match(out, /2\.0000 \t1\.0000 \t3\t1\t3/);
 });
 
 // Far memory and the Forth FFI.
@@ -1052,13 +1096,14 @@ test('the global names live in the heap and survive a collection', () => {
 });
 
 test('the globals stop at the limit', () => {
-  // The twelve natives take twelve of the 128 names, so a program has 116.
+  // The eighteen base natives take eighteen of the 128 names, so a program
+  // has 110 before the optional prelude adds its own names.
   const lines = [];
-  for (let i = 1; i <= 116; i++) lines.push(`h${i} = ${i}`);
-  lines.push('print(h1, h116)');
-  assert.equal(h.runProgram(lines), '1\t116');
+  for (let i = 1; i <= 110; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h110)');
+  assert.equal(h.runProgram(lines), '1\t110');
   const over = [];
-  for (let i = 1; i <= 117; i++) over.push(`h${i} = ${i}`);
+  for (let i = 1; i <= 111; i++) over.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 

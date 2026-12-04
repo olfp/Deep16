@@ -299,6 +299,7 @@ export function buildSlices(options = {}) {
   // slices; a packed source (type 8) would halve that, but the packed
   // loader is one slice at a time - see lila/LILANATIVE.md.
   const lila = stripComments(read('lila/native/lila-native.fth'));
+  const lilaLib = read('lila/native/lila-lib.lila');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
     throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
@@ -380,6 +381,16 @@ export function buildSlices(options = {}) {
     poleBenchSlices = binarySlices(poleBench.words, poleBenchFirst, 'polebench', 0,
                                    poleBench.seg, 1);
   }
+  // The LILA prelude goes after the developer harness so the app slices keep
+  // their numbers.  The session finds it by name.
+  const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
+  const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
+  // l-lib copies one slice into a heap block; a prelude that grows past the
+  // payload would need the chain walk (and a second copy pass).
+  if (lilaLibSlices.length !== 1) {
+    throw new Error(`lila/native/lila-lib.lila is ${lilaLib.length} chars, `
+      + `past the ${SLICE_PAYLOAD} a single prelude slice holds`);
+  }
 
   // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
   let nextDictFirst = dictFirst + dictSlices.length;
@@ -423,10 +434,12 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
+    entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...dictExtraSlices,
      ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices];
+     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices,
+     ...lilaLibSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -464,6 +477,8 @@ export function buildSlices(options = {}) {
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
+      'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
+                    chars: lilaLib.length },
     },
     dicts: dictBuilt,
   };

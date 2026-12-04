@@ -1,6 +1,6 @@
 # LUAPARITY — the on-device LILA profile against Lua 5.4
 
-Status: current audit, 2 Dec 2026. Checked against the working tree,
+Status: current audit, 4 Dec 2026. Checked against the working tree,
 `lila/native/lila-native.fth` and the tests in `tests/native-lila.test.js`.
 
 The on-device profile is the reference implementation of LILA. The gforth host
@@ -11,9 +11,11 @@ against Lua 5.4, and ends with an ordered next-step plan.
 
 The profile has three-cell tagged values, mixed-tag tables, dynamically
 retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
-Lua it is still a small core language: only the first library calls
-(`log` and `substr`) are there, and the closures copy their environment
-instead of sharing it.
+Lua it is still a small core language: the base library (`type`, `tostring`,
+`tonumber`, `error`, `assert`, `floor`, `log`, `substr`) and an optional
+prelude with the math, string and table helpers are there, but the string
+library beyond `substr`, `pcall` and the metatables are not, and the closures
+copy their environment instead of sharing it.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -113,11 +115,12 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   with `-36`.
 - **No number/string coercion** in arithmetic or concatenation: `"n=" .. 1` is
   `-36`, and `"n=" + 1` is `-26`.
-- **Only `substr` of the string library.** `substr(s, i [, j])` is there;
-  there is no `string.len`, `string.upper`, `string.lower`, `string.rep`,
-  `string.reverse`, `string.byte`, `string.char`, `string.find`,
-  `string.format`, `string.match`, `string.gmatch` or `string.gsub`, and
-  there are no Lua patterns. `length(s)` and `#s` give the length.
+- **Only `substr` of the string library.** `substr(s, i [, j])` is there, and
+  `string["sub"]` aliases it after `!lib`; there is no `string.len`,
+  `string.upper`, `string.lower`, `string.rep`, `string.reverse`,
+  `string.byte`, `string.char`, `string.find`, `string.format`,
+  `string.match`, `string.gmatch` or `string.gsub`, and there are no Lua
+  patterns. `length(s)` and `#s` give the length.
 - **`print` is not Lua-like.** It writes each argument and separates the
   arguments with a tab, then writes a newline. A float prints with four
   decimals and a trailing space (`1.5000 `), where Lua prints `1.5`.
@@ -153,16 +156,19 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   by 32 is 0 and a shift by -1 is 0.
 - **The power is a float, so it cannot be a bitwise operand.** `2 ^ 3 & 1` is
   `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8.
-- **No `math` library.** There is no `math.abs`, `math.max`, `math.min`,
-  `math.floor`, `math.ceil`, `math.type`, `math.random`, trigonometry or
-  logarithms.
+- **A small `math` library.** The `!lib` prelude adds `abs`, `min`, `max`,
+  `sqrt`, `exp`, `ceil` and `pi`, and a `math` table with `abs`, `min`,
+  `max`, `log`, `sqrt`, `exp`, `floor`, `ceil` and `pi`; `floor` and `log`
+  are natives. There is no `math.type`, `math.random`, trigonometry or
+  `math.tointeger`.
 - **No `NaN` and no infinities.**
 
 ## 5. Errors and runtime facilities
 
 - **A failure is a code, not a value.** `lila` prints `LERR <code>` and goes
-  on with the next line; the codes are in `lila/native/README.md`. There is no
-  `error`, no `assert` and no `pcall`.
+  on with the next line; the codes are in `lila/native/README.md`. `error(x)`
+  prints `x` and throws `-61`, and `assert(v [, msg])` does the same when `v`
+  is false or nil. There is still no `pcall`.
 - **`-23` is not a failure.** It means the line ended in the middle of a
   statement, and the session waits for the next line, so a block can be
   spread over several lines.
@@ -409,16 +415,17 @@ these in Forth, so each one is a port rather than a design.
    buffer would lift the cap further and give the cells back, but the
    tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
    dictionary addresses, so it is a rewrite of the address model.
-3. **A string library.** `substr` is the first one; `string.upper`,
-   `string.lower` and `string.byte` are the easy ones after it; `string.find`,
-   the Lua pattern engine and `string.gsub` are the larger ones, and they are
-   a separate project.
+3. **A string library.** `substr` (and `string["sub"]` after `!lib`) is the
+   first one; `string.upper`, `string.lower`, `string.rep`,
+   `string.reverse`, `string.byte` and `string.char` are the easy ones after
+   it; `string.find`, the Lua pattern engine and `string.gsub` are the larger
+   ones, and they are a separate project.
 4. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
-5. **A `math` library.** `log` is the first one; `abs`, `max`, `min`, `floor`
-    and `ceil` are cheap; the trigonometry and the remaining transcendental
-    functions need the kernel's float words, which are there.
+5. **A `math` library.** `log` and `floor` are natives, and the `!lib`
+   prelude adds `abs`, `min`, `max`, `sqrt`, `exp`, `ceil` and `pi`. What is
+   left is `math.random`, `math.type` and the trigonometry.
 
 ## 9. Out of scope for the tagged-value pass
 

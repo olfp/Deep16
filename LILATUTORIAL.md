@@ -342,10 +342,28 @@ table. The name is only a call when a `(` follows it, so a global named
 
 A string compares with `<`, `>`, `<=`, `>=`, `==` and `~=`, by its bytes.
 
-**A small library.** `substr(s, i [, j])` takes a piece of a string, with
-Lua's indices: 1 is the first byte, a negative index counts from the end, and
-a missing `j` is the end. The range is clamped, and `substr(s, 4, 2)` is the
-empty string:
+**The base library.** The calls that inspect or convert a value are natives,
+so they are always there:
+
+```lisp
+print(type(1), type("s"), type(nil))   -- number, string, nil
+print(tostring(42))                   -- 42
+print(tonumber("123"), tonumber("x")) -- 123, nil
+print(floor(1.8), floor(-1.2))        -- 1, -2
+```
+
+`type` returns `"nil"`, `"number"`, `"boolean"`, `"string"`, `"table"` or
+`"function"`. `tostring` turns an integer, a boolean, nil, a table or a
+function into a string; a float is not formatted yet and gives `-26`.
+`tonumber` parses a decimal integer with an optional sign and returns nil for
+anything else, including `"1.5"` and a value outside the 32-bit range.
+`assert(v, msg)` and `error(x)` throw `-61`
+with the message; `assert(false)` prints `assertion failed`.
+
+**Strings and logarithms.** `substr(s, i [, j])` takes a piece of a string,
+with Lua's indices: 1 is the first byte, a negative index counts from the end,
+and a missing `j` is the end. The range is clamped, and `substr(s, 4, 2)` is
+the empty string:
 
 ```lisp
 print(substr("abcdef", 2, 4))   -- bcd
@@ -361,8 +379,23 @@ print(log(1))       -- 0.0000
 print(log(2.0))     -- 0.6931
 ```
 
-These are ordinary globals, not a `string` or `math` table; a program may
-shadow them.
+**The optional prelude.** The rest of the library is LILA code in the flash.
+Type `!lib` once in a session to compile it into the heap:
+
+```lisp
+!lib
+print(math["abs"](-3), math["pi"])        -- 3, 3.1416
+print(table["concat"]({1, 2, 3}, ","))    -- 1,2,3
+print(string["sub"]("abcdef", 2, 4))      -- bcd
+print(sqrt(4), min(3, 1, 2), max(3, 1, 2)) -- 2.0000, 1, 3
+```
+
+The prelude adds the globals `abs`, `min`, `max`, `sqrt`, `exp`, `ceil`,
+`pi`, `insert`, `remove` and `concat`, and the tables `math`, `string` and
+`table`. The profile has no dot syntax, so a table member is reached with
+brackets: `math["abs"]`, not `math.abs`. The names are ordinary globals, so a
+program may shadow them. A float prints with four decimals and a trailing
+space, as `print` already showed.
 
 ## 7. Control flow
 

@@ -305,9 +305,9 @@ test('the collector keeps a function value that is only in a local', () => {
 // The other half: a function value that nothing points at is garbage, and
 // the sweep gives its block back.
 test('the collector reclaims a function value that was dropped', () => {
-  // The global names are a permanent raw block now: 1,920 cells and a
-  // four-cell header.  A collection keeps it, so compare with that floor.
-  const base = Number(forth('h-init l-sym-init l-hused @ .'));
+  // The permanent blocks are the global names, the type-name strings and
+  // the global values.  A collection keeps them, so compare with that floor.
+  const base = Number(forth('h-init l-sym-init l-tnames-init l-vars-init l-hused @ .'));
   assert.equal(h.runProgram(['f = function() return 1 end', 'f = nil']), '');
   const before = Number(forth('l-hused @ .'));
   assert.ok(before > base, 'the block of the function should be there');
@@ -323,9 +323,11 @@ test('the collector keeps every free block', () => {
   forth('variable pa drop variable pb drop variable pc drop');
   forth('10 1 halloc pa !');                       // dead
   forth('5 h-str pb !');                            // alive: a string in a global
-  forth('pb @ 1+ l-vars ! 5 l-vars 1+ ! 3 l-vars 2 + !');
   forth('10 1 halloc pc !');                       // dead
   assert.equal(forth('l-hp @ .'), '38');
+  forth('l-vars-init');
+  forth('pb @ 1+ 5 3 0 v-store');                  // the string is global 0
+  const bump = forth('l-hp @ .');
   forth('gc-collect');
   // The free list is the two dead blocks, in address order.
   assert.equal(forth('l-hf @ .'), '0');
@@ -333,7 +335,7 @@ test('the collector keeps every free block', () => {
   // And both of them can be taken again, without moving the bump pointer.
   assert.equal(forth('10 1 halloc dup . drop'), '4');
   assert.equal(forth('10 1 halloc dup . drop'), '28');
-  assert.equal(forth('l-hp @ .'), '38');
+  assert.equal(forth('l-hp @ .'), bump);
   forth('h-init');
 });
 

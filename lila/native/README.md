@@ -47,9 +47,11 @@ node --test tests/native-lila.test.js
 It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
-depth 0. The compiler takes about 30.2k dictionary cells after the kernel
-boots, leaving about 1.9k free. The 128 global names live in a 1,924-cell raw
-heap block; the values and the hot path stay in DS.
+depth 0. The compiler takes about 31.4k dictionary cells after the kernel
+boots, leaving about 638 free. The 128 global names live in a 1,924-cell raw
+heap block and the global values in a 384-cell `HT-ENV` block, so the
+collector scans the values; the hot path pays one segment switch per global
+load or store.
 
 ## The session
 
@@ -76,6 +78,7 @@ The sigil is free because a LILA statement always starts with a name.
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the program buffer |
+| `!lib` | compile the optional math/table prelude from the flash |
 | `!cancel` | drop the statement that is waiting for more lines |
 | `!quit` | end the session |
 | `!help` | the two lines of the table |
@@ -96,8 +99,9 @@ out of the dictionary.
 
 ## On the device
 
-The compiler is 129,619 characters, so it needs forty-four source slices. It
-is registered in the config-flash catalog as the TEXT object `lila`:
+The sliced source is 108,631 characters, so it needs fifty-four source
+slices. It is registered in the config-flash catalog as the TEXT object
+`lila`:
 
 ```sh
 npm run flash:slices       # writes artifacts/image/slices.bin at 0x200000
@@ -127,7 +131,7 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 129,619. The stack
+its `text-buf` holds 22,528 characters and the source is 153,341. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
@@ -260,8 +264,16 @@ Supported today:
 - two booleans compare with `==` and `~=`; the ordering comparisons are not
   defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
-- the minimal library: `log(x)` (natural logarithm, float) and
-  `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary globals
+- the base library: `type(x)`, `tostring(x)`, `tonumber(s)`, `error(x)`,
+  `assert(v [, msg])` and `floor(x)`, plus `log(x)` (natural logarithm,
+  float) and `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary
+  globals; `error` and `assert` throw `-61`
+- the optional prelude, loaded with `!lib`: `abs`, `min`, `max`, `sqrt`,
+  `exp`, `ceil`, `pi`, `insert`, `remove`, `concat`, and the tables `math`
+  (with `abs`, `min`, `max`, `log`, `sqrt`, `exp`, `floor`, `ceil`, `pi`),
+  `string` (with `sub`) and `table` (with `insert`, `remove`, `concat`).
+  The profile has no dot syntax, so the tables are reached as `math["abs"]`
+  and so on. A float `tostring` and a float `tonumber` are still missing.
 - far memory and the Forth FFI: `far(seg, off)`, `peek(a)`, `poke(a, v)`,
   `ptr(x)`, `forth("name", args...)` and `flasterr()`. Memory is
   word-addressed and every access restores ES; the calls are unsandboxed.
@@ -592,6 +604,9 @@ statement, and the session waits for the next line.
 | -55 | expected `until` after a `repeat` body |
 | -56 | expected `in` after the names of a generic `for` |
 | -57 | the program buffer is full |
+| -58 | a far address is out of range |
+| -60 | a Forth word called by `forth` threw |
+| -61 | `error`, or `assert` on a false or nil value |
 
 ## Verified
 

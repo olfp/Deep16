@@ -1,0 +1,73 @@
+-- The LILA prelude: pure-LILA helpers compiled into heap code when !lib runs.
+function abs(x)
+  if x < 0 then return -x end
+  return x
+end
+
+function min(a, ...)
+  local m = a
+  for i = 1, select("#", ...) do
+    local v = select(i, ...)
+    if v < m then m = v end
+  end
+  return m
+end
+
+function max(a, ...)
+  local m = a
+  for i = 1, select("#", ...) do
+    local v = select(i, ...)
+    if v > m then m = v end
+  end
+  return m
+end
+
+function sqrt(x) return x ^ 0.5 end
+function exp(x) return 2.71828 ^ x end
+function ceil(x) return -floor(-x) end
+
+function insert(t, a, b)
+  if not b then
+    t[#t + 1] = a
+  else
+    for i = #t, a, -1 do t[i + 1] = t[i] end
+    t[a] = b
+  end
+end
+
+function remove(t, i)
+  local n = #t
+  if not i then i = n end
+  local v = t[i]
+  for j = i, n - 1 do t[j] = t[j + 1] end
+  t[n] = nil
+  return v
+end
+
+function concat(t, sep, i, j)
+  sep = sep or ""
+  i = i or 1
+  j = j or #t
+  local s = ""
+  for k = i, j do
+    if k > i then s = s .. sep end
+    s = s .. tostring(t[k])
+  end
+  return s
+end
+
+pi = 3.14159
+
+math = {}
+math["abs"] = abs
+math["min"] = min
+math["max"] = max
+math["log"] = log
+math["sqrt"] = sqrt
+math["exp"] = exp
+math["floor"] = floor
+math["ceil"] = ceil
+math["pi"] = pi
+
+string = { sub = substr }
+table = { insert = insert, remove = remove, concat = concat }

@@ -111,8 +111,10 @@ variable l-vsp drop           \ the index of the top of it
 128 constant l-gmax
 variable l-symblk drop     \ the heap block of the 128 global names
 create l-sym-n l-gmax allot
+create l-tnames 20 allot   \ ten heap strings: the type names and tostring's words
+create l-typec 0 c, 1 c, 2 c, 3 c, 4 c, 1 c, 5 c,  \ tag -> type-name index
 variable l-nsym drop
-create l-vars l-gmax 3 * allot
+variable l-varsblk drop   \ the heap block of the 128 global values
 variable l-bop drop
 variable l-bright? drop
 variable l-bprec drop
@@ -358,7 +360,7 @@ variable l-gmb drop      \ the xt of gc-mark-block
   0 l-hused ! 0 l-gcfloor !
   0 l-vsp !
   0 l-symblk !
-  l-vars l-gmax 3 * 0 fill ;
+  0 l-varsblk ! ;
 
 
 \ Is there RAM in the heap segment?  Write a word and read it back.
@@ -458,6 +460,11 @@ variable l-gmb drop      \ the xt of gc-mark-block
 : l-sym-init ( -- )
   15 l-gmax * HT-RAW halloc l-symblk ! ;
 
+\ The global values live in an HT-ENV block, so the collector scans them.
+: l-vars-init ( -- )
+  l-gmax 3 * HT-ENV halloc l-varsblk !
+  l-varsblk @ l-gmax 3 * 0 hfill ;
+
 \ Print n bytes from the heap.  The kernel's `type` reads the dictionary, so
 \ a string in the heap needs a loop of its own.  `emit` masks with 0xFF, and
 \ a byte cell holds 0..255, so the byte is printed as it is.
@@ -519,6 +526,7 @@ variable l-wt drop
 variable l-ts drop
 variable l-nid drop      \ the id of the native that is called
 variable l-gn drop       \ the number of the loop variables of a generic for
+variable l-ga drop       \ the rest of a number that tonumber parses
 variable l-gctl drop     \ the slot of the control variable of a generic for
 variable l-pg drop       \ the payload of the program buffer
 variable l-pg-cap drop   \ its capacity in cells
@@ -544,8 +552,10 @@ create l-pgname 12 allot  \ the name of the program: the slice it came from
 variable l-pgnl drop      \ its length
 variable l-quit drop      \ `!quit` asks the session to end
 variable l-prompts drop   \ print the "L> " prompt (a test hook)
+variable l-lib? drop      \ the math/table prelude has been loaded
+variable l-libblk drop    \ the prelude source while it is compiled
 variable l-ferr drop      \ the code of the last Forth throw
-variable l-fd drop        \ the Forth depth at the start of `forth`
+variable l-fd drop        \ the Forth depth at the start of `forth` or `tonumber`
 variable l-fn drop        \ the number of arguments or results of `forth`
 variable l-nup drop       \ the upvalues of the function being compiled
 create l-ups 4 allot      \ the enclosing slot of each
@@ -640,6 +650,26 @@ create s-poke   112 c, 111 c, 107 c, 101 c,
 create s-ptr    112 c, 116 c, 114 c,
 create s-forth  102 c, 111 c, 114 c, 116 c, 104 c,
 create s-ferr   102 c, 108 c, 97 c, 115 c, 116 c, 101 c, 114 c, 114 c,
+create s-type   116 c, 121 c, 112 c, 101 c,
+create s-tostr  116 c, 111 c, 115 c, 116 c, 114 c, 105 c, 110 c, 103 c,
+create s-tonum  116 c, 111 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
+create s-error  101 c, 114 c, 114 c, 111 c, 114 c,
+create s-assert 97 c, 115 c, 115 c, 101 c, 114 c, 116 c,
+create s-afail  97 c, 115 c, 115 c, 101 c, 114 c, 116 c, 105 c, 111 c, 110 c, 32 c, 102 c, 97 c, 105 c, 108 c, 101 c, 100 c,
+create s-floor  102 c, 108 c, 111 c, 111 c, 114 c,
+create t-nil    110 c, 105 c, 108 c,
+create t-num    110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
+create t-bool   98 c, 111 c, 111 c, 108 c, 101 c, 97 c, 110 c,
+create t-str    115 c, 116 c, 114 c, 105 c, 110 c, 103 c,
+create t-tab    116 c, 97 c, 98 c, 108 c, 101 c,
+create t-fn     102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c,
+create t-ttab   60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
+create t-tfn    60 c, 102 c, 117 c, 110 c, 99 c, 116 c, 105 c, 111 c, 110 c, 62 c,
+create t-true   116 c, 114 c, 117 c, 101 c,
+create t-false  102 c, 97 c, 108 c, 115 c, 101 c,
+create l-tsrc
+  t-nil , 3 , t-num , 6 , t-bool , 7 , t-str , 6 , t-tab , 5 , t-fn , 8 ,
+  t-ttab , 7 , t-tfn , 10 , t-true , 4 , t-false , 5 ,
 create s-run    114 c, 117 c, 110 c,
 create s-list   108 c, 105 c, 115 c, 116 c,
 create s-dir    100 c, 105 c, 114 c,
@@ -652,6 +682,8 @@ create s-save   115 c, 97 c, 118 c, 101 c,
 create s-rename 114 c, 101 c, 110 c, 97 c, 109 c, 101 c,
 create s-edit   101 c, 100 c, 105 c, 116 c,
 create s-renum  114 c, 101 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
+create s-lib    108 c, 105 c, 108 c, 97 c, 45 c, 108 c, 105 c, 98 c,
+create s-libcmd 108 c, 105 c, 98 c,
 create s-hash   35 c,
 create s-nil   110 c, 105 c, 108 c,
 create s-table 60 c, 116 c, 97 c, 98 c, 108 c, 101 c, 62 c,
@@ -908,6 +940,29 @@ create l-opsz
     l-hsrc @ i + c@ l-hdst @ i + es!
   loop
   IO-SEG seg-base! ;
+
+\ Copy a byte string from DS into a new heap block.  The value is the
+\ string's three cells: the bytes, the length and the tag.
+: t-name ( a n -- v1 v2 )
+  dup l-gn !
+  over l-gv1 !
+  l-gv2 !
+  drop
+  l-gn @ h-str l-va !
+  l-gn @ l-va @ hset
+  l-gv1 @ l-va @ 1+ l-gn @ h-copy-in
+  l-va @ 1+ l-gv2 @ ;
+
+: l-tnames-init ( -- )
+  0 l-ti !
+  begin l-ti @ 10 < while
+    l-tsrc l-ti @ 2* + @
+    l-tsrc l-ti @ 2* + 1+ @
+    t-name swap
+    l-tnames l-ti @ 2* + !
+    l-tnames l-ti @ 2* + 1+ !
+    1 l-ti +!
+  repeat ;
 
 \ Compare a DS name with a name in the heap.  The lengths are the same, so
 \ the caller has already checked that.  ES goes back to the console segment
@@ -2347,6 +2402,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   r> l-vsp @ l-vstk + ! 1 l-vsp +!
   r> l-vsp @ l-vstk + ! 1 l-vsp +! ;
 
+: v-nil ( -- ) 0 0 0 v-push 1 l-nres ! ;
 : v-pop ( -- v1 v2 tag )
   l-vsp @ 3 < if -46 throw then
   l-vsp @ 3 - l-vsp !
@@ -2381,14 +2437,17 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   m-ahi @ m-blo @ um* drop + ;
 
 : v-load ( slot -- )
-  3 * l-vars +
-  dup @ over 1+ @ rot 2 + @ ;
+  3 * l-varsblk @ + l-va !
+  HEAP-SEG seg-base!
+  l-va @ es@ l-va @ 1+ es@ l-va @ 2 + es@
+  IO-SEG seg-base! ;
 : v-store ( p1 p2 tag slot -- )
-  3 * l-vars + >r
-  r@ 2 + !
-  r@ 1+ !
-  r@ !
-  r> drop ;
+  3 * l-varsblk @ + l-va !
+  HEAP-SEG seg-base!
+  l-va @ 2 + es!
+  l-va @ 1+ es!
+  l-va @ es!
+  IO-SEG seg-base! ;
 \ Lua truthiness: only nil and false are falsy.
 : v-falsy? ( v1 v2 tag -- f )
   dup 0 = if drop 2drop true exit then
@@ -2696,14 +2755,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 \ The globals of the session are the roots.
 : gc-mark-globals ( -- )
-  0 l-gci !
-  begin l-gci @ l-gmax < while
-    l-vars l-gci @ 3 * + @
-    l-vars l-gci @ 3 * + 1+ @
-    l-vars l-gci @ 3 * + 2 + @
-    gc-mark-value
-    1 l-gci +!
-  repeat ;
+  l-varsblk @ 0<> if l-varsblk @ 4 - l-gmb @ execute then ;
 
 \ The string literals of the line are the other roots.  They live in the
 \ bytecode as the operand of OP-PUSHS, so the bytecode is walked with the
@@ -2832,6 +2884,14 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : gc-collect ( -- )
   gc-mark-globals
   l-symblk @ 0<> if l-symblk @ 4 - l-gmb @ execute then
+  l-libblk @ 0<> if l-libblk @ 4 - l-gmb @ execute then
+  0 l-gci !
+  begin l-gci @ 10 < while
+    l-tnames l-gci @ 2* + @
+    l-tnames l-gci @ 2* + 1+ @
+    3 gc-mark-value
+    1 l-gci +!
+  repeat
   gc-mark-stack
   gc-mark-code
   l-pg @ 0<> if l-pg @ 4 - l-gmb @ execute then
@@ -2864,6 +2924,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   0x0000 0x4780
   c-a1 @ s>f
   f* f+ ;
+
+\ The floor of a float: f>s truncates toward zero, so one is taken off.
+: v-ffloor ( flo fhi -- t )
+  2dup f>s >r
+  2dup r@ s>f f<
+  if 2drop r> 1- else 2drop r> then ;
 
 : v-fa ( -- flo fhi )
   m-alo @ m-ahi @ l-plo @ 5 = if exit then v-i2f ;
@@ -3038,6 +3104,74 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-ferr @ dup 32768 and if -1 else 0 then 1 v-push
   1 l-nres ! ;
 
+: n-type ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ dup 7 u< if l-typec + c@ else drop -26 throw then
+  dup 2* l-tnames + @ swap 2* 1+ l-tnames + @ 3 v-push
+  1 l-nres ! ;
+
+: n-tostring ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 3 = if
+    l-gv1 @ l-gv2 @ 3 v-push 1 l-nres ! exit then
+  l-ctag @ 1 = if
+    <# l-gv1 @ l-gv2 @ dabs #s
+    l-gv2 @ 0< if 45 hold then
+    #> t-name 3 v-push 1 l-nres ! exit then
+  l-ctag @ 0 = if 0 else
+    l-ctag @ 2 = if l-gv1 @ 0= if 9 else 8 then else
+      l-ctag @ 4 = if 6 else
+        l-ctag @ 6 = if 7 else -26 throw then then then then
+  dup 2* l-tnames + @ swap 2* 1+ l-tnames + @ 3 v-push
+  1 l-nres ! ;
+
+: n-tonumber ( -- )
+  depth l-fd !
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 = if l-gv1 @ l-gv2 @ 1 v-push 1 l-nres ! exit then
+  l-ctag @ 5 = if l-gv1 @ l-gv2 @ 5 v-push 1 l-nres ! exit then
+  l-ctag @ 3 <> if v-nil exit then
+  l-gv2 @ 0= if v-nil exit then
+  l-gv2 @ 120 > if v-nil exit then
+  l-gv1 @ l-lbuf l-gv2 @ h-copy-out
+  0 l-mov ! 0 l-mvn !
+  l-lbuf c@ 45 = if 1 l-mov ! 1 l-mvn ! else
+    l-lbuf c@ 43 = if 1 l-mvn ! then then
+  l-gv2 @ l-mvn @ - 0= if v-nil exit then
+  0 l-gci !
+  begin l-gci @ l-gv2 @ l-mvn @ - < while
+    l-lbuf l-mvn @ + l-gci @ + c@ l-digit? 0= if v-nil exit then
+    1 l-gci +!
+  repeat
+  l-lbuf l-mvn @ + l-gv2 @ l-mvn @ - ['] l-num catch
+  ?dup if
+    drop
+    begin depth l-fd @ > while drop repeat
+    v-nil exit
+  then
+  l-gv2 ! l-gv1 !
+  l-mov @ if l-gv1 @ l-gv2 @ dnegate l-gv2 ! l-gv1 ! then
+  l-gv1 @ l-gv2 @ 1 v-push 1 l-nres ! ;
+
+: n-error ( -- )
+  v-pop v-print cr
+  -61 throw ;
+
+: n-assert ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-gv1 @ l-gv2 @ l-ctag @ v-falsy? if
+    l-narg @ 2 = if v-pop v-print else s-afail 16 type then
+    cr -61 throw
+  then
+  0 l-nres ! ;
+
+: n-floor ( -- )
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 1 = if l-gv1 @ l-gv2 @ 1 v-push 1 l-nres ! exit then
+  l-ctag @ 5 <> if -26 throw then
+  l-gv1 @ l-gv2 @ v-ffloor
+  dup 0< if -1 else 0 then 1 v-push 1 l-nres ! ;
+
 
 \ Take the two operands off the value stack and check that both are numbers.
 \ The first operand is the deeper one: the compiler emits the left operand
@@ -3054,12 +3188,6 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : v-take ( -- )
   v-take-any
   l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then ;
-
-\ The floor of a float: f>s truncates toward zero, so one is taken off.
-: v-ffloor ( flo fhi -- t )
-  2dup f>s >r
-  2dup r@ s>f f<
-  if 2drop r> 1- else 2drop r> then ;
 
 : v-fdiv ( -- flo fhi )
   m-blo @ 0= m-bhi @ 0= and if -24 throw then
@@ -3121,7 +3249,13 @@ create l-icmp ' d= , ' d< ,
         0 m-ahi ! 0 m-blo ! 0 m-bhi !
         1 l-plo ! 1 l-phi !
       else
-        l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
+        l-plo @ 0 = l-phi @ 0 = and if
+          l-qlo @ 8 > if -26 throw then
+          0 m-alo ! 0 m-ahi ! 0 m-blo ! 0 m-bhi !
+          1 l-plo ! 1 l-phi !
+        else
+          l-plo @ 1 = l-plo @ 5 = or l-phi @ 1 = l-phi @ 5 = or and 0= if -26 throw then
+        then
       then
     then
   then
@@ -3266,6 +3400,12 @@ create l-icmp ' d= , ' d< ,
     l-nid @ 10 = if n-ptr then
     l-nid @ 11 = if n-forth then
     l-nid @ 12 = if n-flasterr then
+    l-nid @ 13 = if n-type then
+    l-nid @ 14 = if n-tostring then
+    l-nid @ 15 = if n-tonumber then
+    l-nid @ 16 = if n-error then
+    l-nid @ 17 = if n-assert then
+    l-nid @ 18 = if n-floor then
     l-keep @ 0= if
       l-fb @ l-vsp !
     else
@@ -4108,6 +4248,40 @@ create l-ops
     slice-buf slice-link l-pgcur !
   repeat ;
 
+\ The library prelude is a text slice compiled into heap code at session
+\ start.  A board with an older flash has no slice and simply starts without
+\ the prelude.
+: l-lib ( -- )
+  s-lib 8 slice-find
+  dup 0< if drop exit then
+  slice drop
+  l-text-len l-plen !
+  l-plen @ 0= if exit then
+  l-plen @ HT-RAW halloc l-libblk !
+  slice-buf 8 cells + l-libblk @ l-plen @ hmove-in
+  0 l-pi ! 0 l-src-n ! 0 l-perr ! 0 l-mov !
+  begin l-pi @ l-plen @ < while
+    0 l-pj !
+    HEAP-SEG seg-base!
+    begin
+      l-pi @ l-pj @ + l-plen @ <
+      l-libblk @ l-pi @ + l-pj @ + es@ 10 <> and
+    while 1 l-pj +! repeat
+    0 l-gci !
+    begin l-gci @ l-pj @ < while
+      l-libblk @ l-pi @ + l-gci @ + es@ l-lbuf l-gci @ + c!
+      1 l-gci +!
+    repeat
+    IO-SEG seg-base!
+    l-lbuf l-pj @ l-feed
+    l-pending drop
+    l-perr @ if 1 l-mov ! 0 l-perr ! then
+    l-pi @ l-pj @ + 1+ l-pi !
+  repeat
+  l-libblk @ hfree 0 l-libblk !
+  0 l-src-n ! 0 l-perr ! 0 l-progline !
+  l-mov @ 0= if 1 l-lib? ! then ;
+
 \ --- the name of the program and saving it ---
 \ The name of the program is the slice it came from or the one it was saved
 \ to.  `!save` with no name writes back to it.
@@ -4162,7 +4336,7 @@ create l-ops
 : l-help ( -- )
   cr
   ." !run !list !load !save !rename !edit !renumber" cr
-  ." !dir !new !cancel !quit !help" cr
+  ." !dir !new !lib !cancel !quit !help" cr
   ." a line with a number is a program line: 10 x = 1" cr ;
 
 : l-named ( -- n )
@@ -4247,6 +4421,10 @@ create l-ops
   ." renumbered" cr ;
 
 : l-cmd-new ( -- ) pg-clear 0 l-pgnl ! ;
+: l-cmd-lib ( -- )
+  l-lib? @ if ." library is loaded" cr exit then
+  l-lib
+  l-lib? @ if ." library loaded" cr then ;
 : l-cmd-cancel ( -- ) 0 l-src-n ! 0 l-perr ! ." cancelled" cr ;
 : l-cmd-quit ( -- ) 1 l-quit ! ;
 
@@ -4263,6 +4441,7 @@ create l-ops
   l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then
   l-cva @ l-vn @ s-help 4 compare 0= if l-help exit then
   l-cva @ l-vn @ s-new 3 compare 0= if l-cmd-new exit then
+  l-cva @ l-vn @ s-libcmd 3 compare 0= if l-cmd-lib exit then
   l-cva @ l-vn @ s-cancel 6 compare 0= if l-cmd-cancel exit then
   l-cva @ l-vn @ s-quit 4 compare 0= if l-cmd-quit exit then
   ." ? " l-cva @ l-vn @ type cr ;
@@ -4317,7 +4496,13 @@ create l-ops
   s-poke 4 9 l-native-store
   s-ptr 3 10 l-native-store
   s-forth 5 11 l-native-store
-  s-ferr 8 12 l-native-store ;
+  s-ferr 8 12 l-native-store
+  s-type 4 13 l-native-store
+  s-tostr 8 14 l-native-store
+  s-tonum 8 15 l-native-store
+  s-error 5 16 l-native-store
+  s-assert 6 17 l-native-store
+  s-floor 5 18 l-native-store ;
 
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the
@@ -4328,11 +4513,13 @@ create l-ops
   h-probe 0= if -35 l-err exit then
   0 l-nsym ! 0 l-src-n !
   0 l-progline ! 0 l-perr ! 0 l-pgnl !
-  l-vars l-gmax 3 * 0 fill
   h-init
   l-sym-init
+  l-tnames-init
+  l-vars-init
   l-native-globals
   pg-init
+  0 l-lib? !
   0 l-quit !
   ." Lila ready." cr
   begin

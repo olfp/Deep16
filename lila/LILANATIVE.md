@@ -101,14 +101,14 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The compiler is 133,093 characters, so it does not fit in one source slice
-(2,040 characters). There are two ways to get it onto the device.
+The sliced source is 108,631 characters, so it does not fit in one source
+slice (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
-compiler as the TEXT object `lila`, last in the image, so every other object
-keeps its slice number. `npm run flash:slices` writes the image to
-`0x200000` in the upper half of the on-board SPI flash and leaves the
-bitstream and the boot image alone. After a power cycle:
+compiler as the TEXT object `lila`, and the optional prelude as `lila-lib`
+after it, so every other object keeps its slice number. `npm run flash:slices`
+writes the image to `0x200000` in the upper half of the on-board SPI flash and
+leaves the bitstream and the boot image alone. After a power cycle:
 
 ```text
 s" lila" need
@@ -131,11 +131,11 @@ reserved a 22,528-cell `text-buf` for the source text and took that room out
 of the stack; the new loader keeps only the 2,048-cell `slice-buf` - and the
 packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
-the old loader left 12,257 of them free and the new one leaves 32,985. (The
+the old loader left 12,257 of them free and the new one leaves 32,039. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 30.2k cells, leaving about 1.8k
+After the load the compiler has taken about 31.4k cells, leaving about 638
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
@@ -143,7 +143,7 @@ the boot loader loads at power-on. It receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 164k cells: the 133,093 characters plus the 30,220 of the
+wants about 185k cells: the 153,341 characters plus the 31,401 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
@@ -521,11 +521,18 @@ code block 0 and a native id, so a program can pass `pairs` around, and an
 assignment to the name shadows it. A call of a native does not build a frame:
 the call handler dispatches on the id and trims the results with the keep
 flag, like a `RET`. The table natives are `next`, `pairs`, `ipairs` and
-`nexti`; `log`, `substr`, `far`, `peek`, `poke`, `ptr`, `forth` and
-`flasterr` are the library and device natives. `log` converts an
-integer with `v-i2f` and calls the kernel's `FLOG`; `substr` computes the
-clamped range, allocates a block with `h-str` and copies the bytes with
-`hmove`.
+`nexti`; `log`, `substr`, `type`, `tostring`, `tonumber`, `error`, `assert`
+and `floor` are the library natives; `far`, `peek`, `poke`, `ptr`, `forth` and
+`flasterr` are the device natives. `log` converts an integer with `v-i2f` and
+calls the kernel's `FLOG`; `substr` computes the clamped range, allocates a
+block with `h-str` and copies the bytes with `hmove`. `type` maps the tag
+through `l-typec` to one of the ten type-name strings in the heap; `tostring`
+shares those strings and formats an integer with the kernel's pictured-number
+words; `tonumber` parses the leading decimal digits after an optional sign and
+returns nil when anything else is left; `error` and `assert` print their
+message and throw `-61`; `floor` uses `v-ffloor`. The optional prelude
+(`!lib`) adds LILA functions in the heap on top of these; they are not
+natives.
 
 **`break`.** It needs no opcode: the compiler keeps a stack of the jump slots
 of the loops it is inside and emits a `JMP` that it patches when the loop
@@ -622,20 +629,53 @@ prints `15`.
 
 ### Standard library
 
-The profile has a minimal library, not the full Lua `math` and `string`
-tables:
+The profile has a small base library and an optional LILA prelude. The base
+calls are natives, so they are always available:
 
 | call | result |
 |---|---|
 | `log(x)` | the natural logarithm of an integer or a float, as a float |
 | `substr(s, i [, j])` | the bytes of `s` from `i` through `j`, 1-based |
+| `type(x)` | `"nil"`, `"number"`, `"boolean"`, `"string"`, `"table"` or `"function"` |
+| `tostring(x)` | a string; an integer in decimal; `"nil"`, `"true"`, `"false"`, `"<table>"` or `"<function>"` |
+| `tonumber(s)` | a decimal integer parsed from `s`, or nil; a number is returned as it is |
+| `error(x)` | print `x` and throw `-61` |
+| `assert(v [, msg])` | when `v` is false or nil, print `msg` (or `assertion failed`) and throw `-61` |
+| `floor(x)` | the floor of a float, or an integer unchanged |
 
 `substr` follows Lua's `string.sub`: a negative index counts from the end,
 the range is clamped to the string, an empty range gives `""`, and a missing
 `j` is the end of the string. `log(0)` is `-inf` and `log(-1)` is `nan`, as
-the FPU gives them. Both functions reject an argument of the wrong type with
-`-26`. The names are ordinary globals, so a program may shadow them; there
-are no `math` or `string` tables to put them in yet.
+the FPU gives them. `tostring` has no float formatter yet, so a float is
+`-26`; `tonumber` parses integers only, so `"1.5"` is nil, and a value that
+does not fit the 32-bit range is nil too.
+
+The calls are ordinary globals, so a program may shadow them. There is no dot
+syntax in the profile, and the namespace tables are ordinary tables reached
+with brackets.
+
+#### The optional prelude (`!lib`)
+
+The rest of the library is `lila/native/lila-lib.lila`, a TEXT object in the
+config flash. The session compiles it only when the user types `!lib`; it
+takes about 17 seconds on the JS simulator, and a session that does not use it
+does not pay that. The functions, tables and strings live in the heap, so the
+prelude costs the dictionary nothing.
+
+| global | result |
+|---|---|
+| `abs(x)`, `min(a, ...)`, `max(a, ...)` | the obvious numeric helpers |
+| `sqrt(x)`, `exp(x)` | floats, over the `^` operator |
+| `ceil(x)` | the ceiling of a float, or an integer unchanged |
+| `pi` | `3.14159` |
+| `insert(t, v)`, `insert(t, i, v)`, `remove(t, i)`, `concat(t, sep, i, j)` | list helpers |
+| `math["abs"]`, `"min"`, `"max"`, `"log"`, `"sqrt"`, `"exp"`, `"floor"`, `"ceil"`, `"pi"` | the `math` table |
+| `string["sub"]` | the `string` table, aliasing `substr` |
+| `table["insert"]`, `"remove"`, `"concat"` | the `table` table |
+
+`min`/`max`/`concat`/`insert`/`remove` accept the optional arguments of the
+Lua calls they mirror where the language can express them. `!lib` is
+idempotent: a second `!lib` reports that the library is already loaded.
 
 ### Far memory and Forth calls
 
@@ -909,10 +949,12 @@ exceptions:
   the variable, so a change of the variable does not move the loop there. The
   archived host prototype behaves like the device.
 - **There is no long string, long comment, or full library.** The long forms
-  are rejected with a code. The minimal library has `log` and `substr`; the
-  multiple values, the varargs, the multiple assignment, the nested
-  assignment, the generic `for`, the local list and the closures are
-  implemented.
+  are rejected with a code. The base library has `type`, `tostring`,
+  `tonumber`, `error`, `assert`, `floor`, `log` and `substr`, and the optional
+  `!lib` prelude adds the math, string and table helpers; the Lua pattern
+  engine, `pcall` and the metatables are still absent. The multiple values,
+  the varargs, the multiple assignment, the nested assignment, the generic
+  `for`, the local list and the closures are implemented.
 
 ## How it is implemented
 
@@ -957,21 +999,21 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-src` | 1472 | concatenated source, LF after each line |
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
 | `l-code` | 1024 | bytecode |
-| `l-vstk` | 512 | the value stack of the VM: 170 values |
+| `l-vstk` | 384 | the value stack of the VM: 128 values |
 | `l-symblk` | 1,920 in the heap | 128 name entries of 15 bytes, in a raw `HT-RAW` block |
 | `l-sym-n` | 128 | name lengths |
-| `l-vars` | 384 | 128 three-cell slots |
+| `l-varsblk` | 384 in the heap | 128 three-cell slots, in an `HT-ENV` block |
 
 The tables and the strings are not in this table any more: they live in the
 heap of segment `0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
-booted kernel has `here = 0x6ea7`: the boot loader keeps no copy of the
-source text in the dictionary, and 32,985 of the 44,998 cells between the
+booted kernel has `here = 0x7259`: the boot loader keeps no copy of the
+source text in the dictionary, and 32,039 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 20,592 cells, leaving 12,393 free; typing
-it in takes the same number of cells.
+the compiler from the flash takes 31,401 cells, leaving 638 free; typing
+it in takes the same number of cells plus the source text in the dictionary.
 
 ### The heap
 
@@ -1110,7 +1152,8 @@ The commands are `!run [name]` (the program buffer, or the text slice `name`),
 `!list [name]` (the buffer, or the slice, with line numbers), `!load name`,
 `!save [name]`, `!rename from to`, `!edit name` (a placeholder: the text editor
 itself hangs at its first clear in this build), `!renumber`, `!dir` (the slice
-catalog), `!new` (empty the buffer), `!cancel` (drop the pending statement),
+catalog), `!new` (empty the buffer), `!lib` (compile the optional prelude from
+the flash), `!cancel` (drop the pending statement),
 `!quit` (end the session) and `!help`. `l-split` splits the line into
 the verb and the argument, and the verbs are compared as short strings, so a
 command costs no name slot.
@@ -1221,13 +1264,15 @@ name.
 The names moved out of the dictionary in B12: 128 fixed slots of 15 bytes in
 a raw heap block, allocated after `h-init` and before the native names. The
 block is a collector root; a raw block is marked but not scanned. The lengths
-(`l-sym-n`) and the values (`l-vars`) stay in DS, so a global load/store by
-slot does not touch the heap.
+(`l-sym-n`) are in DS; the values live in an `HT-ENV` heap block
+(`l-varsblk`), allocated by `l-vars-init` after the type-name strings.
 
-A slot index `i` maps to `l-vars + 3*i`, giving three cells for
-`(value1 value2 tag)`. `v-load` reads those three cells; `v-store` writes the
-tag, high half and low half. `l-session` zero-fills all `3 * l-gmax` cells of
-`l-vars` at the start of a session, so every slot starts as `(0 0 nil)`.
+A slot index `i` maps to `l-varsblk @ + 3*i`, giving three cells for
+`(value1 value2 tag)`. `v-load` switches ES to the heap segment, reads those
+three cells and switches back; `v-store` writes the tag, high half and low
+half the same way. `l-session` zero-fills all `3 * l-gmax` cells of the block
+at the start of a session, so every slot starts as `(0 0 nil)`, and
+`gc-mark-globals` marks the block so the collector scans the values.
 
 Because both a load and a store call `l-slot`, merely reading a new name
 creates a slot. That is harmless for Lua semantics — the slot reads as nil —
@@ -1910,6 +1955,7 @@ every `print` ends with a newline.
 | -57 | the program buffer is full |
 | -58 | a far address is out of range |
 | -60 | a Forth word called by `forth` threw |
+| -61 | `error`, or `assert` on a false or nil value |
 
 Several codes name the point where parsing stopped, not the construct itself.
 `print(1.)` reports `-20` because the `.` is an operator the expression
@@ -2264,8 +2310,11 @@ places:
   limit and the step are two hidden locals after it, and the check of the
   loop is the `FORCHK` opcode.
 - **Bigger tables:** the tables grow already, and the collector gives the room
-  of a dropped table back; what they need next is a table library (see
-  `LUAHEAP.md` §4.4).
+  of a dropped table back; the base library and the optional `!lib` prelude
+  now provide `type`, `tostring`, `tonumber`, `error`, `assert`, `floor`, the
+  math helpers and the `table` helpers. The next calls are `string.upper`,
+  `lower`, `rep`, `reverse`, `byte`, `char` and `table.sort` (see
+  `LILALIB.md`).
 
 Some DeepForth-specific traps are worth remembering when editing the file:
 
