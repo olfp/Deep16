@@ -390,8 +390,8 @@ test('strictOverlap still allows an identical second write', () => {
 
 // The shipping kernel must stay collision-free now that the pre-Phase-1 layout
 // pass moved the five blocks that used to overlap (bdos_word_call, fitdemo,
-// bios_f14/15, sfx_table, ill_pc_save_bios). Any overlap here is a new
-// regression, not a baseline to grow.
+// the old division stubs, sfx_table, ill_pc_save_bios). Any overlap here is a
+// new regression, not a baseline to grow.
 test('the D16D kernel has no duplicate labels and no overlaps', () => {
   const source = ['forth_nano.asm', 'softfloat.asm', 'forth_float.asm']
     .map((f) => fs.readFileSync(`${ROOT}/asm/${f}`, 'utf8')).join('\n');

@@ -1149,7 +1149,7 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // multi-second reset/enable waits into the BIOS. Function 8 only arms the
   // sequence; the console poll points advance it one bounded step at a time, so
   // binit and the `ps2` word return immediately.
-  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14..15 division + 16 constat + 17..19 state + 20..22 SPI + 23 SIC write');
+  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14..15 retired + 16 constat + 17..19 state + 20..22 SPI + 23 SIC write');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
 

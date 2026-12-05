@@ -101,7 +101,7 @@
       "words": 3067,
       "start": 21064,
       "end": 24131,
-      "build": -354533201,
+      "build": -477751841,
       "check": [
         4332,
         46985
@@ -109,8 +109,8 @@
     }
   ],
   "snapshot": {
-    "image_build": "eade40afca5c88c6",
-    "build": 3940434095,
+    "image_build": "e38615df2f2fbf9f",
+    "build": 3817215455,
     "dict_base": 18911,
     "start": 21064,
     "end": 24131,
@@ -121,7 +121,7 @@
     "count": 2,
     "limit": 61312,
     "free_after": 37181,
-    "source_steps": 4123950,
-    "snapshot_steps": 2718008
+    "source_steps": 4123610,
+    "snapshot_steps": 2717668
   }
 }

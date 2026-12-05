@@ -581,17 +581,10 @@ diag_chars:
     MOV R10, R0
     MOV R7, R9
     MOV R11, R10
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     MOV R11, R0
     ADD R11, 1
     MUL R11, R10
@@ -4785,17 +4778,10 @@ pn_div_loop:
     LDI 0
     MOV R4, R0
     MOV R11, R12
-.ifdef D16D
-    LDI 15
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI sdiv32
     LINK
     JMP R0
     NOP
-.endif
     MOV R4, R1          ; this digit's value
     MOV R9, R0          ; the quotient, kept across the digit's own arithmetic
     LDI 10
@@ -5433,17 +5419,10 @@ wdiv_ok:
     LD R1, SP, 0
     MOV R7, R1
     MOV R11, R2
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     MOV R1, R0
     ST R1, SP, 0
     LDI next
@@ -5470,17 +5449,10 @@ wmod_ok:
     LD R1, SP, 0
     MOV R7, R1
     MOV R11, R2
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     ST R1, SP, 0            ; the divider's remainder is a mod b
     LDI next
     MOV PC, R0
@@ -5506,17 +5478,10 @@ wslashmod_ok:
     LD R1, SP, 0          ; a
     MOV R7, R1
     MOV R11, R2
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     ; R0 = quotient, R1 = remainder
     ST R1, SP, 0          ; a's slot becomes the remainder
     SUB SP, 1
@@ -7839,17 +7804,10 @@ wrap_if:
     MOV R7, R9
     LDI 80
     MOV R11, R0             ; the screen's width
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     MOV R9, R1              ; the column is the remainder
     LDI 80
     MOV R4, R0              ; the screen's width, for the fit test
@@ -7929,17 +7887,10 @@ nw_step:
     LD R11, R0, 0
     LDI 0
     MOV R4, R0
-.ifdef D16D
-    LDI 15
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI sdiv32
     LINK
     JMP R0
     NOP
-.endif
     ADD R12, 1
     MOV R7, R0
     LDI 0
@@ -15716,17 +15667,10 @@ wsr_ok:
     MOV R4, R0
     MOV R7, R1
     MOV R11, R12
-.ifdef D16D
-    LDI 15
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI sdiv32
     LINK
     JMP R0
     NOP
-.endif
     ADD SP, 1               ; n1's cell goes away
     ST R1, SP, 1            ; the remainder below
     ST R0, SP, 0            ; the quotient on top, as the standard's n3
@@ -15755,17 +15699,10 @@ wfm_ok:
     MOV R4, R0
     MOV R7, R1
     MOV R11, R12
-.ifdef D16D
-    LDI 15
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI sdiv32
     LINK
     JMP R0
     NOP
-.endif
     MOV R7, R0              ; the quotient
     MOV R3, R1              ; the remainder
     LDI 0
@@ -16780,8 +16717,8 @@ BIOS_JTABLE:
 .ifdef CONSOLE_UART
     .word bios_uart_ready - BIOS_BASE
 .ifdef D16D
-    .word bios_f14 - BIOS_BASE
-    .word bios_f15 - BIOS_BASE
+    .word bios_unknown          ; 14: retired; the ILL trap owns division
+    .word bios_unknown          ; 15: retired; the ILL trap owns division
     .word bios_f16 - BIOS_BASE
 .endif
 .ifndef D16D
@@ -19311,17 +19248,10 @@ word_divtest:
     MOV R7, R0
     LDI 7
     MOV R11, R0
-.ifdef D16D
-    LDI 14
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-.else
     LDI div16_call
     LINK
     JMP R0
     NOP
-.endif
     LD R2, SP, 0
     ADD SP, 1
     CMP R2, R0
@@ -21537,34 +21467,15 @@ ill_trampoline:
     NOP
 
 
-; ---- 14/15/16: division -------------------------------------------------
-; Forth's signed 16/16, signed 32/16 and exact unsigned 32/16. The handlers
-; use a small reserved stack, set in bios_entry, because the routines save
-; registers there.
-;
-; 0x5FD7 is the free run between softfloat's two flat blocks (0x5800..0x5FD6
-; and 0x6000..). At 0x4D00 these two stubs overwrote the D16D bios_f6 gfx
-; tail (0x4D00..0x4D0A); bios_f16 stays at 0x4D0C and does not touch it.
-.org 0x5FD7
-.code
-bios_f14:
-    LDI bios_div16_call - BIOS_BASE
-    LINK
-    JMP R0
-    NOP
-    RETI
-    NOP
-bios_f15:
-    LDI bios_sdiv32 - BIOS_BASE
-    LINK
-    JMP R0
-    NOP
-    RETI
-    NOP
+; ---- division ----------------------------------------------------------
+; The old f14/f15 SWI stubs (signed 16/16 and 32/16) are retired. The
+; Forth call sites use the kernel division copies; DIV/DIV32 traps call the
+; BIOS copies below. The stubs lived at 0x5FD7, the free run between
+; softfloat's two flat blocks (0x5800..0x5FD6 and 0x6000..).
 
 ; ---- BIOS division copies for the ILL handler -------------------------
-; The ILL now runs in the BIOS segment, so its DIV/DIV32 traps must call
-; code in this segment. The Forth call sites keep the kernel copies for now.
+; The ILL runs in the BIOS segment, so its DIV/DIV32 traps call code in this
+; segment. The Forth call sites use the kernel copies.
 .org 0x5550
 .code
 ; bios_udiv16: one 16/16 restoring step. R10 = dividend, R11 = divisor,

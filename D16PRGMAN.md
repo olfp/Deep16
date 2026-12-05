@@ -152,8 +152,8 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 11 | `sfx-pump` | — | — | D16D |
 | 12 | `kbd-read` | — | `R0` = decoded key or `0` | D16D |
 | 13 | `uart-ready` | — | `R0 = 1` ready, `0` busy | UART |
-| 14 | `div16` | `R7` = dividend, `R11` = divisor | `R0` = quotient, `R1` = remainder | D16D |
-| 15 | `sdiv32` | `R4:R7` = dividend, `R11` = divisor | `R0` = quotient, `R1` = remainder | D16D |
+| 14 | retired | — | — | reserved; division is in the ILL trap |
+| 15 | retired | — | — | reserved; division is in the ILL trap |
 | 16 | `constat` | — | `R0 = -1` ready, `0` empty | UART |
 | 17 | `col-get` | — | `R0` = output column | UART |
 | 18 | `tile-home` | — | `R0 = 0` | UART |
@@ -163,8 +163,8 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 22 | `spi-poll` | — | `R0 = 1` done, `R1` = byte; `R0 = 0` busy | UART |
 | 23 | `sic-write` | `R1` = value, `R2` = offset | `R0 = 0` | UART |
 
-`BIOS_FN_COUNT` is 24 for the D16D build. The screen build has only entries
-0–5; see §5.
+`BIOS_FN_COUNT` is 24 for the D16D build. Functions 14 and 15 are retired and
+reserved; the screen build has only entries 0–5. See §5.
 
 ### 2.2 Console calls
 
@@ -326,22 +326,22 @@ Call from the frame-wait loop while effect 3 (the streaming noise effect) is
 active. It pushes one generated sample when the FIFO has room, keeping the
 66 ms envelope continuous. D16D only.
 
-### 2.5 Arithmetic helpers
+### 2.5 Retired division entries
 
-#### 14 `div16` — signed 16/16 division
+Functions 14 and 15 used to be the `div16` (signed 16/16) and `sdiv32`
+(signed 32/16) SWI wrappers. They are retired and now hit the generic
+unknown-function path. The arithmetic did not move out of the system:
 
-`R7` = dividend, `R11` = divisor. Returns `R0` = quotient and `R1` =
-remainder, both signed with the Forth convention (quotient truncated toward
-zero, remainder takes the dividend's sign). The dividend is sign-extended and
-passed through the 32/16 routine. `R2`, `R3`, `R5`, `R6`, `R8`–`R10`, `R12`
-and `R14` survive; `R4`, `R7` and `R11` are the argument/scratch registers.
-D16D only.
+- the Forth `/`, `mod`, `/mod`, `wrap_if` and number-printing paths call the
+  kernel's software division routines directly, as the non-D16D build already
+  did;
+- a trapped `DIV` or `DIV32` instruction is emulated by the ILL handler and
+  calls the BIOS copies `bios_div16_call` / `bios_sdiv32` in the BIOS segment.
 
-#### 15 `sdiv32` — signed 32/16 division
-
-`R4:R7` = 32-bit dividend (high:low), `R11` = divisor. Returns `R0` =
-quotient and `R1` = remainder, with the same sign rules as `div16`. Division
-by zero returns `R0 = 0xFFFF` and leaves the low half in `R1`. D16D only.
+So the ILL/FPU emulation remains the authority for the instruction trap, while
+the kernel software path handles the direct arithmetic calls. No code should
+call BIOS functions 14 or 15; the numbers stay reserved so functions 16–23
+keep their existing ABI.
 
 ### 2.6 SPI and the SIC
 
