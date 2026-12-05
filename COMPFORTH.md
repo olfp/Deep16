@@ -732,12 +732,14 @@ Corrections to the plan as written:
   edit at 16–23, and the image is 98 slices / 401,408 bytes. The native
   `editor` binary is parked (broken, deferred); its block is still built for
   `tests/editor.test.js`.
-- The **PS/2 init moved**. The kernel used to call BDOS function 9 right after
-  `binit`, but the boot image stages only the read-slice core, so that call met
-  the unknown-function stub. `ps2` now runs it after `bd` has loaded the
-  chapter, from `boot-finish`; the board image (no `CONSOLE_MIRROR`) runs it,
-  the simulator/IDE mirror build makes it a no-op because it has no keyboard
-  model.
+- **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
+  non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
+  and the console poll points (functions 4, 5, 12 and 16) advance one bounded
+  step each. `binit` starts it, and the kernel `ps2` word calls BIOS function 8
+  directly. `boot-finish` no longer calls `ps2`, so the keyboard works when the
+  boot image stages only the read-slice core and the full BDOS chapter is
+  missing. The board runs the sequence; the simulator/IDE mirror build leaves
+  it idle because it has no keyboard model.
 - The **IDE** assembles the same kernel in the browser, but it has no source
   hash to stamp. `js/deep16_ui_core.js` fetches `slices.manifest.json` with the
   slice image and copies the shipped 32-bit build id into `image_build_id`

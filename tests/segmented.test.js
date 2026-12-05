@@ -1144,39 +1144,64 @@ test('the ILL handler runs from the BIOS copy and divtest passes', () => {
   assert.match(line('divtest'), /divtest ok/, 'the relocated ILL DIV trap agrees with the software divide');
 });
 
-test('the PS/2 sender stays in the BIOS and BDOS runs the init', () => {
-  // Phase B moved the sender out of a flash slice. The bit-level frame is
-  // bounded by the keyboard clock, so it stays in the BIOS (function 7); the
-  // multi-second reset/enable waits moved to BDOS function 9, which runs with
-  // I=1. binit no longer waits for the keyboard.
-  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 status + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14..15 division + 16 constat + 17..19 state + 20..22 SPI + 23 SIC write');
+test('the PS/2 setup is a non-blocking BIOS state machine', () => {
+  // Phase B moved the sender out of a flash slice and this change moved the
+  // multi-second reset/enable waits into the BIOS. Function 8 only arms the
+  // sequence; the console poll points advance it one bounded step at a time, so
+  // binit and the `ps2` word return immediately.
+  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14..15 division + 16 constat + 17..19 state + 20..22 SPI + 23 SIC write');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
-  assert.ok(sym.ps2_r5 >= 0x5490 && sym.ps2_r5 < 0x5800, 'saved cells inside the BIOS gap');
-  assert.equal(sym.ps2_init, undefined, 'ps2_init is no longer BIOS code');
-  assert.ok(sym.bdos_ps2_init > 0 && sym.bdos_ps2_init < 0x4000, 'BDOS init is in the flat kernel window');
-  assert.ok(sym.dict_free <= 0x434f, `the kernel dictionary did not grow past 0x434F (${sym.dict_free.toString(16)})`);
+
+  // The state cells sit in the free run after the decoder and layout table,
+  // above the DSP/soft-float staging but below the relocated f16 copy.
+  assert.ok(sym.ps2_st_state >= 0x6c90 && sym.ps2_st_state < 0x6da0,
+            `state cells at 0x${sym.ps2_st_state.toString(16)}`);
+  assert.equal(sym.ps2_st_deadline, sym.ps2_st_state + 1, 'deadline cell follows state');
+  assert.equal(sym.ps2_st_count, sym.ps2_st_state + 2, 'count cell follows deadline');
+  assert.ok(sym.ps2_pump >= sym.ps2_start && sym.ps2_pump < sym.bios_f16, 'pump below f16');
 
   // The cells sit at a fixed .org after the routine; growing the routine must
-  // not run into them (a .org silently rewinds and overwrites code).
+  // not run into f16 (a .org silently rewinds and overwrites code).
   const lastCode = Math.max(...kernel.memoryChanges
-    .filter((c) => c.address >= 0x5490 && c.address < sym.ps2_r5)
+    .filter((c) => c.address >= sym.ps2_start && c.address < sym.bios_f16)
     .map((c) => c.address));
-  assert.ok(lastCode < sym.ps2_r5,
-    `PS/2 code 0x${lastCode.toString(16)} runs into the cells at 0x${sym.ps2_r5.toString(16)}`);
+  assert.ok(lastCode < sym.bios_f16,
+    `PS/2 code 0x${lastCode.toString(16)} runs into f16 at 0x${sym.bios_f16.toString(16)}`);
+  assert.ok(sym.bios_f16 >= 0x6da0 && sym.bios_f16 <= 0x6fff, 'f16 above the state machine');
 
-  // The keyboard init moved out of the early boot: the boot image stages only
-  // the read-slice core, so `ps2` runs BDOS function 9 after `bd` has loaded
-  // the full chapter.
+  // The old flat and BDOS copies are gone: one implementation, in the BIOS.
+  assert.equal(sym.ps2_init, undefined, 'ps2_init is no longer BIOS code');
+  assert.equal(sym.bdos_ps2_init, undefined, 'BDOS no longer owns the init');
+  assert.equal(sym.bps2_done, undefined, 'the BDOS sender guard is gone');
   const src = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-  assert.match(src, /word_ps2_init:[\s\S]*?LDI 9\b/,
-               'the ps2 word calls BDOS function 9');
-  const essentials = fs.readFileSync(path.join(ROOT, 'screens', 'flash', 'essentials.fth'), 'utf8');
-  assert.match(essentials, /: boot-finish \( -- \)[^\n]*\bps2\b/,
-               'boot-finish runs the keyboard init after bd');
+  assert.doesNotMatch(src, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
 
-  // The simulator guard is the 0xFFFF comparison, not the CLK/DATA levels.
-  assert.match(src, /CMP R0, R2\s*\n\s*JZ bps2_done/, 'BDOS ps2-init keeps the erased-memory guard');
+  // Function 8 arms it; the four console poll points advance it under D16D,
+  // while the simulator/IDE mirror build leaves the machine idle.
+  assert.match(src, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
+               'f8 starts the BIOS state machine');
+  assert.match(src, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+               'constat pumps the state machine');
+  const pumps = src.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
+  assert.ok(pumps.length >= 4,
+    `getch/getstr/constat/kbd-read each advance the sequence (${pumps.length} call sites)`);
+  const f1 = src.slice(src.indexOf('bios_f1:'), src.indexOf('bios_uart_ready:'));
+  assert.match(f1, /LDI ps2_start - BIOS_BASE/,
+               'binit arms the sequence without waiting');
+
+  // `ps2` calls BIOS function 8 and no longer goes through BDOS function 9.
+  const word = src.slice(src.indexOf('word_ps2_init:'), src.indexOf('word_ps2_init:') + 400);
+  assert.match(word, /LDI 8\b/, 'the ps2 word calls BIOS function 8');
+  assert.match(word, /\bSWI\b/, 'the ps2 word enters the BIOS by SWI');
+  assert.doesNotMatch(word, /LDI 9\b/, 'the ps2 word no longer calls BDOS function 9');
+
+  // The early boot no longer needs the keyboard init after `bd`: binit starts
+  // it and the console polls finish it while the prompt is already alive.
+  const essentials = fs.readFileSync(path.join(ROOT, 'screens', 'flash', 'essentials.fth'), 'utf8');
+  assert.doesNotMatch(essentials, /: boot-finish \( -- \)[^\n]*\bps2\b/,
+                      'boot-finish no longer runs the keyboard init');
+  assert.ok(sym.dict_free <= 0x434f, `the kernel dictionary did not grow past 0x434F (${sym.dict_free.toString(16)})`);
 });
 
 // ---- the 2-second background sample and xmodem abort --------------------

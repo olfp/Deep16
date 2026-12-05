@@ -249,11 +249,9 @@ forth_start:
     SWI
 
 .ifdef D16D
-    ; The keyboard reset waits for seconds, so it belongs in BDOS (function 9).
-    ; The boot image stages only the read-slice core, so the call now runs from
-    ; `ps2-init` after `bd` has loaded the full chapter; what remains here is
-    ; the post-binit cleanup.
-ps2_init_back:
+    ; binit above started the BIOS-owned PS/2 sequence; it does not wait for it.
+    ; The console poll points advance the reset/enable steps in the background,
+    ; so all that remains here is the post-binit cleanup.
     ; BDOS may clobber R2..R9. SCR (R8) is the tile console's cursor and the
     ; menu/banner expect it homed; R9 is its extra-segment twin under ER=8.
     LDI 0x1000
@@ -1569,11 +1567,7 @@ BDOS_JTABLE:
     .word bdos_load
     .word bdos_fwrite
     .word bdos_unknown
-.ifdef D16D
-    .word bdos_ps2_init
-.else
-    .word bdos_unknown
-.endif
+    .word bdos_unknown          ; 9: retired; the BIOS owns the PS/2 init
     .word bdos_serial_read
     .word bdos_read_slice
     .word bdos_spi_ctrl
@@ -2274,17 +2268,6 @@ bd_src_ds:
 bd_src_dest:
     .word 0
 bd_src_es:
-    .word 0
-
-; BDOS PS/2-init state (function 9). Flat cells: BDOS runs with CS=0, and
-; the BIOS calls it makes clobber the shared scratch registers, so the return
-; pair and the retry counter cannot live in R10:R11/R4..R12.
-.org 0x2FB0
-bps2_ret_cs:
-    .word 0
-bps2_ret_pc:
-    .word 0
-bps2_attempt:
     .word 0
 
 ; Forth SPI wrappers park the interpreter's >IN/TIB across the BDOS call.
@@ -12469,172 +12452,6 @@ tr_store:
     NOP
 .endif
 
-; ============================================================
-; BDOS function 9: PS/2 init (D16D), with I=1
-; ============================================================
-; The bit-level sender stays in the BIOS (function 7): one frame is bounded by
-; the keyboard's own clock and lasts about a millisecond, so the SWI wait is
-; short. Everything that waits for seconds - reset retries, ACK/BAT, the
-; enable repeats - is here, in normal context, so timer/raster/audio IRQs keep
-; running. BIOS function 8 supplies a non-blocking status + timer snapshot.
-.ifdef D16D
-.org 0x198B
-.code
-; R1 = byte -> R0 = 1 when the keyboard clocked the frame, 0 otherwise.
-bps2_send:
-    LDI 7
-    SWI
-    SMV R0, AR0
-    JMP LR
-    NOP
-
-; R1 = milliseconds; waits on the millisecond timer with I=1.
-bps2_wait_ticks:
-    MOV R6, R1
-    LDI 8
-    SWI
-    SMV R1, AR1
-    MOV R7, R1
-    ADD R7, R6
-bps2_wt_loop:
-    LDI 8
-    SWI
-    SMV R1, AR1
-    MOV R6, R1
-    SUB R6, R7
-    JN bps2_wt_loop
-    NOP
-    JMP LR
-    NOP
-
-; R1 = milliseconds -> R0 = 1 when the frame toggle changed, 0 on timeout.
-bps2_wait_frame:
-    MOV R6, R1
-    LDI 8
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-    LDI 0x0080
-    MOV R7, R0
-    AND R7, R0
-    MOV R8, R1
-    ADD R8, R6
-bps2_wf_loop:
-    LDI 8
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-    MOV R9, R0
-    LDI 0x0080
-    MOV R2, R0
-    AND R9, R2
-    CMP R9, R7
-    JNZ bps2_wf_seen
-    NOP
-    MOV R9, R1
-    SUB R9, R8
-    JN bps2_wf_loop
-    NOP
-    LSI R0, 0
-    JMP LR
-    NOP
-bps2_wf_seen:
-    LSI R0, 1
-    JMP LR
-    NOP
-
-.org 0x1F78
-bdos_ps2_init:
-    LDI 0x2FB0
-    MOV R2, R0
-    STS R10, CS, R2
-    ADD R2, 1
-    STS R11, CS, R2
-
-    ; Erased memory (the JS core has no PS/2 model) reads 0xFFFF.
-    LDI 8
-    SWI
-    SMV R0, AR0
-    LSI R2, -1
-    CMP R0, R2
-    JZ bps2_done
-    NOP
-
-    ; The keyboard's power-on self test can take over a second. Wait it out
-    ; before the first command, so a 0xFF reset does not land in the middle of
-    ; it. After the settle, reset once: that provokes a fresh BAT (the LED
-    ; blink) on a keyboard that missed its own power-on test.
-    LDI 1200
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 0xFF
-    MOV R1, R0
-    LDI bps2_send
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 800                  ; let the BAT finish
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-
-    ; Enable (0xF4) blindly, several times. Do not wait for the ACK frame:
-    ; the receiver can miss it while the keyboard still enables and scans.
-    ; Eight tries over about two seconds cover a keyboard that comes up late.
-    LDI 0x2FB2
-    MOV R2, R0
-    LSI R3, 8
-    STS R3, CS, R2
-bps2_enable:
-    LDI 0xF4
-    MOV R1, R0
-    LDI bps2_send
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 250
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 0x2FB2
-    MOV R2, R0
-    LDS R3, CS, R2
-    SUB R3, 1
-    STS R3, CS, R2
-    AND R3, R3
-    JNZ bps2_enable
-    NOP
-bps2_flush:
-    ; Drain the hardware FIFO through the non-blocking console read.
-    LDI 4
-    SWI
-    SMV R0, AR0
-    LSI R2, -1
-    CMP R0, R2
-    JNZ bps2_flush
-    NOP
-bps2_done:
-    LDI 0x2FB0
-    MOV R2, R0
-    LDS R10, CS, R2
-    ADD R2, 1
-    LDS R11, CS, R2
-    LSI R0, 0
-    JML R10
-    NOP
-.endif
 
 .org 0x2000
 .code
@@ -17673,9 +17490,19 @@ bios_f1:
     LINK
     JMP R4
     NOP
-    ; The keyboard reset is not done here any more: it waits up to several
-    ; seconds, so it belongs in BDOS with I=1 (function 9). The kernel calls
-    ; that once after binit, before the menu or the prompt.
+    ; The keyboard setup lives in the BIOS now. Start it here, but do not wait:
+    ; ps2_start only arms the state machine and the console poll points advance
+    ; it one bounded step at a time. The simulator/IDE mirror build has no
+    ; keyboard model, so it leaves the machine idle.
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    LDI ps2_start - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
     RETI
     NOP
 
@@ -17765,6 +17592,15 @@ bios_f4:
     ; (keyboard FIFO on D16D, UART on D16MINI), or 0xFFFF when no byte is
     ; waiting. SWI runs with I=0, so it must never wait for the peripheral;
     ; word_key polls this function with I=1 and lets the IRQs run.
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    LDI ps2_pump - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
     LDI 0x0FFF
     INV R0
     MVS ES, R0
@@ -19583,6 +19419,15 @@ uart_mirror_wait:
 ; R2 (write pointer) and R12 (count) must survive the uart_tx echo calls:
 ; uart_tx uses R1/R3/R7/R9/R10/R11, so those are reloaded per keystroke.
 bios_f5:
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    LDI ps2_pump - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
     LDI 0x0FFF
     INV R0
     MVS ES, R0
@@ -21393,12 +21238,28 @@ bios_f22_busy:
     NOP
 
 
+; In the D16D build the PS/2 state machine takes the old 0x4D0C gap, so f16
+; moves above it (still inside the 0x7000 image window, below the layout tail
+; only because that tail is data written by make_image later).
+.ifdef D16D
+.org 0x6DA0
+.else
 .org 0x4D0C
+.endif
 .code
 bios_f16:
     ; 16: constat -> R0 = -1 when a console byte is waiting, 0 when not.
     ; (f16 was the unused udiv stub; key? uses it now, so the table does not
     ; grow and the showcase overlay stays put.)
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    LDI ps2_pump - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
     LDI 0x0FFF
     INV R0
     MVS ES, R0
@@ -21437,22 +21298,19 @@ bios_f7:
     RETI
     NOP
 
-; ---- 8: ps2-status ------------------------------------------------------
-; Non-blocking: the handler's R0 = display status (0xF0066; bit 7 is the
-; receiver's frame toggle, bits 5/6 the synchronised CLK/DATA levels) and
-; R1 = the millisecond timer's low half (0xF0022). BDOS runs the reset/enable
-; state machine with I=1 and only comes here for a snapshot.
+; ---- 8: ps2-init --------------------------------------------------------
+; Start (or restart) the BIOS-owned reset/enable sequence and return at once.
+; The routine only records a timer deadline; the console poll points
+; (functions 4, 5, 12 and 16) advance it one bounded step per call, so no SWI
+; ever waits out the multi-second settle or BAT. Erased status (the JS core
+; has no PS/2 model) leaves the sequence idle.
 bios_f8:
-    LDI 0x0FFF
-    INV R0
-    MVS ES, R0
-    LDI 0x0066
-    MOV R2, R0
-    LDS R3, ES, R2           ; status, parked while R0 is reused
-    LDI 0x0022
-    MOV R2, R0
-    LDS R1, ES, R2           ; timer low
-    MOV R0, R3
+    LDI ps2_start - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LSI R0, 0
     RETI
     NOP
 
@@ -22324,6 +22182,15 @@ sfx_pump_done:
 ; Function 12: pop the next byte the keyboard IRQ queued, or 0 when the ring is
 ; empty. The ring at 0x52C0 is filled by irq_keyboard from the hardware FIFO.
 bios_kbd_read:
+.ifdef D16D
+  .ifndef CONSOLE_MIRROR
+    LDI ps2_pump - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
 bios_kbd_read_again:
     ; Ring at DS 0xF000 on D16BOARD, above the 0xF000 data stack top.
 .ifdef D16BOARD
@@ -22477,6 +22344,251 @@ bios_f23:
 .ifdef D16D
 .equ PS2_LAYOUT_BASE,  0x6A90
 .equ PS2_LAYOUT_COUNT, 2
+
+; ============================================================
+; BIOS-owned PS/2 setup state machine
+; ============================================================
+; The keyboard's power-on self test can take over a second, and the reset then
+; needs a BAT wait plus eight enable retries. None of that can run inside one
+; SWI: it would keep the console dark for seconds with interrupts off. Instead
+; ps2_start only arms these cells and ps2_pump performs at most one bounded
+; step (a timer check, one byte send, or one FIFO drain) each time a console
+; poll point runs. States: 0 idle, 1 settle, 2 BAT wait, 3 send enable,
+; 4 enable wait, 5 flush.
+;
+; The cells live in the free BIOS-image run before the decoder, outside the
+; DS copy (which ends at 0x57DC), and are addressed through CS because the
+; BIOS is copied to segment 0x3000 on the board.
+.org 0x6C90
+ps2_st_state:
+    .word 0
+ps2_st_deadline:
+    .word 0
+ps2_st_count:
+    .word 0
+
+.org 0x6C93
+.code
+ps2_start:
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 0x0066
+    MOV R2, R0
+    LDS R1, ES, R2
+    LSI R3, -1
+    CMP R1, R3
+    JZ ps2_start_off
+    NOP
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 1200
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 8
+    LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 1
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    JMP LR
+    NOP
+ps2_start_off:
+    LSI R1, 0
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    JMP LR
+    NOP
+
+; -> R0 = 1 when the millisecond timer reached the deadline. The low half is
+; enough: every interval here is far below a 32-second wrap.
+ps2_due:
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    LDS R3, CS, R2
+    SUB R1, R3
+    JN ps2_due_not
+    NOP
+    LSI R0, 1
+    JMP LR
+    NOP
+ps2_due_not:
+    LSI R0, 0
+    JMP LR
+    NOP
+
+ps2_pump:
+    ; ps2_due and ps2_send use LINK, so the caller's LR must survive in a cell:
+    ; R14 is LR itself, so a register "save" would just overwrite the return.
+    LDI ps2_lr - BIOS_BASE
+    MOV R10, R0
+    STS LR, CS, R10
+    LDI ps2_st_state - BIOS_BASE
+    MOV R10, R0
+    LDS R11, CS, R10
+    AND R11, R11
+    JZ ps2_pump_done
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 1
+    CMP R11, R0
+    JZ ps2_pump_settle
+    NOP
+    LDI 2
+    CMP R11, R0
+    JZ ps2_pump_bat
+    NOP
+    LDI 3
+    CMP R11, R0
+    JZ ps2_pump_enable
+    NOP
+    LDI 4
+    CMP R11, R0
+    JZ ps2_pump_enable_wait
+    NOP
+    LDI ps2_pump_flush - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_settle:
+    LDI ps2_due - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ ps2_pump_done
+    NOP
+    LDI 0xFF
+    MOV R1, R0
+    LDI ps2_send - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 800
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 2
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_done - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_bat:
+    LDI ps2_due - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ ps2_pump_done
+    NOP
+    LSI R1, 3
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_enable - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_enable_wait:
+    LDI ps2_due - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ ps2_pump_done
+    NOP
+    LSI R1, 3
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_enable - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_enable:
+    LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ ps2_pump_flush
+    NOP
+    LDI 0xF4
+    MOV R1, R0
+    LDI ps2_send - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 250
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 4
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_done - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_flush:
+    LDI 0x0060
+    MOV R2, R0
+ps2_flush_loop:
+    LDS R1, ES, R2
+    LSI R3, 1
+    AND R1, R3
+    JZ ps2_flush_done
+    NOP
+    LDI 0x0062
+    MOV R3, R0
+    LDS R1, ES, R3
+    LDI ps2_flush_loop - BIOS_BASE
+    MOV PC, R0
+    NOP
+ps2_flush_done:
+    LSI R1, 0
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+
+ps2_pump_done:
+    LDI ps2_lr - BIOS_BASE
+    MOV R10, R0
+    LDS R14, CS, R10
+    JMP LR
+    NOP
 
 .org 0x699C
 .code
@@ -23044,51 +23156,18 @@ wdpub_ok:
     MOV PC, R0
     NOP
 
-; ps2-init ( -- ): run BDOS function 9 now that the full chapter is loaded.
-; The kernel's early call runs before `bd` stages the chapter, so on the
-; core-only boot image it meets the unknown-function stub; this is the call
-; that actually resets and enables the keyboard. BDOS may clobber R2..R9, and
-; R8 is the tile console's cursor, so home SCR afterwards.
+; ps2 ( -- ): restart the BIOS-owned keyboard setup and return. Function 8
+; only arms the timer-driven state machine; the console poll points finish it,
+; so this word never stalls the interpreter and needs no BDOS chapter. The
+; simulator/IDE mirror build has no keyboard model and stays a no-op.
 word_ps2_init:
 .ifdef D16D
   .ifndef CONSOLE_MIRROR
-    ; The board image is the one without CONSOLE_MIRROR; the simulator/IDE
-    ; mirror build has no keyboard model, so this is a no-op there. BDOS may
-    ; clobber R2..R9: >IN (R5) and TIB (R6) belong to the running interpreter,
-    ; so park them the way call-far does.
-    LDI far_r5
-    MOV R2, R0
-    ST >IN, R2, 0
-    LDI far_r6
-    MOV R2, R0
-    ST TIB, R2, 0
-    LSI R10, 0
-    LDI pinit_back
-    MOV R11, R0
-    .ifdef D16NANO
-    LDI 9
-    MOV R7, R0
-    LDI bdos_call
-    MOV PC, R0
-    NOP
-    .else
-    LSI R2, 0
-    LDI bdos_entry
-    MOV R3, R0
-    LDI 9
-    JML R2
-    NOP
-    .endif
-pinit_back:
+    LDI 8
+    SWI
     LDI 0x1000
-    MOV SCR, R0
+    MOV SCR, R0              ; the call shares SCR; home the tile cursor
     LSI R9, 0
-    LDI far_r5
-    MOV R2, R0
-    LD >IN, R2, 0
-    LDI far_r6
-    MOV R2, R0
-    LD TIB, R2, 0
   .endif
 .endif
     LDI next

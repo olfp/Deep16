@@ -1,77 +1,64 @@
-// The PS/2 host init is BDOS function 9 (asm/forth_nano.asm), with I=1; only
-// the bit-level sender stays in the BIOS (function 7).
+// The PS/2 reset/enable sequence is BIOS-owned now: function 8 arms a
+// non-blocking state machine, and the console poll points (functions 4, 5, 12
+// and 16) advance it one bounded step at a time. This file drives function 8
+// and then function 16 (constat) exactly as `key?` does, advancing the
+// millisecond timer across the settle, BAT and enable deadlines.
 //
-// It is hard to reach from the normal REPL tests: the JS core has no PS/2
-// model, so the 0xFFFF guard skips it. This file runs the BDOS entry in the
-// segmented map and emulates the keyboard side of the wire: the host drives
-// CLK/DATA through control 6 (0x200C), the keyboard clocks 11 bits and flips
-// the receiver's frame toggle (0xF0066 bit 7) for every good frame. That is
-// enough to pin the settle/reset/enable order and the no-keyboard timeout.
-// The init no longer gates the enable on the ACK frame: a real receiver can
-// miss it, while the keyboard still enables and scans.
+// The JS core has no PS/2 model, so the erased-status guard (0xFFFF) leaves the
+// sequence idle under the normal REPL tests. Here the keyboard side of the wire
+// is emulated: the host drives CLK/DATA through control 6 (0x200C) and the
+// keyboard clocks each 11-bit frame. That pins the command order, the missed-
+// reset retry, the no-keyboard timeout and the start call's boundedness.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, loadBrowserScripts, MEM_WORDS, ROOT, bdosBlockImage, placeSys } from './helpers.js';
+import { assemble, loadBrowserScripts, MEM_WORDS, ROOT } from './helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
 const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'),
                         { defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 } });
-const BIOS = 0x3000;
-const DS = 0x1000;
-const HALT = 0x0480;                   // a free kernel word, filled with 0xFFFF
-const CTRL = 0xF200C;
-const STATUS = 0xF0066;
+const sym = kernel.symbols;
+const BIOS = 0x3000;                   // the loader's BIOS segment
+const DS = 0x1000;                     // the kernel data segment
+const CTRL = 0xF200C;                  // control 6: CLK/DATA out
+const STATUS = 0xF0066;                // display status: CLK/DATA in
+const MS = 6750;                       // cycles per millisecond, as the board divides
 
 function machine() {
   const mem = new Array(MEM_WORDS).fill(0xFFFF);
-  for (const c of kernel.memoryChanges) if (c.address < 0x6000) mem[c.address] = c.value & 0xFFFF;
+  for (const c of kernel.memoryChanges) if (c.address < 0x7000) mem[c.address] = c.value & 0xFFFF;
   for (let w = 0x3000; w <= 0x57dc; w++) mem[(DS << 4) + w] = mem[w];
-  for (let w = 0x4a00; w <= 0x57ff; w++) mem[(BIOS << 4) + (w - 0x4a00)] = mem[w];
-  for (const c of bdosBlockImage().memoryChanges) mem[0x40000 + c.address] = c.value & 0xFFFF;
-  placeSys(mem);
-  mem[HALT] = 0xFFFF;                   // the BDOS return lands here and halts
-  mem[2] = kernel.symbols.swi_to_bios;  // SWI vector, physical 0/2 in CS=0
+  for (let w = 0x4a00; w <= 0x6fff; w++) mem[(BIOS << 4) + (w - 0x4a00)] = mem[w];
 
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);
   sim.d16nano = true;
   sim.cycleCount = 0;
-  sim.memory[STATUS] = 0x0060;          // CLK/DATA high, toggle 0
-  sim.memory[CTRL] = 0;
-  sim.segmentRegisters.CS = 0x4000;
-  sim.segmentRegisters.DS = DS;
-  sim.segmentRegisters.SS = 0x2000;
+  sim.memory[STATUS] = 0x0060;         // CLK/DATA released
+  sim.segmentRegisters.CS = 0;
+  sim.segmentRegisters.DS = 0;
+  sim.segmentRegisters.SS = 0;
   sim.segmentRegisters.ES = 0xF000;
-  sim.registers[0] = 9;                 // BDOS function 9: ps2-init
-  sim.registers[10] = 0;                // return CS = kernel
-  sim.registers[11] = HALT;             // return PC
-  sim.registers[15] = 0x0000;           // bdos_entry offset in the chapter
-  sim.psw = 0;
   sim.running = true;
   return sim;
 }
 
-// Runs ps2_init with a scripted keyboard. Returns the bytes the host sent and
-// whether the routine returned. Phases are 12 steps: long enough for the
-// sender's poll loops to see every edge.
-function run({ keyboard = true, erased = false, ignore = 0, maxSteps = 120_000_000 } = {}) {
-  const sim = machine();
-  if (erased) sim.memory[STATUS] = 0xFFFF;
-  let clk = 1, data = 1, toggle = 0;
+// The keyboard side of the wire. It watches the host's control word, clocks a
+// frame for every request, and reflects CLK/DATA in the display status that
+// ps2_send polls. `ignore` drops that many requests by never clocking, which is
+// what a keyboard that missed the reset looks like from the host.
+function keyboard({ present = true, ignore = 0 } = {}) {
+  let clk = 1, data = 1;
   let state = 'idle', phase = 'low', bit = 0, wait = 0, ignored = 0;
-  let bits = [], toggles = [], sent = [];
-  const status = () => (clk ? 0x20 : 0) | (data ? 0x40 : 0) | (toggle ? 0x80 : 0);
-  const schedule = (byte) => {
-    // Reset answers ACK then BAT; every 0xF4 answers one ACK.
-    toggles.push(steps + 200);
-    if (byte === 0xFF) toggles.push(steps + 6000);
-  };
-  let steps = 0;
-  for (; steps < maxSteps; steps++) {
-    if (keyboard && !erased) {
+  let bits = [];
+  const sent = [];
+  const status = () => (clk ? 0x20 : 0) | (data ? 0x40 : 0);
+  return {
+    sent,
+    tick(sim) {
+      if (!present) return;
       const ctrl = sim.memory[CTRL] & 0xFFFF;
       const ck = (ctrl >> 9) & 1, cd = (ctrl >> 10) & 1;
       if (state === 'idle') {
@@ -82,11 +69,10 @@ function run({ keyboard = true, erased = false, ignore = 0, maxSteps = 120_000_0
           else { state = 'clocking'; phase = 'low'; bit = 0; bits = []; wait = 0; clk = 0; data = 1; }
         }
       } else if (state === 'ignoring') {
-        if (ck === 0 && cd === 0) state = 'idle';   // the host gave up
+        if (ck === 0 && cd === 0) state = 'idle';
       } else if (++wait >= 12) {
         wait = 0;
         if (phase === 'low') {
-          // Data is stable through the low phase; sample at the rising edge.
           const now = (sim.memory[CTRL] >> 10) & 1;
           bits.push(now ? 0 : 1);
           if (bit === 11) {
@@ -94,45 +80,100 @@ function run({ keyboard = true, erased = false, ignore = 0, maxSteps = 120_000_0
             const byte = bits.slice(1, 9).reduce((a, b, n) => a | (b << n), 0);
             const ones = bits.slice(1, 9).reduce((a, b) => a + b, 0);
             const good = bits[0] === 0 && bits[10] === 1 && ((ones + bits[9]) & 1) === 1;
-            assert.ok(good, `keyboard saw a malformed host frame: ${bits.join('')}`);
+            if (!good) throw new Error(`malformed host frame: ${bits.join('')}`);
             sent.push(byte);
-            schedule(byte);
           } else { clk = 1; phase = 'high'; }
         } else { clk = 0; phase = 'low'; bit++; }
       }
-      if (toggles.length && steps >= toggles[0]) { toggle ^= 1; toggles.shift(); }
       sim.memory[STATUS] = status();
-    }
-    sim.step();
-    if ((sim.segmentRegisters.CS & 0xFFFF) === 0 && (sim.registers[15] & 0xFFFF) === HALT) {
-      return { sim, sent, steps, returned: true };
-    }
-  }
-  return { sim, sent, steps, returned: false };
+    },
+  };
 }
 
-test('BDOS ps2-init sends one reset after the settle, then eight enables', () => {
+// Enter the BIOS the way an SWI does: shadow bank, CS = the BIOS segment,
+// PC = 0, the function code in the caller's R0. Runs until RETI.
+function callBios(sim, kbd, fn, maxSteps = 2_000_000) {
+  sim.registers[0] = fn;
+  sim.psw = 0x0020;
+  sim.shadowRegisters.CS = BIOS;
+  sim.shadowRegisters.PC = 0;
+  sim.shadowRegisters.DS = 0;
+  sim.shadowRegisters.ES = 0xF000;
+  sim.shadowRegisters.SS = 0;
+  let steps = 0;
+  for (; steps < maxSteps; steps++) {
+    if ((sim.psw & (1 << 5)) === 0) break;
+    kbd.tick(sim);
+    sim.step();
+  }
+  assert.equal(sim.psw & (1 << 5), 0, `BIOS function ${fn} returned`);
+  return steps;
+}
+
+const stateCell = (sim, name) =>
+  sim.memory[(BIOS << 4) + (sym[name] - sym.bios_entry)] & 0xFFFF;
+
+// Arm function 8, then call function 16 once per simulated 300 ms. That is far
+// enough apart to cross the 1200 ms settle, the 800 ms BAT wait and each
+// 250 ms enable retry without ever making one call wait.
+function run(opts = {}) {
+  const sim = machine();
+  const kbd = keyboard(opts.erased ? { present: false } : opts);
+  if (opts.erased) sim.memory[STATUS] = 0xFFFF;
+
+  const startSteps = callBios(sim, kbd, 8);
+  let pumps = 0;
+  for (let i = 0; i < 40; i++) {
+    sim.cycleCount += 300 * MS;
+    callBios(sim, kbd, 16);
+    pumps++;
+    if (i > 0 && stateCell(sim, 'ps2_st_state') === 0) break;
+  }
+  return { sim, kbd, startSteps, pumps };
+}
+
+test('BIOS function 8 starts the sequence without waiting for it', () => {
+  const sim = machine();
+  const kbd = keyboard();
+  const steps = callBios(sim, kbd, 8);
+  assert.ok(steps < 1000, `function 8 returned in ${steps} steps`);
+  assert.deepEqual(kbd.sent, [], 'arming the sequence sends nothing');
+  assert.equal(stateCell(sim, 'ps2_st_state'), 1, 'settle state armed');
+  assert.equal(stateCell(sim, 'ps2_st_count'), 8, 'eight enable retries queued');
+  assert.equal(stateCell(sim, 'ps2_st_deadline'), 1200, 'settle deadline is 1200 ms');
+
+  // A poll before the deadline is just a timer check: no frame is sent and the
+  // call returns in a few hundred instructions, not for the whole settle.
+  sim.cycleCount += 300 * MS;
+  const early = callBios(sim, kbd, 16);
+  assert.ok(early < 1000, `an early poll returned in ${early} steps`);
+  assert.deepEqual(kbd.sent, [], 'the early poll sent nothing');
+  assert.equal(stateCell(sim, 'ps2_st_state'), 1, 'still waiting for the settle');
+});
+
+test('the console poll sends one reset after the settle, then eight enables', () => {
   const r = run();
-  assert.equal(r.returned, true, 'ps2-init returned');
-  assert.deepEqual(r.sent, [0xFF, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4]);
-  assert.equal(r.sim.segmentRegisters.ES, 0xF000, 'ES back to the I/O segment');
+  assert.deepEqual(r.kbd.sent, [0xFF, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4]);
+  assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
+  assert.equal(stateCell(r.sim, 'ps2_st_count'), 0, 'all enables sent');
+  assert.ok(r.pumps > 8, `one bounded step per poll (${r.pumps} polls)`);
 });
 
 test('a reset the keyboard does not clock does not stop the enable retries', () => {
   const r = run({ ignore: 1 });
-  assert.equal(r.returned, true, 'the init continues after a missed reset');
-  assert.deepEqual(r.sent, [0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4],
+  assert.deepEqual(r.kbd.sent, [0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4],
                    'the reset was missed, but every enable was clocked');
+  assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
 });
 
-test('BDOS ps2-init returns when the keyboard never clocks', () => {
-  const r = run({ keyboard: false, maxSteps: 120_000_000 });
-  assert.equal(r.returned, true, 'the sender timeouts let the console continue');
-  assert.deepEqual(r.sent, [], 'nothing was clocked');
+test('the sequence gives up when the keyboard never clocks', () => {
+  const r = run({ present: false });
+  assert.deepEqual(r.kbd.sent, [], 'nothing was clocked');
+  assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
 });
 
 test('the erased-memory guard skips the init in the JS core', () => {
-  const r = run({ erased: true, maxSteps: 10_000 });
-  assert.equal(r.returned, true);
-  assert.ok(r.steps < 1000, `guard returned in ${r.steps} steps`);
+  const r = run({ erased: true });
+  assert.deepEqual(r.kbd.sent, []);
+  assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'stays idle');
 });

@@ -896,9 +896,10 @@ The editor slice stays on flash; the boot no longer loads it. `s" edit" need`
 brings it back at the prompt (the segmented tests do that before the editor
 tests). This removes 5,133 DS cells from the boot and saves the boot time; the
 eight flash slices remain available. `boot-once` runs `boot-finish` after
-`essentials`, so the BDOS/PS2 setup that the editor's last line used to run is
-still done. The native editor in `asm/editor.asm` remains parked for a later
-batch.
+`essentials`, so the BDOS setup that the editor's last line used to run is
+still done. The PS/2 reset/enable sequence is a BIOS state machine started by
+`binit`, so the keyboard no longer depends on this step. The native editor in
+`asm/editor.asm` remains parked for a later batch.
 
 ### Other DS ideas
 

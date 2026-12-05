@@ -123,6 +123,11 @@ length cap and keeps no copy of the source in the dictionary, so the
 compiler's text costs no dictionary cells. A board with an older boot loader
 needs `npm run flash:tile` for the new loader.
 
+The keyboard is already live at this point. The PS/2 reset/BAT/enable sequence
+is a BIOS state machine started by `binit` and advanced by the console poll
+points, so the session does not depend on `essentials`, `edit` or the BDOS
+chapter having loaded; the `ps2` word just calls BIOS function 8 directly.
+
 The dictionary and the data stack share one region in the D16SEG map. The old
 loader reserved a 22,528-cell `text-buf` for the source text and took that
 room out of the stack; the new loader keeps only the 2,048-cell `slice-buf` -

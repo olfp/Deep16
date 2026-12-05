@@ -1171,6 +1171,12 @@ then reads without a prompt; `l-prompt` is empty on the device. The console
 harness sets the profile's `l-prompts` variable, and `l-prompt` then prints
 `L> ` so the harness can tell when a line is done.
 
+The keyboard is already live when `lila` starts: the PS/2 reset/BAT/enable
+sequence belongs to the BIOS. `binit` arms it and the console poll points
+advance the bounded steps, so `120 accept` works even when `essentials`, `edit`
+or the BDOS chapter failed to load. The `ps2` word calls BIOS function 8
+directly; there is no separate keyboard setup in the LILA session.
+
 The stored source is a flat byte sequence, not an array of lines. The LF is
 kept so the tokenizer can end `--` comments, and every subsequent line is
 separated by at least that LF. The bytes stay in `l-src` until the pending

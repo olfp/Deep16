@@ -1311,10 +1311,13 @@ function operands.
 
 The Forth editor is no longer loaded at boot. The boot script now brings up
 `start`, `dict`, `essentials` and calls `boot-once`; `boot-once` runs
-`boot-finish` (the banner, BDOS and PS/2 setup) only when no dictionary
-snapshot was adopted. The `edit` slice stays on flash and loads with
-`s" edit" need`, which is what the segmented editor tests do. `cf-read-burst`
-moved to `essentials`, and the boot block stays inside its fixed room.
+`boot-finish` (the banner and BDOS setup) only when no dictionary
+snapshot was adopted. The PS/2 reset/enable sequence is part of the BIOS now:
+`binit` starts a non-blocking state machine that the console poll points
+advance, so `boot-finish` no longer carries the keyboard setup. The `edit`
+slice stays on flash and loads with `s" edit" need`, which is what the
+segmented editor tests do. `cf-read-burst` moved to `essentials`, and the boot
+block stays inside its fixed room.
 
 Three related fixes came with the move: the top-level frame's flag now keeps
 its heap bit when a call returns, `l-call-stmt` copies its name into a stable
@@ -1550,8 +1553,9 @@ The plan covers the request and stops there. The following are not in it:
     was 153,803 characters in 54 slices. The space survey is in `LILASTATUS`.
 15. **B15** — heap source/bytecode and the editor on demand. **Done**
     (2026-12-05): `l-src` and `l-code` moved to `HT-RAW` heap blocks, the
-    editor is no longer loaded at boot, `boot-once` keeps the BDOS/PS2 setup,
-    and the padded name buffers keep nested definitions stable. The compiler
+    editor is no longer loaded at boot, `boot-once` keeps the BDOS setup (the
+    keyboard setup is in the BIOS), and the padded name buffers keep nested
+    definitions stable. The compiler
     is 29,799 cells and 7,381 are free, 1,381 above the 6,000-cell floor; the
     source is 155,711 characters in 55 slices and the image is 110 source
     slices.

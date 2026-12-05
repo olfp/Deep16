@@ -146,7 +146,7 @@ create bd-sec 0 ,
 \ On a snapshot restore the source slice is no longer in slice-buf, so put
 \ back the slice number the source load had; bd then saves the same cells it
 \ saved on the source path.
-: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ps2 ;
+: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ;
 \ The source boot needs the same top-level effects as a snapshot restore.
 : boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !

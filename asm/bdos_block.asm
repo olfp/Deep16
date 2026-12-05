@@ -55,11 +55,7 @@ BDOS_JTABLE:
     .word bdos_load
     .word bdos_fwrite
     .word bdos_unknown
-.ifdef D16D
-    .word bdos_ps2_init
-.else
-    .word bdos_unknown
-.endif
+    .word bdos_unknown          ; 9: retired; the BIOS owns the PS/2 init
     .word bdos_serial_read
     .word bdos_read_slice
     .word bdos_spi_ctrl
@@ -1447,167 +1443,6 @@ fd_pg_done:
 ; BDOS 7 (fwrite): program one slice from the caller buffer
 ; ============================================================
 
-; ---- the PS/2 host helpers (copied) ---------------------------------
-.ifdef D16D
-.org 0x04CD
-.code
-; R1 = byte -> R0 = 1 when the keyboard clocked the frame, 0 otherwise.
-bps2_send:
-    LDI 7
-    SWI
-    SMV R0, AR0
-    JMP LR
-    NOP
-
-; R1 = milliseconds; waits on the millisecond timer with I=1.
-bps2_wait_ticks:
-    MOV R6, R1
-    LDI 8
-    SWI
-    SMV R1, AR1
-    MOV R7, R1
-    ADD R7, R6
-bps2_wt_loop:
-    LDI 8
-    SWI
-    SMV R1, AR1
-    MOV R6, R1
-    SUB R6, R7
-    JN bps2_wt_loop
-    NOP
-    JMP LR
-    NOP
-
-; R1 = milliseconds -> R0 = 1 when the frame toggle changed, 0 on timeout.
-bps2_wait_frame:
-    MOV R6, R1
-    LDI 8
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-    LDI 0x0080
-    MOV R7, R0
-    AND R7, R0
-    MOV R8, R1
-    ADD R8, R6
-bps2_wf_loop:
-    LDI 8
-    SWI
-    SMV R0, AR0
-    SMV R1, AR1
-    MOV R9, R0
-    LDI 0x0080
-    MOV R2, R0
-    AND R9, R2
-    CMP R9, R7
-    JNZ bps2_wf_seen
-    NOP
-    MOV R9, R1
-    SUB R9, R8
-    JN bps2_wf_loop
-    NOP
-    LSI R0, 0
-    JMP LR
-    NOP
-bps2_wf_seen:
-    LSI R0, 1
-    JMP LR
-    NOP
-
-
-; ---- bdos_ps2_init (copied) ---------------------------------
-.org 0x0501
-bdos_ps2_init:
-    LDI bps2_ret_cs
-    MOV R2, R0
-    STS R10, CS, R2
-    ADD R2, 1
-    STS R11, CS, R2
-
-    ; Erased memory (the JS core has no PS/2 model) reads 0xFFFF.
-    LDI 8
-    SWI
-    SMV R0, AR0
-    LSI R2, -1
-    CMP R0, R2
-    JZ bps2_done
-    NOP
-
-    ; The keyboard's power-on self test can take over a second. Wait it out
-    ; before the first command, so a 0xFF reset does not land in the middle of
-    ; it. After the settle, reset once: that provokes a fresh BAT (the LED
-    ; blink) on a keyboard that missed its own power-on test.
-    LDI 1200
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 0xFF
-    MOV R1, R0
-    LDI bps2_send
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 800                  ; let the BAT finish
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-
-    ; Enable (0xF4) blindly, several times. Do not wait for the ACK frame:
-    ; the receiver can miss it while the keyboard still enables and scans.
-    ; Eight tries over about two seconds cover a keyboard that comes up late.
-    LDI bps2_attempt
-    MOV R2, R0
-    LSI R3, 8
-    STS R3, CS, R2
-bps2_enable:
-    LDI 0xF4
-    MOV R1, R0
-    LDI bps2_send
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI 250
-    MOV R1, R0
-    LDI bps2_wait_ticks
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI bps2_attempt
-    MOV R2, R0
-    LDS R3, CS, R2
-    SUB R3, 1
-    STS R3, CS, R2
-    AND R3, R3
-    JNZ bps2_enable
-    NOP
-bps2_flush:
-    ; Drain the hardware FIFO through the non-blocking console read.
-    LDI 4
-    SWI
-    SMV R0, AR0
-    LSI R2, -1
-    CMP R0, R2
-    JNZ bps2_flush
-    NOP
-bps2_done:
-    LDI bps2_ret_cs
-    MOV R2, R0
-    LDS R10, CS, R2
-    ADD R2, 1
-    LDS R11, CS, R2
-    LSI R0, 0
-    JML R10
-    NOP
-.endif
 
 
 ; ---- bdos_serial_read (copied) ---------------------------------
@@ -2212,12 +2047,6 @@ bd_name_scratch:
     .word 0
     .word 0
     .word 0
-    .word 0
-bps2_ret_cs:
-    .word 0
-bps2_ret_pc:
-    .word 0
-bps2_attempt:
     .word 0
     .word 0
 sread_ret_cs:
