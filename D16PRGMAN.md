@@ -1,0 +1,753 @@
+# D16PRGMAN — Deep16 Programmer's Manual: BIOS and BDOS
+
+Status: **draft 1**, 2026-12-05. This manual documents the two system-call
+layers of the current DeepForth image:
+
+- the **BIOS** at `CS=0x3000` on the D16D board (flat source block
+  `0x4A00..0x6FFF`), reached with `SWI`;
+- the **BDOS** chapter at `CS=0x4000`, reached with a far jump.
+
+The source of truth is `asm/forth_nano.asm` (BIOS) and `asm/bdos_block.asm`
+(BDOS). Register and instruction details are in `doc/Deep16-Prog-Man.md`; the
+memory map is in `MEMMAP.md` and `MEMLAYOUT.md`. This note is the call-level
+reference: function numbers, registers, results and errors.
+
+> **Scope.** The tables below are the D16D board build
+> (`D16NANO=1 D16D=1 D16SEG=1`). Other builds fill unavailable entries with
+> the unknown-function stub; the differences are listed in §5. The simulator /
+> IDE `CONSOLE_MIRROR` build uses the same numbers but leaves the PS/2 setup
+> idle, because it has no keyboard model.
+
+---
+
+## 1. Calling conventions
+
+### 1.1 BIOS calls (`SWI`)
+
+A BIOS call is a software interrupt. The function number travels in the
+**caller's `R0`**, parameters in `R1`–`R3`, and the result comes back in the
+**handler's `R0`** (and sometimes `R1`).
+
+```text
+caller bank                    shadow (handler) bank
+R0 = function code   --SWI-->  R0..R3 are the handler's own registers
+R1..R3 = parameters            the handler reads them with SMV R1, AR1 etc.
+                               answer in the handler's R0/R1
+                               RETI copies nothing back by itself
+R0/R1 = SMV Rx, ARx <--RETI--- the caller reads the handler's answer
+```
+
+Rules:
+
+- `R0`–`R3` and `R13`/`R14` are **banked** and survive the call. The caller
+  still has its own `R0`, which held the function number, after `RETI`.
+- `R4`, `R7` and `R9`–`R12` are the handler's scratch registers. Do not keep a
+  value there across a BIOS call.
+- `R5` (`>IN`) and `R6` (`TIB`) belong to the Forth interpreter. A BIOS handler
+  either leaves them alone or saves them; the PS/2 sender saves them in BIOS
+  cells.
+- `R8` (`SCR`) is the shared console cursor and is expected to change.
+- A BIOS call runs with `S=1` and `I=0` (interrupts off). A handler therefore
+  must not wait for a second. Non-blocking calls return `0`, `-1` or `0xFFFF`
+  to mean "nothing yet" and let the caller poll with `I=1`.
+
+The simple call shape is:
+
+```text
+        LDI  'A'            ; parameter first: LDI writes R0
+        MOV  R1, R0         ; R1 = character
+        LDI  2              ; function 2 = putch
+        SWI
+```
+
+To read the answer:
+
+```text
+        LDI  4              ; function 4 = getch
+        SWI
+        SMV  R1, AR0        ; R1 = the handler's R0
+```
+
+`LDI` always writes `R0`, so load all parameters before the function number.
+
+The Forth side wraps these calls in ordinary words: `emit`/`print_text` use
+`putch`/`putstr`, `key`/`key?` use `getch`/`constat`, `accept` uses `getstr`,
+`wrap_if` uses `col-get`, `ps2` uses `ps2-init`, and `gfx@`/`gfx!`/sound
+helpers use the matching BDOS calls. A program that only needs those services
+should use the words; the function numbers below are for assembly callers,
+drivers and the kernel itself.
+
+### 1.2 BDOS calls (far call)
+
+BDOS is **not** an `SWI`. It is a long-jump target so the Forth kernel, the
+BIOS segment and user programs can reach it without sharing a register bank.
+
+```text
+R0      function code (0..29)
+R1      first argument
+R4      second argument (where a function has one)
+R10:R11 return CS:PC pair, set by the caller
+```
+
+The caller jumps to `CS=0x4000, PC=0x0000`. The handler returns with
+`JML R10`, which restores the caller's segment. BDOS preserves `DS`, `SS` and
+`ES`; it may clobber `R2`–`R9`. Keep anything else in memory, not in those
+registers.
+
+> **ER=8 contexts.** Some BDOS helpers use `R8` as a return pointer. The
+> Forth kernel therefore clears `ER` (`SPSW`) before the BDOS slice calls and
+> restores it afterwards. A hand-written caller inside the Forth interpreter
+> must do the same; a standalone program running with `ER=0` needs no extra
+> step.
+
+On return:
+
+```text
+R0      result, or 0xFFFF on error
+R1      secondary result, or the error code
+```
+
+A complete version call:
+
+```text
+        MVS  R10, CS        ; return CS = this segment
+        LDI  ret
+        MOV  R11, R0        ; return PC
+        LDI  0x4000
+        MOV  R2, R0         ; target CS
+        LSI  R3, 0          ; target PC = 0
+        LSI  R0, 0          ; function 0 = version
+        JML  R2
+        NOP
+ret:
+        ; R0 = 1, R1 = 0x4244 ('BD')
+```
+
+If the return label is above `0x7FFF`, `LDI label` cannot reach it directly;
+the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
+
+> **Delay slots.** Every jump and branch has a delay slot. The instruction
+> after `JML R2`, `JMP` or a taken branch executes before the transfer. Keep
+> the `NOP` shown above (or a useful instruction) in place.
+
+---
+
+## 2. BIOS calls
+
+### 2.1 BIOS function table
+
+| # | Name | Inputs | Result | Availability |
+|---:|---|---|---|---|
+| 0 | `bver` | — | `R0 = 0x0100` | all |
+| 1 | `binit` | — | — | all |
+| 2 | `putch` | `R1` = byte | — | all |
+| 3 | `putstr` | `R1` = NUL-terminated string | — | all |
+| 4 | `getch` | — | `R0` = byte or `0xFFFF` | all |
+| 5 | `getstr` | `R1` = buffer | `R0 = 1` line ready, `0` not | all |
+| 6 | `gfx` | — | — | D16D |
+| 7 | `ps2-send` | `R1` = command byte | `R0 = 1` clocked, `0` absent | D16D |
+| 8 | `ps2-init` | — | `R0 = 0` | D16D |
+| 9 | `sfx` | `R1` = effect 1..8, `R2` = frames | — | D16D |
+| 10 | `sfx-tick` | — | — | D16D |
+| 11 | `sfx-pump` | — | — | D16D |
+| 12 | `kbd-read` | — | `R0` = decoded key or `0` | D16D |
+| 13 | `uart-ready` | — | `R0 = 1` ready, `0` busy | UART |
+| 14 | `div16` | `R7` = dividend, `R11` = divisor | `R0` = quotient, `R1` = remainder | D16D |
+| 15 | `sdiv32` | `R4:R7` = dividend, `R11` = divisor | `R0` = quotient, `R1` = remainder | D16D |
+| 16 | `constat` | — | `R0 = -1` ready, `0` empty | UART |
+| 17 | `col-get` | — | `R0` = output column | UART |
+| 18 | `tile-home` | — | `R0 = 0` | UART |
+| 19 | `getstr-reset` | — | `R0 = 0` | UART |
+| 20 | `spi-ctrl` | `R1` = control, `R2` = divider | `R0 = 0` | UART |
+| 21 | `spi-start` | `R1` = byte | `R0 = 0` | UART |
+| 22 | `spi-poll` | — | `R0 = 1` done, `R1` = byte; `R0 = 0` busy | UART |
+| 23 | `sic-write` | `R1` = value, `R2` = offset | `R0 = 0` | UART |
+
+`BIOS_FN_COUNT` is 24 for the D16D build. The screen build has only entries
+0–5; see §5.
+
+### 2.2 Console calls
+
+#### 0 `bver` — BIOS version
+
+Returns `0x0100` (major 1, minor 0) in the handler's `R0`. No input.
+
+#### 1 `binit` — initialise the console
+
+Clears the console and homes the cursor. On the D16D/UART builds it emits
+`ESC[H`, `ESC[2J`, `ESC[3J` (home, erase display, erase scrollback). On the
+bitmap-screen build it clears the 80 × 25 cell buffer directly. On D16D it
+also arms the PS/2 setup state machine; it does **not** wait for it.
+
+#### 2 `putch` — write one character
+
+`R1` = character. The byte is written through the console transport
+(`uart_tx` on D16D/D16MINI, the tile/screen path on the screen build). CR, LF
+and control bytes are passed through; the terminal or tile console decides
+what they do. No result.
+
+#### 3 `putstr` — write a NUL-terminated string
+
+`R1` = address of a word-aligned NUL-terminated string in the kernel data
+segment (`DS=0x1000` on D16D). The BIOS walks it and writes each byte through
+the same console path as `putch`. No result.
+
+#### 4 `getch` — non-blocking read of one console byte
+
+No input. Returns the next byte in the handler's `R0`, or `0xFFFF` when none
+is waiting. The call never blocks; the caller polls with `I=1`.
+
+On D16D the hardware FIFO carries PS/2 make events, so the BIOS runs the
+`ps2_decode` table and returns the mapped ASCII/control byte. An event with no
+character (for example a modifier) is consumed and the next one is tried.
+
+#### 5 `getstr` — non-blocking line reader
+
+`R1` = destination buffer in the kernel data segment (`DS=0x1000` on D16D).
+One call drains the bytes the console has **right now** and returns the
+caller's `R0`:
+
+- `1` — CR or LF completed the line; the buffer is NUL-terminated;
+- `0` — the input ran dry; the line state is kept for the next call.
+
+The line state lives in the BIOS cells `bios_gs_active`/`bios_gs_ptr` on the
+UART build, so a caller may poll without losing a partial line. The limit is
+`TIB_LIMIT` (128 characters). Backspace (`BS` or `DEL`) removes the previous
+character; CR and LF end the line; other C0 controls are dropped. On D16D the
+PS/2 state machine is pumped at entry.
+
+The BIOS echoes stored characters when `ECHO_FLAG` (`0xF0064`) is non-zero.
+On the board that cell is outside the backed memory window, so echo is always
+on there; the simulator can turn it off.
+
+#### 13 `uart-ready` — may I send a mirrored byte?
+
+Returns `1` when the serial mirror can accept a byte and `0` when its TX FIFO
+is full. On D16D the ordinary tile console is always ready; the check only
+matters while the serial-mirror bit is enabled. The caller polls this with
+`I=1` before calling `putch` for a mirrored byte.
+
+#### 16 `constat` — is a console byte waiting?
+
+Returns `-1` when a byte is ready and `0` when not. It is the non-blocking
+"key?" primitive. On D16D it pumps the PS/2 state machine at entry.
+
+#### 17 `col-get` — current output column
+
+Returns the console's current output column (0..79) in the handler's `R0`.
+This is the counter the terminal/tile console uses for hard wrapping and that
+the Forth `wrap_if` helper uses to break long names at a space.
+
+#### 18 `tile-home` — clear the tile scroll offset
+
+Clears the D16D tile console's vertical offset so the next `binit`/`ESC[H`
+publishes row 0 in the right window. No input; returns `0`.
+
+#### 19 `getstr-reset` — abandon a partial line
+
+Clears the `bios_gs_active` line-in-progress flag used by `getstr`. Call it
+before starting a fresh line if a previous line may have been abandoned. No
+input; returns `0`.
+
+### 2.3 Graphics, keyboard and PS/2
+
+#### 6 `gfx` — run the showcase menu
+
+Runs the BIOS-resident D16D showcase menu. It expects the showcase block at
+offset `0x334` (its header is at `0x3E4`) with the header magic `0x0D16`;
+when the block is absent it leaves the screen alone. When the menu returns
+(Q), it restores the tile console: clears the 82 × 26 tilemap, homes the
+scroll/cursor, disables all 64 sprites, resets the kernel's cursor cells and
+restores `DS` and the Forth's `R5`/`R6`. No defined result. D16D only.
+
+#### 7 `ps2-send` — send one byte to the keyboard
+
+`R1` = command byte. Sends start + 8 data bits (LSB first) + odd parity + stop,
+clocked by the keyboard. Returns `R0 = 1` when the keyboard clocked the frame
+and `0` when the start bit never produced a clock (no keyboard). The send is
+bounded by the keyboard clock; use function 8 for the full setup. D16D only.
+
+#### 8 `ps2-init` — start or restart the PS/2 setup
+
+No input. Arms the BIOS-owned reset/BAT/enable/flush state machine and
+returns `0` immediately. The sequence is advanced by the console poll points
+(functions 4, 5, 12 and 16), one bounded step per call:
+
+1. wait 1200 ms for the keyboard's power-on self test;
+2. send `0xFF` (reset);
+3. wait 800 ms for the BAT;
+4. send `0xF4` (enable) eight times, about 250 ms apart;
+5. drain the receiver FIFO.
+
+An erased status word (`0xFFFF`, the JS core has no PS/2 model) leaves the
+sequence idle. The Forth word `ps2` calls this function. D16D only.
+
+#### 12 `kbd-read` — drain the IRQ keyboard ring
+
+Returns the next decoded character from the 32-entry ring filled by
+`irq_keyboard`, or `0` when the ring is empty. Raw 16-bit events are decoded
+through the selected PS/2 layout; an event with no character is dropped and
+the next ring cell is tried. D16D only.
+
+### 2.4 Sound effects
+
+The games run in their own segments and cannot see the Forth dictionary, so
+the sound generator lives in the BIOS.
+
+#### 9 `sfx` — start or stop an effect
+
+`R1` = effect id (1..8), `R2` = duration in frames (0 means the default 8).
+Effect `0` or an id above 8 stops the current sound. The effect table is:
+
+| Id | Name | Sound |
+|---:|---|---|
+| 1 | flap | noise puff with an envelope |
+| 2 | score | two-tone 880 → 1320 |
+| 3 | death | 880 → 220 sweep |
+| 4 | waka | 220 / 330 alternating |
+| 5 | eat | 660 |
+| 6 | hop | 412 |
+| 7 | splash | 824 |
+| 8 | rise | 440 → 1100 sweep |
+
+Each effect is a 128-sample loop at 21.09375 kHz. All shared registers are
+saved and restored, so a game only has to treat `R0`–`R2` as scratch. D16D
+only.
+
+#### 10 `sfx-tick` — one frame of the sound timer
+
+Call once per game frame. Decrements the remaining frame count and disables
+the FIFO when it reaches zero. It touches only the shadow `R0`–`R3` and `ES`,
+so it is transparent to the caller. D16D only.
+
+#### 11 `sfx-pump` — stream one noise sample
+
+Call from the frame-wait loop while effect 3 (the streaming noise effect) is
+active. It pushes one generated sample when the FIFO has room, keeping the
+66 ms envelope continuous. D16D only.
+
+### 2.5 Arithmetic helpers
+
+#### 14 `div16` — signed 16/16 division
+
+`R7` = dividend, `R11` = divisor. Returns `R0` = quotient and `R1` =
+remainder, both signed with the Forth convention (quotient truncated toward
+zero, remainder takes the dividend's sign). The dividend is sign-extended and
+passed through the 32/16 routine. `R2`, `R3`, `R5`, `R6`, `R8`–`R10`, `R12`
+and `R14` survive; `R4`, `R7` and `R11` are the argument/scratch registers.
+D16D only.
+
+#### 15 `sdiv32` — signed 32/16 division
+
+`R4:R7` = 32-bit dividend (high:low), `R11` = divisor. Returns `R0` =
+quotient and `R1` = remainder, with the same sign rules as `div16`. Division
+by zero returns `R0 = 0xFFFF` and leaves the low half in `R1`. D16D only.
+
+### 2.6 SPI and the SIC
+
+#### 20 `spi-ctrl` — set SPI control and clock divider
+
+`R1` = control word (bit 1 selects CS1), `R2` = divider. Writes the control
+register at `ES:0x0080` and the divider at `ES:0x0086`, then returns `0`.
+The BIOS sets `ES=0xF000`. D16D only.
+
+#### 21 `spi-start` — start one SPI byte
+
+`R1` = byte. Writes it to `ES:0x0084` and returns `0`. Use `spi-poll` to wait
+for completion and collect the received byte. D16D only.
+
+#### 22 `spi-poll` — poll one SPI transfer
+
+Returns `R0 = 1` and `R1` = received byte when the transfer finished, or
+`R0 = 0` and `R1 = 0` while it is busy. The status bit is bit 0 of
+`ES:0x0082`; the data is read from `ES:0x0084`. D16D only.
+
+#### 23 `sic-write` — one atomic SIC register write
+
+`R1` = value, `R2` = register offset. The only supported offsets are `0xB0`
+(the pending/W1C register) and `0xB2` (the enable mask). The write runs as an
+`SWI` with `I=0`, so enabling a source cannot let its pending IRQ fire
+halfway through the call. Returns `0`. D16D only.
+
+---
+
+## 3. BDOS calls
+
+### 3.1 BDOS function table
+
+| # | Name | Inputs | Result | Notes |
+|---:|---|---|---|---|
+| 0 | `version` | — | `R0 = 1`, `R1 = 0x4244` | `'BD'` |
+| 1 | `directory` | — | `R0 = 0`, `R1 = 0x8000` | reads slice 0 |
+| 2 | `lookup` | `R1` = name pointer | `R0` = first slice, or `0xFFFF`/2 | |
+| 3 | `load` | `R1` = first slice | `R0` = segment, `R1` = entry, or `0xFFFF`/3 | type-4 binary |
+| 4 | `lookup` | `R1` = name pointer | same as 2 | alias |
+| 5 | `fclose` | — | `R0 = 0`, `R1 = 0` | compatibility stub |
+| 6 | `load` | `R1` = first slice | same as 3 | alias |
+| 7 | `fwrite` | `R1` = slice, `R4` = source offset, `bd_count` = cells | `R0` = cells, or `0xFFFF`/4, 5 or 6 | flash write |
+| 8 | unknown | — | `R0 = 0xFFFF`, `R1 = 1` | reserved |
+| 9 | retired | — | `R0 = 0xFFFF`, `R1 = 1` | PS/2 moved to BIOS f8 |
+| 10 | `serial-read` | `R1` = destination, `R4` = pairs | `R0` = complete pairs stored | UART pairs |
+| 11 | `read-slice` | `R1` = slice, `R4` = destination offset | `R0 = 0`, `R1 = 0` | 4 KiB copy |
+| 12 | `spi-ctrl` | `R1` = control, `R4` = divider | `R0 = 0`, `R1 = 0` | BIOS f20 |
+| 13 | `spi-xfer` | `R1` = byte | `R0` = received byte, or `0xFFFF`/4 | BIOS f21/f22 |
+| 14 | `palette` | `R1` = bank × 8 + pair, `R4` = background \| ink << 8 | `R0 = 0`, `R1 = 0` | palette MMIO |
+| 15 | `i2s-write` | `R1` = sample | `R0 = 0`, `R1 = 0` | `0xF00A0` |
+| 16 | `i2s-ctrl` | `R1` = control | `R0 = 0`, `R1 = 0` | `0xF00A2` |
+| 17 | `i2s-read` | — | `R0` = status, `R1` = level | `0xF00A4` / `0xF00A0` |
+| 18 | `sic-enable-write` | `R1` = mask | `R0 = 0`, `R1 = 0` | `0xF00B2` |
+| 19 | `sic-enable-read` | — | `R0` = mask | `0xF00B2` |
+| 20 | `sic-pending` | `R1` = mask | `R0 = 0`, `R1 = 0` | `0xF00B0`, W1C |
+| 21 | `sample-write` | `R1` = offset, `R4` = value | `R0 = 0`, `R1 = 0` | `0xE0000 + offset` |
+| 22 | `sample-read` | `R1` = offset | `R0` = value | `0xE0000 + offset` |
+| 23 | `sample-copy` | `R1` = source, `R4` = destination offset, `bd_count` = cells | `R0 = 0`, `R1 = 0` | `0xE0000 + offset` |
+| 24 | `gfx-read` | `R1` = offset | `R0` = value | `0xF0000 + offset` |
+| 25 | `gfx-write` | `R1` = offset, `R4` = value | `R0 = 0`, `R1 = 0` | `0xF0000 + offset` |
+| 26 | `gfx-copy` | `R1` = source, `R4` = offset, `bd_count` = cells | `R0 = 0`, `R1 = 0` | `0xF0000 + offset` |
+| 27 | `fcreate` | `R1` = name, `R4` = type | `R0` = new slice, or `0xFFFF`/7 | |
+| 28 | `fdelete` | `R1` = name | `R0 = 0`, `R1 = 0`, or `0xFFFF`/8 | |
+| 29 | `fsize` | `R1` = slice | `R0` = length/count/2040, or `0xFFFF`/6 | |
+
+`BDOS_FN_COUNT` is 30 on the D16D board (`D16NANO=1`). The non-nano build has
+27 entries (0..26); 27–29 are absent.
+
+`bd_count` is the shared cell at `DS:0x2FB8`. Functions 7, 23 and 26 read the
+cell count from it; a zero `bd_count` in `fwrite` means 2,048 cells.
+
+### 3.2 Slices and the directory
+
+The config flash is divided into 4 KiB **slices**; each slice is 2,048 cells.
+
+A slice header occupies cells 0–7:
+
+| Cell | Meaning |
+|---:|---|
+| 0 | bit 15 write-protect, bits 14:12 magic `5`, bits 11:8 flags, bits 7:0 type |
+| 1 | link to the next slice (`0xFFFF` = end) |
+| 2–7 | name: 12 characters, two per cell, low byte first |
+| 8.. | payload, 2,040 cells |
+
+Slice types: `0x00` empty, `0x01` test, `0x02` sprite, `0x03` text, `0x04`
+binary, `0x05` PCM, `0x06` font, `0x07` directory, `0x08` packed, `0x09` RLL,
+`0x0A` μ-law, `0x0B` chunk, `0x0C` screen, `0x0D` system, `0x0E` dictionary.
+
+The **directory** is slice 0. `directory` (function 1) reads it into segment
+`0x8000` and returns `R0 = 0`, `R1 = 0x8000`. Entries start at offset 8 and
+are 8 cells each:
+
+| Cell | Meaning |
+|---:|---|
+| 0 | type (flags in bits 11:8) |
+| 1 | first slice |
+| 2–7 | name, 12 characters |
+
+An entry whose low byte is `0xFF` is the end of the directory.
+
+### 3.3 File and flash calls
+
+#### 2 / 4 `lookup` — find a name
+
+`R1` = pointer to a NUL-terminated name in the caller's `DS`. Reads the
+directory and returns `R0` = first slice, or `R0 = 0xFFFF` with `R1 = 2` when
+the name is absent. Names compare up to 12 characters or until the shorter
+NUL.
+
+#### 3 / 6 `load` — load a type-4 binary block
+
+`R1` = first slice. Copies the payload into the segment named in its block
+header, follows the link chain, and returns `R0` = segment, `R1` = entry.
+A bad header or a truncated chain returns `0xFFFF`/3.
+
+#### 5 `fclose` — compatibility stub
+
+Returns `R0 = 0`, `R1 = 0`. There is no open-file table; every operation is
+slice-addressed.
+
+#### 7 `fwrite` — program a slice
+
+`R1` = slice (0..511), `R4` = source offset in the caller's `DS`, and
+`bd_count` = number of cells. A zero `bd_count` means 2,048 cells. The call
+erases the slice's 4 KiB sector and page-programs the cells. It returns
+`R0 = cells` written.
+
+Errors:
+
+- `0xFFFF`/4 — the flash did not answer;
+- `0xFFFF`/5 — slice outside 0..511, or the source header has the
+  write-protect bit set;
+- `0xFFFF`/6 — cell count above 2,048.
+
+#### 27 `fcreate` — create a slice
+
+`R1` = NUL-terminated name in the caller's `DS`, `R4` = type. Allocates a
+slice from the top, writes its header and a directory entry, and returns
+`R0` = new slice, `R1 = 0`. Failure returns `0xFFFF`/7 when no slice is free.
+
+#### 28 `fdelete` — clear a directory entry
+
+`R1` = name. Clears the matching directory entry and returns `0`/`0`, or
+`0xFFFF`/8 when the name is absent.
+
+#### 29 `fsize` — size of a slice
+
+`R1` = slice. Returns:
+
+- text (`0x03`): the length after trimming trailing LF padding;
+- binary (`0x04`): the payload word count from the block header;
+- other types: 2,040.
+
+A slice outside 0..511 returns `0xFFFF`/6.
+
+### 3.4 Serial and device calls
+
+#### 10 `serial-read` — fast UART pair reader
+
+`R1` = destination in the caller's `DS`, `R4` = number of 16-bit pairs.
+Reads two UART bytes per cell (low byte first) and returns `R0` = complete
+pairs stored. It stops early on an empty FIFO or a PS/2 key, so a short count
+is the caller's abort signal. This is the XMODEM fast path.
+
+#### 12 `spi-ctrl` — set SPI control and divider
+
+`R1` = control, `R4` = divider. Delegates to BIOS f20 and returns `0`/`0`.
+
+#### 13 `spi-xfer` — transfer one SPI byte
+
+`R1` = byte. Starts the transfer with BIOS f21, polls BIOS f22 with a bounded
+retry count, and returns `R0` = received byte, or `0xFFFF`/4 when the flash
+does not answer.
+
+#### 14 `palette` — write one palette pair
+
+`R1` = `bank * 8 + pair`, `R4` = `background | ink << 8`. Writes the pair to
+the palette MMIO window and returns `0`/`0`. The Forth wrapper `pal-bank!`
+takes `( bg ink pair bank -- )` and packs the same values.
+
+#### 15–17 I2S
+
+- 15 `i2s-write`: `R1` = sample, writes `0xF00A0`.
+- 16 `i2s-ctrl`: `R1` = control, writes `0xF00A2`.
+- 17 `i2s-read`: returns `R0` = status (`0xF00A4`), `R1` = level (`0xF00A0`).
+
+The write/control calls return `0`/`0`.
+
+#### 18–20 SIC
+
+- 18 `sic-enable-write`: `R1` = mask, writes `0xF00B2`.
+- 19 `sic-enable-read`: returns `R0` = mask from `0xF00B2`.
+- 20 `sic-pending`: `R1` = mask, writes `0xF00B0` (write-one-to-clear).
+
+The writes return `0`/`0`.
+
+#### 21–23 sample window
+
+The sample window is at `0xE0000 + offset`.
+
+- 21 `sample-write`: `R1` = offset, `R4` = value.
+- 22 `sample-read`: `R1` = offset → `R0` = value.
+- 23 `sample-copy`: `R1` = source in the caller's `DS`, `R4` = destination
+  offset, `bd_count` = cells.
+
+The write/copy calls return `0`/`0`.
+
+### 3.5 Graphics window calls
+
+The graphics register window is at `0xF0000 + offset`.
+
+- 24 `gfx-read`: `R1` = offset → `R0` = value.
+- 25 `gfx-write`: `R1` = offset, `R4` = value.
+- 26 `gfx-copy`: `R1` = source in the caller's `DS`, `R4` = offset,
+  `bd_count` = cells.
+
+The write/copy calls return `0`/`0`. These are the calls behind the Forth
+words `gfx@`, `gfx!` and `gfx-cp`.
+
+---
+
+## 4. Error codes
+
+BDOS signals an error with `R0 = 0xFFFF`; `R1` is the code:
+
+| Code | Meaning |
+|---:|---|
+| 1 | unknown function |
+| 2 | name not found |
+| 3 | bad or truncated binary block |
+| 4 | SPI/flash did not answer |
+| 5 | `fwrite`: slice out of range or write-protected source |
+| 6 | `fwrite`: cell count above 2,048; `fsize`: slice out of range |
+| 7 | `fcreate`: no free slice |
+| 8 | `fdelete`: name absent |
+
+`bdos_unknown` (code 8, and the retired 9) returns `R0 = 0xFFFF`, `R1 = 1`.
+The BIOS does not use a single error word: `getch`/`constat` use
+`0xFFFF`/`-1` for "no data yet", and `ps2-send` uses `0` for "no keyboard".
+
+---
+
+## 5. Build variants and addresses
+
+### 5.1 D16D board (the table above)
+
+| Region | Address |
+|---|---|
+| Kernel code | `CS=0x0000` |
+| Kernel data | `DS=0x1000` |
+| Data stack | `SS=0x2000` |
+| BIOS | `CS=0x3000` (flat source `0x4A00..0x6FFF`) |
+| BDOS | `CS=0x4000` (chapter at `0x40000`, offset 0) |
+| I/O | `ES=0xF000` |
+| Directory copy | `0x8000:0x0008` |
+| Sample window | `0xE0000 + offset` |
+| Graphics window | `0xF0000 + offset` |
+
+The BIOS copy lives in the flat image and is copied to `CS=0x3000` by the
+loader. The boot image stages only the read-slice BDOS core (version and
+`read-slice`); the full BDOS chapter is brought in from the `bdos` slice by
+`bd`, so the directory, file and device calls become available after that
+load. The BIOS is available before any slice.
+
+### 5.2 Screen build
+
+With `CONSOLE_UART` undefined, `BIOS_FN_COUNT` is 6 and only functions 0–5
+exist. The BIOS sits at `CS=0xF800` and writes cells at `0xF1000`. The BDOS
+is the flat in-image entry at `0x2D4A` with 27 functions. This build has no
+`ps2`, `sfx`, SPI or SIC calls.
+
+### 5.3 Other UART / nano variants
+
+- `D16NANO` flat: the BIOS is at `CS=0x04A0`; the BDOS is the same chapter at
+  `CS=0x4000`.
+- A `CONSOLE_UART` build without D16D keeps function 6 as `uart-ready` and
+  leaves 7–15 as the unknown stub; `constat` stays at 16.
+- `CONSOLE_MIRROR=1` (JS simulator / IDE): same function numbers; the PS/2
+  setup and its pump calls are compiled out, so the machine stays idle.
+- `D16MINI` serial: see `D16MINI.md` for its relocated BIOS layout; the
+  console function numbers and the SWI convention stay the same.
+
+### 5.4 I/O registers used by these calls
+
+All are offsets in `ES=0xF000` unless noted.
+
+| Offset | Register | Used by |
+|---|---|---|
+| `0x0022` | millisecond timer, low half | PS/2 state machine |
+| `0x0040` | UART status (b0 RX, b1 TX, b2 overrun, b3 idle) | `putch`, `getch`, `uart-ready` |
+| `0x0042` | UART data | `putch`, `getch` |
+| `0x0044` | UART divisor | serial setup |
+| `0x0046` | UART control (b0 reset RX, b1 reset TX) | serial setup |
+| `0x0060` | keyboard/console status (b0 ready) | `getch`, `getstr`, `constat` |
+| `0x0062` | keyboard/console data | `getch`, `getstr` |
+| `0x0064` | echo flag (bit 7 also selects the serial mirror) | `getstr`, `uart-ready` |
+| `0x0066` | display/PS2 status (bits 5/6 CLK/DATA, bit 7 frame toggle) | PS/2 send/start |
+| `0x0080` | SPI control | `spi-ctrl` |
+| `0x0082` | SPI status (b0 busy) | `spi-poll` |
+| `0x0084` | SPI data | `spi-start`, `spi-poll` |
+| `0x0086` | SPI divider | `spi-ctrl` |
+| `0x00A0` | I2S sample/level | `i2s-read`/`i2s-write` |
+| `0x00A2` | I2S control | `i2s-ctrl` |
+| `0x00A4` | I2S status | `i2s-read` |
+| `0x00B0` | SIC pending (W1C) | `sic-pending`, BIOS f23 |
+| `0x00B2` | SIC enable mask | `sic-enable-*`, BIOS f23 |
+| `0x200C` | PS/2 control 6 (CLK/DATA out) | `ps2-send` |
+| `0x6080` | palette pair window | `palette` |
+
+The sample and graphics windows are addressed through their own segments
+(`0xE000` and `0xF000`), not through `ES=0xF000` plus these offsets.
+
+---
+
+## 6. Worked examples
+
+### 6.1 Print a character through the BIOS
+
+```text
+        LDI  'D'
+        MOV  R1, R0          ; R1 = character
+        LDI  2               ; putch
+        SWI
+```
+
+### 6.2 Poll the console without blocking
+
+```text
+wait:
+        LDI  4               ; getch
+        SWI
+        SMV  R1, AR0         ; R1 = byte or 0xFFFF
+        LDI  0xFFFF
+        CMP  R1, R0
+        JZ   wait            ; run this loop with I=1
+        ; R1 = the character
+```
+
+For a line, use function 5 instead: load the buffer in `R1`, put 5 in `R0`,
+and execute `SWI`; repeat until the handler's `R0` is 1.
+
+### 6.3 Look up a slice by name
+
+The name must be NUL-terminated in the caller's `DS`; the call reads the
+directory into segment `0x8000`.
+
+```text
+        LDI  name
+        MOV  R1, R0          ; R1 = name pointer
+        MVS  R10, CS         ; return CS
+        LDI  ret
+        MOV  R11, R0         ; return PC
+        LDI  0x4000
+        MOV  R2, R0          ; BDOS CS
+        LSI  R3, 0
+        LSI  R0, 2           ; function 2 = lookup
+        JML  R2
+        NOP
+ret:
+        ; R0 = first slice, or 0xFFFF/2
+```
+
+### 6.4 Read one slice into memory
+
+`R1` = slice number, `R4` = destination offset in the caller's `DS`.
+
+```text
+        LDI  slice
+        MOV  R1, R0
+        LDI  dest
+        MOV  R4, R0
+        MVS  R10, CS
+        LDI  ret
+        MOV  R11, R0
+        LDI  0x4000
+        MOV  R2, R0
+        LSI  R3, 0
+        LSI  R0, 11          ; function 11 = read-slice
+        JML  R2
+        NOP
+ret:
+        ; 4 KiB copied to DS:dest, R0 = R1 = 0
+```
+
+### 6.5 Play a game sound effect
+
+```text
+        LSI  R1, 1           ; effect 1 = flap
+        LDI  12
+        MOV  R2, R0          ; 12 frames
+        LDI  9               ; sfx
+        SWI
+```
+
+Call function 10 once per frame, and function 11 from the frame loop while
+the streaming noise effect (id 3) is active.
+
+---
+
+## 7. Related documents
+
+- `FORTH.md` — the Forth kernel and the words that wrap these calls.
+- `COMPFORTH.md` — boot flow and the filesystem/BDOS history.
+- `USERFLASH.md` — the config-flash slice image and the directory.
+- `PS2LAYOUT.md` — scan-code tables and the PS/2 decoder.
+- `MEMMAP.md`, `MEMLAYOUT.md` — the full memory and segment map.
+- `HARDWARE.md`, `GFX.md` — the MMIO registers behind BDOS 14–26.
+- `doc/Deep16-Prog-Man.md` — the instruction set and delay-slot rules.
