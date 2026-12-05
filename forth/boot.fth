@@ -4,7 +4,7 @@
 \ kernel uses forth/boot-nano.fth instead, which reads source slices through
 \ BDOS. This loader contains the SPI-free cf-burst hookup, slice, screen, and
 \ `need`. The first line loads slice 1 (start); the next lines bring up
-\ essentials and edit by name.
+\ essentials by name.  The editor is loaded on demand, not at boot.
 \
 \ `screen` reads the source one slice at a time and interprets it one line at a
 \ time, so the text never sits in the dictionary and a chain can be as long as
@@ -28,7 +28,6 @@ create boot-loaded 0 ,
 \ the system layer. cf-burst stays available for the slice editor/tests.
 create cf-burst-prim 0x2F49 ,
 : cf-burst ( sector buf -- ) cf-burst-prim execute ;
-: cf-read-burst ( sector -- ) slice-buf cf-burst ;
 
 \ BDOS 7 writes one 4 KiB slice back to the config flash. The primitive at
 \ 0x4988 erases the slice's sector and page-programs it from the buffer.
@@ -119,5 +118,5 @@ create slice-write-prim 0x4988 ,
 s" dict" need
 boot-dict
 s" essentials" need
-s" edit" need
+boot-once
 0 boot-loaded !

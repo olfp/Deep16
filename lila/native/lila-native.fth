@@ -79,8 +79,14 @@
 \ the longest line and the newline, so the buffer cannot overflow.
 1321 constant l-src-max
 1200 constant l-src-cap
-create l-src l-src-max allot
+variable l-src drop        \ the heap block of the pending source
 variable l-src-n drop
+\ One 16-byte name buffer per function depth: a nested function body may
+\ define another name before the outer one is resolved.
+create l-defbufs 9 16 * allot
+create l-tgtbufs 9 16 * allot
+create l-fnabufs 9 16 * allot
+create l-callbuf 16 allot   \ a stable copy of a call name (used at once)
 create l-lbuf 128 allot     \ the line that accept has just read
 variable l-progline drop    \ the line of a program that is running, 0 at the prompt
 variable l-perr drop        \ 1 when the last line of a program failed
@@ -98,7 +104,7 @@ slice-buf l-tok-max + constant l-tok-n
 slice-buf l-tok-max 2* + constant l-tok-k
 variable l-ntok drop
 variable l-pos drop
-create l-code 1024 allot
+variable l-code drop       \ the heap block of the bytecode of the line
 variable l-pc drop
 variable l-cp drop
 variable l-cblimit drop       \ the room of the line buffer: a thousand cells
@@ -465,6 +471,13 @@ variable l-gmb drop      \ the xt of gc-mark-block
   l-gmax 3 * HT-ENV halloc l-varsblk !
   l-varsblk @ l-gmax 3 * 0 hfill ;
 
+\ The source and the bytecode are mutable buffers, so they live in the heap
+\ too.  Both are raw blocks: the source is bytes, and the bytecode is walked
+\ by gc-mark-code for the literals and functions it holds.
+: l-buffers-init ( -- )
+  l-src-max HT-RAW halloc l-src !
+  1024 HT-RAW halloc l-code ! ;
+
 \ Print n bytes from the heap.  The kernel's `type` reads the dictionary, so
 \ a string in the heap needs a loop of its own.  `emit` masks with 0xFF, and
 \ a byte cell holds 0..255, so the byte is printed as it is.
@@ -703,13 +716,44 @@ create s-hash   35 c,
 : l-id? ( c -- f )
   dup l-id0? over l-digit? or nip ;
 : l-src@ ( i -- c )
-  dup l-src-n @ < 0= if drop 0 else l-src + c@ then ;
+  dup l-src-n @ < 0= if drop 0 else l-src @ + hget then ;
 
 \ Current token access; an empty stream means the statement is unfinished.
 : l-eof? ( -- f ) l-pos @ l-ntok @ < 0= ;
-: l-tstart ( i -- a ) l-tok-a + @ l-src + ;
+\ The token text is copied out of the source heap into l-lbuf, because the
+\ parser, the kernel's compare and evaluate, and the string decoder all take
+\ dictionary addresses.
+: l-defbuf ( -- a ) l-ctxn @ 16 * l-defbufs + ;
+: l-tgtbuf ( -- a ) l-ctxn @ 16 * l-tgtbufs + ;
+: l-fnabuf ( -- a ) l-ctxn @ 16 * l-fnabufs + ;
+
+: l-defsave ( a n -- )
+  dup l-defn !
+  l-sn ! l-sa !
+  l-sa @ l-defbuf l-sn @ cmove
+  l-defbuf l-defa ! ;
+
+: l-tgtsave ( a n -- )
+  dup l-tgtn !
+  l-sn ! l-sa !
+  l-sa @ l-tgtbuf l-sn @ cmove
+  l-tgtbuf l-tgta ! ;
+
+: l-fnasave ( a n -- )
+  dup l-fnn !
+  l-sn ! l-sa !
+  l-sa @ l-fnabuf l-sn @ cmove
+  l-fnabuf l-fna ! ;
+
+: l-tstart ( i -- a )
+  dup l-tok-a + @ l-src @ + l-hsrc !
+  l-tok-n + @ l-hn !
+  l-hn @ 0 ?do
+    l-hsrc @ i + hget l-lbuf i + c!
+  loop
+  l-lbuf ;
 : l-tlen ( i -- n ) l-tok-n + @ ;
-: l-cur ( -- a n ) l-eof? if l-src 0 else l-pos @ l-tstart l-pos @ l-tlen then ;
+: l-cur ( -- a n ) l-eof? if l-lbuf 0 else l-pos @ l-tstart l-pos @ l-tlen then ;
 : l-cur= ( ca cn -- f ) l-cur compare 0= ;
 : l-op? ( ca cn -- f )
   l-eof? if 2drop false exit then
@@ -735,7 +779,9 @@ create s-hash   35 c,
 : l-call? ( -- f )
   l-pos @ 1+ l-ntok @ u< 0= if false exit then
   l-pos @ 1+ l-tok-k + @ 4 <> if false exit then
-  l-pos @ 1+ l-tstart l-pos @ l-tstart l-pos @ l-tlen + <> if false exit then
+  l-pos @ 1+ l-tok-a + @
+  l-pos @ l-tok-a + @ l-pos @ l-tlen +
+  <> if false exit then
   p-lp 1 l-pos @ 1+ l-tstart l-pos @ 1+ l-tlen compare 0= ;
 : l-kind@ ( -- k ) l-pos @ l-tok-k + @ ;
 
@@ -758,14 +804,14 @@ create s-hash   35 c,
 \ is a variable, so that a test can make a body run out of it; the room
 \ of the buffer itself is the limit, so a larger number cannot overrun it.
 : l-room? ( -- f ) l-cp @ l-cblimit @ 1024 min u< ;
-: code, ( x -- ) l-room? 0= if -37 throw then l-cp @ l-code + ! 1 l-cp +! ;
+: code, ( x -- ) l-room? 0= if -37 throw then l-cp @ l-code @ + hset 1 l-cp +! ;
 : code2, ( x op -- ) code, code, ;
 \ The opcode comes first, then the operands.  The operands are pushed
 \ the other way round, so the last one is on the top of the stack.
 : code3, ( x1 x2 op -- ) code, code, code, ;
 : code4, ( x1 x2 x3 x4 op -- ) code, code, code, code, code, ;
 : here-cp ( -- i ) l-cp @ ;
-: l-patch ( slot -- ) here-cp swap l-code + ! ;
+: l-patch ( slot -- ) here-cp swap l-code @ + hset ;
 \ A jump reserves a cell for its target, and that cell has to be in the
 \ buffer as well: the check of code, alone would let a jump at the end
 \ of the buffer point past it.
@@ -795,11 +841,20 @@ create l-opsz
 
 \ Append a line and its newline to the pending source.  A source that
 \ grows past the cap is dropped with -1.
+\ Copy a line from the dictionary input into the source heap.
+: l-src-copy ( a dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + c@ l-hdst @ i + es!
+  loop
+  IO-SEG seg-base! ;
+
 : l-feed ( a n -- )
   l-sn ! l-sa !
   l-src-n @ l-src-cap > 0= if
-    l-sa @ l-src l-src-n @ + l-sn @ cmove
-    l-src l-src-n @ + l-sn @ + 10 swap c!
+    l-sa @ l-src @ l-src-n @ + l-sn @ l-src-copy
+    10 l-src @ l-src-n @ + l-sn @ + hset
     l-src-n @ l-sn @ + 1+ l-src-n !
   then
   l-src-n @ l-src-cap > if -1 l-err 0 l-src-n ! then ;
@@ -1300,7 +1355,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-fix1 ( -- )
   \ the expression gives one value: a group is adjusted to its first
   l-just @ 2 = if
-    OP-VARARG1 l-varpos @ l-code + !
+    OP-VARARG1 l-varpos @ l-code @ + hset
   then
   l-just @ 3 = if
     OP-ONE code,
@@ -1310,7 +1365,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-fixall ( -- )
   \ the expression may give all of its values: a call keeps all of them
   l-just @ 1 = if
-    2 l-callpos @ l-code + 2 + !
+    2 l-callpos @ l-code @ + 2 + hset
   then
   l-just @ 0<> if 3 l-just ! then ;
 
@@ -1730,7 +1785,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ and the key of an indexed place are evaluated before the values.
 : l-target ( -- )
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
-  l-tgtn ! l-tgta !            \ the name of the target
+  l-tgtsave            \ the name of the target
   1 l-pos +!
   p-lb 1 l-op? if                \ a table slot: t[key]
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
@@ -1796,7 +1851,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : l-assign ( -- )
   l-massign? if l-massign exit then
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
-  l-tgtn ! l-tgta !            \ the name of the target
+  l-tgtsave            \ the name of the target
   1 l-pos +!
   p-lb 1 l-op? if                \ a table slot: t[key] = value
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
@@ -1968,22 +2023,22 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-bstart @ l-bcp !
   l-bblock @ 3 + l-gcb !
   begin l-bcp @ l-cp @ < while
-    l-code l-bcp @ + @ l-bcop !
+    l-code @ l-bcp @ + hget l-bcop !
     l-bcop @ l-gcb @ hset
     1 l-bcp +! 1 l-gcb +!
     l-bcop @ l-jump? if
-      l-code l-bcp @ + @ l-bstart @ - l-gcb @ hset
+      l-code @ l-bcp @ + hget l-bstart @ - l-gcb @ hset
       1 l-bcp +! 1 l-gcb +!
       l-bcop @ l-extra-ops l-mov !
       l-mov @ 0 ?do
-        l-code l-bcp @ + @ l-gcb @ hset
+        l-code @ l-bcp @ + hget l-gcb @ hset
         1 l-bcp +! 1 l-gcb +!
       loop
     else
       l-bcop @ l-opsz + c@ l-mov !
       l-mov @ 0 > if
         l-mov @ 0 ?do
-          l-code l-bcp @ + @ l-gcb @ hset
+          l-code @ l-bcp @ + hget l-gcb @ hset
           1 l-bcp +! 1 l-gcb +!
         loop
       then
@@ -2059,7 +2114,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-eof? if -23 throw then
   l-kind@ 2 <> if -13 throw then
   l-pos @ l-tstart l-pos @ l-tlen l-reserved? if -54 throw then
-  l-pos @ l-tstart l-defa ! l-pos @ l-tlen l-defn !
+  l-pos @ l-tstart l-pos @ l-tlen l-defsave
   1 l-pos +!
   l-func-body
   l-emit-func
@@ -2074,7 +2129,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   1 l-pos +!                \ the name of the function
   l-eof? if -23 throw then
   l-kind@ 2 <> if -13 throw then
-  l-pos @ l-tstart l-defa ! l-pos @ l-tlen l-defn !
+  l-pos @ l-tstart l-pos @ l-tlen l-defsave
   1 l-pos +!
   l-func-body
   l-emit-func
@@ -2120,10 +2175,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     l-nn1 @ 1+ 3 * l-nn1 @ 1+ OP-ASSIGN code4,
     0 l-just !
     l-nn0 @ l-tstart l-nn0 @ l-tlen l-declare l-fslot !
-    l-fslot @ 0 l-fpos + @ l-code + !
+    l-fslot @ 0 l-fpos + @ l-code @ + hset
     l-nn1 @ 0 ?do
       l-fnames i + @ l-tstart l-fnames i + @ l-tlen l-declare l-fslot !
-      l-fslot @ i 1+ l-fpos + @ l-code + !
+      l-fslot @ i 1+ l-fpos + @ l-code @ + hset
     loop
   else
     l-nn0 @ l-tstart l-nn0 @ l-tlen l-declare l-fslot !
@@ -2215,7 +2270,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   1 l-pos +!
   l-forname l-nn0 !
   p-set 1 l-op? if
-    l-nn0 @ l-tstart l-nn0 @ l-tlen l-fnn ! l-fna !
+    l-nn0 @ l-tstart l-nn0 @ l-tlen l-fnasave
     1 l-pos +!
     l-expr0                    \ the first value
     l-fix1
@@ -2266,7 +2321,10 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 
 \ A call as a statement: the results are dropped.
 : l-call-stmt ( -- )
-  l-pos @ l-tstart l-pos @ l-tlen l-sn ! l-sa !
+  l-pos @ l-tstart l-pos @ l-tlen
+  l-sn ! l-sa !
+  l-sa @ l-callbuf l-sn @ cmove
+  l-callbuf l-sa !
   l-sn @ 6 = if
     l-sa @ l-sn @ s-length 6 compare 0= if
       p-lp 1 l-next-op? if l-len-call exit then
@@ -2760,12 +2818,12 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : gc-mark-code ( -- )
   0 l-gcp !
   begin l-gcp @ l-cp @ < while
-    l-code l-gcp @ + @ l-gop !
+    l-code @ l-gcp @ + hget l-gop !
     l-gop @ OP-PUSHS = if
-      l-code l-gcp @ 1+ + @ 4 - l-gmb @ execute
+      l-code @ l-gcp @ 1+ + hget 4 - l-gmb @ execute
     then
     l-gop @ OP-FUNC = l-gop @ OP-CLOSURE = or if
-      l-code l-gcp @ 1+ + @ 4 - l-gmb @ execute
+      l-code @ l-gcp @ 1+ + hget 4 - l-gmb @ execute
     then
     l-gcp @ 1+ l-gop @ l-opsz + c@ + l-gcp !
   repeat ;
@@ -2888,6 +2946,8 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
     3 gc-mark-value
     1 l-gci +!
   repeat
+  l-src @ 0<> if l-src @ 4 - l-gmb @ execute then
+  l-code @ 0<> if l-code @ 4 - l-gmb @ execute then
   gc-mark-stack
   gc-mark-code
   l-pg @ 0<> if l-pg @ 4 - l-gmb @ execute then
@@ -3544,8 +3604,8 @@ create l-icmp ' d= , ' d< ,
   l-keep @ 2 = if l-ntot @ l-nres ! then
   l-grpc @ l-pc !
   l-cfb @ 0< if
-    l-code l-cb !
-    0 l-chheap? !
+    l-code @ l-cb !
+    1 l-chheap? !
     -1 l-fp !
   else
     l-cfb @ 1+ l-vstk + @ l-cb !
@@ -4034,12 +4094,12 @@ create l-ops
 \ in the heap, so the flag of the frame says so.
 : l-run ( -- )
   0 l-pc ! 0 l-vsp !
-  l-code l-cb !
-  0 l-chheap? !
+  l-code @ l-cb !
+  1 l-chheap? !
   0 l-fb !
   0 l-fb @ l-vstk + !              \ the place to come back to
-  l-code l-fb @ 1+ l-vstk + !      \ the base of the code
-  8 l-fb @ 2 + l-vstk + !          \ the flag: this is the top level
+  l-code @ l-fb @ 1+ l-vstk + !      \ the base of the code
+  9 l-fb @ 2 + l-vstk + !          \ the flag: this is the top level, in the heap
   -1 l-fb @ 3 + l-vstk + !         \ the caller: there is none
   l-nlocals @ l-fb @ 4 + l-vstk + ! \ the number of the locals
   0 l-fb @ 5 + l-vstk + !          \ the number of the varargs
@@ -4312,10 +4372,10 @@ create l-ops
     drop
     l-pgoff @ pg-copy nip l-pglen !
     l-pglen @ 0 ?do
-      l-lbuf i + c@ edit-buf l-psoff @ + i + c!
+      l-lbuf i + c@ slice-buf 8 cells + l-psoff @ + i + c!
     loop
     l-pglen @ l-psoff +!
-    l-psoff @ 2040 < if 10 edit-buf l-psoff @ + c! 1 l-psoff +! then
+    l-psoff @ 2040 < if 10 slice-buf 8 cells + l-psoff @ + c! 1 l-psoff +! then
     l-pgoff @ pg-next l-pgoff !
   repeat drop ;
 
@@ -4533,6 +4593,7 @@ create l-ops
   l-sym-init
   l-tnames-init
   l-vars-init
+  l-buffers-init
   l-native-globals
   pg-init
   0 l-lib? !

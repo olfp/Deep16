@@ -25,8 +25,10 @@ removed the per-line prompt, made an empty line a no-op and added `!quit` and
 global names into the heap, again at the library batch (2026-12-04), which
 added `type`, `tostring`, `tonumber`, `error`, `assert` and `floor`, the `!lib`
 prelude with the `math`/`string`/`table` tables, and moved the global values
-into the heap, and again at the float batch (2026-12-04), which added float
-`tostring`/`tonumber`, the multi-slice prelude and the space measurements. It says where the work stands, what was measured, and what the
+into the heap, again at the float batch (2026-12-04), which added float
+`tostring`/`tonumber`, the multi-slice prelude and the space measurements, and
+again at the buffer/editor batch (2026-12-05), which moved the source and
+bytecode buffers to the heap and stopped loading the editor at boot. It says where the work stands, what was measured, and what the
 next batch has to do. The tables, heap, collector, language, value stack,
 operators, functions, numeric `for`, generic `for`, table constructor, session
 environment and closure batches are done.
@@ -66,7 +68,8 @@ commit it was measured at. The batches after the numeric `for` are the ones of
 | device access (`peek`, `poke`, `forth`, `flasterr`) | done, pushed | `d359f99` |
 | global names in the heap | done, pushed | `b55127e` |
 | base library and prelude (`type`, `tostring`, `tonumber`, `assert`, `error`, `floor`, `!lib`) | done, pushed | `3492e21` |
-| float conversions and space notes (`tostring`/`tonumber` floats, multi-slice `!lib`) | done, this batch | this batch |
+| float conversions and space notes (`tostring`/`tonumber` floats, multi-slice `!lib`) | done, pushed | `8fd63e6` |
+| heap source/bytecode buffers and on-demand editor | done, this batch | this batch |
 
 The loader rewrite was the blocker for the tables batch: the old loader kept
 the source text in a dictionary buffer, so the native profile could not grow
@@ -845,56 +848,51 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The float batch is the current tree: **700 free cells** after the load, the
-source is 153,803 characters (108,918 after comments) in 54 slices (52–105),
-the prelude is 4,787 characters in 3 slices, and the compiler is 31,339
-cells; the image is 109 source slices (114 with the DICT snapshot), the data
-stack is at depth 0, and the executable floor is 600 cells. The previous
-library batch is `3492e21`; it added the base library, the `!lib` prelude and
-the `HT-ENV` global values. This batch added float `tostring`/`tonumber` in
-the prelude, the multi-slice `l-lib`, `_isfloat`, Lua-like nil equality and
-the multi-digit float literal fix. It reduced the pending-source cap from
-1,300 to 1,200 characters (100 cells) and reused the type-name strings for
-the printed words (29 cells).
+The buffer/editor batch is the current tree: **7,381 free cells** after the
+load, the source is 155,711 characters (110,241 after comments) in 55 slices
+(52–106), the prelude is 4,787 characters in 3 slices, and the compiler is
+29,799 cells; the image is 110 source slices (112 with the DICT snapshot), the
+data stack is at depth 0, and the executable floor is 6,000 cells. The previous
+float batch is `8fd63e6`. This batch moved the source buffer (`l-src`, 1,321
+cells) and the bytecode buffer (`l-code`, 1,024 cells) into `HT-RAW` heap
+blocks, copied tokens into `l-lbuf` when the parser needs a dictionary
+address, added stable per-depth name buffers, moved `cf-read-burst` to
+`essentials`, and dropped `s" edit" need` from the boot script. It also added
+`boot-once` so a source boot runs the BDOS/PS2 finish that the editor used to
+run.
 
 ## Where the DS goes
 
-Measured by recompiling each slice on the booted image:
+The boot now loads the `dict` loader and its snapshot, and `essentials`; the
+editor is on demand. Measured by recompiling each slice on the booted image:
 
 | slice | DS cells if compiled | flash slices |
 |---|---:|---:|
 | `dict` loader | — | 2 |
 | `essentials` | 3,028 | 6 |
-| `edit` | 5,133 | 8 |
+| `edit` (on demand) | 5,133 | 8 |
 | `graphics` (not booted) | 946 | 2 |
 | `audio` (not booted) | 744 | 2 |
-| `lila` | 31,339 | 54 |
+| `lila` | 29,799 | 55 |
 | `lila-lib` | 0 (heap code) | 3 |
 
-The boot loads the `dict` loader and its snapshot, `essentials` and `edit`.
 Lila needs the kernel, `need`/`screen`/`slice`/`slice-find`, and from
 `essentials` only `find`, `dir`, `slice-create`, `slice-name!`,
 `slice-flush`, `dir-add`, `dir-remove`, `slice-alloc`, `slice-run`/`nedit`
-and `bd`/`boot-finish`. It does not need the editor, the serial/XMODEM code,
-`list`/`type-slice`, `save-dict`, the SD layer, `unpack`, `p-screen`, or the
-graphics/game helpers. The app slices are flash-only, not booted.
+and `bd`/`boot-once`/`boot-finish`. It does not need the editor, the
+serial/XMODEM code, `list`/`type-slice`, `save-dict`, the SD layer, `unpack`,
+`p-screen`, or the graphics/game helpers. The app slices are flash-only, not
+booted.
 
-### Leaving out the edit slice
+### The editor is on demand
 
-`edit` costs **5,133 DS cells** and **8 flash slices**. `asm/editor.asm` is a
-native editor: a 1,928-word code block, one 4 KB slice. `tests/editor.test.js`
-boots it directly and passes, but it is parked — it handles one slice only,
-has no save-as, and is not registered in the image. Wiring it in would free
-5,133 DS cells and 7 flash slices (8 edit slices to 1 editor slice), keep
-`nedit` (already in `essentials`) and let `!edit` call it. It would remove
-`edit`, `text-edit`, `list`, `type-slice` and `xmodem`/`serial` from the
-prompt unless the `edit` slice is loaded on demand; the slice can stay on
-flash. The segmented tests that use `list`/`type-slice`/`xmodem` would need to
-load `edit` first, or those words move to a small serial/list slice.
-
-Recommendation: a **Lila-only boot profile** that skips `edit` and a reduced
-`essentials`, while the full Forth image keeps both. That profile would free
-roughly 5,000–7,000 DS cells and leave the current image unchanged.
+The editor slice stays on flash; the boot no longer loads it. `s" edit" need`
+brings it back at the prompt (the segmented tests do that before the editor
+tests). This removes 5,133 DS cells from the boot and saves the boot time; the
+eight flash slices remain available. `boot-once` runs `boot-finish` after
+`essentials`, so the BDOS/PS2 setup that the editor's last line used to run is
+still done. The native editor in `asm/editor.asm` remains parked for a later
+batch.
 
 ### Other DS ideas
 
@@ -905,18 +903,18 @@ roughly 5,000–7,000 DS cells and leave the current image unchanged.
 | `l-vstk` 384 -> 256 cells | 128 | 85 values instead of 128 |
 | `l-code` 1,024 -> 896 cells | 128 | bytecode cap; measure the longest line |
 | type tables/strings (`l-tsrc`, `l-tnames`, `l-typec`) | ~47 | code |
-| move `l-src` and `l-code` to the heap | 2,345 | tokenizer/kernel address rewrite |
+| move `l-src` and `l-code` to the heap | 2,345 | **done in this batch** |
 | omit app slices from a Lila-only flash image | flash only | not DS |
 
-The biggest safe wins are the edit slice (5,133) and a reduced `essentials`;
-the name-length and constant-string moves are the next cheap DS wins.
+The source and bytecode move is done; the next cheap DS wins are the
+name-length and constant-string moves.
 
 ## The next batch
 
 The plan of record is `LILADEVFULL.md`, and the library plan is `LILALIB.md`.
 The language batches, the session, the device access, the space-saving move,
-the base library and the float conversions are done. The profile has **700
-free dictionary cells**, 100 above the 600-cell floor. New general helpers
+the base library, the float conversions and the heap buffers are done. The
+profile has **7,381 free dictionary cells**, 1,381 above the 6,000-cell floor. New general helpers
 should be written as **LILA functions in the heap** (Phase 3 of the space
 plan); only calls that need a tag, the heap or the kernel should be natives.
 

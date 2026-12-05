@@ -333,7 +333,7 @@ Completed work, newest first:
   collection. The copy is per closure; the sharing of one environment by
   sibling closures is the remaining gap.
 - **The value stack:** the values of the VM moved from the Forth data stack to
-  the profile's own stack, `l-vstk` (1,024 cells, `l-vsp` is the top). The
+  the profile's own stack, `l-vstk` (384 cells, `l-vsp` is the top). The
   value is the same three cells in the same order, with the tag on top, and
   the four helpers are `v-push`, `v-pop`, `v-peek` and `v-drop`. Nothing a
   program can see changed: the collector still runs at a statement boundary,
@@ -417,11 +417,10 @@ these in Forth, so each one is a port rather than a design.
    done, but the environment is copied when the closure is made, so two
    closures from one call do not share a write. A chain of heap cells that
    outlives the frame would fix it; it is a different design from the copy.
-2. **The source text in the heap.** The pending source is a 1,536-cell
-   dictionary buffer (1,200 characters) with 448 tokens. A heap-backed
-   buffer would lift the cap further and give the cells back, but the
-   tokenizer, `compare`, `cmove`, `evaluate` and the escape decoder all take
-   dictionary addresses, so it is a rewrite of the address model.
+2. **The source text in the heap.** **Done** in B15: `l-src` (1,321 cells)
+   and `l-code` (1,024 cells) are `HT-RAW` heap blocks. The tokenizer reads
+   the heap and copies a token into `l-lbuf` only when a dictionary consumer
+   (`compare`, `evaluate`, the escape decoder, `l-num`) needs it.
 3. **A string library.** `substr` (and `string["sub"]` after `!lib`) is the
    first one; `string.upper`, `string.lower`, `string.rep`,
    `string.reverse`, `string.byte` and `string.char` are the easy ones after

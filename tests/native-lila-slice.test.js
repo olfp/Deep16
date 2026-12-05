@@ -37,9 +37,10 @@ test('need loads the compiler from the flash', () => {
   assert.match(load, /Loading lila/, load.replace(/\r/g, ''));
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
-  // The base library and the value-block move leave about 650 cells; the
-  // prelude is flash and heap, not dictionary.
-  assert.ok(h.limit() - h.here() > 600,
+  // The source and bytecode buffers are in the heap and the editor is not
+  // booted, so the compact image leaves more than 7,000 cells.  Keep a 6,000
+  // cell floor for the next library work.
+  assert.ok(h.limit() - h.here() > 6000,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 

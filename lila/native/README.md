@@ -48,10 +48,10 @@ It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
 depth 0. The compiler takes about 31.4k dictionary cells after the kernel
-boots, leaving about 700 free. The 128 global names live in a 1,924-cell raw
-heap block and the global values in a 384-cell `HT-ENV` block, so the
-collector scans the values; the hot path pays one segment switch per global
-load or store.
+boots, leaving about 7,381 free. The 128 global names live in a 1,924-cell raw
+heap block, the global values in a 384-cell `HT-ENV` block, and the source and
+bytecode in `HT-RAW` blocks; the collector marks them all. The editor slice is
+loaded on demand with `s" edit" need`, not at boot.
 
 ## The session
 
@@ -99,7 +99,7 @@ out of the dictionary.
 
 ## On the device
 
-The sliced source is 108,631 characters, so it needs fifty-four source
+The sliced source is 110,241 characters, so it needs fifty-five source
 slices. It is registered in the config-flash catalog as the TEXT object
 `lila`:
 
@@ -131,13 +131,14 @@ packed slice is actually loaded - so the gap between the dictionary and the
 stack is 44,998 cells, where the old loader left 12,257 of them free and the
 new one leaves 32,985. (The old figure was measured before the kernel grew
 by 926 cells.) The old loader cannot load the compiler at all now:
-its `text-buf` holds 22,528 characters and the source is 153,803. The stack
+its `text-buf` holds 22,528 characters and the source is 155,711. The stack
 still holds thousands of cells - far more than the LILA VM needs - and the
 cost is no longer paid by boards that never load the compiler.
 
 `tests/native-lila-slice.test.js` runs that path in the simulator.
 
-The alternative is `xmodem` over the serial console: send
+The alternative is `xmodem` over the serial console (load it first with
+`s" edit" need`): send
 `lila/native/lila-native.fth` as XMODEM-CRC and it is interpreted as it
 arrives, which needs no reflashing but also keeps the received text in the
 dictionary.

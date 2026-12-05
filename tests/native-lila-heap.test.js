@@ -307,7 +307,7 @@ test('the collector keeps a function value that is only in a local', () => {
 test('the collector reclaims a function value that was dropped', () => {
   // The permanent blocks are the global names, the type-name strings and
   // the global values.  A collection keeps them, so compare with that floor.
-  const base = Number(forth('h-init l-sym-init l-tnames-init l-vars-init l-hused @ .'));
+  const base = Number(forth('h-init l-sym-init l-tnames-init l-vars-init l-buffers-init l-hused @ .'));
   assert.equal(h.runProgram(['f = function() return 1 end', 'f = nil']), '');
   const before = Number(forth('l-hused @ .'));
   assert.ok(before > base, 'the block of the function should be there');
@@ -385,7 +385,7 @@ test('the collector runs between the statements of a line', () => {
   assert.match(out, /\n3500/, out.replace(/\r/g, ''));
   // The heap holds the string that is in use and the literals of the line,
   // not the fifty strings that were dropped.
-  assert.ok(Number(forth('l-hused @ .')) < 10_000);
+  assert.ok(Number(forth('l-hused @ .')) < 13_000);
   assert.ok(h.sim.running);
 });
 

@@ -4304,7 +4304,6 @@ boot_script:
     .string "create boot-loaded 0 ,"
     .string "create cf-burst-prim 0x2F49 ,"
     .string ": cf-burst ( sector buf -- ) cf-burst-prim execute ;"
-    .string ": cf-read-burst ( sector -- ) slice-buf cf-burst ;"
     .string "create slice-write-prim 0x4988 ,"
     .string ": slice-write ( src n u -- r ) slice-write-prim execute ;"
     .string ": slice ( n -- a )"
@@ -4350,7 +4349,7 @@ boot_script:
     .string "s\" dict\" need"
     .string "boot-dict"
     .string "s\" essentials\" need"
-    .string "s\" edit\" need"
+    .string "boot-once"
     .string "0 boot-loaded !"
 ; <<< end generated >>>
     .text ""              ; the empty line that ends the script

@@ -1,7 +1,7 @@
 # LILADEVFULL — the plan for the full LILA language on the device
 
-Status: plan of record, 30 Nov 2026; refreshed at the float batch, 4 Dec
-2026. The on-device profile
+Status: plan of record, 30 Nov 2026; refreshed at the buffer/editor batch,
+5 Dec 2026. The on-device profile
 (`lila/native/lila-native.fth`) is the reference implementation of LILA; the
 gforth host prototype in `archive/lila-host/` is the design reference for the
 parts the device does not have yet, not a second implementation to maintain.
@@ -56,8 +56,8 @@ that the iteration runs on.
 Measured at the library batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,589 lines, 153,803
-  characters, 54 source slices (52–105), 31,339 dictionary cells;
+- the compiler is `lila/native/lila-native.fth`: 4,650 lines, 155,711
+  characters, 55 source slices (52–106), 29,799 dictionary cells;
 - 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
@@ -70,8 +70,8 @@ refreshes them):
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -61, and the one of the library batch is
   -61 (`error` and `assert`);
-- 700 dictionary cells are free after `s" lila" need`; the image is 109
-  source slices of the 512 the config flash holds (114 with the DICT
+- 7,381 dictionary cells are free after `s" lila" need`; the image is 110
+  source slices of the 512 the config flash holds (112 with the DICT
   snapshot); the four LILA suites are green.
 
 ### 2.2 What is missing, and why the order is not free
@@ -1282,9 +1282,9 @@ the 600-cell floor. The source is 153,803 characters (108,918 after comments)
 in 54 slices; the prelude is 4,787 characters in 3 slices; the image is 109
 source slices (114 with the DICT snapshot).
 
-**The space survey.** The boot loads `dict`, `essentials` and `edit`.
+**The space survey.** At B14 the boot loaded `dict`, `essentials` and `edit`.
 Recompiling each slice on the booted image measures `essentials` at 3,028 DS
-cells and `edit` at 5,133. Lila needs only a subset of `essentials` and does
+cells and `edit` at 5,133; B15 then removed edit from the boot. Lila needs only a subset of `essentials` and does
 not need `edit` at all. `asm/editor.asm` is a native editor (1,928-word code
 block, one 4 KB slice) that boots directly in `tests/editor.test.js` but is
 parked; wiring it in would free 5,133 DS cells and 7 flash slices, at the cost
@@ -1297,6 +1297,41 @@ cells) are the next cheap ones. `LILASTATUS` has the measured table.
 conversions, nil equality and the multi-digit literal), 29 in the heap file,
 2 in the no-RAM file and 8 in the slice file.
 
+### B15 — Heap source and bytecode, and the editor on demand
+
+**Done (2026-12-05).** The pending-source buffer (`l-src`, 1,321 cells) and
+the bytecode buffer (`l-code`, 1,024 cells) moved out of the dictionary into
+`HT-RAW` heap blocks. `l-src@` reads the heap, `l-feed` copies a line into
+it, and `l-tstart` copies the current token into `l-lbuf` only when the
+parser, `compare`, `evaluate` or the string decoder needs a dictionary
+address. The per-depth name buffers keep a function, assignment target or
+`for` name stable while a nested body is compiled. The `l-code` block is
+marked by the collector as a root, and `gc-mark-code` walks it for string and
+function operands.
+
+The Forth editor is no longer loaded at boot. The boot script now brings up
+`start`, `dict`, `essentials` and calls `boot-once`; `boot-once` runs
+`boot-finish` (the banner, BDOS and PS/2 setup) only when no dictionary
+snapshot was adopted. The `edit` slice stays on flash and loads with
+`s" edit" need`, which is what the segmented editor tests do. `cf-read-burst`
+moved to `essentials`, and the boot block stays inside its fixed room.
+
+Three related fixes came with the move: the top-level frame's flag now keeps
+its heap bit when a call returns, `l-call-stmt` copies its name into a stable
+buffer, and the tokenizer reads the source from the heap. `l-src`/`l-code`
+are collector roots; nothing is left in the dictionary that the runtime
+could free.
+
+**The result.** The compiler is 29,799 cells and **7,381 are free**, 1,381
+above the new 6,000-cell floor. The source is 155,711 characters (110,241
+after comments) in 55 slices; the image is 110 source slices (112 with the
+DICT snapshot). The dictionary after boot is at 0x5e44 and after the compiler
+load at 0xd2ab. The boot no longer pays the editor's 5,133 DS cells.
+
+**The tests.** The four LILA suites stay green (104 + 29 + 2 + 8 tests); the
+segmented suite loads `edit` on demand and stays green, and the dictionary
+snapshot tests are rebuilt around the smaller boot.
+
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
@@ -1304,12 +1339,12 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now (B14) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **700** | the executable floor is 600; new calls go to the prelude |
-| the compiler's own cells | 12,290 | **31,339** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **153,803 chars, 4,589 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 54 (52–105) | under 60 (the flash holds 512) |
-| the image | 75 slices | 109 slices | no limit of its own |
-| the tests | 1,060 | **1,144** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **7,381** | the executable floor is 6,000; new calls use the prelude or the native side |
+| the compiler's own cells | 12,290 | **29,799** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **155,711 chars, 4,650 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 55 (52–106) | under 60 (the flash holds 512) |
+| the image | 75 slices | 110 slices | no limit of its own |
+| the tests | 1,060 | **1,145** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 
@@ -1475,9 +1510,15 @@ The plan covers the request and stops there. The following are not in it:
 14. **B14** — float conversions and the space survey. **Done** (2026-12-04):
     float `tostring`/`tonumber` in the three-slice prelude, the multi-slice
     `l-lib`, `_isfloat`, Lua-like nil equality and the multi-digit float
-    literal fix. The compiler is 31,339 cells and 700 are free, 100 above the
-    600-cell floor; the source is 153,803 characters in 54 slices and the
-    image is 109 source slices. The space survey is in `LILASTATUS`.
+    literal fix. The compiler is 31,339 cells and 700 were free; the source
+    was 153,803 characters in 54 slices. The space survey is in `LILASTATUS`.
+15. **B15** — heap source/bytecode and the editor on demand. **Done**
+    (2026-12-05): `l-src` and `l-code` moved to `HT-RAW` heap blocks, the
+    editor is no longer loaded at boot, `boot-once` keeps the BDOS/PS2 setup,
+    and the padded name buffers keep nested definitions stable. The compiler
+    is 29,799 cells and 7,381 are free, 1,381 above the 6,000-cell floor; the
+    source is 155,711 characters in 55 slices and the image is 110 source
+    slices.
 
 After every batch:
 

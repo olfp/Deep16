@@ -60,7 +60,6 @@ for (let i = 0; i < 60_000_000; i++) {
 test('the nano boot reaches the prompt and loads the modules', () => {
   assert.match(text, /Hello DeepForth!/);
   assert.match(text, /Loading essentials/);
-  assert.match(text, /Loading edit/);
   assert.match(text, /free/);
   assert.match(text, /> /);
   assert.ok(readSliceCalls >= 4, `expected BDOS read-slice calls, saw ${readSliceCalls}`);
@@ -128,7 +127,6 @@ test('a newer slice boots on a kernel without the BDOS SPI words', () => {
     if (older.memory[sym.boot_done] && out.includes('> ')) break;
   }
   assert.match(out, /Loading essentials/);
-  assert.match(out, /Loading edit/);
   assert.doesNotMatch(out, /undefined word/, 'the fallback covers the missing words');
 
   restoreDecoder(older);

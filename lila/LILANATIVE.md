@@ -131,19 +131,20 @@ reserved a 22,528-cell `text-buf` for the source text and took that room out
 of the stack; the new loader keeps only the 2,048-cell `slice-buf` - and the
 packed loader's own buffer is taken from the dictionary only when a packed
 slice is actually loaded - so the gap between the two is 44,998 cells, where
-the old loader left 12,257 of them free and the new one leaves 32,039. (The
+the old loader left 12,257 of them free and the new one leaves 37,180. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 31.4k cells, leaving about 700
+After the load the compiler has taken about 29.8k cells, leaving about 7,381
 free in a D16D dictionary.
 
-**XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which
-the boot loader loads at power-on. It receives a file and runs it with
+**XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which is
+loaded on demand with `s" edit" need` (the boot no longer brings it up). It
+receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 185k cells: the 153,341 characters plus the 31,401 of the
+wants about 185k cells: the 155,711 characters plus the 29,799 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
@@ -999,8 +1000,9 @@ l-tokenize          l-src -> l-tok-a / l-tok-n / l-tok-k
 
 There is no AST or intermediate representation. Parsing and code generation
 are one pass: each grammar production appends opcodes and operands directly to
-`l-code`. All compiler state lives in fixed arrays in the dictionary, so a run
-needs no allocation beyond the words already compiled.
+`l-code`. The source and bytecode live in `HT-RAW` heap blocks; the rest of the
+compiler state is in fixed arrays, so a run allocates only the blocks the
+session starts with.
 
 The session loop is `l-session`: read a line, compile it, run it, repeat. A
 compile that ends in the middle of a statement throws `-23`; the session then
@@ -1014,9 +1016,9 @@ lets a block span several lines, and it is why the pending source is kept in
 
 | array | cells | use |
 |---|---:|---|
-| `l-src` | 1321 | concatenated source, LF after each line |
+| `l-src` | 1,321 in the heap | concatenated source, LF after each line, `HT-RAW` |
 | `l-tok-a`, `l-tok-n`, `l-tok-k` | 448 each, in `slice-buf` | token start, length, kind |
-| `l-code` | 1024 | bytecode |
+| `l-code` | 1,024 in the heap | bytecode, `HT-RAW` |
 | `l-vstk` | 384 | the value stack of the VM: 128 values |
 | `l-symblk` | 1,920 in the heap | 128 name entries of 15 bytes, in a raw `HT-RAW` block |
 | `l-sym-n` | 128 | name lengths |
@@ -1027,10 +1029,10 @@ heap of segment `0xB000` (`LUAHEAP.md`).
 
 The rest are scalar variables for parser and VM state. The arrays account for
 most of the compiler's footprint. On the D16SEG image used by the test, the
-booted kernel has `here = 0x7259`: the boot loader keeps no copy of the
-source text in the dictionary, and 32,039 of the 44,998 cells between the
+booted kernel has `here = 0x5e44`: the boot loader keeps no copy of the
+source text in the dictionary, and 37,180 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 31,339 cells, leaving 700 free; typing
+the compiler from the flash takes 29,799 cells, leaving 7,381 free; typing
 it in takes the same number of cells plus the source text in the dictionary.
 
 ### The heap
@@ -1134,8 +1136,8 @@ to `l-src`, advances `l-src-n`, and returns. An empty line is not a quit: it
 continues the session, and reports `-23` if a statement is still pending.
 `!quit` ends the session and frees the program buffer. The 1,200-character
 source limit is enforced here (`-1`): a source that grows past it is dropped
-and the session carries on with the next line. The buffer is 1,321 cells, so
-the longest line and its newline still fit when the cap is reached. `accept` reads at
+and the session carries on with the next line. The heap block is 1,321 cells,
+so the longest line and its newline still fit when the cap is reached. `accept` reads at
 most 120 characters and cuts a longer line at that boundary, so the rest of
 the line is lost — keep source lines shorter than 120 characters.
 
@@ -1422,11 +1424,11 @@ operator.
 Emission helpers are cell-oriented:
 
 ```forth
-: code,  ( x -- ) l-cp @ l-code + ! 1 l-cp +! ;
+: code,  ( x -- ) l-cp @ l-code @ + hset 1 l-cp +! ;
 : code2, ( x op -- ) code, code, ;
 : l-jz   ( -- slot ) OP-JZ code, here-cp 1 l-cp +! ;
 : l-jmp  ( -- slot ) OP-JMP code, here-cp 1 l-cp +! ;
-: l-patch ( slot -- ) here-cp swap l-code + ! ;
+: l-patch ( slot -- ) here-cp swap l-code @ + hset ;
 ```
 
 `code2,` emits an opcode followed by one operand. `l-jz` and `l-jmp` emit the
@@ -1709,7 +1711,7 @@ flag, and only the equality opcodes are allowed for them.
 : l-run ( -- )
   0 l-pc !
   begin
-    l-code l-pc @ + @
+    l-pc @ c-fetch
     dup OP-HALT = if drop exit then
     dup l-ops + @ swap drop execute
   again ;
@@ -2044,7 +2046,7 @@ reports `-23` first, so the user learns why the session ended.
 
 | area | limit | reason |
 |---|---|---|
-| source text | 1,200 characters (per pending statement) | `l-src` reserves 1,321 cells; the cap leaves room for the longest line and the newline |
+| source text | 1,200 characters (per pending statement) | `l-src` reserves 1,321 heap cells; the cap leaves room for the longest line and the newline |
 | input line | 120 characters | the `accept` buffer size |
 | tokens | 400 | three 400-cell arrays in the kernel's `slice-buf` |
 | global names | 128 names, 15 characters each | `l-gmax` 15-byte entries in the heap block `l-symblk` |
@@ -2052,7 +2054,7 @@ reports `-23` first, so the user learns why the session ended.
 | scopes open at once | 32 | the scope stack `l-lsc` |
 | nested functions | 8 | the context stack `l-ctx` |
 | captured names of a closure | 4 | the upvalue table `l-ups` |
-| bytecode | 1024 cells | `l-code` |
+| bytecode | 1,024 cells | the heap block `l-code` |
 | values on the stack | 128 | `l-vstk` holds 384 cells, three cells a value |
 | program lines | 128 lines, 2,296 cells | the program buffer, one text slice |
 | frames of the calls | on the same stack | a six-cell header, the locals and the varargs, three cells each, then the operands |

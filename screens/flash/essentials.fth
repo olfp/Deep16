@@ -57,6 +57,7 @@ variable sn-a drop
 variable sn-l drop
 
 \ ---- directory and slice editor ------------------------------------------
+: cf-read-burst ( sector -- ) slice-buf cf-burst ;
 : slice-force ( -- ) slice-buf dup @ 0x7FFF and swap ! 0 slice-wp ! ;
 : slice-create ( n t -- )
   swap slice swap 0x5000 or over !
@@ -146,6 +147,8 @@ create bd-sec 0 ,
 \ back the slice number the source load had; bd then saves the same cells it
 \ saved on the source path.
 : boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ps2 ;
+\ The source boot needs the same top-level effects as a snapshot restore.
+: boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !
 
 0xFFFF constant no-link

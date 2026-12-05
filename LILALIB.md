@@ -1,7 +1,8 @@
 # LILALIB — the library of the native LILA profile
 
-Status: **the base library, the heap prelude and float conversions are
-implemented** (2026-12-04). This note is the plan of record for the library,
+Status: **the base library, the heap prelude, float conversions and the heap
+source/bytecode buffers are implemented; the editor is on demand**
+(2026-12-05). This note is the plan of record for the library,
 separate from `LILADEVFULL.md`, which is the plan for the language and the
 session.
 
@@ -136,28 +137,36 @@ precision because the profile is single-precision.
 
 ## Budget
 
-The space-saving batch left **1,872 free dictionary cells**. This batch
-measured:
+This batch measured:
 
 | | value |
 |---|---|
-| source | 153,803 characters (108,918 after comments) in 54 source slices (52–105) |
+| source | 155,711 characters (110,241 after comments) in 55 source slices (52–106) |
 | prelude | 4,787 characters in 3 source slices |
-| image | 109 source slices (114 with the DICT snapshot) |
-| compiler cells | 31,339 |
-| free cells after `s" lila" need` | **700** |
+| image | 110 source slices (112 with the DICT snapshot) |
+| compiler cells | 29,799 |
+| free cells after `s" lila" need` | **7,381** |
 | data stack depth after the load | 0 |
 
-The pending-source buffer was reduced from 1,300 to 1,200 characters
-(`l-src-max` 1,421 → 1,321), which gave 100 cells back; the duplicate type
-strings gave 29 more. The multi-slice loader and `_isfloat` cost some of that
-back. The executable floor in `tests/native-lila-slice.test.js` is **600
-cells**, and the tree is 100 cells above it. New library calls should still be
-written as prelude functions in the heap unless they need the kernel.
+The source text and the bytecode buffer moved from dictionary arrays to
+`HT-RAW` heap blocks: `l-src` is 1,321 cells and `l-code` is 1,024 cells, and
+the tokenizer/token helpers copy a token into `l-lbuf` only when the parser
+needs a dictionary address. The editor slice is no longer loaded at boot: the
+boot brings up `dict` and `essentials`, then `boot-once` runs the BDOS/PS2
+finish. The `edit` slice stays on flash and is loaded on demand. That saves
+the editor's ~5,133 dictionary cells and 8 flash slices at boot.
 
-The 128 global values live in an `HT-ENV` heap block (`l-varsblk`), with one
-`ES` switch per global load or store; the collector scans them. The type-name
-strings and the global names are separate heap roots.
+Together those moves raised the compiler's free margin from 700 to **7,381
+cells**. The executable floor in `tests/native-lila-slice.test.js` is now
+**6,000 cells**, and the tree is 1,381 above it. The prelude multi-slice
+loader, `_isfloat`, the stable per-depth name buffers and the token copies
+cost part of the gross saving. New library calls can still go to the prelude
+or the native side as the space allows.
+
+The 128 global values live in an `HT-ENV` heap block (`l-varsblk`), the source
+and bytecode in `HT-RAW` blocks, and the type-name strings and global names in
+their own heap roots. The collector marks all of them; `gc-mark-code` walks
+the bytecode block for the string and function operands.
 
 ## Tests and docs
 

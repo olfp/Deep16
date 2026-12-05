@@ -189,8 +189,8 @@ test('sprites-off clears every OAM descriptor', () => {
 });
 
 test('the config flash identifies and the directory is readable', () => {
-  // The boot loader brings up start, essentials and edit from the config
-  // flash; the directory lists every object.
+  // The boot loader brings up start and essentials from the config flash;
+  // the directory still lists every object, including the on-demand edit.
   assert.match(boot, /> /);
   const id = line('cf-id');
   assert.match(id, /85 60 16/);
@@ -295,6 +295,11 @@ function lineWithKeys(text, keys, cap = 60_000_000) {
   }
   return out.slice(from);
 }
+
+test('the editor is loaded on demand', () => {
+  const loaded = line('s" edit" need', 120_000_000);
+  assert.match(loaded, /Loading edit/);
+});
 
 test('type-slice prints the printable payload and trims the LF padding', () => {
   const echoed = line(`${helloFirst} type-slice`);
