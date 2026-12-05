@@ -72,6 +72,7 @@
 56 constant OP-LGETU
 57 constant OP-LSETU
 58 constant OP-CLOSURE
+59 constant OP-PCALL
 
 \ --- storage ---
 \ The pending statement: the lines of a statement that is not finished
@@ -87,6 +88,14 @@ create l-defbufs 9 16 * allot
 create l-tgtbufs 9 16 * allot
 create l-fnabufs 9 16 * allot
 create l-callbuf 16 allot   \ a stable copy of a call name (used at once)
+8 constant l-pmax
+create l-pfb  l-pmax cells allot   \ protected-call frame base
+create l-ppc  l-pmax cells allot   \ caller continuation PC
+create l-pfp  l-pmax cells allot   \ caller frame
+create l-pcb  l-pmax cells allot   \ caller code base
+create l-pheap l-pmax cells allot  \ caller heap flag
+create l-pkeep l-pmax cells allot  \ caller keep (0, 1 or 2)
+variable l-pn drop                 \ the number of open protected calls
 create l-lbuf 128 allot     \ the line that accept has just read
 variable l-progline drop    \ the line of a program that is running, 0 at the prompt
 variable l-perr drop        \ 1 when the last line of a program failed
@@ -538,6 +547,7 @@ variable l-w2 drop
 variable l-wt drop
 variable l-ts drop
 variable l-nid drop      \ the id of the native that is called
+variable l-nativecall drop \ 1 when the last op-call was a native
 variable l-gn drop       \ the number of the loop variables of a generic for
 variable l-ga drop       \ the rest of a number that tonumber parses
 variable l-gctl drop     \ the slot of the control variable of a generic for
@@ -636,6 +646,8 @@ create p-pipe  124 c,
 create p-shl   60 c, 60 c,
 create p-shr   62 c, 62 c,
 create p-cat   46 c, 46 c,
+create p-dot   46 c,
+create s-pcall  112 c, 99 c, 97 c, 108 c, 108 c,
 create p-lp    40 c,
 create p-rp    41 c,
 create p-comma 44 c,
@@ -669,6 +681,8 @@ create s-assert 97 c, 115 c, 115 c, 101 c, 114 c, 116 c,
 create s-afail  97 c, 115 c, 115 c, 101 c, 114 c, 116 c, 105 c, 111 c, 110 c, 32 c, 102 c, 97 c, 105 c, 108 c, 101 c, 100 c,
 create s-floor  102 c, 108 c, 111 c, 111 c, 114 c,
 create s-ufloat 95 c, 105 c, 115 c, 102 c, 108 c, 111 c, 97 c, 116 c,
+create s-ubyte  95 c, 98 c, 121 c, 116 c, 101 c,
+create s-uchar  95 c, 99 c, 104 c, 97 c, 114 c,
 create t-nil    110 c, 105 c, 108 c,
 create t-num    110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create t-bool   98 c, 111 c, 111 c, 108 c, 101 c, 97 c, 110 c,
@@ -831,7 +845,7 @@ create l-opsz
 2 c,
 0 c, 1 c, 4 c, 0 c, 0 c, 1 c,
 4 c, 0 c,
-1 c, 1 c, 6 c,
+1 c, 1 c, 6 c, 3 c,
 
 \ --- source input ---
 \ The session prints "Lila ready." once and then reads lines without a
@@ -1556,6 +1570,18 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
       l-sa @ l-sn @ k-function 8 compare 0= if
         l-func-call exit then
     then
+    l-sn @ 5 = if                \ pcall(f, ...)
+      l-sa @ l-sn @ s-pcall 5 compare 0= if
+        l-call? if
+          1 l-pos +!
+          l-call-args
+          1 l-keep !
+          l-keep @ l-narg @ 1- OP-PCALL code3,
+          l-call-at
+          exit
+        then
+      then
+    then
     \ a local of the function, or an upvalue of a nested one
     l-sa @ l-sn @ l-resolve-near if
       l-call? if
@@ -1622,20 +1648,34 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ so it is parsed with the parser's own state; that state is saved and
 \ put back, because the key would otherwise change the precedence the
 \ outer expression is parsed with.  The index may be chained: t[a][b].
+: l-dot-key ( -- )
+  1 l-pos +!                      \ the dot
+  l-pos @ l-tok-k + @ 2 <> if -20 throw then
+  l-pos @ l-tstart l-pos @ l-tlen l-astr OP-PUSHS code2,
+  1 l-pos +! ;
+
+\ One index in an expression: [key] or .name, always read.
+: l-index-read ( -- )
+  p-lb 1 l-op? if
+    1 l-pos +!
+    l-min @ >r l-bop @ >r
+    l-expr0
+    r> l-bop ! r> l-min !
+    l-fix1
+    p-rb 1 -28 l-op!
+    OP-TGET code,
+  else
+    p-dot 1 l-op? if l-dot-key OP-TGET code, else -9 throw then
+  then ;
+
 \ The value that the index gives may be called: t[a](x).
 : l-primary ( -- )
   l-primary0
   begin
-    p-lb 1 l-op? if
-      1 l-pos +!
-      l-min @ >r l-bop @ >r
-      l-expr0
-      r> l-bop ! r> l-min !
-      l-fix1
-      l-call? l-ccall !        \ a call of the value that the index gives
-      p-rb 1 -28 l-op!             \ -23 at the end, -28 for anything else
-      OP-TGET code,
+    p-lb 1 l-op? p-dot 1 l-op? or if
+      l-index-read
       0 l-just !
+      p-lp 1 l-cur-op? l-ccall !   \ a call of the value that the index gives
       l-ccall @ if
         l-call-args
         1 l-keep !
@@ -1766,17 +1806,24 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 \ on the stack when this word starts; the key is on the stack when it
 \ ends, and the table is still below it.  So `t[a][b] = v` reads t[a]
 \ first and leaves the table and the key of the last step.
+\ The target side of an indexed place: leave the table and the final key
+\ on the stack.  A deeper place is read as it is walked.
 : l-index ( -- )
-  1 l-pos +!                      \ the [
   begin
-    l-min @ >r l-bop @ >r         \ the key is an expression of its own
-    l-expr0
-    r> l-bop ! r> l-min !
-    l-fix1
-    p-rb 1 -28 l-op!               \ -23 at the end, -28 for anything else
-    p-lb 1 l-op? if                \ a deeper place: read this one
-      1 l-pos +!
-      OP-TGET code,
+    p-lb 1 l-op? p-dot 1 l-op? or if
+      p-lb 1 l-op? if
+        1 l-pos +!
+        l-min @ >r l-bop @ >r
+        l-expr0
+        r> l-bop ! r> l-min !
+        l-fix1
+        p-rb 1 -28 l-op!
+      else
+        l-dot-key
+      then
+      p-lb 1 l-op? p-dot 1 l-op? or if
+        OP-TGET code,
+      else exit then
     else exit then
   again ;
 
@@ -1787,7 +1834,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
   l-tgtsave            \ the name of the target
   1 l-pos +!
-  p-lb 1 l-op? if                \ a table slot: t[key]
+  p-lb 1 l-op? p-dot 1 l-op? or if   \ a table slot: t[key]
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
     2 0 l-desc                   \ the kind of an indexed place
     l-emit-load
@@ -1853,7 +1900,7 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-pos @ l-tstart l-pos @ l-tlen l-notlit? 0= if -21 throw then
   l-tgtsave            \ the name of the target
   1 l-pos +!
-  p-lb 1 l-op? if                \ a table slot: t[key] = value
+  p-lb 1 l-op? p-dot 1 l-op? or if   \ a table slot: t[key] = value
     l-tgta @ l-tgtn @ l-resolve l-alocal ! l-fslot !
     l-emit-load
     l-index
@@ -2336,6 +2383,16 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
         OP-POP1 code,
         exit
       then
+    then
+  then
+  l-sn @ 5 = if
+    l-sa @ l-sn @ s-pcall 5 compare 0= if
+      1 l-pos +!
+      l-call-args
+      0 l-keep !
+      l-keep @ l-narg @ 1- OP-PCALL code3,
+      0 l-just !
+      exit
     then
   then
   l-sa @ l-sn @ l-resolve l-alocal ! l-fslot !
@@ -3210,14 +3267,23 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
   l-gv1 @ l-gv2 @ 1 v-push 1 l-nres ! ;
 
 : n-error ( -- )
-  v-pop v-print cr
+  v-pop
+  l-pn @ 0= if v-print cr else 2drop drop then
   -61 throw ;
 
 : n-assert ( -- )
+  l-narg @ 2 = if
+    v-pop l-wt ! l-w2 ! l-w1 !
+  else
+    0 l-wt ! 0 l-w2 ! 0 l-w1 !
+  then
   v-pop l-ctag ! l-gv2 ! l-gv1 !
   l-gv1 @ l-gv2 @ l-ctag @ v-falsy? if
-    l-narg @ 2 = if v-pop v-print else s-afail 16 type then
-    cr -61 throw
+    l-pn @ 0= if
+      l-narg @ 2 = if l-w1 @ l-w2 @ l-wt @ v-print else s-afail 16 type then
+      cr
+    then
+    -61 throw
   then
   0 l-nres ! ;
 
@@ -3234,6 +3300,36 @@ create l-esct 7 c, 8 c, 0 c, 0 c, 0 c, 12 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 
 : n-isfloat ( -- )
   v-pop l-ctag ! l-gv2 ! l-gv1 !
   l-ctag @ 5 = if -1 else 0 then 0 2 v-push
+  1 l-nres ! ;
+
+\ byte(s [, i]): one byte of a string, or nil when the index is outside.
+: n-byte ( -- )
+  l-narg @ 1 < if -26 throw then
+  l-narg @ 2 > if -26 throw then
+  l-narg @ 2 = if
+    v-pop l-ctag ! l-gv2 ! l-gv1 !
+    l-ctag @ 1 <> if -26 throw then
+    l-gv1 @ l-mov !
+  else 1 l-mov ! then
+  v-pop l-ctag ! l-gv2 ! l-gv1 !
+  l-ctag @ 3 <> if -26 throw then
+  l-mov @ 0< if l-gv2 @ l-mov @ + 1+ l-mov ! then
+  l-mov @ 0< l-mov @ l-gv2 @ > or if v-nil exit then
+  l-gv1 @ l-mov @ 1- + hget 0 1 v-push
+  1 l-nres ! ;
+
+\ char(n, ...): a string of the bytes given.
+: n-char ( -- )
+  l-narg @ 0< if -26 throw then
+  l-narg @ h-str l-sb !
+  l-narg @ 0 ?do
+    v-pop l-ctag ! l-gv2 ! l-gv1 !
+    l-ctag @ 1 <> if -26 throw then
+    l-gv1 @ 0< l-gv1 @ 255 > or if -26 throw then
+    l-gv1 @ l-sb @ 1+ l-narg @ 1- i - + hset
+  loop
+  l-narg @ l-sb @ hset
+  l-sb @ 1+ l-narg @ 3 v-push
   1 l-nres ! ;
 
 
@@ -3451,6 +3547,7 @@ create l-icmp ' d= , ' d< ,
   l-fb @ l-vstk + @ l-cblk !
   l-fb @ 1+ l-vstk + @ l-upb !
   l-cblk @ 0= if
+    1 l-nativecall !
     \ a native function: its id is in the second cell, and its arguments
     \ are above the callee.  A native leaves its results on the stack and
     \ the keep flag of the call trims them.
@@ -3475,6 +3572,8 @@ create l-icmp ' d= , ' d< ,
     l-nid @ 17 = if n-assert then
     l-nid @ 18 = if n-floor then
     l-nid @ 19 = if n-isfloat then
+    l-nid @ 20 = if n-byte then
+    l-nid @ 21 = if n-char then
     l-keep @ 0= if
       l-fb @ l-vsp !
     else
@@ -3491,6 +3590,7 @@ create l-icmp ' d= , ' d< ,
     3 l-pc +!
     exit
   then
+  0 l-nativecall !
   l-cblk @ hget l-nloc !
   l-cblk @ 1+ hget l-nparams !
   l-narg @ l-nparams @ - l-nvar !     \ the number of the varargs
@@ -3551,6 +3651,114 @@ create l-icmp ' d= , ' d< ,
 \ of the return is negative when the last value is a group: the count
 \ of the group is in l-nres and the number of the fixed values is the
 \ negation of the operand less one.
+\ --- protected calls ---
+\ A pcall record saves the caller state and the base of the function value,
+\ so an error can drop the protected frame and resume the caller.
+: l-pcall-save ( -- )
+  l-pn @ l-pmax u< 0= if -46 throw then
+  l-pc @ 3 + l-ppc l-pn @ cells + !
+  l-fp @ l-pfp l-pn @ cells + !
+  l-cb @ l-pcb l-pn @ cells + !
+  l-chheap? @ l-pheap l-pn @ cells + !
+  l-pc @ 2 + c-fetch l-pkeep l-pn @ cells + !
+  l-pc @ 1+ c-fetch l-narg !
+  l-narg @ 0< if
+    l-narg @ negate 1- l-narg !
+    l-nres @ l-narg @ + l-narg !
+  then
+  l-vsp @ 3 l-narg @ 1+ * - l-pfb l-pn @ cells + !
+  1 l-pn +! ;
+
+\ Insert true before the results of a protected call that returned normally.
+: l-pcall-ret-success ( -- )
+  l-pn @ 1- l-mov !
+  l-pfb l-mov @ cells + @ l-va !
+  l-pkeep l-mov @ cells + @ l-movd !
+  l-ntot @ l-movs !
+  l-movd @ 0= if
+    l-va @ l-vsp ! 0 l-nres !
+  else
+    l-movd @ 1 = if
+      -1 l-va @ l-vstk + ! 0 l-va @ l-vstk + 1+ ! 2 l-va @ l-vstk + 2 + !
+      l-va @ 3 + l-vsp ! 1 l-nres !
+    else
+      l-movs @ 0 ?do
+        l-movs @ 1- i - l-mov !
+        l-va @ l-mov @ 3 * + l-vstk + @ l-gv1 !
+        l-va @ l-mov @ 3 * + 1+ l-vstk + @ l-gv2 !
+        l-va @ l-mov @ 3 * + 2 + l-vstk + @ l-ctag !
+        l-gv1 @ l-va @ l-mov @ 3 * + 3 + l-vstk + !
+        l-gv2 @ l-va @ l-mov @ 3 * + 4 + l-vstk + !
+        l-ctag @ l-va @ l-mov @ 3 * + 5 + l-vstk + !
+      loop
+      -1 l-va @ l-vstk + ! 0 l-va @ l-vstk + 1+ ! 2 l-va @ l-vstk + 2 + !
+      l-va @ 3 l-movs @ 1+ * + l-vsp !
+      l-movs @ 1+ l-nres !
+    then
+  then
+  -1 l-pn +! ;
+
+\ The native path returns inside op-call, so it is finished here.
+: l-pcall-native-success ( -- )
+  l-pn @ 1- l-mov !
+  l-pfb l-mov @ cells + @ l-va !
+  l-pkeep l-mov @ cells + @ l-movd !
+  l-nres @ l-movs !
+  l-movd @ 0= if
+    l-va @ l-vsp ! 0 l-nres !
+  else
+    l-movd @ 1 = if
+      l-va @ l-vsp ! -1 l-va @ l-vstk + ! 0 l-va @ l-vstk + 1+ ! 2 l-va @ l-vstk + 2 + !
+      l-va @ 3 + l-vsp ! 1 l-nres !
+    else
+      l-movs @ 0 ?do
+        l-movs @ 1- i - l-mov !
+        l-va @ l-mov @ 3 * + l-vstk + @ l-gv1 !
+        l-va @ l-mov @ 3 * + 1+ l-vstk + @ l-gv2 !
+        l-va @ l-mov @ 3 * + 2 + l-vstk + @ l-ctag !
+        l-gv1 @ l-va @ l-mov @ 3 * + 3 + l-vstk + !
+        l-gv2 @ l-va @ l-mov @ 3 * + 4 + l-vstk + !
+        l-ctag @ l-va @ l-mov @ 3 * + 5 + l-vstk + !
+      loop
+      -1 l-va @ l-vstk + ! 0 l-va @ l-vstk + 1+ ! 2 l-va @ l-vstk + 2 + !
+      l-va @ 3 l-movs @ 1+ * + l-vsp !
+      l-movs @ 1+ l-nres !
+    then
+  then
+  -1 l-pn +! ;
+
+\ Return false and the error code, drop the protected frame, and resume.
+: l-pcall-fail ( code -- )
+  l-movd !
+  l-pn @ 1- l-mov !
+  l-pfb l-mov @ cells + @ l-va !
+  l-pkeep l-mov @ cells + @ l-movs !
+  l-va @ l-vsp !
+  0 0 2 v-push
+  l-movd @ s>d vnum v-push
+  l-movs @ 0= if
+    l-va @ l-vsp ! 0 l-nres !
+  else
+    l-movs @ 1 = if
+      l-va @ 3 + l-vsp ! 1 l-nres !
+    else
+      l-va @ 6 + l-vsp ! 2 l-nres !
+    then
+  then
+  l-ppc l-mov @ cells + @ l-pc !
+  l-pfp l-mov @ cells + @ l-fp !
+  l-fp @ l-fb !
+  l-pcb l-mov @ cells + @ l-cb !
+  l-pheap l-mov @ cells + @ l-chheap? !
+  -1 l-pn +! ;
+
+: op-pcall ( -- )
+  l-pcall-save
+  op-call
+  l-pn @ 0> l-nativecall @ and if
+    l-pcall-native-success
+  then ;
+
 : op-ret
   l-pc @ 1+ c-fetch l-nret !
   l-nret @ 0< if
@@ -3602,6 +3810,9 @@ create l-icmp ' d= , ' d< ,
     then
   then
   l-keep @ 2 = if l-ntot @ l-nres ! then
+  l-pn @ 0> if
+    l-pfb l-pn @ 1- cells + @ l-fb @ = if l-pcall-ret-success then
+  then
   l-grpc @ l-pc !
   l-cfb @ 0< if
     l-code @ l-cb !
@@ -4082,7 +4293,7 @@ create l-ops
 ' op-call , ' op-ret , ' op-lget , ' op-lset , ' op-func ,
 ' op-forchk , ' op-one , ' op-printa , ' op-assign , ' op-varargs ,
 ' op-vararg1 , ' op-select , ' op-forstep , ' op-tpack ,
-' op-lgetu , ' op-lsetu , ' op-closure ,
+' op-lgetu , ' op-lsetu , ' op-closure , ' op-pcall ,
 
 \ The heap is not reset between the lines of a session: a string in a
 \ global has to survive the next line.
@@ -4092,6 +4303,13 @@ create l-ops
 \ holds it.  The header of the frame is five cells, the same as the header
 \ of a call, but the code of the top level is in the line buffer and not
 \ in the heap, so the flag of the frame says so.
+: l-exec ( -- )
+  begin
+    l-pc @ c-fetch
+    dup OP-HALT = if drop exit then
+    dup l-ops + @ swap drop execute
+  again ;
+
 : l-run ( -- )
   0 l-pc ! 0 l-vsp !
   l-code @ l-cb !
@@ -4113,11 +4331,7 @@ create l-ops
   7 l-fb @ 8 + 3 l-nlocals @ * + l-vstk + !
   9 3 l-nlocals @ * + l-vsp !
   0 l-fp !
-  begin
-    l-pc @ c-fetch
-    dup OP-HALT = if drop exit then
-    dup l-ops + @ swap drop execute
-  again ;
+  l-exec ;
 
 \ --- top level ---
 \ A session keeps the symbol table and the globals from line to line.
@@ -4142,7 +4356,16 @@ create l-ops
     dup -23 = if drop true exit then
     l-err 1 l-perr !
   else
-    ['] l-run catch ?dup if l-err 1 l-perr ! then
+    ['] l-run catch
+    begin ?dup while
+      l-pn @ 0> if
+        l-pcall-fail
+        ['] l-exec catch
+      else
+        l-err 1 l-perr !
+        0
+      then
+    repeat
   then
   0 l-src-n !
   false ;
@@ -4578,7 +4801,9 @@ create l-ops
   s-error 5 16 l-native-store
   s-assert 6 17 l-native-store
   s-floor 5 18 l-native-store
-  s-ufloat 8 19 l-native-store ;
+  s-ufloat 8 19 l-native-store
+  s-ubyte 5 20 l-native-store
+  s-uchar 5 21 l-native-store ;
 
 \ The session itself: the tables and the strings live as long as the session
 \ does.  The heap is empty at the start of a session, and the tables and the
@@ -4587,7 +4812,7 @@ create l-ops
 : l-session ( -- )
   decimal
   h-probe 0= if -35 l-err exit then
-  0 l-nsym ! 0 l-src-n !
+  0 l-nsym ! 0 l-src-n ! 0 l-pn !
   0 l-progline ! 0 l-perr ! 0 l-pgnl !
   h-init
   l-sym-init

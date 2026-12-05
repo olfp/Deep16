@@ -120,6 +120,7 @@ test('tonumber parses a decimal integer and rejects the rest', () => {
 test('assert, error and floor', () => {
   assert.equal(h.runProgram(['assert(true) print(1)']), '1');
   assert.match(h.runSource('assert(false)'), /assertion failed[\s\S]*LERR -61/);
+  assert.match(h.runSource('assert(false, "no")'), /no[\s\S]*LERR -61/);
   assert.match(h.runSource('error("boom")'), /boom[\s\S]*LERR -61/);
   assert.equal(h.runProgram(['print(floor(1.8), floor(-1.2), floor(3))']), '1\t-2\t3');
 });
@@ -131,21 +132,49 @@ test('nil compares with itself, and equality with nil is false', () => {
   assert.match(h.runSource('print(nil < nil)'), /LERR -26/);
 });
 
+test('dot notation reads and writes table fields', () => {
+  assert.equal(h.runProgram(['t = {x = 1} print(t.x)']), '1');
+  assert.equal(h.runProgram(['t = {} t.x = 2 print(t.x)']), '2');
+  assert.equal(h.runProgram(['t = {a = {b = 3}} t.a.b = 4 print(t.a.b)']), '4');
+  assert.equal(h.runProgram([
+    't = {f = function(x) return x + 1 end} print(t.f(2))',
+  ]), '3');
+});
+
+test('pcall catches errors and returns the code', () => {
+  assert.equal(h.runProgram(['print(pcall(function() return 42 end))']), 'true\t42');
+  assert.equal(h.runProgram(['print(pcall(function() return 1, 2 end))']), 'true\t1\t2');
+  assert.equal(h.runProgram(['print(pcall(function() error("x") end))']), 'false\t-61');
+  assert.equal(h.runProgram(['print(pcall(tonumber, "12"))']), 'true\t12');
+  assert.equal(h.runProgram(['print(pcall(nil))']), 'false\t-41');
+  assert.equal(h.runProgram(['pcall(function() error("x") end) print(1)']), '1');
+  assert.equal(h.runProgram([
+    'print(pcall(function() return pcall(function() error("x") end) end))',
+  ]), 'true\tfalse\t-61');
+});
+
 // The optional prelude.  It is loaded on demand with !lib because compiling
 // it at every session start costs more than the profile load.
 test('!lib loads the math and table prelude', { timeout: 300_000 }, () => {
   const out = h.runProgram([
     '!lib',
     'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
-    'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
+    'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4), math.abs(-3))',
     't = {} table["insert"](t, 5) table["insert"](t, 1) print(table["concat"](t, "-"), #t)',
     'print(sqrt(4), exp(0), abs(-3), min(3,1,2), max(3,1,2))',
+    'print(string.upper("aBc"), string.lower("aBc"), string.rep("ab", 2, "-"), string.reverse("abc"))',
+    'print(string.byte("ABC", 2), string.char(65, 66))',
+    'math.random(1, 10)',
+    'print(type(math.random()), math.random(5, 5))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
-  assert.match(out, /1,2,3\tbcd/);
+  assert.match(out, /1,2,3\tbcd\t3/);
   assert.match(out, /5-1\t2/);
   assert.match(out, /2\.0000 \t1\.0000 \t3\t1\t3/);
+  assert.match(out, /ABC\tabc\tab-ab\tcba/);
+  assert.match(out, /66\tAB/);
+  assert.match(out, /number\t5/);
 });
 
 // Float conversion lives in the prelude so the base stays inside its
@@ -1120,14 +1149,14 @@ test('the global names live in the heap and survive a collection', () => {
 });
 
 test('the globals stop at the limit', () => {
-  // The nineteen base natives take nineteen of the 128 names, so a program
-  // has 109 before the optional prelude adds its own names.
+  // The twenty-one base natives take twenty-one of the 128 names, so a
+  // program has 107 before the optional prelude adds its own names.
   const lines = [];
-  for (let i = 1; i <= 109; i++) lines.push(`h${i} = ${i}`);
-  lines.push('print(h1, h109)');
-  assert.equal(h.runProgram(lines), '1\t109');
+  for (let i = 1; i <= 107; i++) lines.push(`h${i} = ${i}`);
+  lines.push('print(h1, h107)');
+  assert.equal(h.runProgram(lines), '1\t107');
   const over = [];
-  for (let i = 1; i <= 110; i++) over.push(`h${i} = ${i}`);
+  for (let i = 1; i <= 108; i++) over.push(`h${i} = ${i}`);
   assert.equal(h.runProgram(over), 'LERR -6 ');
 });
 

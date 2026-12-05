@@ -14,8 +14,9 @@ retyped globals, growable tables and the Lua 5.4 numeric tower. Relative to
 Lua it is still a small core language: the base library (`type`, `tostring`,
 `tonumber`, `error`, `assert`, `floor`, `log`, `substr`) and an optional
 prelude with the math, string, table and float-conversion helpers are there,
-but the string library beyond `substr`, `pcall` and the metatables are not,
-and the closures copy their environment instead of sharing it.
+and `pcall`, dot syntax and the easy string calls are in, but the Lua pattern
+engine, the full string library, `table.sort` and the metatables are not, and
+the closures copy their environment instead of sharing it.
 
 Companions: `LILATUTORIAL.md` (a tutorial for programmers who know another
 language), `lila/native/README.md` (the reference for the profile),
@@ -82,6 +83,9 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 - **Nested assignment works.** `t["a"]["b"] = 1` reads `t["a"]` first and
   stores into it, at any depth; a missing intermediate table is `-29`. The
   intermediate places are read before the value, as in Lua.
+- **The dot form works.** `t.a` is `t["a"]`, `t.a.b = 1` writes a nested
+  field, and `t.f(2)` calls a field. A field name must be a bare name;
+  `t.1` and a trailing `t.` are `-20`.
 - **The tables live in the heap and grow.** A table doubles its slots when
   three quarters of them are taken, so it holds as many entries as the memory
   allows; the tables live in a heap in the PSRAM of segment `0xB000`
@@ -115,12 +119,13 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   with `-36`.
 - **No number/string coercion** in arithmetic or concatenation: `"n=" .. 1` is
   `-36`, and `"n=" + 1` is `-26`.
-- **Only `substr` of the string library.** `substr(s, i [, j])` is there, and
-  `string["sub"]` aliases it after `!lib`; there is no `string.len`,
-  `string.upper`, `string.lower`, `string.rep`, `string.reverse`,
-  `string.byte`, `string.char`, `string.find`, `string.format`,
-  `string.match`, `string.gmatch` or `string.gsub`, and there are no Lua
-  patterns. `length(s)` and `#s` give the length.
+- **Part of the string library.** `substr(s, i [, j])` is there, and after
+  `!lib` so are `string.sub`, `string.upper`, `string.lower`,
+  `string.rep(s, n [, sep])`, `string.reverse`, `string.byte` and
+  `string.char`; the helpers are byte-wise and ASCII-only. There is no
+  `string.len`, `string.find`, `string.format`, `string.match`,
+  `string.gmatch` or `string.gsub`, and there are no Lua patterns.
+  `length(s)` and `#s` give the length.
 - **`print` is not Lua-like.** It writes each argument and separates the
   arguments with a tab, then writes a newline. A float prints with four
   decimals and a trailing space (`1.5000 `), where Lua prints `1.5`.
@@ -158,9 +163,11 @@ values, the varargs and the `select`. The remaining core-language gaps are:
   `-26` here, because `^` gives a float; Lua's `2 ^ 3` is the integer 8.
 - **A small `math` library.** The `!lib` prelude adds `abs`, `min`, `max`,
   `sqrt`, `exp`, `ceil` and `pi`, and a `math` table with `abs`, `min`,
-  `max`, `log`, `sqrt`, `exp`, `floor`, `ceil` and `pi`; `floor` and `log`
-  are natives. There is no `math.type`, `math.random`, trigonometry or
-  `math.tointeger`.
+  `max`, `log`, `sqrt`, `exp`, `floor`, `ceil`, `pi` and `random`; `floor` and
+  `log` are natives. `math.random()` gives a float in `[0, 1)`,
+  `math.random(m)` an integer in `1..m` and `math.random(m, n)` one in
+  `m..n`. It is a deterministic 15-bit LCG, not a hardware source. There is
+  no `math.type`, trigonometry, `math.tointeger` or seeding API.
 - **Float conversions are in the prelude.** After `!lib`, `tostring(1.5)` is
   `1.5000`, values outside the fixed-point range use scientific notation
   (`1.0000e6`), and `tonumber("1.5")` is `1.5`. The base natives are
@@ -175,7 +182,10 @@ values, the varargs and the `select`. The remaining core-language gaps are:
 - **A failure is a code, not a value.** `lila` prints `LERR <code>` and goes
   on with the next line; the codes are in `lila/native/README.md`. `error(x)`
   prints `x` and throws `-61`, and `assert(v [, msg])` does the same when `v`
-  is false or nil. There is still no `pcall`.
+  is false or nil. `pcall(f, ...)` catches the throw and returns `true` plus
+  the results, or `false` plus the code; it is a special form, not a function
+  value. While a protected call is active, `error`/`assert` print nothing, and
+  the frames nest eight deep.
 - **`-23` is not a failure.** It means the line ended in the middle of a
   statement, and the session waits for the next line, so a block can be
   spread over several lines.
@@ -421,17 +431,17 @@ these in Forth, so each one is a port rather than a design.
    and `l-code` (1,024 cells) are `HT-RAW` heap blocks. The tokenizer reads
    the heap and copies a token into `l-lbuf` only when a dictionary consumer
    (`compare`, `evaluate`, the escape decoder, `l-num`) needs it.
-3. **A string library.** `substr` (and `string["sub"]` after `!lib`) is the
-   first one; `string.upper`, `string.lower`, `string.rep`,
-   `string.reverse`, `string.byte` and `string.char` are the easy ones after
-   it; `string.find`, the Lua pattern engine and `string.gsub` are the larger
-   ones, and they are a separate project.
+3. **A string library.** **Done for the easy calls** in the protected-call
+   batch: `substr`, `string.upper`, `string.lower`, `string.rep`,
+   `string.reverse`, `string.byte` and `string.char` are in. `string.find`,
+   the Lua pattern engine and `string.gsub` are the larger ones, and they are
+   a separate project.
 4. **Metatables.** A large feature, and the archived host prototype's
    implementation is the
    reference.
 5. **A `math` library.** `log` and `floor` are natives, and the `!lib`
-   prelude adds `abs`, `min`, `max`, `sqrt`, `exp`, `ceil` and `pi`. What is
-   left is `math.random`, `math.type` and the trigonometry.
+   prelude adds `abs`, `min`, `max`, `sqrt`, `exp`, `ceil`, `pi` and
+   `random`. What is left is `math.type` and the trigonometry.
 
 ## 9. Out of scope for the tagged-value pass
 

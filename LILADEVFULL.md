@@ -56,9 +56,9 @@ that the iteration runs on.
 Measured at the library batch (the figures move with the kernel; each batch
 refreshes them):
 
-- the compiler is `lila/native/lila-native.fth`: 4,650 lines, 155,711
-  characters, 55 source slices (52–106), 29,799 dictionary cells;
-- 59 opcodes (0–58), 3-cell values `(value1 value2 tag)`, the tags nil 0,
+- the compiler is `lila/native/lila-native.fth`: 4,875 lines, 162,060
+  characters, 58 source slices (52–109), 31,387 dictionary cells;
+- 60 opcodes (0–59), 3-cell values `(value1 value2 tag)`, the tags nil 0,
   number 1, boolean 2, string 3, table 4, float 5, function 6;
 - the bytecode of one line is 1,024 cells in `l-code`; the session has 128
   global names and 128 three-cell global slots (the slots live in an `HT-ENV`
@@ -70,9 +70,9 @@ refreshes them):
   `(value1 value2 tag)` order;
 - the error codes run from -1 to -61, and the one of the library batch is
   -61 (`error` and `assert`);
-- 7,381 dictionary cells are free after `s" lila" need`; the image is 110
-  source slices of the 512 the config flash holds (112 with the DICT
-  snapshot); the four LILA suites are green.
+- 5,794 dictionary cells are free after `s" lila" need`; the image is 113
+  slices of the 512 the config flash holds (115 with the DICT snapshot); the
+  four LILA suites are green.
 
 ### 2.2 What is missing, and why the order is not free
 
@@ -1332,19 +1332,55 @@ load at 0xd2ab. The boot no longer pays the editor's 5,133 DS cells.
 segmented suite loads `edit` on demand and stays green, and the dictionary
 snapshot tests are rebuilt around the smaller boot.
 
+### B16 — Protected calls, dot syntax and the string helpers
+
+**Done (2026-12-05).** `pcall(f, ...)` is a special form compiled to the new
+`OP-PCALL` opcode. It saves the caller's continuation, frame, code block and
+heap flag in one of eight records, calls `CALL`, and returns `true` plus the
+results; a throw is caught in the session loop, which drops the protected
+frame and resumes the caller with `false` and the numeric code. `error` and
+`assert` print nothing while a protected call is active, so the message is
+seen only at the top level. `assert` also takes its message in the Lua order,
+`assert(v, msg)`, and prints it only when the test fails.
+
+The dot form of an index landed at the same time: `a.b` compiles to the same
+`TGET`/`TSET` as `a["b"]`, and the chain `t.a.b`, the assignment `t.a.b = v`
+and the call `t.f(2)` all work. A field name must be a bare name, so `t.1` and
+a trailing `t.` are `-20`.
+
+The string helpers are split between the natives and the prelude. `_byte(s
+[, i])` and `_char(n, ...)` are new natives (1-based bytes, a negative index
+from the end, nil outside; `_char` takes `0..255`). The prelude adds
+`string.upper`, `string.lower`, `string.rep(s, n [, sep])`,
+`string.reverse` and `math.random`, and aliases `string.byte`/`string.char` to
+the natives. `math.random` is a deterministic 15-bit LCG: no argument gives a
+float in `[0, 1)`, one argument an integer in `1..m`, and two an integer in
+`m..n`.
+
+**The result.** The compiler is 31,387 cells and **5,794 are free**, 294 above
+the new 5,500-cell floor. The source is 162,060 characters (115,889 after
+comments) in 58 slices; the prelude is 5,769 characters in 3 slices; the image
+is 113 slices (115 with the DICT snapshot). The batch cost 1,587 cells and
+three source slices.
+
+**The tests.** The four LILA suites stay green (106 + 29 + 2 + 8 tests); the
+new tests cover dot reads/writes/calls, `pcall` success, failure, nesting and
+native calls, and the string/random helpers in both the compiler and flash
+paths.
+
 ## 5. The budgets
 
 The figures below are the ones the plan starts from (measured at `c3a5e59`),
 with the current column filled in after each batch:
 
-| item | at `c3a5e59` | now (B14) | the rule |
+| item | at `c3a5e59` | now (B16) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **7,381** | the executable floor is 6,000; new calls use the prelude or the native side |
-| the compiler's own cells | 12,290 | **29,799** | the estimate of the batch |
-| the source | 48,626 chars, 1,592 lines | **155,711 chars, 4,650 lines** | the longest line stays under 128 |
-| the source slices | 25 (49–73) | 55 (52–106) | under 60 (the flash holds 512) |
-| the image | 75 slices | 110 slices | no limit of its own |
-| the tests | 1,060 | **1,145** | every batch adds tests, none are removed |
+| free dictionary cells after `s" lila" need` | 21,556 | **5,794** | the executable floor is 5,500; new calls use the prelude or the native side |
+| the compiler's own cells | 12,290 | **31,387** | the estimate of the batch |
+| the source | 48,626 chars, 1,592 lines | **162,060 chars, 4,875 lines** | the longest line stays under 128 |
+| the source slices | 25 (49–73) | 58 (52–109) | under 60 (the flash holds 512) |
+| the image | 75 slices | 113 slices | no limit of its own |
+| the tests | 1,060 | **1,148** | every batch adds tests, none are removed |
 
 The estimate of the batches:
 

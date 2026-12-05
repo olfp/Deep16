@@ -1,8 +1,8 @@
 {
-  "build_id": "261205-0611 b024a29f",
+  "build_id": "261205-1733 061a3ee2",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 112,
+  "slices": 115,
   "objects": {
     "start": {
       "first": 1,
@@ -12,7 +12,7 @@
     "bdos": {
       "first": 2,
       "count": 1,
-      "words": 1821,
+      "words": 1818,
       "segment": "0x4000"
     },
     "dict": {
@@ -23,7 +23,7 @@
     "essentials": {
       "first": 7,
       "count": 6,
-      "chars": 11949
+      "chars": 11945
     },
     "edit": {
       "first": 13,
@@ -84,13 +84,13 @@
     },
     "lila": {
       "first": 54,
-      "count": 55,
-      "chars": 110241
+      "count": 58,
+      "chars": 115889
     },
     "lila-lib": {
-      "first": 109,
+      "first": 112,
       "count": 3,
-      "chars": 4787
+      "chars": 5769
     }
   },
   "dicts": [
@@ -98,30 +98,30 @@
       "name": "boot-dict",
       "first": 5,
       "count": 2,
-      "words": 3068,
+      "words": 3067,
       "start": 21064,
-      "end": 24132,
-      "build": -755503756,
+      "end": 24131,
+      "build": -354533201,
       "check": [
-        17895,
-        31434
+        4324,
+        46879
       ]
     }
   ],
   "snapshot": {
-    "image_build": "d2f7ed74fd3dfaa8",
-    "build": 3539463540,
+    "image_build": "eade40afca5c88c6",
+    "build": 3940434095,
     "dict_base": 18911,
     "start": 21064,
-    "end": 24132,
-    "head_value": 24087,
-    "words": 3068,
+    "end": 24131,
+    "head_value": 24086,
+    "words": 3067,
     "name": "boot-dict",
     "first": 5,
     "count": 2,
     "limit": 61312,
-    "free_after": 37180,
-    "source_steps": 4128019,
-    "snapshot_steps": 2718328
+    "free_after": 37181,
+    "source_steps": 4123950,
+    "snapshot_steps": 2718008
   }
 }

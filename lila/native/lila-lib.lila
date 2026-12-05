@@ -69,7 +69,7 @@ math["floor"] = floor
 math["ceil"] = ceil
 math["pi"] = pi
 
-string = { sub = substr }
+string = { sub = substr, byte = _byte, char = _char }
 table = { insert = insert, remove = remove, concat = concat }
 
 _ntostring = tostring
@@ -221,3 +221,55 @@ function tonumber(s)
   if type(s) ~= "string" then return nil end
   return tonum_float(s)
 end
+
+function upper(s)
+  local out = ""
+  for i = 1, #s do
+    local c = _byte(s, i)
+    if c >= 97 and c <= 122 then c = c - 32 end
+    out = out .. _char(c)
+  end
+  return out
+end
+
+function lower(s)
+  local out = ""
+  for i = 1, #s do
+    local c = _byte(s, i)
+    if c >= 65 and c <= 90 then c = c + 32 end
+    out = out .. _char(c)
+  end
+  return out
+end
+
+function rep(s, n, sep)
+  sep = sep or ""
+  local out = ""
+  for i = 1, n do
+    out = out .. s
+    if i < n then out = out .. sep end
+  end
+  return out
+end
+
+function reverse(s)
+  local out = ""
+  for i = #s, 1, -1 do out = out .. _char(_byte(s, i)) end
+  return out
+end
+
+_rng = 12345
+
+function random(a, b)
+  _rng = (_rng * 75 + 74) % 32768
+  if a == nil then return _rng / 3.2768e4 end
+  if b == nil then b = a a = 1 end
+  if b < a then return a end
+  return a + _rng % (b - a + 1)
+end
+
+string.upper = upper
+string.lower = lower
+string.rep = rep
+string.reverse = reverse
+math["random"] = random

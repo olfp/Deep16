@@ -48,7 +48,7 @@ It boots the segmented D16D image with the soft-float library, types the
 compiler in, runs the fixture program, compares the output with what
 `lua5.4` 5.4.8 prints, and asserts that the run leaves the data stack at
 depth 0. The compiler takes about 31.4k dictionary cells after the kernel
-boots, leaving about 7,381 free. The 128 global names live in a 1,924-cell raw
+boots, leaving about 5,794 free. The 128 global names live in a 1,924-cell raw
 heap block, the global values in a 384-cell `HT-ENV` block, and the source and
 bytecode in `HT-RAW` blocks; the collector marks them all. The editor slice is
 loaded on demand with `s" edit" need`, not at boot.
@@ -99,7 +99,7 @@ out of the dictionary.
 
 ## On the device
 
-The sliced source is 110,241 characters, so it needs fifty-five source
+The sliced source is 115,889 characters, so it needs fifty-eight source
 slices. It is registered in the config-flash catalog as the TEXT object
 `lila`:
 
@@ -266,16 +266,27 @@ Supported today:
   defined for them
 - `print(...)` with comma-separated expressions (tab separated, one line)
 - the base library: `type(x)`, `tostring(x)`, `tonumber(s)`, `error(x)`,
-  `assert(v [, msg])`, `floor(x)` and the internal `_isfloat(x)`, plus
-  `log(x)` (natural logarithm, float) and `substr(s, i [, j])` (the Lua
-  `string.sub` range), as ordinary globals; `error` and `assert` throw `-61`
+  `assert(v [, msg])`, `floor(x)`, the internal `_isfloat(x)`, `_byte(s [, i])`
+  and `_char(n, ...)`, plus `log(x)` (natural logarithm, float) and
+  `substr(s, i [, j])` (the Lua `string.sub` range), as ordinary globals;
+  `error` and `assert` throw `-61`
+- `pcall(f, ...)` as a special form: it returns `true` plus the results, or
+  `false` plus the numeric error code; `error` and `assert` print nothing
+  while a protected call is active, and the frames nest eight deep. `pcall`
+  is not a function value, so `f = pcall` is not supported
 - the optional prelude, loaded with `!lib`: `abs`, `min`, `max`, `sqrt`,
   `exp`, `ceil`, `pi`, `insert`, `remove`, `concat`, and the tables `math`
-  (with `abs`, `min`, `max`, `log`, `sqrt`, `exp`, `floor`, `ceil`, `pi`),
-  `string` (with `sub`) and `table` (with `insert`, `remove`, `concat`),
-  plus float-aware `tostring` and `tonumber` (`1.5000`, `1.0000e6`,
-  `tonumber("1.5")`). The profile has no dot syntax, so the tables are
-  reached as `math["abs"]` and so on.
+  (with `abs`, `min`, `max`, `log`, `sqrt`, `exp`, `floor`, `ceil`, `pi`,
+  `random`), `string` (with `sub`, `upper`, `lower`, `rep`, `reverse`, `byte`
+  and `char`) and `table` (with `insert`, `remove`, `concat`), plus
+  float-aware `tostring` and `tonumber` (`1.5000`, `1.0000e6`,
+  `tonumber("1.5")`). `math.random()` gives a float in `[0, 1)`,
+  `math.random(m)` an integer in `1..m` and `math.random(m, n)` one in
+  `m..n`. The sequence is a deterministic 15-bit LCG seeded with 12345
+- dot syntax: `a.b` is `a["b"]`, `t.a.b = v` writes a nested field and
+  `t.f(2)` calls a field; a field name must be a bare name, so `t.1` and a
+  trailing `t.` are `-20`. The prelude tables are reached as `math.abs` and
+  `string.sub`, and the bracket form still works
 - far memory and the Forth FFI: `far(seg, off)`, `peek(a)`, `poke(a, v)`,
   `ptr(x)`, `forth("name", args...)` and `flasterr()`. Memory is
   word-addressed and every access restores ES; the calls are unsandboxed.
@@ -386,7 +397,9 @@ the loop variables and the slot of the control; `PRINTA` stores the number of
 the values already printed;
 `ASSIGN` stores the number of the targets, the size of the descriptor region,
 the number of the fixed values and the count of the last group; `SELECT`
-stores the form. Every other opcode has no operand.
+stores the form; `CLOSURE` stores the code block, the count of the captured
+names and four slots; `PCALL` stores the argument count and the keep flag.
+Every other opcode has no operand.
 
 | op | word | op | word |
 |----|------|----|------|
@@ -418,6 +431,8 @@ stores the form. Every other opcode has no operand.
 | 50 | `ASSIGN` | 51 | `VARARGS` |
 | 52 | `VARARG1` | 53 | `SELECT` |
 | 54 | `FORSTEP` | 55 | `TPACK` |
+| 56 | `LGETU` | 57 | `LSETU` |
+| 58 | `CLOSURE` | 59 | `PCALL` |
 
 `TNEW` pushes a new table, `TGET` reads one, `TSET` writes one and `LEN`
 answers the length of a string or the border of a table. `COLLECT` is the
@@ -451,7 +466,12 @@ captured locals into an environment block; `LGETU` and `LSETU` address that
 block instead of the frame. `FORCHK` checks a numeric `for`: it reads the
 control variable, the limit and the step out of the frame, refuses a bound or
 a step that is not a number (`-51`) and a step of zero (`-52`), and jumps to
-the end of the loop when the control variable has passed the limit.
+the end of the loop when the control variable has passed the limit. `PCALL` is
+the protected call: its operands are the argument count and the keep flag, as
+`CALL` has them. It saves the caller's continuation, frame, code block and
+heap flag, then calls; a normal return inserts `true` before the results, and a
+throw drops the protected frame and resumes the caller with `false` and the
+code.
 
 `ONE` cuts the last group of values down to its first one (nil when the group
 is empty). `PRINTA` prints every value of the last group, with a tab between

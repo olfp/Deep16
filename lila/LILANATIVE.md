@@ -101,7 +101,7 @@ asserts that the run leaves the data stack at depth 0.
 
 ### Getting the compiler onto the board
 
-The sliced source is 108,631 characters, so it does not fit in one source
+The sliced source is 115,889 characters, so it does not fit in one source
 slice (2,040 characters). There are two ways to get it onto the device.
 
 **The config-flash catalog.** `scripts/make_slices.mjs` registers the
@@ -135,7 +135,7 @@ the old loader left 12,257 of them free and the new one leaves 37,180. (The
 old figure was measured before the kernel grew by 926 cells; the difference
 between the two loaders, 22,515 cells, is unaffected by that.)
 
-After the load the compiler has taken about 29.8k cells, leaving about 7,381
+After the load the compiler has taken about 31.4k cells, leaving about 5,794
 free in a D16D dictionary.
 
 **XMODEM over the serial line.** `xmodem` lives in the `edit` slice, which is
@@ -144,7 +144,7 @@ receives a file and runs it with
 `included`, so sending `lila/native/lila-native.fth` as XMODEM-CRC leaves
 the compiler in the dictionary without reflashing anything. This path also
 keeps the received text in the dictionary, at one cell per character, so it
-wants about 185k cells: the 155,711 characters plus the 29,799 of the
+wants about 193k cells: the 162,060 characters plus the 31,387 of the
 compiler. The D16D gap between the dictionary base and the stack top is
 44,998 cells, so the compiler no longer fits through this path on a D16D
 board; the flash catalog is the way in.
@@ -648,6 +648,9 @@ calls are natives, so they are always available:
 | `error(x)` | print `x` and throw `-61` |
 | `assert(v [, msg])` | when `v` is false or nil, print `msg` (or `assertion failed`) and throw `-61` |
 | `floor(x)` | the floor of a float, or an integer unchanged |
+| `pcall(f, ...)` | `true` and the results, or `false` and the numeric error code |
+| `_byte(s [, i])` | the byte at `i` (1-based, negative from the end), or nil |
+| `_char(n, ...)` | a string of the bytes `0..255` |
 
 `substr` follows Lua's `string.sub`: a negative index counts from the end,
 the range is clamped to the string, an empty range gives `""`, and a missing
@@ -657,9 +660,24 @@ the FPU gives them. The base `tostring` has no float formatter, so a float is
 prelude replaces both with float-aware versions. A value that does not fit
 the 32-bit integer range is nil.
 
-The calls are ordinary globals, so a program may shadow them. There is no dot
-syntax in the profile, and the namespace tables are ordinary tables reached
-with brackets.
+The calls are ordinary globals, so a program may shadow them, except `pcall`,
+which is a special form rather than a value. The namespace tables are ordinary
+tables, and the dot form is available: `math.abs` is `math["abs"]`, `t.a.b` is
+`t["a"]["b"]`, and `t.f(2)` calls a function held in a field. A field name must
+be a bare name; `t.1` and a trailing `t.` are `-20`.
+
+`pcall` returns `true` plus the results of a normal call, or `false` plus the
+numeric error code of a throw. `error` and `assert` print nothing while a
+protected call is active, so the message reaches the console only when the
+error escapes to the top level. The protected frames nest up to eight deep;
+a failure restores the caller's code block, frame and heap flag and resumes
+with `false` and the code.
+
+`_byte` is 1-based, counts a negative index from the end, defaults to 1 and
+gives nil outside the string. `_char` takes integers in `0..255` and returns
+their bytes; `_char()` is `""`. The prelude's `string.upper`, `lower`,
+`rep(s, n [, sep])` and `reverse` are byte-wise and ASCII-only, and
+`string.byte`/`string.char` alias the natives.
 
 #### The optional prelude (`!lib`)
 
@@ -676,8 +694,8 @@ in the heap, so the prelude costs the dictionary nothing.
 | `ceil(x)` | the ceiling of a float, or an integer unchanged |
 | `pi` | `3.14159` |
 | `insert(t, v)`, `insert(t, i, v)`, `remove(t, i)`, `concat(t, sep, i, j)` | list helpers |
-| `math["abs"]`, `"min"`, `"max"`, `"log"`, `"sqrt"`, `"exp"`, `"floor"`, `"ceil"`, `"pi"` | the `math` table |
-| `string["sub"]` | the `string` table, aliasing `substr` |
+| `math["abs"]`, `"min"`, `"max"`, `"log"`, `"sqrt"`, `"exp"`, `"floor"`, `"ceil"`, `"pi"`, `"random"` | the `math` table |
+| `string["sub"]`, `"upper"`, `"lower"`, `"rep"`, `"reverse"`, `"byte"`, `"char"` | the `string` table |
 | `table["insert"]`, `"remove"`, `"concat"` | the `table` table |
 | `tostring(float)`, `tonumber("1.5")` | four-decimal fixed point, scientific notation outside the range, and decimal/exponent parsing |
 
@@ -970,8 +988,9 @@ exceptions:
 - **There is no long string, long comment, or full library.** The long forms
   are rejected with a code. The base library has `type`, `tostring`,
   `tonumber`, `error`, `assert`, `floor`, `log` and `substr`, and the optional
-  `!lib` prelude adds the math, string and table helpers; the Lua pattern
-  engine, `pcall` and the metatables are still absent. The multiple values,
+  `!lib` prelude adds the math, string and table helpers; `pcall` is present
+  as a special form, while the Lua pattern engine, the full string library and
+  the metatables are still absent. The multiple values,
   the varargs, the multiple assignment, the nested assignment, the generic
   `for`, the local list and the closures are implemented.
 
@@ -1024,6 +1043,9 @@ lets a block span several lines, and it is why the pending source is kept in
 | `l-sym-n` | 128 | name lengths |
 | `l-varsblk` | 384 in the heap | 128 three-cell slots, in an `HT-ENV` block |
 
+The protected-call records are six fixed arrays of eight cells (`l-pfb`,
+`l-ppc`, `l-pfp`, `l-pcb`, `l-pheap`, `l-pkeep`) plus the count `l-pn`.
+
 The tables and the strings are not in this table any more: they live in the
 heap of segment `0xB000` (`LUAHEAP.md`).
 
@@ -1032,7 +1054,7 @@ most of the compiler's footprint. On the D16SEG image used by the test, the
 booted kernel has `here = 0x5e44`: the boot loader keeps no copy of the
 source text in the dictionary, and 37,180 of the 44,998 cells between the
 dictionary base `0x3fba` and the ceiling `0xef80` are still free. Loading
-the compiler from the flash takes 29,799 cells, leaving 7,381 free; typing
+the compiler from the flash takes 31,387 cells, leaving 5,794 free; typing
 it in takes the same number of cells plus the source text in the dictionary.
 
 ### The heap
@@ -1602,7 +1624,7 @@ fit, and the UTF-8 bytes have to be masked to eight bits on the way out.
 
 ### Bytecode
 
-There are 56 opcodes. Column "operands" counts cells after the opcode; a cell
+There are 60 opcodes. Column "operands" counts cells after the opcode; a cell
 is 16 bits on the target.
 
 | # | opcode | operands | action |
@@ -1663,9 +1685,14 @@ is 16 bits on the target.
 | 53 | `SELECT` | 1 | `select`: form 0 the index, form 1 the count |
 | 54 | `FORSTEP` | 4 | the step of a generic `for`: the target, the first slot, the count and the control slot |
 | 55 | `TPACK` | 0 | append the last group of a constructor: the table, the first key and the values |
+| 56 | `LGETU` | 1 | push a local of the closure environment |
+| 57 | `LSETU` | 1 | store into a local of the closure environment |
+| 58 | `CLOSURE` | 6 | push a function value and copy its captured locals: the code block, the count and four slots |
+| 59 | `PCALL` | 2 | protected call: the argument count, the keep flag |
 
-`PUSH`, `PUSHF`, `CALL`, `FUNC` and `FORCHK` have two operands, `ASSIGN` and
-`FORSTEP` have four, and every other opcode has at most one. `PUSH` and
+`PUSH`, `PUSHF`, `CALL`, `FUNC`, `FORCHK` and `PCALL` have two operands,
+`ASSIGN` and `FORSTEP` have four, `CLOSURE` has six, and every other opcode has
+at most one. `PUSH` and
 `PUSHF` are the ones that push a literal payload directly.
 Branches are absolute,
 so patching is a single cell store. The emission checks the buffer: a line
@@ -1679,6 +1706,12 @@ The body of a function is compiled into the tail of the line buffer and copied
 into a block of the heap when it ends, so the jump targets inside a body are
 rebased on the way. The copy walks the body with the table of the opcode
 sizes, so an opcode with two operands is copied as a whole.
+
+`PCALL` is the protected call. Its operands are the argument count and the
+keep flag, exactly as `CALL` has them. It saves the caller's continuation, frame,
+code block and heap flag, then runs `CALL`. A normal return inserts `true`
+before the results; a throw is caught in `l-pending`, which drops the protected
+frame and resumes the caller with `false` and the code.
 
 The two short-circuit jumps look at the top of the value stack without taking
 it: `v-peek` and a test, and the value stays, so it is the result of the
@@ -2334,9 +2367,8 @@ places:
 - **Bigger tables:** the tables grow already, and the collector gives the room
   of a dropped table back; the base library and the optional `!lib` prelude
   now provide `type`, `tostring`, `tonumber`, `error`, `assert`, `floor`, the
-  math helpers and the `table` helpers. The next calls are `string.upper`,
-  `lower`, `rep`, `reverse`, `byte`, `char` and `table.sort` (see
-  `LILALIB.md`).
+  math helpers, the `table` helpers, the string helpers and `pcall`; the next
+  library call is `table.sort` (see `LILALIB.md`).
 
 Some DeepForth-specific traps are worth remembering when editing the file:
 

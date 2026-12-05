@@ -38,9 +38,9 @@ test('need loads the compiler from the flash', () => {
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
   // The source and bytecode buffers are in the heap and the editor is not
-  // booted, so the compact image leaves more than 7,000 cells.  Keep a 6,000
-  // cell floor for the next library work.
-  assert.ok(h.limit() - h.here() > 6000,
+  // booted.  The pcall/dot/string batch leaves about 5,800 cells; keep a
+  // 5,500-cell floor for the next library work.
+  assert.ok(h.limit() - h.here() > 5500,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -71,11 +71,15 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
     'print(table["concat"]({1,2,3}, ","), string["sub"]("abcdef",2,4))',
     'print(tostring(1.5), tonumber("1.5"))',
+    'print(string.upper("aBc"), math.random(5, 5))',
+    'print(pcall(function() return 7 end))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);
   assert.match(out, /1\.5000\t1\.5000 /);
+  assert.match(out, /ABC\t5/);
+  assert.match(out, /true\t7/);
 });
 
 test('the compiler loaded from the flash decodes the string escapes', () => {

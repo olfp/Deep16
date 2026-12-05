@@ -394,10 +394,32 @@ print(tostring(1e6), tonumber("1e3"))     -- 1.0000e6, 1000.0000
 
 The prelude adds the globals `abs`, `min`, `max`, `sqrt`, `exp`, `ceil`,
 `pi`, `insert`, `remove` and `concat`, the tables `math`, `string` and
-`table`, and float-aware `tostring`/`tonumber`. The profile has no dot syntax, so a table member is reached with
-brackets: `math["abs"]`, not `math.abs`. The names are ordinary globals, so a
-program may shadow them. A float prints with four decimals and a trailing
-space, as `print` already showed.
+`table`, and float-aware `tostring`/`tonumber`. A table member can be written
+with a dot: `math.abs`, `string.sub`, `t.a.b`. The dot is exactly the index of
+the brackets, so `t.f(2)` calls a field and `t.a.b = v` writes a nested field
+(the inner table has to exist). The names are ordinary globals, so a program
+may shadow them. A float prints with four decimals and a trailing space, as
+`print` already showed.
+
+The string helpers work on bytes:
+
+```lisp
+print(string.upper("aBc"), string.lower("aBc"))          -- ABC, abc
+print(string.rep("ab", 3, "-"), string.reverse("abc"))   -- ab-ab-ab, cba
+print(string.byte("ABC", 2), string.char(65, 66))        -- 66, AB
+```
+
+`string.upper`, `lower`, `rep(s, n [, sep])` and `reverse` are ASCII-only;
+`string.byte` and `string.char` are the `_byte` and `_char` natives.
+
+`math.random()` gives a float in `[0, 1)`, `math.random(m)` an integer in
+`1..m` and `math.random(m, n)` one in `m..n`. The sequence is a deterministic
+15-bit LCG seeded with 12345, not a hardware source.
+
+```lisp
+print(math.random(1, 10))  -- an integer from 1 to 10
+print(math.random())       -- a float from 0 up to 1
+```
 
 ## 7. Control flow
 
@@ -765,6 +787,17 @@ The codes are listed in `lila/native/README.md`; the ones you meet first are:
 `-23` is not a failure: the session waits for the next line, so the block may
 be finished there.
 
+`pcall(f, ...)` calls `f` and catches a throw: it returns `true` and the
+results, or `false` and the numeric code. The message of `error` or `assert`
+is printed only when the error escapes to the top level:
+
+```lisp
+print(pcall(function() return 1, 2 end)) -- true, 1, 2
+print(pcall(function() error("x") end))  -- false, -61
+```
+
+`pcall` is a special form, not a value: `f = pcall` does not work.
+
 A name that is not followed by `=` is parsed as an assignment, so `print` at
 the end of a line gives -23 (the line looks unfinished) and `print 1` gives
 -21.
@@ -817,7 +850,7 @@ prints as `<table>` and a function as `<function>`, not as an address.
 | Most languages | a `for` copies the control variable each turn | the control variable is the counter of the loop here, so it jumps to 8 and then to 9 and 10 |
 | Most languages | `return` ends the function | it may sit anywhere in the function |
 | Python, JavaScript | `a, b = 1, 2` declares two names | `local a, b = 1, 2` declares both names here too |
-| everyone | `t.a.b = 1` | there is no dot syntax, but `t["a"]["b"] = 1` works; the inner table has to exist |
+| everyone | `t.a.b = 1` | `t.a.b = 1` works here; it is `t["a"]["b"] = 1`, and the inner table has to exist |
 | everyone | `;` ends a statement | no statement terminator; `;` only separates statements, and is optional |
 
 ## 13. Talking to the machine

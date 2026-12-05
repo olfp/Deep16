@@ -43,15 +43,16 @@ functions, the locals and the local list, the closures, the `return`, the
 numeric `for`, the multiple values, the varargs, the `select`, the nested
 assignment, the generic `for`, the iteration over a table, the table
 constructors with contents, the base library (`type`, `tostring`, `tonumber`,
-`error`, `assert`, `floor`, `log` and `substr`), the `!lib` prelude with the
-`math`/`string`/`table` helpers and float-aware `tostring`/`tonumber`, and the
-device access (`peek`/`poke` on far addresses and `forth("name", ...)`, which
-calls any Forth word and returns its stack effect). The source and bytecode
-buffers live in the heap, and the Forth editor is loaded on demand rather than
-at boot. What it still lacks is in
-[`LUAPARITY.md`](../LUAPARITY.md): the rest of the string library, the
-patterns, `pcall`, the metatables, and a closure environment that sibling
-closures share.
+`error`, `assert`, `floor`, `log`, `substr`, `_byte` and `_char`), `pcall`,
+dot syntax (`t.a.b`, `t.f(2)`), the `!lib` prelude with the `math`/`string`/
+`table` helpers, the string calls (`upper`, `lower`, `rep`, `reverse`, `byte`,
+`char`), `math.random`, and float-aware `tostring`/`tonumber`, and the device
+access (`peek`/`poke` on far addresses and `forth("name", ...)`, which calls
+any Forth word and returns its stack effect). The source and bytecode buffers
+live in the heap, and the Forth editor is loaded on demand rather than at
+boot. What it still lacks is in [`LUAPARITY.md`](../LUAPARITY.md): the rest of
+the string library and its patterns, `table.sort`, the metatables, and a
+closure environment that sibling closures share.
 
 `lila/VIOLATIONS.md` lists the things the DeepForth kernel cannot do, and why
 the compiler works around them. It is kept as it was written.
