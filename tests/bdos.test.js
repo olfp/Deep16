@@ -13,11 +13,11 @@
 //  12  spi-ctrl    -> R1 = control, R4 = divider (BIOS f20)
 //  13  spi-xfer    -> R1 = byte; R0 = received byte (BIOS f21/f22)
 //  14  palette     -> R1 = bank*8+pair, R4 = background | ink<<8
-//  15  i2s-write   -> R1 = sample
-//  16  i2s-ctrl    -> R1 = control
-//  17  i2s-read    -> R0 = status, R1 = level
-//  18  sic-enable  -> R1 = mask; 19 reads it back into R0
-//  20  sic-pending -> R1 = mask
+//  15  i2s-write   -> R1 = sample (BIOS f14 op 0)
+//  16  i2s-ctrl    -> R1 = control (BIOS f14 op 1)
+//  17  i2s-read    -> R0 = status, R1 = level (BIOS f14 op 4)
+//  18  sic-enable  -> R1 = mask (BIOS f15 op 1); 19 reads it back (op 2)
+//  20  sic-pending -> R1 = mask (BIOS f15 op 0, W1C)
 //  21  snd-write   -> R1 = offset, R4 = value; 22 reads it back into R0
 //  23  snd-copy    -> R1 = source in DS, R4 = destination; bd_count cells
 //  24  gfx-read    -> R1 = offset inside 0xF000; R0 = value
@@ -71,7 +71,7 @@ function loadImm(value) {
 }
 
 // Call function `fn` with R1 = arg, then halt at 0x0200.
-function callBdos(fn, arg = 0, { mem, flash, arg4 = 0 } = {}) {
+function callBdos(fn, arg = 0, { mem, flash, arg4 = 0, pre = null } = {}) {
   const stub = assemble(`
         .org 0x0100
 ${loadImm(arg4)}
@@ -103,7 +103,7 @@ ${loadImm(arg)}
   for (const c of bdosBlock.memoryChanges) image[(BDOS_SEG << 4) + c.address] = c.value & 0xFFFF;
   // BDOS now polls SPI through the BIOS SWIs; give it the segmented BIOS copy
   // and the SWI vector, like the board/flash loader does.
-  for (let w = 0x4a00; w <= 0x57ff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();
@@ -112,6 +112,7 @@ ${loadImm(arg)}
   Object.assign(sim.segmentRegisters, { CS: 0, DS: 0, SS: 0, ES: 0 });
   sim.registers[15] = 0x0100;
   sim.running = true;
+  if (pre) pre(sim);
   for (let i = 0; i < 8_000_000 && sim.running; i++) sim.step();
   assert.equal(sim.running, false, 'the call returned to the halt at 0x0200');
   return { sim, r0: sim.registers[0] & 0xFFFF, r1: sim.registers[1] & 0xFFFF };
@@ -252,7 +253,7 @@ test('a second load starts at offset 0 in its own segment', () => {
   `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
   const image = buildMemory(kernel);
-  for (let w = 0x4a00; w <= 0x57ff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();
@@ -487,7 +488,7 @@ test('functions 12/13 set the SPI bus and transfer a byte', () => {
   `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
   const image = buildMemory(kernel);
-  for (let w = 0x4a00; w <= 0x57ff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();
@@ -536,6 +537,16 @@ test('function 18 sets the SIC enable mask', () => {
   // sample-irq-off uses to preserve the other sources.
   const set = callBdos(18, 0x0A);
   assert.equal(set.sim.sicEnable & 0xF, 0x0A, 'enable mask');
+});
+
+test('function 19 reads the SIC enable mask', () => {
+  const read = callBdos(19, 0, { pre: (sim) => { sim.sicEnable = 0x0A; } });
+  assert.equal(read.r0 & 0xF, 0x0A, 'enable read-back');
+});
+
+test('function 20 clears the SIC pending bits', () => {
+  const clear = callBdos(20, 0x04, { pre: (sim) => { sim.sicPending = 0x04; } });
+  assert.equal(clear.sim.sicPending & 4, 0, 'pending W1C');
 });
 
 test('functions 21-23 access the sound window', () => {

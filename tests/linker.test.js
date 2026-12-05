@@ -158,8 +158,8 @@ test('the Phase 2c image keeps the linker output stable', () => {
   // Moved by the bulk slice evaluator: `evaluate-slice` is a kernel primitive
   // (in the free flat BDOS block) and the name parsers share `name_skip`, so
   // the kernel carries a little more code. The chapter layout is unchanged.
-  assert.equal(img.build, 'e38615df2f2fbf9f', 'build id changed');
-  assert.equal(crc16(img.words), 0xa710, 'image bytes changed');
+  assert.equal(img.build, '97aefc843ea3e9cf', 'build id changed');
+  assert.equal(crc16(img.words), 0xcd7b, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 9141);
+  assert.equal(img.biosWords, 9276);
 });

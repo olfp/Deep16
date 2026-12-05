@@ -58,7 +58,7 @@
 : attr@ ( -- pair )     text-attr @ 12 rshift 7 and ;
 : style@ ( -- flags )   text-attr @ 9 rshift 7 and ;
 
-\ ---- I2S sound (BDOS 15-17 via sfx!/sfx-ctl!) ---------------------------
+\ ---- I2S sound (BIOS f14 via sfx!/sfx-ctl!) ------------------------------
 : sfx-reset ( -- )    2 sfx-ctl! ;
 : sfx-off ( -- )      0 sfx-ctl! ;
 : sfx-on ( -- )       1 sfx-ctl! ;

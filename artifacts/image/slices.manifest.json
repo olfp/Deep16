@@ -1,5 +1,5 @@
 {
-  "build_id": "261205-1759 061a3ee2",
+  "build_id": "261205-2112 c7a6fed3",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 115,
@@ -33,12 +33,12 @@
     "graphics": {
       "first": 21,
       "count": 2,
-      "chars": 3049
+      "chars": 3050
     },
     "audio": {
       "first": 23,
       "count": 2,
-      "chars": 3527
+      "chars": 3528
     },
     "games": {
       "first": 25,
@@ -101,16 +101,16 @@
       "words": 3067,
       "start": 21064,
       "end": 24131,
-      "build": -477751841,
+      "build": -1750139772,
       "check": [
-        4332,
-        46985
+        4424,
+        47779
       ]
     }
   ],
   "snapshot": {
-    "image_build": "e38615df2f2fbf9f",
-    "build": 3817215455,
+    "image_build": "97aefc843ea3e9cf",
+    "build": 2544827524,
     "dict_base": 18911,
     "start": 21064,
     "end": 24131,

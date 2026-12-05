@@ -1757,6 +1757,66 @@ bdos_palette:
     LSI R1, 0
     JML R10
     NOP
+.ifdef D16D
+bdos_i2s_write:
+    ; 15: R1 = sample. Delegate to BIOS f14 operation 0.
+    MOV R2, R1
+    LSI R1, 0
+    LSI R0, 14
+    SWI
+    SMV R0, AR0
+    LSI R1, 0
+    JML R10
+    NOP
+bdos_i2s_ctrl:
+    ; 16: R1 = control. Delegate to BIOS f14 operation 1.
+    MOV R2, R1
+    LSI R1, 1
+    LSI R0, 14
+    SWI
+    SMV R0, AR0
+    LSI R1, 0
+    JML R10
+    NOP
+bdos_i2s_read:
+    ; 17: R0 = status, R1 = level. Delegate to BIOS f14 operation 4.
+    LSI R1, 4
+    LSI R0, 14
+    SWI
+    SMV R0, AR0
+    SMV R1, AR1
+    JML R10
+    NOP
+bdos_sic_enable_write:
+    ; 18: R1 = mask. Delegate to BIOS f15 operation 1.
+    MOV R2, R1
+    LSI R1, 1
+    LSI R0, 15
+    SWI
+    SMV R0, AR0
+    LSI R1, 0
+    JML R10
+    NOP
+bdos_sic_enable_read:
+    ; 19: R0 = mask. Delegate to BIOS f15 operation 2.
+    LSI R1, 2
+    LSI R0, 15
+    SWI
+    SMV R0, AR0
+    LSI R1, 0
+    JML R10
+    NOP
+bdos_sic_pending:
+    ; 20: R1 = mask. Delegate to BIOS f15 operation 0 (W1C).
+    MOV R2, R1
+    LSI R1, 0
+    LSI R0, 15
+    SWI
+    SMV R0, AR0
+    LSI R1, 0
+    JML R10
+    NOP
+.else
 bdos_i2s_write:
     ; 15: R1 = sample.
     LDI 0x0FFF
@@ -1830,6 +1890,7 @@ bdos_sic_pending:
     LSI R1, 0
     JML R10
     NOP
+.endif
 bdos_sample_write:
     ; 21: R1 = offset, R4 = value.
     LDI 0x1FFF

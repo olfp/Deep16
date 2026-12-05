@@ -402,14 +402,16 @@ ES at the PSRAM of segment `0xB000`, `es@`/`es!` read and write there, and ES
 goes back to the I/O window (`LUAHEAP.md`). The loaded modules do not use them
 for SPI: `spi-ctrl!` and `spi-xfer` go through BDOS functions 12/13, so
 `essentials` and `sd` contain no register addresses.
-`graphics` and `audio` likewise use `pal-bank!`, `sfx!`/`sfx-ctl!`/`sfx-level`/
-`sfx-status`, `sic-enable!`/`sic-enable@` and `snd!`/`snd@`/`snd-cpy`
-(BDOS 14–23), and `graphics` reaches the rest of its registers through
-`gfx@`, `gfx!` and `gfx-cp` (BDOS 24–26: read, write and a cell copy into the
-`0xF000` window). `sic-enable!` and `sic-pending!` perform one atomic SIC write
-through BIOS f23. The only direct MMIO left in `graphics` is the
-`irq-on`/`irq-off`/`irq-clear` and `raster-on`/`raster-off` pair: the raster
-test pins their cycle behaviour, so those four words keep `es!` on the
+`graphics` and `audio` use `pal-bank!` (BDOS 14), `sfx!`/`sfx-ctl!`/
+`sfx-level`/`sfx-status` (BIOS f14), `sic-enable!`/`sic-enable@`/
+`sic-pending!` (BIOS f15), and `snd!`/`snd@`/`snd-cpy` (BDOS 21–23).
+`graphics` reaches the rest of its registers through `gfx@`, `gfx!` and
+`gfx-cp` (BDOS 24–26: read, write and a cell copy into the `0xF000` window).
+The SIC and I2S accesses are single MMIO reads/writes in the BIOS, so they run
+with `I=0` and cannot be preempted; f23 remains as a deprecated write-only
+alias for the old `R1`/`R2` ABI. The only direct MMIO left in `graphics` is
+the `irq-on`/`irq-off`/`irq-clear` and `raster-on`/`raster-off` pair: the
+raster test pins their cycle behaviour, so those four words keep `es!` on the
 `0xB0`/`0xB2` SIC registers.
 
 Saving goes the other way through BDOS function 7 (`fwrite`).

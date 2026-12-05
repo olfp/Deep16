@@ -1149,7 +1149,7 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // multi-second reset/enable waits into the BIOS. Function 8 only arms the
   // sequence; the console poll points advance it one bounded step at a time, so
   // binit and the `ps2` word return immediately.
-  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14..15 retired + 16 constat + 17..19 state + 20..22 SPI + 23 SIC write');
+  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
 
@@ -1202,6 +1202,18 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   assert.doesNotMatch(essentials, /: boot-finish \( -- \)[^\n]*\bps2\b/,
                       'boot-finish no longer runs the keyboard init');
   assert.ok(sym.dict_free <= 0x434f, `the kernel dictionary did not grow past 0x434F (${sym.dict_free.toString(16)})`);
+});
+
+test('the I2S and SIC register calls live in the BIOS tail', () => {
+  // The register handlers share the free run after f16. Keep them inside the
+  // copied BIOS block and below the image window.
+  assert.ok(sym.bios_f14 >= 0x6db5 && sym.bios_f14 < 0x7000,
+            `I2S at 0x${sym.bios_f14.toString(16)}`);
+  assert.ok(sym.bios_f15 > sym.bios_f14 && sym.bios_f15 < 0x7000,
+            `SIC at 0x${sym.bios_f15.toString(16)}`);
+  assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x7000,
+            `SIC alias at 0x${sym.bios_f23.toString(16)}`);
+  assert.equal(sym.BIOS_FN_COUNT, 24, 'no table growth');
 });
 
 // ---- the 2-second background sample and xmodem abort --------------------

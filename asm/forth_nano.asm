@@ -16717,8 +16717,8 @@ BIOS_JTABLE:
 .ifdef CONSOLE_UART
     .word bios_uart_ready - BIOS_BASE
 .ifdef D16D
-    .word bios_unknown          ; 14: retired; the ILL trap owns division
-    .word bios_unknown          ; 15: retired; the ILL trap owns division
+    .word bios_f14 - BIOS_BASE   ; 14: i2s read/write
+    .word bios_f15 - BIOS_BASE   ; 15: sic read/write
     .word bios_f16 - BIOS_BASE
 .endif
 .ifndef D16D
@@ -20066,7 +20066,7 @@ bdos_word_ret:
     MOV PC, R12
     NOP
 
-.org 0x4413
+.org 0x4787
 .code
 word_pal_bank:              ; pal-bank! ( bg ink pair bank -- )
     LD R4, SP, 0             ; bank
@@ -20091,6 +20091,16 @@ word_pal_bank:              ; pal-bank! ( bg ink pair bank -- )
     MOV PC, R0
     NOP
 word_sfx_store:             ; sfx! ( s -- )
+.ifdef D16D
+    LD R2, SP, 0
+    ADD SP, 1
+    LSI R1, 0
+    LDI 14
+    SWI
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LD R1, SP, 0
     ADD SP, 1
     LDI 15
@@ -20098,22 +20108,57 @@ word_sfx_store:             ; sfx! ( s -- )
     LDI bdos_word_call
     MOV PC, R0
     NOP
+.endif
 word_sfx_level:             ; sfx-level ( -- n )
+.ifdef D16D
+    LSI R1, 3
+    LDI 14
+    SWI
+    SMV R0, AR0
+    SUB SP, 1
+    ST R0, SP, 0
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LDI 17
     MOV R7, R0
     LDI bdos_word_call_r1
     MOV PC, R0
     NOP
+.endif
 word_sfx_status:            ; sfx-status ( -- n )
+.ifdef D16D
+    LSI R1, 2
+    LDI 14
+    SWI
+    SMV R0, AR0
+    SUB SP, 1
+    ST R0, SP, 0
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LDI 17
     MOV R7, R0
     LDI bdos_word_call_r0
     MOV PC, R0
     NOP
+.endif
 
 .org 0x19BE
 .code
 word_sfx_ctrl:              ; sfx-ctl! ( c -- )
+.ifdef D16D
+    LD R2, SP, 0
+    ADD SP, 1
+    LSI R1, 1
+    LDI 14
+    SWI
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LD R1, SP, 0
     ADD SP, 1
     LDI 16
@@ -20121,7 +20166,18 @@ word_sfx_ctrl:              ; sfx-ctl! ( c -- )
     LDI bdos_word_call
     MOV PC, R0
     NOP
+.endif
 word_sic_enable_write:      ; sic-enable! ( mask -- )
+.ifdef D16D
+    LD R2, SP, 0
+    ADD SP, 1
+    LSI R1, 1
+    LDI 15
+    SWI
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LD R1, SP, 0
     ADD SP, 1
     LDI 0x00B2
@@ -20131,13 +20187,36 @@ word_sic_enable_write:      ; sic-enable! ( mask -- )
     LDI next
     MOV PC, R0
     NOP
+.endif
 word_sic_enable_read:       ; sic-enable@ ( -- mask )
+.ifdef D16D
+    LSI R1, 2
+    LDI 15
+    SWI
+    SMV R0, AR0
+    SUB SP, 1
+    ST R0, SP, 0
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LDI 19
     MOV R7, R0
     LDI bdos_word_call_r0
     MOV PC, R0
     NOP
+.endif
 word_sic_pending:           ; sic-pending! ( mask -- )
+.ifdef D16D
+    LD R2, SP, 0
+    ADD SP, 1
+    LSI R1, 0
+    LDI 15
+    SWI
+    LDI next
+    MOV PC, R0
+    NOP
+.else
     LD R1, SP, 0
     ADD SP, 1
     LDI 0x00B0
@@ -20147,6 +20226,7 @@ word_sic_pending:           ; sic-pending! ( mask -- )
     LDI next
     MOV PC, R0
     NOP
+.endif
 word_sample_store:          ; snd! ( x off -- )
     LD R1, SP, 0
     ADD SP, 1
@@ -21209,6 +21289,163 @@ bios_f16_ready:
     NOP
 
 .ifdef D16D
+; ---- 14: i2s -------------------------------------------------------------
+; R1 = operation, R2 = value:
+;   0 write sample, 1 write control, 2 read status, 3 read level,
+;   4 read status (R0) and level (R1).
+; Every operation is one MMIO access; the handler never waits.
+.org 0x6DC0
+.code
+bios_f14:
+    SMV R1, AR1
+    SMV R2, AR2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 0
+    CMP R1, R0
+    JZ bios_i2s_wr_sample
+    NOP
+    LDI 1
+    CMP R1, R0
+    JZ bios_i2s_wr_ctrl
+    NOP
+    LDI 2
+    CMP R1, R0
+    JZ bios_i2s_rd_status
+    NOP
+    LDI 3
+    CMP R1, R0
+    JZ bios_i2s_rd_level
+    NOP
+    LDI 4
+    CMP R1, R0
+    JZ bios_i2s_rd_both
+    NOP
+    LSI R0, 0
+    LSI R1, 0
+    RETI
+    NOP
+bios_i2s_wr_sample:
+    LDI 0x00A0
+    MOV R3, R0
+    STS R2, ES, R3
+    LSI R0, 0
+    RETI
+    NOP
+bios_i2s_wr_ctrl:
+    LDI 0x00A2
+    MOV R3, R0
+    STS R2, ES, R3
+    LSI R0, 0
+    RETI
+    NOP
+bios_i2s_rd_status:
+    LDI 0x00A4
+    MOV R3, R0
+    LDS R0, ES, R3
+    RETI
+    NOP
+bios_i2s_rd_level:
+    LDI 0x00A0
+    MOV R3, R0
+    LDS R0, ES, R3
+    RETI
+    NOP
+bios_i2s_rd_both:
+    LDI 0x00A4
+    MOV R3, R0
+    LDS R1, ES, R3
+    LDI 0x00A0
+    MOV R3, R0
+    LDS R0, ES, R3
+    MOV R3, R0              ; R3 = level
+    MOV R0, R1              ; R0 = status
+    MOV R1, R3              ; R1 = level
+    RETI
+    NOP
+
+; ---- 15: sic -------------------------------------------------------------
+; R1 = operation, R2 = value:
+;   0 write pending (W1C), 1 write enable, 2 read enable.
+; The pending write is atomic with I=0, which is why it belongs in the BIOS.
+bios_f15:
+    SMV R1, AR1
+    SMV R2, AR2
+bios_sic_op:
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 0
+    CMP R1, R0
+    JZ bios_sic_wr_pending
+    NOP
+    LDI 1
+    CMP R1, R0
+    JZ bios_sic_wr_enable
+    NOP
+    LDI 2
+    CMP R1, R0
+    JZ bios_sic_rd_enable
+    NOP
+    LSI R0, 0
+    LSI R1, 0
+    RETI
+    NOP
+bios_sic_wr_pending:
+    LDI 0x00B0
+    MOV R3, R0
+    STS R2, ES, R3
+    LSI R0, 0
+    RETI
+    NOP
+bios_sic_wr_enable:
+    LDI 0x00B2
+    MOV R3, R0
+    STS R2, ES, R3
+    LSI R0, 0
+    RETI
+    NOP
+bios_sic_rd_enable:
+    LDI 0x00B2
+    MOV R3, R0
+    LDS R0, ES, R3
+    RETI
+    NOP
+
+; ---- 23: deprecated SIC write alias -------------------------------------
+; R1 = value, R2 = offset (0xB0 or 0xB2). New code should call f15 with an
+; operation number; this keeps the old ABI working.
+bios_f23:
+    SMV R1, AR1
+    SMV R2, AR2
+    MOV R3, R1              ; R3 = value
+    LDI 0x00B0
+    CMP R2, R0
+    JZ bios_f23_pending
+    NOP
+    LDI 0x00B2
+    CMP R2, R0
+    JZ bios_f23_enable
+    NOP
+    LSI R0, 0
+    RETI
+    NOP
+bios_f23_pending:
+    LSI R1, 0
+    MOV R2, R3
+    LDI bios_sic_op - BIOS_BASE
+    MOV PC, R0
+    NOP
+bios_f23_enable:
+    LSI R1, 1
+    MOV R2, R3
+    LDI bios_sic_op - BIOS_BASE
+    MOV PC, R0
+    NOP
+.endif
+
+.ifdef D16D
 .org 0x5490
 .code
 
@@ -22221,9 +22458,10 @@ sfx_phase:
     .word 0
 .endif
 
-; f23 is the one atomic SIC write. R1 = value, R2 = register offset
-; (0xB0 pending, 0xB2 enable). It runs as an SWI with I=0, so enabling a
-; source cannot let its pending IRQ fire halfway through the call.
+; f23 on non-D16D UART builds: one atomic SIC write. R1 = value, R2 =
+; register offset (0xB0 pending, 0xB2 enable). The D16D build uses the f15
+; operation call and keeps f23 as a compatibility alias instead.
+.ifndef D16D
 .org 0x57E4
 .code
 bios_f23:
@@ -22236,6 +22474,7 @@ bios_f23:
     LSI R0, 0
     RETI
     NOP
+.endif
 
 .endif
 

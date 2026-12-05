@@ -4,7 +4,7 @@
 \ μ-law bytes each. `sample` is the blocking demo; `sample-start` /
 \ `sample-stop` play in the background from the sound window, paced by the
 \ I2S FIFO-low IRQ.
-\ The I2S and SIC words come from the kernel (BDOS 15-20).
+\ The I2S and SIC words are kernel words over BIOS f14/f15.
 : sfx-off ( -- )      0 sfx-ctl! ;
 create ulaw-table
   0x8284, 0x8684, 0x8A84, 0x8E84, 0x9284, 0x9684, 0x9A84, 0x9E84,

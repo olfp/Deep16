@@ -152,8 +152,8 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 11 | `sfx-pump` | — | — | D16D |
 | 12 | `kbd-read` | — | `R0` = decoded key or `0` | D16D |
 | 13 | `uart-ready` | — | `R0 = 1` ready, `0` busy | UART |
-| 14 | retired | — | — | reserved; division is in the ILL trap |
-| 15 | retired | — | — | reserved; division is in the ILL trap |
+| 14 | `i2s` | `R1` = op, `R2` = value | `R0`/`R1` per op | D16D |
+| 15 | `sic` | `R1` = op, `R2` = value | `R0` per op | D16D |
 | 16 | `constat` | — | `R0 = -1` ready, `0` empty | UART |
 | 17 | `col-get` | — | `R0` = output column | UART |
 | 18 | `tile-home` | — | `R0 = 0` | UART |
@@ -161,10 +161,10 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 20 | `spi-ctrl` | `R1` = control, `R2` = divider | `R0 = 0` | UART |
 | 21 | `spi-start` | `R1` = byte | `R0 = 0` | UART |
 | 22 | `spi-poll` | — | `R0 = 1` done, `R1` = byte; `R0 = 0` busy | UART |
-| 23 | `sic-write` | `R1` = value, `R2` = offset | `R0 = 0` | UART |
+| 23 | `sic-write` (deprecated) | `R1` = value, `R2` = offset | `R0 = 0` | UART |
 
-`BIOS_FN_COUNT` is 24 for the D16D build. Functions 14 and 15 are retired and
-reserved; the screen build has only entries 0–5. See §5.
+`BIOS_FN_COUNT` is 24 for the D16D build. Functions 14 and 15 carry the I2S
+and SIC operations; the screen build has only entries 0–5. See §5.
 
 ### 2.2 Console calls
 
@@ -326,24 +326,45 @@ Call from the frame-wait loop while effect 3 (the streaming noise effect) is
 active. It pushes one generated sample when the FIFO has room, keeping the
 66 ms envelope continuous. D16D only.
 
-### 2.5 Retired division entries
+### 2.5 I2S and SIC
 
-Functions 14 and 15 used to be the `div16` (signed 16/16) and `sdiv32`
-(signed 32/16) SWI wrappers. They are retired and now hit the generic
-unknown-function path. The arithmetic did not move out of the system:
+#### 14 `i2s` — I2S register access
 
-- the Forth `/`, `mod`, `/mod`, `wrap_if` and number-printing paths call the
-  kernel's software division routines directly, as the non-D16D build already
-  did;
-- a trapped `DIV` or `DIV32` instruction is emulated by the ILL handler and
-  calls the BIOS copies `bios_div16_call` / `bios_sdiv32` in the BIOS segment.
+`R1` = operation, `R2` = value. All operations are single MMIO accesses with
+`I=0`, so they are atomic and never wait:
 
-So the ILL/FPU emulation remains the authority for the instruction trap, while
-the kernel software path handles the direct arithmetic calls. No code should
-call BIOS functions 14 or 15; the numbers stay reserved so functions 16–23
-keep their existing ABI.
+| `R1` | Operation | Input | Result |
+|---:|---|---|---|
+| 0 | write sample | `R2` = sample | — |
+| 1 | write control | `R2` = control | — |
+| 2 | read status | — | `R0` = `0xF00A4` |
+| 3 | read level | — | `R0` = `0xF00A0` |
+| 4 | read status + level | — | `R0` = status, `R1` = level |
 
-### 2.6 SPI and the SIC
+Operation 4 matches the old BDOS 17 return pair. Out-of-range operations
+return `R0 = 0`, `R1 = 0`. D16D only.
+
+#### 15 `sic` — SIC register access
+
+`R1` = operation, `R2` = value:
+
+| `R1` | Operation | Input | Result |
+|---:|---|---|---|
+| 0 | write pending, W1C | `R2` = mask | — |
+| 1 | write enable | `R2` = mask | — |
+| 2 | read enable | — | `R0` = mask |
+
+The pending register is write-one-to-clear; running the write as an `SWI`
+with `I=0` prevents a pending source from firing halfway through the call.
+Out-of-range operations return `R0 = 0`, `R1 = 0`. D16D only.
+
+#### 23 `sic-write` — deprecated compatibility alias
+
+`R1` = value, `R2` = register offset (`0xB0` pending or `0xB2` enable). This
+is the old write-only SIC ABI. It forwards to function 15 and ignores an
+unknown offset. New code should use function 15 directly.
+
+### 2.6 SPI
 
 #### 20 `spi-ctrl` — set SPI control and clock divider
 
@@ -361,13 +382,6 @@ for completion and collect the received byte. D16D only.
 Returns `R0 = 1` and `R1` = received byte when the transfer finished, or
 `R0 = 0` and `R1 = 0` while it is busy. The status bit is bit 0 of
 `ES:0x0082`; the data is read from `ES:0x0084`. D16D only.
-
-#### 23 `sic-write` — one atomic SIC register write
-
-`R1` = value, `R2` = register offset. The only supported offsets are `0xB0`
-(the pending/W1C register) and `0xB2` (the enable mask). The write runs as an
-`SWI` with `I=0`, so enabling a source cannot let its pending IRQ fire
-halfway through the call. Returns `0`. D16D only.
 
 ---
 
@@ -392,12 +406,12 @@ halfway through the call. Returns `0`. D16D only.
 | 12 | `spi-ctrl` | `R1` = control, `R4` = divider | `R0 = 0`, `R1 = 0` | BIOS f20 |
 | 13 | `spi-xfer` | `R1` = byte | `R0` = received byte, or `0xFFFF`/4 | BIOS f21/f22 |
 | 14 | `palette` | `R1` = bank × 8 + pair, `R4` = background \| ink << 8 | `R0 = 0`, `R1 = 0` | palette MMIO |
-| 15 | `i2s-write` | `R1` = sample | `R0 = 0`, `R1 = 0` | `0xF00A0` |
-| 16 | `i2s-ctrl` | `R1` = control | `R0 = 0`, `R1 = 0` | `0xF00A2` |
-| 17 | `i2s-read` | — | `R0` = status, `R1` = level | `0xF00A4` / `0xF00A0` |
-| 18 | `sic-enable-write` | `R1` = mask | `R0 = 0`, `R1 = 0` | `0xF00B2` |
-| 19 | `sic-enable-read` | — | `R0` = mask | `0xF00B2` |
-| 20 | `sic-pending` | `R1` = mask | `R0 = 0`, `R1 = 0` | `0xF00B0`, W1C |
+| 15 | `i2s-write` | `R1` = sample | `R0 = 0`, `R1 = 0` | BIOS f14 op 0 |
+| 16 | `i2s-ctrl` | `R1` = control | `R0 = 0`, `R1 = 0` | BIOS f14 op 1 |
+| 17 | `i2s-read` | — | `R0` = status, `R1` = level | BIOS f14 op 4 |
+| 18 | `sic-enable-write` | `R1` = mask | `R0 = 0`, `R1 = 0` | BIOS f15 op 1 |
+| 19 | `sic-enable-read` | — | `R0` = mask | BIOS f15 op 2 |
+| 20 | `sic-pending` | `R1` = mask | `R0 = 0`, `R1 = 0` | BIOS f15 op 0, W1C |
 | 21 | `sample-write` | `R1` = offset, `R4` = value | `R0 = 0`, `R1 = 0` | `0xE0000 + offset` |
 | 22 | `sample-read` | `R1` = offset | `R0` = value | `0xE0000 + offset` |
 | 23 | `sample-copy` | `R1` = source, `R4` = destination offset, `bd_count` = cells | `R0 = 0`, `R1 = 0` | `0xE0000 + offset` |
@@ -525,19 +539,24 @@ takes `( bg ink pair bank -- )` and packs the same values.
 
 #### 15–17 I2S
 
-- 15 `i2s-write`: `R1` = sample, writes `0xF00A0`.
-- 16 `i2s-ctrl`: `R1` = control, writes `0xF00A2`.
-- 17 `i2s-read`: returns `R0` = status (`0xF00A4`), `R1` = level (`0xF00A0`).
+These keep the old BDOS ABI and delegate to BIOS f14:
+
+- 15 `i2s-write`: `R1` = sample, BIOS op 0.
+- 16 `i2s-ctrl`: `R1` = control, BIOS op 1.
+- 17 `i2s-read`: returns `R0` = status, `R1` = level, BIOS op 4.
 
 The write/control calls return `0`/`0`.
 
 #### 18–20 SIC
 
-- 18 `sic-enable-write`: `R1` = mask, writes `0xF00B2`.
-- 19 `sic-enable-read`: returns `R0` = mask from `0xF00B2`.
-- 20 `sic-pending`: `R1` = mask, writes `0xF00B0` (write-one-to-clear).
+These delegate to BIOS f15:
 
-The writes return `0`/`0`.
+- 18 `sic-enable-write`: `R1` = mask, BIOS op 1.
+- 19 `sic-enable-read`: returns `R0` = mask, BIOS op 2.
+- 20 `sic-pending`: `R1` = mask, BIOS op 0 (write-one-to-clear).
+
+The writes return `0`/`0`. The hardware access lives in the BIOS; the BDOS
+numbers remain for existing callers.
 
 #### 21–23 sample window
 
@@ -618,8 +637,10 @@ is the flat in-image entry at `0x2D4A` with 27 functions. This build has no
 
 - `D16NANO` flat: the BIOS is at `CS=0x04A0`; the BDOS is the same chapter at
   `CS=0x4000`.
-- A `CONSOLE_UART` build without D16D keeps function 6 as `uart-ready` and
-  leaves 7–15 as the unknown stub; `constat` stays at 16.
+- A `CONSOLE_UART` build without D16D keeps function 6 as `uart-ready`, leaves
+  7–15 as the unknown stub, and keeps f23 as the old direct SIC write;
+  `constat` stays at 16.
+- D16D has 14 = `i2s`, 15 = `sic`, and 23 = the deprecated SIC write alias.
 - `CONSOLE_MIRROR=1` (JS simulator / IDE): same function numbers; the PS/2
   setup and its pump calls are compiled out, so the machine stays idle.
 - `D16MINI` serial: see `D16MINI.md` for its relocated BIOS layout; the
@@ -644,11 +665,11 @@ All are offsets in `ES=0xF000` unless noted.
 | `0x0082` | SPI status (b0 busy) | `spi-poll` |
 | `0x0084` | SPI data | `spi-start`, `spi-poll` |
 | `0x0086` | SPI divider | `spi-ctrl` |
-| `0x00A0` | I2S sample/level | `i2s-read`/`i2s-write` |
-| `0x00A2` | I2S control | `i2s-ctrl` |
-| `0x00A4` | I2S status | `i2s-read` |
-| `0x00B0` | SIC pending (W1C) | `sic-pending`, BIOS f23 |
-| `0x00B2` | SIC enable mask | `sic-enable-*`, BIOS f23 |
+| `0x00A0` | I2S sample/level | BIOS f14, sound engine, BDOS 15/17 |
+| `0x00A2` | I2S control | BIOS f14, sound engine, BDOS 16 |
+| `0x00A4` | I2S status | BIOS f14, BDOS 17 |
+| `0x00B0` | SIC pending (W1C) | BIOS f15, IRQ handler, BDOS 20, f23 alias |
+| `0x00B2` | SIC enable mask | BIOS f15, BDOS 18/19, f23 alias |
 | `0x200C` | PS/2 control 6 (CLK/DATA out) | `ps2-send` |
 | `0x6080` | palette pair window | `palette` |
 
