@@ -31,7 +31,7 @@ test('the shipped image is the source image plus a boot-dict chain', () => {
                'the slices before the chain are unchanged');
   // The slices after it carry absolute link fields, so they are rebuilt with
   // the new indices rather than copied; the directory still names them all.
-  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila']) {
+  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
   }
   const head = entry.first * SLICE_WORDS;

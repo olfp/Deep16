@@ -266,6 +266,7 @@ export function buildSlices(options = {}) {
       'screens/flash/sd.fth',
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
+      'screens/flash/asm.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
     ];
@@ -300,6 +301,7 @@ export function buildSlices(options = {}) {
   // loader is one slice at a time - see lila/LILANATIVE.md.
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
+  const asmSource = read('screens/flash/asm.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
     throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
@@ -385,6 +387,10 @@ export function buildSlices(options = {}) {
   // their numbers.  The session finds it by name and follows its link chain.
   const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
   const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
+  // The loadable Forth assembler goes last so the app slice numbers stay put.
+  // `s" asm" need` finds it by name.
+  const asmFirst = lilaLibFirst + lilaLibSlices.length;
+  const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
 
   // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
   let nextDictFirst = dictFirst + dictSlices.length;
@@ -429,11 +435,12 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
+    entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...dictExtraSlices,
      ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
      ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices,
-     ...lilaLibSlices];
+     ...lilaLibSlices, ...asmSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -473,6 +480,7 @@ export function buildSlices(options = {}) {
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
       'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
                     chars: lilaLib.length },
+      asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
     },
     dicts: dictBuilt,
   };

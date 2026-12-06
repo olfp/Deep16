@@ -654,6 +654,45 @@ name. `recurse` inside it still calls it. `marker name` records where the
 dictionary and the wordlist head stand; running `name` puts both back, so the
 marker and everything defined after it are gone.
 
+## Code words (asm slice)
+
+The `asm` slice adds a small Deep16 assembler. Load it with `s" asm" need`;
+then `CODE name ... END-CODE` defines a word whose body is machine code. The
+header stays in the dictionary, so `see`, `'` and `forget` work normally. The
+body is emitted into the CS window `0x8000..0xFF00` and returns through the
+ordinary `next` path.
+
+```text
+s" asm" need
+CODE SEVEN 7 LDI, SP 1 SUBI, R0 SP 0 ST, END-CODE
+SEVEN .                         \ 7  ok
+CODE TWICE R0 SP 0 LD, R1 R0 MOV, R1 R0 ADD, R1 SP 0 ST, END-CODE
+5 TWICE .                       \ 10  ok
+```
+
+Operands come from the stack, destination first:
+
+| form | instruction |
+|---|---|
+| `R1 R0 MOV,` | `MOV R1, R0` |
+| `R1 5 LSI,` | `LSI R1, 5` |
+| `R1 R2 ADD,` | `ADD R1, R2` |
+| `R1 5 ADDI,` | `ADD R1, 5` |
+| `R1 R2 -3 LD,` | `LD R1, [R2-3]` |
+| `R1 R2 4 ST,` | `ST R1, [R2+4]` |
+| `0x10 JZ,` | `JZ +0x10` |
+| `R1 JMP,` | `JMP R1` |
+| `NOP,` | no-op |
+
+`END-CODE` appends `NEXT,` (`LDI next; MOV PC, R0; NOP`) unless the body already
+emitted one. Branches take a raw relative offset from the instruction after the
+branch; the delay slot is the caller's job, so put a `NOP,` after a taken jump.
+Code space is reported by `code-unused`; `code-reset` frees the whole window but
+invalidates every code word defined before it. `forget` does not reclaim CS
+code. Assemble before enabling raster/timer interrupts: the CS write goes
+through `ES=0`, and an IRQ in the middle of it can change `ES`. See
+`FORTHASM.md` for the full design.
+
 ## Control flow
 
 Inside a definition only; all are **imm** except `i`, `j` and `unloop`.

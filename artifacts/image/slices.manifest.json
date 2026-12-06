@@ -1,8 +1,8 @@
 {
-  "build_id": "261205-2113 c7a6fed3",
+  "build_id": "261206-1432 5e0da2de",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 115,
+  "slices": 122,
   "objects": {
     "start": {
       "first": 1,
@@ -11,117 +11,122 @@
     },
     "bdos": {
       "first": 2,
-      "count": 1,
-      "words": 1818,
+      "count": 5,
+      "words": 10023,
       "segment": "0x4000"
     },
     "dict": {
-      "first": 3,
+      "first": 7,
       "count": 2,
       "chars": 3248
     },
     "essentials": {
-      "first": 7,
-      "count": 6,
-      "chars": 11945
+      "first": 11,
+      "count": 7,
+      "chars": 12498
     },
     "edit": {
-      "first": 13,
+      "first": 18,
       "count": 8,
       "chars": 15175
     },
     "graphics": {
-      "first": 21,
+      "first": 26,
       "count": 2,
       "chars": 3050
     },
     "audio": {
-      "first": 23,
+      "first": 28,
       "count": 2,
       "chars": 3528
     },
     "games": {
-      "first": 25,
+      "first": 30,
       "count": 1,
       "chars": 861
     },
     "sd": {
-      "first": 26,
-      "count": 3,
-      "chars": 4689
+      "first": 31,
+      "count": 2,
+      "chars": 3792
     },
     "pacman": {
-      "first": 29,
+      "first": 33,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 33,
+      "first": 37,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 41,
+      "first": 45,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 46,
+      "first": 50,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 47,
+      "first": 51,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 48,
+      "first": 52,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 54,
+      "first": 58,
       "count": 58,
       "chars": 115889
     },
     "lila-lib": {
-      "first": 112,
+      "first": 116,
       "count": 3,
       "chars": 5769
+    },
+    "asm": {
+      "first": 119,
+      "count": 3,
+      "chars": 5589
     }
   },
   "dicts": [
     {
       "name": "boot-dict",
-      "first": 5,
+      "first": 9,
       "count": 2,
-      "words": 3067,
+      "words": 3190,
       "start": 21064,
-      "end": 24131,
-      "build": -1750139772,
+      "end": 24254,
+      "build": 1526096829,
       "check": [
-        4425,
-        47792
+        8440,
+        23617
       ]
     }
   ],
   "snapshot": {
-    "image_build": "97aefc843ea3e9cf",
-    "build": 2544827524,
+    "image_build": "5af663bdca2437c9",
+    "build": 1526096829,
     "dict_base": 18911,
     "start": 21064,
-    "end": 24131,
-    "head_value": 24086,
-    "words": 3067,
+    "end": 24254,
+    "head_value": 24209,
+    "words": 3190,
     "name": "boot-dict",
-    "first": 5,
+    "first": 9,
     "count": 2,
     "limit": 61312,
-    "free_after": 37181,
-    "source_steps": 4123610,
-    "snapshot_steps": 2717668
+    "free_after": 37058,
+    "source_steps": 4334682,
+    "snapshot_steps": 2746932
   }
 }

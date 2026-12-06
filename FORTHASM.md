@@ -1,8 +1,15 @@
 # FORTHASM — a Forth assembler for DeepForth
 
-Status: **plan only; no code changed.** This document describes how to add a
-Forth assembler to DeepForth so new **code words** (words whose body is native
-Deep16 machine code) can be defined from inside Forth.
+Status: **implemented as the loadable `asm` slice.** The source is
+`screens/flash/asm.fth`; it is packed as the `asm` object by
+`scripts/make_slices.mjs`. Load it at the prompt with:
+
+```text
+s" asm" need
+```
+
+The rest of this document is the design record. Where the shipped slice differs
+from the original plan, the shipped implementation is called out below.
 
 The plan is grounded in the current tree: `asm/forth_nano.asm` is the canonical
 kernel (`asm/forth.asm` is a symlink to it), `FORTH.md` is the user manual,
@@ -132,25 +139,23 @@ is the right first behavior. Disassembly is a later enhancement.
 - PSRAM boards raise the dictionary ceiling to `0xFFF0` when the probe succeeds.
 - A `variable` owns exactly one cell; storing beyond it corrupts the next header.
 
-### 2.5 Build/layout constraint: flat vs D16SEG
+### 2.5 Build/layout constraint: D16SEG only
 
-This is the main architectural constraint for user-defined code words.
+The flat screen/IDE and D16MINI builds are archived; D16SEG is the only target.
 
 | Build | CS / DS / SS | Dictionary lives in | Machine code in dictionary executable by `MOV PC, ...`? |
 |---|---|---|:---:|
-| Screen / IDE (flat) | same flat 1 MiB space | RAM | Yes |
-| D16MINI UART (flat 24K window) | same window | RAM | Yes |
 | D16nano `D16SEG` | `CS=0x0000`, `DS=0x1000`, `SS=0x2000` | DS segment, offset `0x5800+` | **No** |
 
 In D16SEG, the CPU fetches instructions from `CS:PC`. The dictionary is in DS.
 `next` jumps with `MOV PC, R4` inside the current CS, so a code field that
-points to dictionary data would jump to the wrong physical location. Any design
-must handle this explicitly.
+points to dictionary data would jump to the wrong physical location. The shipped
+design therefore puts code bodies in CS, exactly like kernel primitives.
 
-The far-call convention already exists: `word_callfar` sets R10=kernel CS (0),
-R11=`callfar_back`, does `JML` to the target segment:0, and the callee returns
-with `JML R10`. `callfar_back` restores DS/SS/ES, the saved interpreter state,
-and jumps to `next`.
+The far-call convention (`word_callfar`/`callfar_back`, R10:R11 + `JML`) was
+considered as an alternative and rejected: it adds a far return ABI to every
+code word. It is still the right tool for loading whole programs (games) into
+another segment.
 
 ---
 
@@ -248,15 +253,33 @@ DS dictionary:  header ... | CFA |          (normal dictionary entry)
 
 #### CS code dictionary
 
-- Maintain a separate CS allocator: `code-here`, `code-allot`, `code-,`, bounds/limit, and overflow checks. `END-CODE` emits `NEXT,` (`LDI next; MOV PC, R0; NOP`) into this area.
-- Reserve an explicit CS region in the D16SEG layout (a dedicated gap/range in `CS=0x0000` that does not collide with kernel code, ILL/IRQ/divtest, or future kernel growth). The build/scatter must own this region.
-- Space in a 64K CS segment is ample; the main constraint is a clear reserved range, not raw capacity.
+The shipped slice uses **`0x8000..0xFF00`** as the CS code window. The flat image
+ends below `0x7000`, and the boot ROM is at `0xFFFF0`, so the range is free on
+the D16SEG board. `code-here` is the allocator; `code-base`/`code-limit` are its
+bounds. `code,` writes one cell through `seg-base!`/`es!` and restores `ES` to
+`0xF000` after every cell, so a later error cannot leave the console pointing at
+segment 0.
+
+`END-CODE` emits `NEXT,` (`LDI next; MOV PC, R0; NOP`) automatically unless the
+body already emitted it. `next` is fixed at `0x2000` in the kernel image; this
+is a constant (`next-addr`) in the slice and is pinned by
+`tests/forth-asm.test.js`.
+
+Because the write goes through `ES=0`, do not assemble while raster/timer IRQs
+are enabled: an IRQ between setting `ES` and the store can leave `ES=0xF000`.
+The board boots with interrupts off, so assembling before enabling graphics is
+the normal case.
 
 #### `here`, markers, and reclaim
 
-- Ordinary Forth `here/allot/,` continue to operate on the **DS** dictionary (`dp_var`). Assembler mode emits into the **CS** code dictionary.
-- `marker`/`forget` must restore **both** `dp_var` and `code-dp` (and related allocator/state) so reclaiming a code word does not leak CS space.
-- `unused` remains DS dictionary free space by default; optionally add `code-unused` (or report both) so code space exhaustion is visible.
+- Ordinary Forth `here/allot/,` continue to operate on the **DS** dictionary
+  (`dp_var`). Assembler mode emits into the **CS** code window.
+- The shipped slice does **not** hook `marker`/`forget`; they rewind the DS
+  dictionary only. `code-unused` reports the remaining CS cells and
+  `code-reset` frees the whole window (invalidating every code word defined
+  before it). This is a deliberate first-version limitation, documented in the
+  slice header.
+- `unused` remains DS dictionary free space; use `code-unused` for code space.
 
 #### Tradeoffs
 
@@ -284,8 +307,11 @@ Code-word bodies execute in CS (same as kernel primitives), so the return sequen
 
 ## 6. Assembler surface
 
-The Forth assembler should be a vocabulary, e.g. `ASSEMBLER`, loaded/installed
-by the Forth assembler module. `CODE` enters it; `END-CODE` leaves it.
+The shipped slice defines the assembler words directly in the FORTH wordlist,
+with uppercase mnemonics (`LDI,`, `MOV,`, ...) so they read like the host
+assembler. `CODE` sets an explicit `asm-state` cell; `END-CODE` clears it. A
+separate `ASSEMBLER` vocabulary remains an option if the word set grows enough
+to crowd the FORTH list.
 
 ### 6.1 Register operands
 
@@ -310,17 +336,22 @@ literals.
 First milestone should cover the instructions needed by real primitives and by
 the kernel conventions:
 
+**Implemented in the shipped slice:**
+
 | Group | Forms | Notes |
 |---|---|---|
-| Immediate/load | `LDI,` `LSI,` `LWI,` | `LDI` is 15-bit sign-extended pattern; `LWI` convenience must enforce the same reachable-pattern rule as JS assembler |
-| Move | `MOV,` `LNK,` | `MOV PC,Rx` is a jump with delay slot |
+| Immediate/load | `LDI,` `LSI,` | `LDI` accepts only the 15-bit sign-extendable patterns; `LSI` is `-16..15` |
+| Move | `MOV,` | `MOV PC,Rx` is a jump with a delay slot |
 | ALU reg | `ADD, SUB, CMP, AND, OR, XOR,` | register forms |
 | ALU imm | `ADDI, SUBI, CMPI, ORI, XORI, CLRB, TBC, TBS,` | 4-bit immediate / bit index; no `ANDI` |
-| Multiply/divide | `MUL, MUL32, DIV, DIV32,` | odd destinations rejected for 32-bit forms |
-| Shift | `SL, SR, SRA, ROL, ROR, ...` | count forms per ISA |
-| Load/store | `LD, ST, LDS, STS,` | signed 5-bit offset; segment rules matter |
-| Branch | `JZ, JNZ, JN, JNN, JC, JNC, JV, JNV, JA, JNA, JMP,` | relative; delay slot |
-| Long jump | `JML,` | even register pair |
+| Load/store | `LD,` `ST,` | signed 5-bit offset |
+| Branch | `JZ, JNZ, JC, JNC, JN, JNN, JO, JNO,` | raw relative offset; delay slot |
+| Jump / no-op | `JMP,` `NOP,` | `JMP` is `MOV PC,Rx` |
+| Return | `NEXT,` | emitted by `END-CODE` when absent |
+
+**Planned but not in the first slice:** `LWI,`, `LNK,`, `MUL/MUL32/DIV/DIV32,`,
+shifts/rotates, `LDS/STS`, `JML,`, structured assembler control flow, and local
+labels. Add them incrementally with host-assembler differential tests.
 | Stack/PSW/seg | `PUSH, POP, SPSW, LPSW, MVS, SMV,` as supported | include only forms with clear semantics |
 | System | `SWI, RETI, HLT, NOP,` | `HLT`/`NOP` useful; `RETI` rare in user code |
 
@@ -481,63 +512,45 @@ Deliverables:
 - Decide v1 instruction subset.
 - Define the CS code-dictionary region/bounds for D16SEG (and its init/boot behavior).
 
-### Phase 1 — kernel support
+### Phase 1 — kernel support: none needed
 
-Add minimal kernel primitives in `asm/forth_nano.asm`:
+The shipped slice needs no new kernel primitives. It uses the existing
+`seg-base!`/`es!` pair to write the CS window, and the existing `create`
+word for the header. `CODE` patches the header's CFA to the CS code address;
+it does not use `dodoes` and reserves no DOES> cell.
 
-1. **`(code)` / `code`**: parse name, build a header in the DS dictionary, set the CFA to the CS code address allocated for this word, enter assembler mode.
-2. **`end-code`**: validate state, emit final `NEXT,`, clear assembler mode, reveal the word.
-3. **`next,`**: emit the `NEXT,` epilogue into the CS code area.
-4. **Code allocator/state**: `code-dp` (or equivalent), code bounds/limit, overflow checks; `asm-state`, `asm-fixup-depth`, and an emission-target flag.
-5. Optional: export the `next` address as a constant/cell for the assembler. Do not hard-code magic addresses.
+### Phase 2 — Forth assembler module
 
-Implementation note: `CODE` is like `CREATE` but sets the CFA to a CS address and does not reserve a DOES> cell or DOES> pointer. It should not use `dodoes`.
+The shipped module is **`screens/flash/asm.fth`**, packed as the `asm` slice
+and loaded with `s" asm" need`. It defines the words directly in the FORTH
+wordlist; a separate `ASSEMBLER` vocabulary is still an option if the set grows.
 
-### Phase 2 — Forth assembler vocabulary
+### Phase 3 — core instruction set: implemented
 
-Implement the assembler in loadable Forth (screen/module) first if space allows;
-move hot or delicate pieces into the kernel only if needed. A loadable module is
-attractive because:
-
-- easier to iterate;
-- can be omitted from minimal images;
-- fits existing `screen`/`need` loading.
-
-Possible location: `screens/flash/forthasm.fth` (and later packed as a slice),
-loaded by `s" forthasm" need` or `N screen`.
-
-The module defines vocabulary `ASSEMBLER` containing register words, instruction
-words, and control-flow words.
-
-### Phase 3 — core instruction set
-
-Implement and test:
-
-- `NOP, LDI, LSI, MOV,`
-- `ADD, SUB, CMP, AND, OR, XOR,`
-- `LD, ST,`
-- `JZ, JNZ, JN, JMP,`
+- `NOP,` `LDI,` `LSI,` `MOV,`
+- `ADD,` `SUB,` `CMP,` `AND,` `OR,` `XOR,`
+- `ADDI,` `SUBI,` `CMPI,` `ORI,` `XORI,` `CLRB,` `TBC,` `TBS,`
+- `LD,` `ST,`
+- `JZ,` `JNZ,` `JC,` `JNC,` `JN,` `JNN,` `JO,` `JNO,` `JMP,`
 - `NEXT,` / `END-CODE`
 
-This is enough to write useful code words.
+This is enough to write useful code words; `SEVEN` and `TWICE` in
+`tests/forth-asm.test.js` are the smoke tests.
 
-### Phase 4 — extended instructions and control flow
+### Phase 4 — extended instructions and control flow (not yet)
 
-Add:
-
-- ALU immediate/bit-index forms;
+- `LWI,` `LNK,`;
 - shifts/rotates;
+- multiply/divide (`MUL,` `MUL32,` `DIV,` `DIV32,`);
 - `LDS/STS`, `MVS/SMV`, `JML`, `SWI`;
-- structured assembler control flow;
-- better errors.
+- structured assembler control flow and local labels;
+- better errors (forward-reference fixups).
 
-### Phase 5 — tooling and ergonomics
+### Phase 5 — tooling and ergonomics (not yet)
 
 - `;CODE`.
-- disassembler/`see` support for code words.
-- optional local labels.
-- optional host-side validation helper in JS tests that compares emitted cells
-  against `js/deep16_assembler.js`.
+- disassembler/`see` detail beyond `code name`.
+- optional host-side differential test generation for every instruction form.
 
 ---
 
@@ -555,10 +568,10 @@ Two implementation options:
 - **Forth encoder**: bit-twiddling with `lshift`, `or`, `and`, `,`. No kernel
   growth; slower to assemble but assembly happens rarely.
 
-Recommendation: start with Forth-level encoders in the assembler module, but
-extract the critical format helpers (`reg!`, `imm4!`, `off5!`, `emit,`, range
-checks). If the code becomes too large or too slow, promote stable encoders to
-kernel words.
+The shipped slice uses Forth-level encoders (`alu-reg,`, `alu-imm,`, `mem,`,
+`code,`) with shared range checks (`check-4`, `check-5`, `check-9`,
+`check-ldi`). No encoder was promoted to the kernel; assembly is rare enough
+that the Forth overhead is irrelevant.
 
 ### 9.2 Must-match rules from `js/deep16_assembler.js`
 
@@ -702,35 +715,39 @@ CODE CELL+  SP 0 LD,  R1 1 ADDI,  R1 SP 0 ST,  NEXT, END-CODE
 | Register clobbering (R5/R6/R13/ip/rp) | Breaks interpreter, input, stacks | Document ABI; add tests that run code words between normal Forth words |
 | Broken half-defined word on error | Dictionary corruption | Roll back `dp_var`, current wordlist head, and asm state on error |
 | Assembler vocabulary leaks into normal search order | Strange name collisions | `CODE` enters ASSEMBLER; `END-CODE` restores previous order; test isolation |
-| Dictionary space in D16MINI | Assembler in Forth costs dictionary cells | Keep v1 small; allow loading as optional screen/module |
+| Dictionary space in D16SEG | Assembler in Forth costs dictionary cells | Shipped as a loadable slice; not in the boot path |
 | `see` cannot disassemble | Less debuggable than kernel primitives | Accept `code name` in v1; plan disassembler as phase 5 |
 
 ---
 
-## 13. Documentation updates (when implemented)
+## 13. Documentation
 
-- `FORTH.md`: add a "Code words / assembler" section with syntax, ABI, delay
-  slots, and D16SEG notes.
-- `openwiki/software/forth-kernel.md`: mention the code-word kind, CS code dictionary (`code-dp`), and DS/CS marker reclaim if added.
-- `openwiki/ides/assembler-and-optimizer.md`: cross-link host assembler and
-  in-Forth assembler.
-- `README.md` or examples: one small example if it becomes a user-visible
-  feature.
+- `FORTH.md`: "Code words (asm slice)" documents the syntax, operand order,
+  delay slots, and the CS window.
+- `openwiki/software/forth-kernel.md`: the kernel is unchanged; this is a
+  loadable slice, so no new kernel word kind or `docode` exists.
+- `openwiki/ides/assembler-and-optimizer.md`: the host assembler remains the
+  reference for encodings; the slice is its in-Forth subset.
+- `README.md` or examples: no separate example is needed; the `FORTH.md` section
+  and `tests/forth-asm.test.js` are the live examples.
 
 ---
 
-## 14. Recommended first milestone
+## 14. Shipped first milestone
 
-A small, shippable v1:
+The v1 that shipped:
 
 1. `CODE`, `END-CODE`, `NEXT,`.
-2. DS headers + CS code allocator (reserved CS code-dictionary region, bounds checks).
-3. ASSEMBLER vocabulary with registers R0-R15/FP/SP/LR/PC.
-4. Instructions: `NOP, LDI, LSI, MOV, ADD, SUB, CMP, AND, OR, XOR, LD, ST, JZ, JNZ, JN, JMP,`.
-5. Raw operands, explicit delay slots, no forward labels yet except maybe simple `AHEAD/IF/THEN/BEGIN/AGAIN/UNTIL`.
-6. Tests: encoding golden values, stack-effect smoke tests, `see` prints `code name`, CS allocator overflow/reclaim behavior.
-
-This is enough to define useful primitives such as `2+!`, small MMIO peeks, or fast bit operations without changing the kernel image.
+2. DS headers + CS allocator (`code-here`, `code-base=0x8000`,
+   `code-limit=0xFF00`, bounds check).
+3. Register words `R0`-`R15`, `FP`, `SP`, `LR`, `PC`.
+4. Instructions: `NOP,` `LDI,` `LSI,` `MOV,` `ADD,` `SUB,` `CMP,` `AND,`
+   `OR,` `XOR,` `ADDI,` `SUBI,` `CMPI,` `ORI,` `XORI,` `CLRB,` `TBC,` `TBS,`
+   `LD,` `ST,` `JZ,` `JNZ,` `JC,` `JNC,` `JN,` `JNN,` `JO,` `JNO,` `JMP,`.
+5. Raw operands and explicit delay slots; no forward labels yet.
+6. Tests: `tests/forth-asm.test.js` boots the real source image, loads the
+   slice, defines `SEVEN` and `TWICE`, checks the emitted CS cells against the
+   host assembler, and pins `see` and error recovery.
 
 This is enough to define useful primitives such as `2+!`, small MMIO peeks, or
 fast bit operations without changing the kernel image.
@@ -739,19 +756,35 @@ fast bit operations without changing the kernel image.
 
 ## 15. Open questions
 
-1. **Operand syntax:** postfix S2 (stack operands) vs a mini text parser inside `CODE`. S2 is easier to implement and test; a parser is closer to `asm/*.asm`.
-2. **CS code region placement:** where should the CS code dictionary live in D16SEG (dedicated gap, upper CS range, or another reserved region), and how large should it be? It must not collide with kernel code, ILL/IRQ/divtest, or future kernel growth.
-3. **Where the assembler lives:** kernel, boot Forth, or loadable flash screen. Loadable screen keeps kernel small; kernel support is needed for the code allocator and assembler state.
-4. **Control-flow surface:** raw branches only, structured flow words, or local labels.
-5. **`END-CODE` implicit NEXT:** always emit it, or require explicit `NEXT,`? Always emitting is safer; explicit form is lower-level.
-6. **Disassembly in `see`:** worth doing in v1 or defer? Defer is acceptable.
-7. **`;CODE`:** include in initial design or leave as phase 2. Leave as phase 2, but do not block it by layout decisions.
-8. **Safety checks:** should code words run with interrupts/segments checked, or are they trusted like kernel primitives? Treat them as trusted low-level words; document the contract.
+1. **Operand syntax:** S2 (stack operands) is shipped. A mini text parser
+   remains possible but is not planned.
+2. **CS code region:** `0x8000..0xFF00` is shipped and pinned by tests. A future
+   kernel layout change that crosses `0x7000` or moves `next` must update
+   `code-base`/`next-addr`.
+3. **Where the assembler lives:** shipped as the loadable `asm` slice. No kernel
+   support was needed.
+4. **Control-flow surface:** raw branch offsets are shipped; structured flow
+   words and local labels are not.
+5. **`END-CODE` implicit NEXT:** shipped as automatic unless the body already
+   emitted `NEXT,`.
+6. **Disassembly in `see`:** shipped as `code name`; a detailed disassembler is
+   deferred.
+7. **`;CODE`:** still phase 2.
+8. **Reclaim:** shipped as `code-reset`/`code-unused`, not integrated with
+   `marker`/`forget`. This is the main remaining ergonomics gap.
 
 ---
 
 ## 16. Summary
 
-A DeepForth Forth assembler is feasible because the kernel already has the key pieces: ITC dispatch through a code field, a dictionary with `here/allot/,`, a visible header format, and `see` recognition of `code` words. With D16SEG as the only target, the clean model is the same as kernel primitives: **headers in the DS dictionary, machine-code bodies in a CS code dictionary, CFA pointing to the CS address**.
+A DeepForth Forth assembler is feasible because the kernel already has the key
+pieces: ITC dispatch through a code field, a dictionary with `here/allot/,`, a
+visible header format, and `see` recognition of `code` words. With D16SEG as
+the only target, the clean model is the same as kernel primitives: **headers in
+the DS dictionary, machine-code bodies in a CS code dictionary, CFA pointing to
+the CS address**.
 
-The recommended path is: add a small code allocator/state in CS, keep normal `NEXT,` dispatch (no far trampoline), put the assembler in an ASSEMBLER vocabulary (loadable if possible), start with a small instruction subset and explicit delay slots, and extend `marker`/`forget` to reclaim both DS and CS allocations. This gives DeepForth native extensibility without changing the normal colon-definition model.
+The shipped implementation is the loadable `asm` slice
+(`screens/flash/asm.fth`): no kernel change, normal `NEXT,` dispatch, a small
+explicit instruction set, and a CS window pinned by tests. This gives DeepForth
+native extensibility without changing the colon-definition model.
