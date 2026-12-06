@@ -2270,6 +2270,12 @@ spi_r5:
 spi_r6:
     .word 0
 
+; The BDOS callers keep their post handler in R12, but the FAT layer's
+; fat_pop uses R12 as scratch. Park it here across the call.
+.org 0x2FB6
+bdos_post:
+    .word 0
+
 ; Capability cell for the loaded modules. essentials reads this before it
 ; defines its SPI fallbacks: a kernel from before BDOS 12/13 (or an old
 ; config-flash boot image) leaves the flash fill (0xFFFF), so a newer slice can
@@ -3872,11 +3878,16 @@ h_tile_row:
     .text "tile-row"
     .word word_tile_row
 .endif
+.ifdef D16NANO
 forth_wl:
-.ifdef FPU_WORDS
-    .word h_fexp              ; asm/forth_float.asm is newer than h_segbase
+    .word h_bdos              ; bdos is the newest built-in word on the nano
 .else
+forth_wl:
+  .ifdef FPU_WORDS
+    .word h_fexp              ; asm/forth_float.asm is newer than h_segbase
+  .else
     .word h_segbase           ; newest built-in header in the FORTH vocabulary
+  .endif
 .endif
 search_order:            ; wordlists searched by FIND, first one first, 0-ended
     .word forth_wl
@@ -20020,6 +20031,9 @@ bdos_word_call_r1:           ; read call: push the handler's R1
     MOV PC, R0
     NOP
 bdos_word_common:
+    LDI bdos_post
+    MOV R2, R0
+    ST R12, R2, 0
     LDI spi_r5
     MOV R2, R0
     ST R5, R2, 0
@@ -20062,6 +20076,9 @@ bdos_word_ret:
     MOV R2, R0
     LD R5, R2, 0
     LD R6, R2, 1
+    LDI bdos_post
+    MOV R2, R0
+    LD R12, R2, 0
     MOV R0, R4
     MOV PC, R12
     NOP
@@ -20445,6 +20462,19 @@ fw_restore:
         JML R10
         NOP
 
+.ifdef D16NANO
+.org 0x4450
+h_bdos:
+.ifdef FPU_WORDS
+    .word h_fexp
+.else
+    .word h_segbase
+.endif
+    .word 4
+    .text "bdos"
+    .word word_bdos
+.endif
+
 .org 0x46C0
 h_spi_ctrl:
     .word h_spi_xfer
@@ -20590,6 +20620,21 @@ spi_ctrl_ret:
     LDI next
     MOV PC, R0
     NOP
+
+.org 0x4720
+.code
+.ifdef D16NANO
+word_bdos:                  ; bdos ( arg1 arg4 fn -- r0 )
+    LD R7, SP, 0             ; function
+    ADD SP, 1
+    LD R4, SP, 0             ; second argument
+    ADD SP, 1
+    LD R1, SP, 0             ; first argument
+    ADD SP, 1
+    LDI bdos_word_call_r0
+    MOV PC, R0
+    NOP
+.endif
 
 .org 0x4740
 .code

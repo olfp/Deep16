@@ -843,51 +843,57 @@ definition whose `;` never ran).
 That is the whole dictionary: 213 words. New words are added at the head of the
 current wordlist and found newest-first; `forget` rewinds to a name.
 
-## SD card and blocks (boot-script words)
+## SD card, blocks and FAT32
 
-These are not part of the image's kernel dictionary: they are compiled by
-`forth/boot.fth` at boot, so they appear in `words` only after the boot script
-has run.
+The card driver and the FAT32 filesystem live in the BDOS chapter at
+`CS=0x4000` (functions 30..39). `screens/flash/sd.fth` is a thin Forth wrapper,
+loaded with `s" sd-card" need`; it uses the kernel word
+`bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register itself. The full
+chapter is loaded from the `bdos` slices by `bd` (see below), so the FAT words
+work only after `edit` has brought the chapter in.
 
 | word | stack effect | meaning |
 |---|---|---|
-| `sd ( -- )` | print whether the card answered, running `sd-init` |
-| `sd-init ( -- n )` | reset and identify the card; `0` when it is ready |
-| `sd-clk ( -- a )` | the identification clock divider (32 = ~100 kHz), a cell to store into |
-| `sd-r1 ( -- a )` | the raw response byte of the stage that failed (`255` = an idle bus) |
-| `sd-read ( n -- n )` | read sector `n` into `sd-buf`; `0` when it worked |
-| `sd-write ( n -- n )` | write `sd-buf` to sector `n`; `0` when it worked |
-| `sd-buf ( -- a )` | the 512-cell sector buffer (one character per cell) |
-| `blk ( -- a )` | the sector currently in the buffer, `-1` before the first `block` |
+| `sd ( -- )` | run `sd-init` and report the card |
+| `sd-init ( -- n )` | reset/identify the card; `0` ready, else the failing stage |
+| `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
+| `sd-dir ( -- )` | print the root directory: 8.3 names and sizes |
+| `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
+| `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle or `-1` |
+| `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
+| `swrite ( h src len -- n )` | write `len` bytes; bytes written or `-1` |
+| `sclose ( h -- n )` | flush the directory entry; `0` or `-1` |
+| `sdel ( addr len -- n )` | delete a file and its LFN entries; `0` or `-1` |
+| `sd-buf ( -- a )` | the 12-sector staging buffer |
+| `blk ( -- a )` | the sector cached by `block`; `-1` before the first `block` |
 | `block ( n -- a )` | sector `n`, read on a miss, then `sd-buf` |
-| `include ( first count -- )` | read `count` sectors and interpret them as one source file |
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
+| `include ( first count -- )` | read `count` sectors and interpret them |
+
+Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
+FAT layer normalises them to 8.3 (uppercase, space padded). The record filled
+by `sfind` (and printed by `sd-dir`) is 16 cells: an 11-byte name, the
+attribute, cluster low/high and size low/high. v1 has one handle (`0`) and a
+root-only, short-name filesystem; writes create, overwrite/truncate, extend
+and delete, but never format.
 
 ```text
-sd                     \ SD card ready
-5 block 40 type cr     \ sector 5, first 40 characters
+sd                           \ SD card ready
+fat-mount . cr                \ 0
+sd-dir                        \ HELLO.TXT 5 / ...
+s" HELLO.TXT" 0 sopen . cr    \ 0 (the handle)
+s" HELLO.TXT" 1 sopen . cr    \ truncate/create
 ```
 
-A screen is one 512-byte sector of text: lines separated by LF, the rest of the
-sector padded with LF (an empty line is a no-op). `include 1 7` loads the seven
-sectors from sector 1 as one file; the payload limit is 11 sectors.
-`scripts/make_screens.mjs` pads sources into such a blob and prints the sector
-range and the `dd` command.
+`sd-init` returns `0` when ready, otherwise the stage that failed: `1` CMD0,
+`2` the CMD8 echo, `3` the init poll. The driver tries ACMD41 with HCS=1,
+ACMD41 with HCS=0 and CMD1, 1,024 tries each; CMD8 is optional, and CMD58's
+CCS bit decides block or byte addressing. A missing or dead card reports in
+about a second instead of hanging.
 
-`sd-init`'s error codes name the stage that failed: `1` CMD0, `2` the CMD8
-echo, `3` the init poll, `4` CMD58, `5` the read token, `6` the write response.
-CMD0 is retried three times with a fresh 80-clock preamble, at the `sd-clk`
-divider (32 is ~100 kHz; a smaller number is faster, `64` slower), and every
-command gets its own CS edge. **CMD8 is optional**: a card that does not answer
-it is a v1 card, and CMD58's CCS bit decides block or byte addressing, so only
-a wrong echo stops the init. The poll then tries ACMD41 with HCS=1, ACMD41
-with HCS=0 and finally CMD1 (MMC), 1,024 tries each, and gives up as soon as
-the card stops answering. `sd-r1 @` keeps the raw byte the card sent in the
-stage that failed (`255` = an idle bus).
-Sector numbers are 16 bits — 32 MB of the card, a block system's own limit as
-much as the driver's. The card is the only thing on SPI CS0 (`0xF0080`); CS1 is
-the on-board 4 MB P25Q32U config flash, shared through the same master
-(`ADVARCH.md`).
+The card is the only thing on SPI CS0 (`0xF0080`); CS1 is the on-board 4 MB
+P25Q32U config flash, shared through the same master (`ADVARCH.md`). Sector
+numbers are 16 bits, which is 32 MB of the card — a block system's own limit.
 
 ## Source screens: config-flash slices
 

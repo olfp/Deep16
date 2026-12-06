@@ -84,7 +84,7 @@ function placeBdosCore(mem) {
   for (let fn = 0; fn < count; fn++) {
     if (fn !== 0 && fn !== 11) words[table + fn] = unknown;
   }
-  for (const [from, to] of [[0x0000, 0x00BB],
+  for (const [from, to] of [[0x0000, 0x00C5], [0x01EA, 0x0207],
                             [0x0588, 0x05C7], [0x06D2, 0x06D5]]) {
     for (let a = from; a < to; a++) mem[0x40000 + a] = words[a];
   }
@@ -840,7 +840,6 @@ test('a card that never answers is reported, not hung on', () => {
   // The driver retries CMD0 three times with a full response timeout, so the
   // give-up path is a few million instructions; give the line room.
   assert.match(line('sd', 60_000_000), /SD init error 1/);
-  assert.equal(number(line('sd-r1 @ . cr'), 'sd-r1 @ . cr'), 255, 'the raw byte was the idle bus');
   assert.ok(sim.running);
   sim.sdCard = new globalThis.SdCard();
   assert.equal(number(line('sd-init . cr'), 'sd-init . cr'), 0, 'recovers');

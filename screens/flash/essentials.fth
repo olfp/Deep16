@@ -116,6 +116,9 @@ variable sn-l drop
 \ slice being interpreted is already consumed; save/restore its link because
 \ slice-find and slice reuse slice-buf.
 variable bd-link drop
+variable bd-left drop
+variable bd-src drop
+variable bd-dst drop
 \
 \ bd reads the `bdos` chapter through slice-buf. While a slice is being
 \ evaluated, slice-buf *is* the source, so bd saves the source slice number
@@ -125,19 +128,38 @@ create bd-sec 0 ,
 : bd-keep ( -- )
   bd-link @ slice-buf 1 cells + !
   bd-sec @ slice drop ;
+\ Copy n words from bd-src to ES:bd-dst, advancing both cells. ES is 0x4000.
+: bd-copy ( n -- )
+  begin dup 0> while
+    bd-src @ @ bd-dst @ es!
+    bd-src @ cell+ bd-src !
+    bd-dst @ cell+ bd-dst !
+    1-
+  repeat drop ;
 : bd ( -- )
   slice-sec @ bd-sec !
   slice-buf 1 cells + @ bd-link !
   0xFFC0 @ 0xD16C <> if bd-keep exit then
-  0x4000 seg-base! 0x12 es@ 0x2D = 0= if
+  0x4000 seg-base! 0x12 es@ 0x37 = 0= if
     0xF000 seg-base! bd-keep exit then
   0xF000 seg-base!
   s" bdos" slice-find dup 0xffff = if
     drop bd-keep exit then
   slice 8 cells + dup @ 0xD16B <> if
     drop bd-keep exit then
-  dup 3 cells + @ 2040 min 0x4000 seg-base!
-  over 5 cells + swap 0 do dup @ i es! cell+ loop 2drop
+  dup 3 cells + @ bd-left !
+  dup 5 cells + bd-src !
+  drop
+  0 bd-dst !
+  0x4000 seg-base!
+  bd-left @ 2035 min dup bd-copy bd-left @ swap - bd-left !
+  slice-buf 1 cells + @
+  begin dup 0xffff <> bd-left @ 0> and while
+    dup slice 8 cells + bd-src !
+    bd-left @ 2040 min dup bd-copy bd-left @ swap - bd-left !
+    drop
+    slice-buf 1 cells + @
+  repeat drop
   0xF000 seg-base!
   bd-keep ;
 

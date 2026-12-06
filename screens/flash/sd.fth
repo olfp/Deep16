@@ -1,108 +1,116 @@
-\ screens/flash/sd.fth - the SD card driver, loaded from config-flash slices.
-\ `spi>`, `spi!` and `cs!` come from the boot script; CS0 is the card.
+\ screens/flash/sd.fth - SD card and FAT32 access through the BDOS.
+\
+\ The card itself is driven by the BDOS chapter at CS=0x4000. Everything here
+\ is a thin Forth wrapper around functions 30..39; no SPI primitives are used
+\ in this file, so `bdos` ( arg1 arg4 fn -- r0 ) in the kernel is the only
+\ bridge. File names are passed as ( addr len ) and copied into a NUL-
+\ terminated buffer; mode 0 opens for read, mode 1 overwrites or creates.
 
-create sd-buf 6144 cells allot      \ a staging sector in front of 11 payload sectors
-variable sd-hi drop
-variable sd-lo drop
-variable sd-hc drop
-variable sd-res drop
-variable sd-r1 drop
-variable sd-clk drop
-variable sd-c drop
-variable blk drop
-32 sd-clk !                \ the identification clock: ~100 kHz, the safe end
+create sd-buf 6144 cells allot      \ staging sector + 11 include sectors
+variable blk drop                   \ cached block number for `block`
 -1 blk !
-: >arg ( hi lo -- ) sd-lo ! sd-hi ! ;
-: arg4 ( -- )       sd-hi @ dup 8 rshift spi! 0xff and spi!
-                    sd-lo @ dup 8 rshift spi! 0xff and spi! ;
-\ 0xFF is an idle bus, so a response is the first byte that is not 0xFF.
-: sd-wait ( -- b )  0x100 begin 0xff spi> dup 0xff <> if nip exit then drop
-                    1- dup 0= if drop 0xff exit then again ;
-: sd-token ( -- b ) 0x8000 begin 0xff spi> dup 0xff <> if nip exit then drop
-                    1- dup 0= if drop 0xff exit then again ;
-: sd-idle ( -- )    0x8000 begin 0xff spi> 0xff = if drop 1
-                    else 1- dup 0= then until ;
-: sd-cmd ( n crc -- r1 )  1 cs! swap 0x40 or spi! arg4 spi! sd-wait ;
-\ CMD17/CMD24 take a block number on SDHC and a byte address before it.
-: sd-arg ( n -- )   sd-hc @ if sd-lo ! 0 sd-hi ! exit then
-                    dup 9 lshift sd-lo ! 7 rshift sd-hi ! ;
-: sd-bytes ( n -- ) 0 do 0xff spi> 0xff and sd-buf i + c! loop ;
 
-\ Poll the init command in sd-c (41 = ACMD41 after CMD55, 1 = CMD1 for an MMC)
-\ with the argument in sd-hi/sd-lo. True when the card left idle: a v1 card
-\ wants HCS=0 and an MMC has no ACMD41, so one loop serves all three attempts.
-\ sd-r1 keeps the last response.
-: sd-poll ( -- f )
-  1 sd-res !
-  0x400 0 do
-    0 cs!  sd-c @ 41 = if 55 0xff sd-cmd drop then
-    0 cs!  sd-c @ 0xff sd-cmd dup sd-r1 !
-    dup 0xff = if drop leave then
-    0= if 0 sd-res ! leave then
-  loop
-  sd-res @ 0= ;
+create sec-req 3 cells allot        \ { lba_lo, lba_hi, dst|src }
+create fat-req 3 cells allot        \ { handle, dst|src, len }
+create find-req 2 cells allot       \ { nameZ|0, out }
+create find-out 16 cells allot      \ name[11], attr, clus lo/hi, size lo/hi
+create zbuf 32 cells allot          \ NUL-terminated name staging
 
-\ 0 is ready, otherwise the stage that failed: 1 CMD0, 2 the CMD8 echo, 3 the
-\ init poll, 4 CMD58, 5 the read token, 6 the write response. CMD8 is optional
-\ (a card that does not answer it is a v1 card; CMD58's CCS decides addressing),
-\ CMD0 is retried three times, and every command gets its own CS edge.
-: sd-init ( -- n )
-  0 sd-hc !  sd-clk @ spi-div!  0 cs!  0x10 0 do 0xff spi! loop
-  1 sd-res !
-  3 0 do
-    0 0x95 sd-cmd dup sd-r1 ! 1 = if 0 sd-res ! leave then
-    0 cs!  0x10 0 do 0xff spi! loop
+\ ---- name helper ---------------------------------------------------------
+\ ( addr len -- addrZ ) copies at most 31 characters and appends a NUL.
+: >z ( addr len -- addrZ )
+  dup 31 > if drop 31 then
+  dup >r
+  zbuf swap move
+  r@ zbuf + 0 swap c!
+  r> drop
+  zbuf ;
+
+\ ---- status and mounting ------------------------------------------------
+: sd-init ( -- status )       0 0 30 bdos ;
+: fat-mount ( -- status )     0 0 33 bdos ;
+
+\ ---- file handles -------------------------------------------------------
+: sopen ( addr len mode -- handle )
+  >r >z r> 34 bdos ;
+: sclose ( handle -- status ) 0 37 bdos ;
+: sdel ( addr len -- status ) >z 0 38 bdos ;
+
+: sread ( handle dst len -- n )
+  fat-req 2 cells + !
+  fat-req 1 cells + !
+  fat-req !
+  fat-req 0 35 bdos ;
+
+: swrite ( handle src len -- n )
+  fat-req 2 cells + !
+  fat-req 1 cells + !
+  fat-req !
+  fat-req 0 36 bdos ;
+
+\ ---- directory lookup and listing --------------------------------------
+\ sfind looks a name up; r0 = 0 found, 1 not found, -1 error. snext walks
+\ the root, one entry per call.
+: sfind ( addr len out -- r0 )
+  >r >z
+  r> find-req 1 cells + !
+  find-req !
+  find-req 0 39 bdos ;
+
+: snext ( out -- r0 )
+  find-req 1 cells + !
+  0 find-req !
+  find-req 0 39 bdos ;
+
+variable fat-ext drop
+: .fat-name ( a -- )
+  dup 8 + c@ 0x20 <> over 9 + c@ 0x20 <> or
+  over 10 + c@ 0x20 <> or fat-ext !
+  8 0 do
+    dup i + c@ dup 0x20 <> if emit else drop then
   loop
-  sd-res @ if 0 cs! 1 exit then
-  0 cs!
-  0 0x1aa >arg  8 0x87 sd-cmd dup sd-r1 !
-  1 = if
-    0xff spi! 0xff spi!
-    0xff spi> dup sd-r1 ! 1 <> if 0 cs! 2 exit then
-    0xff spi> 0xaa <> if 0 cs! 2 exit then
-  then
-  0x4000 0 >arg  41 sd-c !
-  sd-poll 0= if
-    0 0 >arg  sd-poll 0= if
-      0 0 >arg  1 sd-c !  sd-poll 0= if 0 cs! 3 exit then
+  fat-ext @ if 0x2e emit then
+  8 11 do
+    dup i + c@ dup 0x20 <> if emit else drop then
+  loop
+  drop ;
+
+: sd-dir ( -- )
+  begin
+    find-out snext
+    dup 0= if
+      find-out .fat-name
+      0x20 emit
+      find-out 14 + @ find-out 15 + @ d.
+      cr
+      drop 0
+    else
+      drop -1
     then
-  then
-  0 cs!  58 0xff sd-cmd dup sd-r1 ! if 0 cs! 4 exit then
-  0xff spi> 0x40 and if 1 sd-hc ! then
-  0xff spi! 0xff spi! 0xff spi!
-  0 cs!  0 0x200 >arg  16 0xff sd-cmd drop
-  0 spi-div!  0 cs!  0 ;
+  until ;
 
-: sd-read ( n -- n )
-  sd-arg  17 0xff sd-cmd ?dup if 0 cs! exit then
-  sd-token dup sd-r1 ! 0xfe <> if 0 cs! 5 exit then
-  512 sd-bytes  0xff spi! 0xff spi!
-  0 cs!  0 ;
+\ ---- raw sectors: block, save-block and include ------------------------
+\ The block layer keeps one sector in sd-buf and re-reads when `blk` moves.
+: sd-read ( lba -- n )
+  sec-req !  0 sec-req 1 cells + !
+  sd-buf sec-req 2 cells + !
+  sec-req 0 31 bdos ;
 
-: sd-write ( n -- n )
-  sd-arg  24 0xff sd-cmd ?dup if 0 cs! exit then
-  0xfe spi!
-  512 0 do sd-buf i + c@ 0xff and spi! loop
-  0xff spi! 0xff spi!
-  sd-wait dup sd-r1 ! 0x1f and 5 <> if 0 cs! 6 exit then
-  sd-idle  0 cs!  0 ;
+: sd-write ( lba -- n )
+  sec-req !  0 sec-req 1 cells + !
+  sd-buf sec-req 2 cells + !
+  sec-req 0 32 bdos ;
 
-\ The block layer: sector n is read once and then stays in sd-buf.
 : block ( n -- a )
   dup blk @ = if drop sd-buf exit then
-  dup sd-read ?dup if ." SD read error " . cr drop sd-buf exit then
+  dup sd-read ?dup if ." SD read error " . cr sd-buf exit then
   dup blk ! drop sd-buf ;
+
 : save-block ( -- n )    blk @ sd-write ;
 
-\ ---- source from the card ------------------------------------------------
-\ A screen is one 512-byte sector of text: lines separated by LF, the rest of
-\ the sector padded with LF (an empty line is a no-op; a tail of zeros would be
-\ one over-long line, and a load throws -22 past 128 characters).
-\ include ( first count -- ) reads count sectors and interprets them as one
-\ source file. sd-buf is the staging sector in front of the payload - sector i
-\ lands at 512*(i+1) - so a read never overwrites one already moved into place.
-\ The payload is 11 sectors; the length goes on the return stack because `do`
-\ eats the count. -1 blk ! because the load overwrites the block buffer.
+\ A screen is one 512-byte sector of text: lines separated by LF, padded
+\ with LF. include reads count sectors into the staging area and then hands
+\ the 11-sector payload to `included`. -1 blk ! drops the block cache.
 : include ( first count -- )
   dup 11 > if ." include: at most 11 sectors" cr 2drop exit then
   dup 512 * >r
@@ -114,4 +122,5 @@ variable blk drop
   drop r>
   sd-buf 512 + swap included ;
 
-: sd ( -- )              sd-init ?dup if ." SD init error " . else ." SD card ready" then cr ;
+: sd ( -- )
+  sd-init ?dup if ." SD init error " . else ." SD card ready" then cr ;

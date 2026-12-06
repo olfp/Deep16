@@ -205,6 +205,19 @@ The SD card needs no new RTL: `rtl/deep16_spi.sv` is a byte master and the
 protocol is the **Forth driver in `screens/flash/sd.fth`** (loaded with `s" sd-card" need`), so it
 costs zero CLS and is testable in the JS core.
 
+> **Update (FAT32).** The byte-level SD driver and the FAT32 filesystem now
+> live in the BDOS chapter at `CS=0x4000`, BDOS functions 30..39
+> (`asm/bdos_block.asm`). `sd.fth` is a thin wrapper over the kernel word
+> `bdos ( arg1 arg4 fn -- r0 )` and adds `fat-mount`, `sd-dir`, `sfind`,
+> `sopen`, `sread`, `swrite`, `sclose` and `sdel`. `sd-init`, `sd-read`,
+> `sd-write`, `block`, `save-block`, `include` and `blk` keep their old shapes
+> (`sd-init` returns `0` or the failing stage; `sd-read`/`sd-write` return `0`
+> on success). The FAT layer is root-only, 8.3 short names, one handle, and
+> supports create, overwrite/truncate, extend and delete. The full chapter is
+> staged from five `bdos` slices by `bd`, so the FAT words work only after the
+> chapter is loaded. The paragraphs below describe the original Forth driver
+> and remain useful for the protocol details.
+
 - **Registers and segment.** The SPI registers are ES-relative (ES = `0xF000`),
   so two kernel primitives were added for Forth: **`es@` ( off -- x )** and
   **`es!` ( x off -- )**. They are the only kernel change; everything else is
@@ -282,8 +295,15 @@ costs zero CLS and is testable in the JS core.
   ```
   `block`/`save-block` behave the same way; `blk` holds the sector in the
   buffer (`-1` before the first `block`).
-- **Not yet:** more than one buffer, a FAT or file layer, `include` from the
-  card, and 32-bit sector numbers.
+- **FAT32:** the BDOS chapter reads the BPB (MBR type `0x0B`/`0x0C` or a
+  superfloppy), validates the geometry, maintains the FSInfo free count and
+  allocation hint, and walks/extends the cluster chain. Directories are the
+  root cluster only; long names are skipped on read and their entries are
+  removed with the short entry on delete. Allocation and writes use both FAT
+  copies. Arithmetic uses shifts and 32-bit cell pairs, never `DIV`/`DIV32`
+  (the nano core traps those to the ILL handler).
+- **Not yet:** more than one open handle, subdirectories, long-name creation,
+  `format`, and 32-bit sector numbers.
 
 ## Segment-base split (`D16SEG`, second slice)
 

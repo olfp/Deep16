@@ -314,7 +314,10 @@ export function buildImage() {
   let bdosWindows = null;
   let bdosCore = null;
   if (D16D) {
-    const staged = loadD16DImage().stageChapters(words, { bdos, sys });
+    const staged = loadD16DImage().stageChapters(words, {
+      bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
+      sys,
+    });
     bdosWindows = staged.bdosWindows;
     bdosCore = staged.bdosCore;
   }

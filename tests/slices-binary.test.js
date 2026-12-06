@@ -41,7 +41,7 @@ test('the BDOS chapter is a SYSTEM slice right after start', () => {
   const man = manifest.objects.bdos;
   assert.ok(man, 'the directory lists bdos');
   assert.equal(man.first, 2, 'bdos follows start');
-  assert.equal(man.count, 1, 'the chapter fits one slice');
+  assert.ok(man.count >= 1, 'the chapter fits its slices');
   const base = man.first * SLICE_WORDS;
   assert.equal(words[base] & 0xff, TYPES.SYSTEM, 'slice type is system');
   assert.equal(words[base] & 0x8000, 0x8000, 'the system slice is write protected');

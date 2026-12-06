@@ -74,8 +74,8 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(browser.sys.words[0x0E00], node.sys.words[0x0E00], 'library word matches');
   assert.equal(browser.symbols.h_fdot, 0x417D, 'the Forth header block starts at 0x417D');
   assert.equal(browser.symbols.h_fexp, 0x42EF, 'fexp/flog headers end the 0x417D block');
-  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_fexp,
-               'forth_wl names the newest float header');
+  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_bdos,
+               'forth_wl names the newest built-in header (bdos)');
   assert.notEqual(node.words[0x417D], 0xFFFF, 'the Forth float headers are in the image');
   // The games are slices and only the boot BDOS core is staged, so the old
   // high-tail BDOS source run is free again.
@@ -181,7 +181,7 @@ test('the D16D flash header uses the format-2 chapter table', () => {
   // Third entry starts the BDOS windows at seg 0x4000, base 0.
   assert.equal(flash.words[14] & 0xFFFF, 0x4000);
   assert.equal(flash.words[15] & 0xFFFF, 0x0000);
-  assert.equal(flash.words[16] & 0xFFFF, 0xBB);
+  assert.equal(flash.words[16] & 0xFFFF, 0xC5);
   const legacy = flashImage(image, { format: FLASH_FORMAT });
   assert.equal(legacy.words[1], FLASH_FORMAT, 'format 1 still available');
   assert.equal(legacy.words[2], image.words.length);
@@ -194,7 +194,7 @@ test('the format-2 table scatters the same chapters as the direct overlay', () =
   const table = [];
   Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdosCore, sys: image.sys, memory: direct, headerRanges: image.headerRanges, dictFree: image.dictFree });
   Deep16D16DImage.scatterD16SEG(image.words, { table: image.chapterTable, memory: table });
-  for (const address of [0x13000, 0x30E00, 0x31600, 0x40000, 0x400B5, 0x401E0, 0x40588, 0x406D2]) {
+  for (const address of [0x13000, 0x30E00, 0x31600, 0x40000, 0x400B5, 0x401EA, 0x40588, 0x406D2]) {
     assert.equal(table[address], direct[address], `address 0x${address.toString(16)}`);
   }
 });

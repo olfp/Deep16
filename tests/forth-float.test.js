@@ -62,8 +62,8 @@ function boot() {
   sim.d16nano = true;
   sim.running = true;
   // The flat copy still holds the relocated header chain pointer.
-  assert.equal(sim.memory[image.symbols.forth_wl], image.headerMap.h_fexp ?? image.symbols.h_fexp,
-               'forth_wl names the newest float header');
+  assert.equal(sim.memory[image.symbols.forth_wl], image.headerMap.h_bdos ?? image.symbols.h_bdos,
+               'forth_wl names the newest built-in header (bdos)');
 
   let out = '';
   const step = () => {

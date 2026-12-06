@@ -5,7 +5,8 @@
 ; inside CS=0x4000, and the linker lays the chapter at 0x40000 + offset. The
 ; entry is at offset 0x0000; kernel callers set CS=0x4000 and PC=0x0000.
 ;
-; The chapter owns the entry, jump table, all 30 functions, the SPI/slice
+; The chapter owns the entry, jump table, all 27 base functions plus the
+; D16NANO slice/SD/FAT additions (27..39), the SPI/slice
 ; helpers, the fcreate/fdelete/fsize slice, the flash drivers, the PS/2 host
 ; helpers and the bd_* cells. The kernel keeps flat copies of the gap handlers
 ; for the non-nano profile, where the restored flat table dispatches through
@@ -23,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 30          ; 0..29; 27..29 are fcreate/fdelete/fsize
+.equ BDOS_FN_COUNT, 40          ; 0..29 slice FS, 30..39 SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -77,6 +78,16 @@ BDOS_JTABLE:
     .word bdos_fcreate
     .word bdos_fdelete
     .word bdos_fsize
+    .word bdos_sd_init
+    .word bdos_sd_read
+    .word bdos_sd_write
+    .word bdos_fat_mount
+    .word bdos_fat_open
+    .word bdos_fat_read
+    .word bdos_fat_write
+    .word bdos_fat_close
+    .word bdos_fat_delete
+    .word bdos_fat_find
 .endif
 
 bdos_unknown:
@@ -604,7 +615,7 @@ bdos_abort:
 
 ; ---- BDOS state -------------------------------------------------------
 
-.org 0x01ED
+.org 0x01F7
 bd_ds:
     .word 0
 bd_name:
@@ -621,7 +632,7 @@ bd_link:
     .word 0
 bd_poll:
     .word 0
-.org 0x01F6
+.org 0x0200
 bd_wr_n:
     .word 0
 bd_wr_err:
@@ -655,7 +666,7 @@ bd_next:
 
 ; ---- fcreate / fdelete / fsize --------------
 .ifdef D16NANO
-.org 0x0206
+.org 0x0210
 .code
 ; fd_pack: pack the NUL-terminated name at bd_name into 6 cells at
 ; ES:R4, two characters per cell, zero padded. DS is the caller's DS.
@@ -2114,3 +2125,8275 @@ sread_ret_cs:
     .word 0
 sread_ret_pc:
     .word 0
+
+
+; ============================================================
+; SD block layer and FAT32 core (D16NANO only)
+;
+; Everything below runs with DS = 0x1000 and ES = 0xF000 (the SPI
+; registers).  The reserved 0x0000..0x1FFF window holds sector
+; buffers and an internal return stack:
+;   0x0000  buffer A, 512 cells (one byte per cell)
+;   0x0200  buffer B, 512 cells
+;   0x0400  buffer C, 512 cells
+;   0x0800  internal return stack (grows up)
+;
+; A sector is one byte per 16-bit cell, the same convention `block`,
+; `sd-read` and Forth c@/c! use, so FAT byte offsets are cell offsets.
+;
+; BDOS enters with R0 = function, R1/R4 arguments and R10:R11 the
+; return CS:PC.  fat_enter saves those plus the caller's DS/ES and
+; fat_done restores them.
+;
+; Internal call:  LDI target / MOV R5,R0 / LINK / JMP R5 / NOP.
+; Every routine that calls another pushes LR on the internal stack at
+; entry and leaves through fat_pop (pop into R12, JMP R12).  Leaf
+; routines return with JMP LR.  BIOS SWI calls clobber LR, so the
+; internal stack is the only safe return path for nested calls.
+; ============================================================
+
+.equ FAT_BUF_A, 0x0000
+.equ FAT_BUF_B, 0x0200
+.equ FAT_BUF_C, 0x0400
+.equ FAT_STACK_BASE, 0x0800
+
+; ---- state -------------------------------------------------
+.org 0x0720
+f_ret_cs:
+    .word 0
+f_ret_pc:
+    .word 0
+f_caller_ds:
+    .word 0
+f_caller_es:
+    .word 0
+f_sp:
+    .word 0
+f_hc:
+    .word 0
+f_lba_lo:
+    .word 0
+f_lba_hi:
+    .word 0
+f_arg_lo:
+    .word 0
+f_arg_hi:
+    .word 0
+f_cmd:
+    .word 0
+f_crc:
+    .word 0
+f_r1:
+    .word 0
+f_io_off:
+    .word 0
+f_poll:
+    .word 0
+f_mounted:
+    .word 0
+f_spc:
+    .word 0
+f_spc_shift:
+    .word 0
+f_numfats:
+    .word 0
+f_reserved:
+    .word 0
+f_fatsz_lo:
+    .word 0
+f_fatsz_hi:
+    .word 0
+f_fatlba_lo:
+    .word 0
+f_fatlba_hi:
+    .word 0
+f_data_lba_lo:
+    .word 0
+f_data_lba_hi:
+    .word 0
+f_part_lo:
+    .word 0
+f_part_hi:
+    .word 0
+f_root_lo:
+    .word 0
+f_root_hi:
+    .word 0
+f_totsec_lo:
+    .word 0
+f_totsec_hi:
+    .word 0
+f_fsinfo_lo:
+    .word 0
+f_fsinfo_hi:
+    .word 0
+f_fsinfo_off:
+    .word 0
+f_fsinfo_valid:
+    .word 0
+f_free_lo:
+    .word 0
+f_free_hi:
+    .word 0
+f_maxclus_lo:
+    .word 0
+f_maxclus_hi:
+    .word 0
+f_alloc_hint_lo:
+    .word 0
+f_alloc_hint_hi:
+    .word 0
+f_a_lo:
+    .word 0
+f_a_hi:
+    .word 0
+f_b_lo:
+    .word 0
+f_b_hi:
+    .word 0
+f_c_lo:
+    .word 0
+f_c_hi:
+    .word 0
+f_d_lo:
+    .word 0
+f_d_hi:
+    .word 0
+f_e_lo:
+    .word 0
+f_e_hi:
+    .word 0
+f_val_lo:
+    .word 0
+f_val_hi:
+    .word 0
+f_tmp_lo:
+    .word 0
+f_tmp_hi:
+    .word 0
+f_i:
+    .word 0
+f_j:
+    .word 0
+f_k:
+    .word 0
+f_n:
+    .word 0
+f_x:
+    .word 0
+f_y:
+    .word 0
+f_name:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+f_name_bad:
+    .word 0
+f_ent_name:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+f_ent_attr:
+    .word 0
+f_ent_clus_lo:
+    .word 0
+f_ent_clus_hi:
+    .word 0
+f_ent_size_lo:
+    .word 0
+f_ent_size_hi:
+    .word 0
+f_ent_lba_lo:
+    .word 0
+f_ent_lba_hi:
+    .word 0
+f_ent_off:
+    .word 0
+f_dir_clus_lo:
+    .word 0
+f_dir_clus_hi:
+    .word 0
+f_dir_sec:
+    .word 0
+f_dir_idx:
+    .word 0
+f_dir_active:
+    .word 0
+f_dir_bufvalid:
+    .word 0
+f_free_lba_lo:
+    .word 0
+f_free_lba_hi:
+    .word 0
+f_free_off:
+    .word 0
+f_free_found:
+    .word 0
+f_find_started:
+    .word 0
+f_out:
+    .word 0
+f_h_valid:
+    .word 0
+f_h_mode:
+    .word 0
+f_h_start_lo:
+    .word 0
+f_h_start_hi:
+    .word 0
+f_h_clus_lo:
+    .word 0
+f_h_clus_hi:
+    .word 0
+f_h_sec:
+    .word 0
+f_h_off:
+    .word 0
+f_h_rem_lo:
+    .word 0
+f_h_rem_hi:
+    .word 0
+f_h_size_lo:
+    .word 0
+f_h_size_hi:
+    .word 0
+f_h_lba_lo:
+    .word 0
+f_h_lba_hi:
+    .word 0
+f_h_bufvalid:
+    .word 0
+f_h_dirty:
+    .word 0
+f_h_entry_lba_lo:
+    .word 0
+f_h_entry_lba_hi:
+    .word 0
+f_h_entry_off:
+    .word 0
+f_h_err:
+    .word 0
+f_rn:
+    .word 0
+f_rj:
+    .word 0
+f_rk:
+    .word 0
+
+.org 0x0A00
+.code
+
+; ---- prologue / epilogue ----------------------------------
+fat_enter:
+    LDI f_ret_cs
+    MOV R2, R0
+    STS R10, CS, R2
+    LDI f_ret_pc
+    MOV R2, R0
+    STS R11, CS, R2
+    MVS R2, DS
+    LDI f_caller_ds
+    MOV R3, R0
+    STS R2, CS, R3
+    MVS R2, ES
+    LDI f_caller_es
+    MOV R3, R0
+    STS R2, CS, R3
+    LDI f_sp
+    MOV R2, R0
+    LDI FAT_STACK_BASE
+    STS R0, CS, R2
+    LDI 0x1000
+    MVS DS, R0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    JMP LR
+    NOP
+
+fat_done:
+    MOV R5, R0
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R3, CS, R2
+    MVS DS, R3
+    LDI f_caller_es
+    MOV R2, R0
+    LDS R3, CS, R2
+    MVS ES, R3
+    LDI f_ret_pc
+    MOV R2, R0
+    LDS R11, CS, R2
+    LDI f_ret_cs
+    MOV R2, R0
+    LDS R10, CS, R2
+    MOV R0, R5
+    JML R10
+    NOP
+
+fat_fail:
+    LSI R0, -1
+    MOV R12, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_ok:
+    LSI R0, 0
+    LSI R1, 0
+    MOV R12, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_pop:
+    MOV R12, R0
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    SUB R3, 1
+    STS R3, CS, R2
+    LD R11, R3, 0
+    MOV R0, R12
+    JMP R11
+    NOP
+
+; ---- 32-bit cells -----------------------------------------
+; R6 points at the low cell of a lo/hi pair.
+fat_ld_a:
+    LDS R8, CS, R6
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    ADD R6, 1
+    LDS R8, CS, R6
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    SUB R6, 1
+    JMP LR
+    NOP
+
+fat_st_a:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    STS R8, CS, R6
+    ADD R6, 1
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    STS R8, CS, R6
+    SUB R6, 1
+    JMP LR
+    NOP
+
+fat_ld_b:
+    LDS R8, CS, R6
+    LDI f_b_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    ADD R6, 1
+    LDS R8, CS, R6
+    LDI f_b_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    SUB R6, 1
+    JMP LR
+    NOP
+
+fat_st_b:
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    STS R8, CS, R6
+    ADD R6, 1
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    STS R8, CS, R6
+    SUB R6, 1
+    JMP LR
+    NOP
+
+fat_a2b:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_b2a:
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_b2val:
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_val_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_a2c:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_c_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_c_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_c2a:
+    LDI f_c_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_c_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_a2val:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_val_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_val2a:
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_a2tmp:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_tmp_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_tmp_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_tmp2a:
+    LDI f_tmp_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_tmp_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+; f_a += f_b
+fat_add32:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R10, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R11, CS, R2
+    ADD R8, R10
+    JNC fat_add32_nc
+    NOP
+    ADD R9, 1
+fat_add32_nc:
+    ADD R9, R11
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    JMP LR
+    NOP
+
+; f_a -= f_b
+fat_sub32:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R10, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R11, CS, R2
+    SUB R8, R10
+    JNC fat_sub32_nb
+    NOP
+    SUB R9, 1
+fat_sub32_nb:
+    SUB R9, R11
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    JMP LR
+    NOP
+
+; f_a <<= R7
+fat_shl32:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    AND R7, R7
+    JZ fat_shl32_done
+    NOP
+fat_shl32_loop:
+    SL R8, 1
+    SLC R9, 1
+    SUB R7, 1
+    JNZ fat_shl32_loop
+    NOP
+fat_shl32_done:
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    JMP LR
+    NOP
+
+; f_a >>= R7
+fat_shr32:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    AND R7, R7
+    JZ fat_shr32_done
+    NOP
+fat_shr32_loop:
+    SR R9, 1
+    SRC R8, 1
+    SUB R7, 1
+    JNZ fat_shr32_loop
+    NOP
+fat_shr32_done:
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    JMP LR
+    NOP
+
+; R8:R9 <<= R7
+fat_shl_ab:
+    AND R7, R7
+    JZ fat_shl_ab_done
+    NOP
+fat_shl_ab_loop:
+    SL R8, 1
+    SLC R9, 1
+    SUB R7, 1
+    JNZ fat_shl_ab_loop
+    NOP
+fat_shl_ab_done:
+    JMP LR
+    NOP
+
+; R4 = 0 equal, 1 f_a < f_b, 2 f_a > f_b
+fat_cmp32:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R10, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    LDS R11, CS, R2
+    CMP R9, R11
+    JC fat_cmp32_less
+    NOP
+    JNZ fat_cmp32_more
+    NOP
+    CMP R8, R10
+    JC fat_cmp32_less
+    NOP
+    JNZ fat_cmp32_more
+    NOP
+    LSI R4, 0
+    JMP LR
+    NOP
+fat_cmp32_less:
+    LSI R4, 1
+    JMP LR
+    NOP
+fat_cmp32_more:
+    LSI R4, 2
+    JMP LR
+    NOP
+
+; ---- SPI / SD --------------------------------------------
+; fat_spi: R3 = byte out, returns R4 = byte in, R0 = 0 ok / 1 timeout.
+fat_spi:
+    LDI 0x84
+    MOV R2, R0
+    STS R3, ES, R2
+    LDI f_poll
+    MOV R2, R0
+    LDI 0x4000
+    SL R0, 1
+    STS R0, CS, R2
+fat_spi_wait:
+    LDI 0x82
+    MOV R2, R0
+    LDS R4, ES, R2
+    LSI R1, 2
+    AND R4, R1
+    JNZ fat_spi_ok
+    NOP
+    LDI f_poll
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_spi_wait
+    NOP
+    LSI R4, -1
+    LSI R0, 1
+    JMP LR
+    NOP
+fat_spi_ok:
+    LDI 0x84
+    MOV R2, R0
+    LDS R4, ES, R2
+    LSI R0, 0
+    JMP LR
+    NOP
+
+; fat_cs: R3 = bit mask.  fat_div: R3 = divider.
+fat_cs:
+    LDI 0x80
+    MOV R2, R0
+    STS R3, ES, R2
+    JMP LR
+    NOP
+
+fat_div:
+    LDI 0x86
+    MOV R2, R0
+    STS R3, ES, R2
+    JMP LR
+    NOP
+
+; fat_clocks: R6 bytes of 0xFF.
+fat_clocks:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+fat_clocks_loop:
+    AND R6, R6
+    JZ fat_clocks_done
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_clocks_done
+    NOP
+    SUB R6, 1
+    MOV R12, R0
+    LDI fat_clocks_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_clocks_done:
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_sd_cmd: send f_cmd/f_arg/f_crc, wait for R1.
+; Leaves the card selected; returns R0 = response (0xFF on timeout)
+; and stores it in f_r1.
+fat_sd_cmd:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R3, 1
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_cmd
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 0x40
+    MOV R1, R0
+    OR R3, R1
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_arg_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    SR R3, 8
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_arg_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 0xFF
+    MOV R1, R0
+    AND R3, R1
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_arg_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    SR R3, 8
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_arg_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 0xFF
+    MOV R1, R0
+    AND R3, R1
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_crc
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDI 0x0200
+    STS R0, CS, R2
+fat_sd_cmd_wait:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_cmd_fail
+    NOP
+    LDI 0xFF
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_sd_cmd_got
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_cmd_wait
+    NOP
+fat_sd_cmd_fail:
+    LSI R1, -1
+    LDI f_r1
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0xFF
+    MOV R0, R0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_cmd_got:
+    LDI f_r1
+    MOV R2, R0
+    STS R4, CS, R2
+    MOV R0, R4
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_sd_init: 0 ready, otherwise the stage that failed.
+fat_sd_init:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_hc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 32
+    MOV R3, R0
+    LDI fat_div
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 16
+    MOV R6, R0
+    LDI fat_clocks
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 3
+    MOV R1, R0
+    LDI f_k
+    MOV R2, R0
+    STS R1, CS, R2
+fat_init_cmd0:
+    LSI R1, 0
+    LDI f_arg_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x95
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R4, R0
+    LDI 1
+    MOV R1, R0
+    CMP R4, R1
+    JZ fat_init_cmd8
+    NOP
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 16
+    MOV R6, R0
+    LDI fat_clocks
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_k
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_init_cmd0
+    NOP
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_init_cmd8:
+    LDI 0x01AA
+    MOV R1, R0
+    LDI f_arg_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x87
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 8
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R4, R0
+    LDI 1
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_init_poll
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_init_bad8
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xAA
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_init_bad8
+    NOP
+    MOV R12, R0
+    LDI fat_init_poll
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_init_bad8:
+    LSI R0, 2
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_init_poll:
+    LDI 0x2000
+    SL R0, 1
+    MOV R1, R0
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_arg_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 41
+    MOV R1, R0
+    LDI f_i
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_poll
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat_init_ocr
+    NOP
+    LSI R1, 0
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 41
+    MOV R1, R0
+    LDI f_i
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_poll
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat_init_ocr
+    NOP
+    LSI R1, 0
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 1
+    LDI f_i
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_poll
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat_init_ocr
+    NOP
+    LSI R0, 3
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_init_ocr:
+    LSI R1, 0
+    LDI f_arg_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 58
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_init_bad58
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x40
+    MOV R1, R0
+    AND R4, R1
+    JZ fat_init_ocr_more
+    NOP
+    LSI R1, 1
+    LDI f_hc
+    MOV R2, R0
+    STS R1, CS, R2
+fat_init_ocr_more:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 512
+    MOV R1, R0
+    LDI f_arg_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_arg_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 16
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R3, 0
+    LDI fat_div
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_init_bad58:
+    LSI R0, 4
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_poll: one initialisation command held in f_i (41 ACMD41 or 1 CMD1).
+; 0 ready, 1 card gone, 2 timeout.
+fat_poll:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI 0x0400
+    MOV R1, R0
+    LDI f_k
+    MOV R2, R0
+    STS R1, CS, R2
+fat_poll_loop:
+    LDI f_i
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 41
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_poll_send
+    NOP
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 55
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+fat_poll_send:
+    LDI f_i
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat_poll_ready
+    NOP
+    MOV R4, R0
+    LDI 0xFF
+    MOV R1, R0
+    CMP R4, R1
+    JZ fat_poll_gone
+    NOP
+    LDI f_k
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_poll_loop
+    NOP
+    LSI R0, 2
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_poll_ready:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_poll_gone:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_sd_read: read f_lba into DS:f_io_off.  R0 = 0 ok / 1 error.
+fat_sd_read:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_hc
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fat_sd_read_arg
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    LSI R7, 9
+    LDI fat_shl_ab
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R9, CS, R2
+fat_sd_read_arg:
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_arg_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_lba_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_arg_hi
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 17
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_read_fail
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDI 0x4000
+    SL R0, 1
+    STS R0, CS, R2
+fat_sd_read_token:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_read_fail
+    NOP
+    LDI 0xFE
+    MOV R1, R0
+    CMP R4, R1
+    JZ fat_sd_read_data
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_read_token
+    NOP
+    MOV R12, R0
+    LDI fat_sd_read_fail
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_read_data:
+    LDI f_io_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_i
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_j
+    MOV R2, R0
+    LDI 512
+    STS R0, CS, R2
+fat_sd_read_loop:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_read_fail
+    NOP
+    LDI f_i
+    MOV R3, R0
+    LDS R1, CS, R3
+    STS R4, DS, R1
+    ADD R1, 1
+    STS R1, CS, R3
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_read_loop
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_read_fail:
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_sd_write: write DS:f_io_off to f_lba.  R0 = 0 ok / 1 error.
+fat_sd_write:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_hc
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fat_sd_write_arg
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    LSI R7, 9
+    LDI fat_shl_ab
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R9, CS, R2
+fat_sd_write_arg:
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_arg_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_lba_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_arg_hi
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI 0xFF
+    MOV R1, R0
+    LDI f_crc
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 24
+    MOV R1, R0
+    LDI f_cmd
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_cmd
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_write_fail
+    NOP
+    LDI 0xFE
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_io_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_i
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_j
+    MOV R2, R0
+    LDI 512
+    STS R0, CS, R2
+fat_sd_write_loop:
+    LDI f_i
+    MOV R3, R0
+    LDS R1, CS, R3
+    LDS R3, DS, R1
+    LDI 0xFF
+    MOV R1, R0
+    AND R3, R1
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_write_fail
+    NOP
+    LDI f_i
+    MOV R3, R0
+    LDS R1, CS, R3
+    ADD R1, 1
+    STS R1, CS, R3
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_write_loop
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDI 0x0100
+    STS R0, CS, R2
+fat_sd_write_resp:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_write_fail
+    NOP
+    LDI 0xFF
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_sd_write_got
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_write_resp
+    NOP
+    MOV R12, R0
+    LDI fat_sd_write_fail
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_write_got:
+    LDI 0x1F
+    MOV R1, R0
+    AND R4, R1
+    LDI 5
+    MOV R1, R0
+    CMP R4, R1
+    JNZ fat_sd_write_fail
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDI 0x4000
+    SL R0, 1
+    STS R0, CS, R2
+fat_sd_write_busy:
+    LDI 0xFF
+    MOV R3, R0
+    LDI fat_spi
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_sd_write_fail
+    NOP
+    LDI 0xFF
+    MOV R1, R0
+    CMP R4, R1
+    JZ fat_sd_write_done
+    NOP
+    LDI f_j
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ fat_sd_write_busy
+    NOP
+    MOV R12, R0
+    LDI fat_sd_write_fail
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_write_done:
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_sd_write_fail:
+    LSI R3, 0
+    LDI fat_cs
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; ---- buffer read/write ------------------------------------
+fat_read_a:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_read
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_read_b:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI FAT_BUF_B
+    MOV R1, R0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_read
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_write_a:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_write
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_write_b:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI FAT_BUF_B
+    MOV R1, R0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_write
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; ---- BPB field readers (buffer A in DS) -------------------
+fat_bpb_u8:
+    LDS R1, DS, R7
+    JMP LR
+    NOP
+
+fat_bpb_u16:
+    LDS R1, DS, R7
+    ADD R7, 1
+    LDS R2, DS, R7
+    SUB R7, 1
+    SL R2, 8
+    OR R1, R2
+    JMP LR
+    NOP
+
+fat_bpb_u32:
+    LDS R1, DS, R7
+    ADD R7, 1
+    LDS R2, DS, R7
+    SL R2, 8
+    OR R1, R2
+    ADD R7, 1
+    LDS R3, DS, R7
+    ADD R7, 1
+    LDS R4, DS, R7
+    SL R4, 8
+    OR R3, R4
+    MOV R2, R3
+    SUB R7, 3
+    JMP LR
+    NOP
+
+; ---- mount ------------------------------------------------
+; fat_mount: R0 = 0 ok, or 1 SD, 2 not FAT32, 3 geometry.
+fat_mount:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_mounted
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sd_init
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ merr_skip_1
+    NOP
+    MOV R12, R0
+    LDI mount_err_sd
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_1:
+    NOP
+    LSI R1, 0
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ merr_skip_2
+    NOP
+    MOV R12, R0
+    LDI mount_err_sd
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_2:
+    NOP
+    LDI 510
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x55
+    MOV R3, R0
+    CMP R1, R3
+    JZ merr_skip_3
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_3:
+    NOP
+    LDI 511
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xAA
+    MOV R3, R0
+    CMP R1, R3
+    JZ merr_skip_4
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_4:
+    NOP
+    LSI R1, 0
+    LDI f_part_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_part_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 450
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x0B
+    MOV R3, R0
+    CMP R1, R3
+    JZ mount_mbr
+    NOP
+    LDI 0x0C
+    MOV R3, R0
+    CMP R1, R3
+    JZ mount_mbr
+    NOP
+    MOV R12, R0
+    LDI mount_bpb
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_mbr:
+    LDI 454
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_part_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_part_hi
+    MOV R3, R0
+    STS R2, CS, R3
+    LDI f_part_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_part_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JNZ merr_skip_5
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_5:
+    NOP
+    LDI f_part_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_lba_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_part_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_lba_hi
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ merr_skip_6
+    NOP
+    MOV R12, R0
+    LDI mount_err_sd
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_6:
+    NOP
+    LDI 510
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x55
+    MOV R3, R0
+    CMP R1, R3
+    JZ merr_skip_7
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_7:
+    NOP
+    LDI 511
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xAA
+    MOV R3, R0
+    CMP R1, R3
+    JZ merr_skip_8
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_8:
+    NOP
+mount_bpb:
+    LDI 11
+    MOV R7, R0
+    LDI fat_bpb_u16
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 512
+    MOV R3, R0
+    CMP R1, R3
+    JZ merr_skip_9
+    NOP
+    MOV R12, R0
+    LDI mount_err2
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_9:
+    NOP
+    LDI 13
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_spc
+    MOV R2, R0
+    STS R1, CS, R2
+    AND R1, R1
+    JNZ merr_skip_10
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_10:
+    NOP
+    LSI R7, 0
+    LDI 1
+    MOV R3, R0
+mount_spc_loop:
+    CMP R1, R3
+    JZ mount_spc_done
+    NOP
+    ADD R7, 1
+    LDI 8
+    MOV R4, R0
+    CMP R7, R4
+    JC merr_skip_11
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_11:
+    NOP
+    SL R3, 1
+    MOV R12, R0
+    LDI mount_spc_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_spc_done:
+    LDI f_spc_shift
+    MOV R2, R0
+    STS R7, CS, R2
+    LDI 14
+    MOV R7, R0
+    LDI fat_bpb_u16
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R1, R1
+    JNZ merr_skip_12
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_12:
+    NOP
+    LDI f_reserved
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 16
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R1, R1
+    JNZ merr_skip_13
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_13:
+    NOP
+    LDI 8
+    MOV R3, R0
+    CMP R1, R3
+    JC mount_nf_ok
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_nf_ok:
+    LDI f_numfats
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 32
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_totsec_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_totsec_hi
+    MOV R3, R0
+    STS R2, CS, R3
+    OR R1, R2
+    JNZ merr_skip_14
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_14:
+    NOP
+    LDI 36
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fatsz_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_fatsz_hi
+    MOV R3, R0
+    STS R2, CS, R3
+    OR R1, R2
+    JNZ merr_skip_15
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_15:
+    NOP
+    LDI 44
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_root_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_root_hi
+    MOV R3, R0
+    STS R2, CS, R3
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JNC merr_skip_16
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_16:
+    NOP
+    LDI 48
+    MOV R7, R0
+    LDI fat_bpb_u16
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fsinfo_off
+    MOV R2, R0
+    STS R1, CS, R2
+    ; fatlba = part + reserved
+    LDI f_part_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_reserved
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fatlba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; fat_total = fatsz * numfats
+    LDI f_fatsz_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_a_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_numfats
+    MOV R2, R0
+    LDS R7, CS, R2
+mount_mul_loop:
+    AND R7, R7
+    JZ mount_mul_done
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    SUB R7, 1
+    MOV R12, R0
+    LDI mount_mul_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_mul_done:
+    LDI f_c_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; data_lba = fatlba + fat_total
+    LDI f_fatlba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_c_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_data_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; f_c = reserved + fat_total
+    LDI f_c_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_reserved
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_c_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; totsec must be >= reserved + fat_total
+    LDI f_totsec_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_c_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JNZ merr_skip_17
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_17:
+    NOP
+    ; maxclus = ((totsec - reserved - fat_total) >> shift) + 1
+    LDI f_totsec_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_sub32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_spc_shift
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI fat_shr32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    ADD R8, 1
+    JNC mount_max_nc
+    NOP
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    ADD R9, 1
+    LDI f_a_hi
+    MOV R2, R0
+    STS R9, CS, R2
+mount_max_nc:
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_maxclus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; root <= maxclus
+    LDI f_root_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_maxclus_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ merr_skip_18
+    NOP
+    MOV R12, R0
+    LDI mount_err3
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+merr_skip_18:
+    NOP
+    ; alloc hint starts at cluster 3
+    LDI 3
+    MOV R1, R0
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    ; FSInfo, best effort
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LDI f_fsinfo_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ mount_ready
+    NOP
+    LDI f_reserved
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNC mount_ready
+    NOP
+    LDI f_part_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fsinfo_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fsinfo_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fsinfo_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ mount_ready
+    NOP
+    LDI FAT_BUF_A
+    MOV R2, R0
+    LDS R1, DS, R2
+    LDI 0x52
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    LDI 0x61
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    LDI 0x41
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    LDI 0x01E4
+    MOV R2, R0
+    LDS R1, DS, R2
+    LDI 0x72
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    LDI 0x41
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    LDI 0x61
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    LDI 0x01FE
+    MOV R2, R0
+    LDS R1, DS, R2
+    LDI 0x55
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    ADD R2, 1
+    LDS R1, DS, R2
+    LDI 0xAA
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_ready
+    NOP
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LDI 0x01E8
+    MOV R2, R0
+    LDS R8, DS, R2
+    ADD R2, 1
+    LDS R3, DS, R2
+    SL R3, 8
+    OR R8, R3
+    ADD R2, 1
+    LDS R9, DS, R2
+    ADD R2, 1
+    LDS R3, DS, R2
+    SL R3, 8
+    OR R9, R3
+    LDI f_free_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_free_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    LDI 0x01EC
+    MOV R2, R0
+    LDS R8, DS, R2
+    ADD R2, 1
+    LDS R3, DS, R2
+    SL R3, 8
+    OR R8, R3
+    ADD R2, 1
+    LDS R9, DS, R2
+    ADD R2, 1
+    LDS R3, DS, R2
+    SL R3, 8
+    OR R9, R3
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    STS R9, CS, R2
+mount_ready:
+    LDI f_mounted
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_err_sd:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_err2:
+    LSI R0, 2
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+mount_err3:
+    LSI R0, 3
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; ---- FAT32 core -------------------------------------------
+; fat_clus_lba: f_a = cluster -> f_val = first sector.
+fat_clus_lba:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_sub32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_spc_shift
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI fat_shl32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_data_lba_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_fat_get: f_a = cluster -> f_val = FAT entry (28 bits).
+fat_fat_get:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI fat_a2tmp
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R7, 7
+    LDI fat_shr32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fatlba_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_get_err
+    NOP
+    LDI f_tmp_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x7F
+    MOV R3, R0
+    AND R1, R3
+    SL R1, 1
+    SL R1, 1
+    LDI f_x
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R1
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R8, R2
+    ADD R3, 1
+    LDS R9, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R9, R2
+    LDI 0x0FFF
+    MOV R2, R0
+    AND R9, R2
+    LDI f_val_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    STS R9, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_fat_get_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_fat_set: f_a = cluster, f_b = new entry.  Writes every FAT copy.
+fat_fat_set:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI fat_a2tmp
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_b2val
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R7, 7
+    LDI fat_shr32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_a2b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fatlba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+    LDI f_tmp_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x7F
+    MOV R3, R0
+    AND R1, R3
+    SL R1, 1
+    SL R1, 1
+    LDI f_x
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R1
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDS R4, DS, R3
+    LDI 0xF0
+    MOV R2, R0
+    AND R4, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    LDI 0x0F
+    MOV R2, R0
+    AND R1, R2
+    OR R4, R1
+    STS R4, DS, R3
+    ; copy to each FAT
+    LDI f_tmp_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LSI R7, 7
+    ; sector offset already in f_b (from earlier store)
+    LDI f_numfats
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_n
+    MOV R2, R0
+    STS R1, CS, R2
+fat_fat_set_copy:
+    LDI f_n
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fat_fat_set_done
+    NOP
+    LDI f_fatlba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_b_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+    LDI f_b_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_fatsz_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_b_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_n
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_fat_set_copy
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_fat_set_done:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_fat_set_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_free_add: add 1 to the FSInfo free count when it is known.
+fat_free_add:
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fat_free_add_done
+    NOP
+    LDI f_free_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_free_add_lo
+    NOP
+    LDI f_free_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LSI R3, -1
+    CMP R1, R3
+    JZ fat_free_add_done
+    NOP
+fat_free_add_lo:
+    LDI f_free_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    JNC fat_free_add_store
+    NOP
+    LDI f_free_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R3, 1
+    LDI f_free_hi
+    MOV R2, R0
+    STS R3, CS, R2
+fat_free_add_store:
+    LDI f_free_lo
+    MOV R2, R0
+    STS R1, CS, R2
+fat_free_add_done:
+    JMP LR
+    NOP
+
+; fat_free_sub: subtract 1 from the FSInfo free count when it is known.
+fat_free_sub:
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fat_free_sub_done
+    NOP
+    LDI f_free_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_free_sub_lo
+    NOP
+    LDI f_free_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LSI R3, -1
+    CMP R1, R3
+    JZ fat_free_sub_done
+    NOP
+fat_free_sub_lo:
+    LDI f_free_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    JNC fat_free_sub_store
+    NOP
+    LDI f_free_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    SUB R3, 1
+    LDI f_free_hi
+    MOV R2, R0
+    STS R3, CS, R2
+fat_free_sub_store:
+    LDI f_free_lo
+    MOV R2, R0
+    STS R1, CS, R2
+fat_free_sub_done:
+    JMP LR
+    NOP
+
+; fat_fsinfo_touch: write free count and alloc hint back to the FSInfo sector.
+fat_fsinfo_touch:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fat_fsinfo_touch_done
+    NOP
+    LDI f_fsinfo_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fsinfo_touch_done
+    NOP
+    LDI 0x01E8
+    MOV R2, R0
+    LDI f_free_lo
+    MOV R3, R0
+    LDS R1, CS, R3
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_free_lo
+    MOV R3, R0
+    LDS R1, CS, R3
+    SR R1, 8
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_free_hi
+    MOV R3, R0
+    LDS R1, CS, R3
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_free_hi
+    MOV R3, R0
+    LDS R1, CS, R3
+    SR R1, 8
+    STS R1, DS, R2
+    LDI 0x01EC
+    MOV R2, R0
+    LDI f_alloc_hint_lo
+    MOV R3, R0
+    LDS R1, CS, R3
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_alloc_hint_lo
+    MOV R3, R0
+    LDS R1, CS, R3
+    SR R1, 8
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_alloc_hint_hi
+    MOV R3, R0
+    LDS R1, CS, R3
+    STS R1, DS, R2
+    ADD R2, 1
+    LDI f_alloc_hint_hi
+    MOV R3, R0
+    LDS R1, CS, R3
+    SR R1, 8
+    STS R1, DS, R2
+    LDI f_fsinfo_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+fat_fsinfo_touch_done:
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_alloc: allocate one cluster -> f_val.  R0 = 0 ok / 1 full.
+fat_alloc:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+fat_alloc_loop:
+    LDI f_alloc_hint_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_maxclus_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_alloc_full
+    NOP
+    LDI f_alloc_hint_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_get
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_alloc_full
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JZ fat_alloc_found
+    NOP
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    ADD R8, 1
+    JNC fat_alloc_hint_nc
+    NOP
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    ADD R9, 1
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    STS R9, CS, R2
+fat_alloc_hint_nc:
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    MOV R12, R0
+    LDI fat_alloc_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_alloc_found:
+    LDI f_alloc_hint_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_a2val
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, -1
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    MOV R1, R0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_fat_set
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_alloc_full
+    NOP
+    LDI f_alloc_hint_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_a2val
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_free_sub
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    ADD R8, 1
+    JNC fat_alloc_adv_nc
+    NOP
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    LDS R9, CS, R2
+    ADD R9, 1
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    STS R9, CS, R2
+fat_alloc_adv_nc:
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_alloc_full:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; copy helpers for the free-chain walk (f_d = current, f_e = next)
+fat_a2d:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_d_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_d_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_d2a:
+    LDI f_d_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_d_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_val2e:
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_e_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_e_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_e2d:
+    LDI f_e_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_d_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_e_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_d_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+; fat_free_chain: f_a = first cluster.  R0 = 0 ok / 1 bad chain.
+fat_free_chain:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI fat_a2d
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x1000
+    MOV R1, R0
+    LDI f_k
+    MOV R2, R0
+    STS R1, CS, R2
+fat_free_chain_loop:
+    LDI f_d_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_free_chain_done
+    NOP
+    LDI f_d_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_maxclus_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_free_chain_done
+    NOP
+    LDI f_d_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_get
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_free_chain_bad
+    NOP
+    LDI fat_val2e
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_d_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_fat_set
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_free_chain_bad
+    NOP
+    LDI fat_free_add
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; stop at EOC
+    LDI f_e_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_free_chain_e_ok
+    NOP
+    LDI f_e_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 8
+    MOV R3, R0
+    ADD R1, R3
+    JC fat_free_chain_done
+    NOP
+fat_free_chain_e_ok:
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_free_chain_done
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_maxclus_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_free_chain_done
+    NOP
+    LDI fat_e2d
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_k
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+    JZ fat_free_chain_bad
+    NOP
+    MOV R12, R0
+    LDI fat_free_chain_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_free_chain_done:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_free_chain_bad:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; ---- directory --------------------------------------------
+; fat_dir_lba: f_dir_clus/f_dir_sec -> f_lba.
+fat_dir_lba:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_clus_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_dir_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_dir_load_b: load the current directory sector into buffer B.
+fat_dir_load_b:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI fat_dir_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_dir_load_b_err
+    NOP
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_dir_load_b_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_dir_step: 0 = entry in f_ent_*, 1 = end, 2 = error.
+fat_dir_step:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_dir_active
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fat_dir_step_loop
+    NOP
+    LDI f_root_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_idx
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_active
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+fat_dir_step_loop:
+    LDI f_dir_idx
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 16
+    MOV R3, R0
+    CMP R1, R3
+    JC fat_dir_step_have
+    NOP
+    LSI R1, 0
+    LDI f_dir_idx
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI f_spc
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JC fat_dir_step_newsec
+    NOP
+    ; next cluster in the root chain
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_get
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fdir_err_skip_0
+    NOP
+    MOV R12, R0
+    LDI fat_dir_step_err
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fdir_err_skip_0:
+    NOP
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_dir_step_nextok
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 8
+    MOV R3, R0
+    ADD R1, R3
+    JNC fdir_end_skip_1
+    NOP
+    MOV R12, R0
+    LDI fat_dir_step_end
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fdir_end_skip_1:
+fat_dir_step_nextok:
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JNZ fdir_err_skip_1
+    NOP
+    MOV R12, R0
+    LDI fat_dir_step_err
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fdir_err_skip_1:
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+fat_dir_step_newsec:
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+fat_dir_step_have:
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fat_dir_step_bufok
+    NOP
+    LDI fat_dir_load_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fdir_err_skip_2
+    NOP
+    MOV R12, R0
+    LDI fat_dir_step_err
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fdir_err_skip_2:
+    NOP
+fat_dir_step_bufok:
+    LDI f_dir_idx
+    MOV R2, R0
+    LDS R1, CS, R2
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI f_ent_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDS R1, DS, R3
+    AND R1, R1
+    JZ fat_dir_step_end
+    NOP
+    LDI f_dir_idx
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDS R2, DS, R3
+    LDI 0xE5
+    MOV R1, R0
+    CMP R2, R1
+    JZ fat_dir_step_loop
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, 11
+    LDS R2, DS, R3
+    LDI 0x0F
+    MOV R1, R0
+    CMP R2, R1
+    JZ fat_dir_step_loop
+    NOP
+    LDI 0x08
+    MOV R1, R0
+    AND R2, R1
+    JNZ fat_dir_step_loop
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, 11
+    LDS R2, DS, R3
+    LDI f_ent_attr
+    MOV R1, R0
+    STS R2, CS, R1
+    LDI 0x10
+    MOV R1, R0
+    AND R2, R1
+    JNZ fat_dir_step_loop
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_clus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ; cluster is split: hi at +20, lo at +26
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 26
+    ADD R3, R0
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R8, R2
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 20
+    ADD R3, R0
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R8, R2
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    ; size at +28
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 28
+    ADD R3, R0
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R8, R2
+    LDI f_ent_size_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 30
+    ADD R3, R0
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R2, DS, R3
+    SL R2, 8
+    OR R8, R2
+    LDI f_ent_size_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    ; copy the 11-byte name
+    LSI R7, 0
+fat_dir_step_name:
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, R7
+    LDS R2, DS, R3
+    LDI f_ent_name
+    MOV R3, R0
+    ADD R3, R7
+    STS R2, CS, R3
+    ADD R7, 1
+    LDI 11
+    MOV R3, R0
+    CMP R7, R3
+    JC fat_dir_step_name
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_dir_step_end:
+    LDI f_dir_active
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_dir_step_err:
+    LSI R0, 2
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_name_eq: compare f_name with f_ent_name. R4 = 0 equal, 1 differ.
+fat_name_eq:
+    LSI R7, 0
+fat_name_eq_loop:
+    LDI f_name
+    MOV R2, R0
+    ADD R2, R7
+    LDS R1, CS, R2
+    LDI f_ent_name
+    MOV R3, R0
+    ADD R3, R7
+    LDS R2, CS, R3
+    CMP R1, R2
+    JNZ fat_name_eq_no
+    NOP
+    ADD R7, 1
+    LDI 11
+    MOV R3, R0
+    CMP R7, R3
+    JC fat_name_eq_loop
+    NOP
+    LSI R4, 0
+    JMP LR
+    NOP
+fat_name_eq_no:
+    LSI R4, 1
+    JMP LR
+    NOP
+
+; fat_lookup: scan root for f_name. 0 found, 1 not found, 2 error.
+fat_lookup:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_dir_active
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+fat_lookup_loop:
+    LDI fat_dir_step
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_lookup_exit
+    NOP
+    LDI fat_name_eq
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fat_lookup_found
+    NOP
+    MOV R12, R0
+    LDI fat_lookup_loop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_lookup_found:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_lookup_exit:
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JZ fat_lookup_ret
+    NOP
+    LSI R0, 1
+fat_lookup_ret:
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_norm_name: R7 = NUL-terminated name in caller DS.
+; Fills f_name (11 space-padded cells). R4 = 0 ok, 1 invalid.
+fat_norm_name:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_name_bad
+    MOV R2, R0
+    STS R7, CS, R2
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R3, CS, R2
+    MVS ES, R3
+    ; space-pad f_name
+    LSI R7, 0
+    LDI 0x20
+    MOV R1, R0
+fat_norm_pad:
+    LDI f_name
+    MOV R2, R0
+    ADD R2, R7
+    STS R1, CS, R2
+    ADD R7, 1
+    LDI 11
+    MOV R3, R0
+    CMP R7, R3
+    JC fat_norm_pad
+    NOP
+    ; parse
+    LSI R7, 0
+    LSI R8, 0
+    LSI R4, 0
+    LDI f_name_bad
+    MOV R2, R0
+    LDS R9, CS, R2
+fat_norm_char:
+    LDS R1, ES, R9
+    ADD R9, 1
+    AND R1, R1
+    JZ fat_norm_end
+    NOP
+    LDI 0x2E
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_dot
+    NOP
+    ; reject control/space and forbidden characters
+    LDI 0x21
+    MOV R3, R0
+    CMP R1, R3
+    JC fat_norm_bad
+    NOP
+    LDI 0x22
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x2A
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x2F
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x3A
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x3C
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x3E
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x3F
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x5C
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    LDI 0x7C
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_norm_bad
+    NOP
+    ; lowercase -> uppercase
+    LDI 0x61
+    MOV R3, R0
+    CMP R1, R3
+    JC fat_norm_store
+    NOP
+    LDI 0x7B
+    MOV R3, R0
+    CMP R1, R3
+    JNC fat_norm_store
+    NOP
+    LDI 0x20
+    MOV R3, R0
+    SUB R1, R3
+fat_norm_store:
+    AND R8, R8
+    JNZ fat_norm_store_ext
+    NOP
+    LDI 8
+    MOV R3, R0
+    CMP R7, R3
+    JNC fat_norm_bad
+    NOP
+    MOV R12, R0
+    LDI fat_norm_put
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_norm_store_ext:
+    LDI 11
+    MOV R3, R0
+    CMP R7, R3
+    JNC fat_norm_bad
+    NOP
+fat_norm_put:
+    LDI f_name
+    MOV R2, R0
+    ADD R2, R7
+    STS R1, CS, R2
+    ADD R7, 1
+    MOV R12, R0
+    LDI fat_norm_char
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_norm_dot:
+    AND R8, R8
+    JNZ fat_norm_bad
+    NOP
+    AND R7, R7
+    JZ fat_norm_bad
+    NOP
+    LSI R7, 8
+    LSI R8, 1
+    MOV R12, R0
+    LDI fat_norm_char
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_norm_end:
+    AND R7, R7
+    JZ fat_norm_bad
+    NOP
+    LSI R4, 0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_norm_bad:
+    LSI R4, 1
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_a2e:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_e_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_e_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+; fat_zero_clus: f_d = cluster; zero every sector of it using buffer A.
+; R0 = 0 ok / 1 error.
+fat_zero_clus:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    LSI R7, 0
+fat_zero_fill:
+    LSI R1, 0
+    STS R1, DS, R3
+    ADD R3, 1
+    ADD R7, 1
+    LDI 512
+    MOV R1, R0
+    CMP R7, R1
+    JC fat_zero_fill
+    NOP
+    LSI R7, 0
+fat_zero_sec:
+    LDI f_d_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_clus_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_b_lo
+    MOV R2, R0
+    STS R7, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_zero_err
+    NOP
+    ADD R7, 1
+    LDI f_spc
+    MOV R2, R0
+    LDS R1, CS, R2
+    CMP R7, R1
+    JC fat_zero_sec
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_zero_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_dir_scan_free: find a free 32-byte slot in the root directory.
+; On success f_free_found = 1 and f_free_lba/f_free_off hold its location.
+; If the chain ends first, a new cluster is appended to the root and its
+; first slot is used.  R0 = 0 ok / 1 error.
+fat_dir_scan_free:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_free_found
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_root_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+fat_scan_sec:
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fat_scan_sec_ok
+    NOP
+    LDI fat_dir_load_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_scan_err
+    NOP
+fat_scan_sec_ok:
+    LSI R7, 0
+fat_scan_ent:
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDS R2, DS, R3
+    AND R2, R2
+    JZ fat_scan_found_here
+    NOP
+    LDI 0xE5
+    MOV R1, R0
+    CMP R2, R1
+    JZ fat_scan_found_here
+    NOP
+    ADD R7, 1
+    LDI 16
+    MOV R3, R0
+    CMP R7, R3
+    JC fat_scan_ent
+    NOP
+    LDI f_dir_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI f_spc
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JC fat_scan_nextsec
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_get
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_scan_err
+    NOP
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_scan_chain_ok
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 8
+    MOV R3, R0
+    ADD R1, R3
+    JC fat_scan_extend
+    NOP
+fat_scan_chain_ok:
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+fat_scan_nextsec:
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_scan_sec
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_scan_found_here:
+    ; f_free_off first: fat_dir_lba clobbers R7
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI f_free_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_dir_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 1
+    LDI f_free_found
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_scan_extend:
+    ; f_dir_clus is the last cluster of the root chain
+    LDI fat_alloc
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_scan_err
+    NOP
+    LDI fat_val2e
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_e2d
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_zero_clus
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_scan_err
+    NOP
+    ; link the old last cluster to the new one
+    LDI f_dir_clus_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_set
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_scan_err
+    NOP
+    ; free slot = first sector of the new cluster
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_clus_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_free_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 1
+    LDI f_free_found
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat_scan_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_create_entry: write f_name into the slot chosen by fat_dir_scan_free.
+; The new entry has attr 0x20, cluster 0 and size 0.  The location is left
+; in f_ent_lba/f_ent_off.  R0 = 0 ok / 1 error.
+fat_create_entry:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_create_err
+    NOP
+    LDI f_free_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    LSI R8, 0
+fat_create_zero:
+    LSI R1, 0
+    STS R1, DS, R3
+    ADD R3, 1
+    ADD R8, 1
+    LDI 32
+    MOV R1, R0
+    CMP R8, R1
+    JC fat_create_zero
+    NOP
+    LSI R8, 0
+fat_create_name:
+    LDI f_name
+    MOV R2, R0
+    ADD R2, R8
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    ADD R3, R8
+    STS R1, DS, R3
+    ADD R8, 1
+    LDI 11
+    MOV R1, R0
+    CMP R8, R1
+    JC fat_create_name
+    NOP
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    ADD R3, 11
+    LDI 0x20
+    MOV R1, R0
+    STS R1, DS, R3
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_create_err
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_size_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_size_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_create_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_update_entry: copy f_ent_clus and f_ent_size into the entry at
+; f_ent_lba/f_ent_off.  R0 = 0 ok / 1 error.
+fat_update_entry:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_update_err
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    ; cluster hi at +20
+    LDI 20
+    ADD R3, R0
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    STS R1, DS, R3
+    ; keep base in R7, recompute
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    LDI 26
+    ADD R3, R0
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    STS R1, DS, R3
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    LDI 28
+    ADD R3, R0
+    LDI f_ent_size_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_ent_size_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_ent_size_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    LDI f_ent_size_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    SR R1, 8
+    STS R1, DS, R3
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_update_err
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_update_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_prev_sector: f_free_lba = target root-directory sector.
+; Sets f_val = the sector before it, or 0 when the target is the first.
+fat_prev_sector:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LSI R1, 0
+    LDI f_c_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_c_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_root_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_b2a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_a2e
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+fat_prev_clus:
+    LSI R7, 0
+fat_prev_sec:
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_clus_lba
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_b_lo
+    MOV R2, R0
+    STS R7, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_add32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fat_prev_found
+    NOP
+    LDI fat_a2c
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    ADD R7, 1
+    LDI f_spc
+    MOV R2, R0
+    LDS R1, CS, R2
+    CMP R7, R1
+    JC fat_prev_sec
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_fat_get
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_prev_none
+    NOP
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_prev_nextclus
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 8
+    MOV R3, R0
+    ADD R1, R3
+    JC fat_prev_none
+    NOP
+fat_prev_nextclus:
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_prev_clus
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_prev_found:
+    LDI fat_c2a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_a2val
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_prev_none:
+    LSI R1, 0
+    LDI f_val_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; fat_mark_deleted: mark the entry at f_ent_lba/f_ent_off (and the LFNs
+; immediately before it) as deleted.  R0 = 0 ok / 1 error.
+fat_mark_deleted:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    SR R7, 1
+    SR R7, 1
+    SR R7, 1
+    SR R7, 1
+    SR R7, 1
+    ; load the sector and mark the short entry
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_mark_err
+    NOP
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 0xE5
+    MOV R1, R0
+    STS R1, DS, R3
+    SUB R7, 1
+fat_mark_back:
+    AND R7, R7
+    JN fat_mark_write
+    NOP
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, 11
+    LDS R2, DS, R3
+    LDI 0x0F
+    MOV R1, R0
+    CMP R2, R1
+    JNZ fat_mark_write
+    NOP
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 0xE5
+    MOV R1, R0
+    STS R1, DS, R3
+    SUB R7, 1
+    MOV R12, R0
+    LDI fat_mark_back
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_mark_write:
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_mark_err
+    NOP
+    ; did the run reach index 0?  If so it may continue one sector back.
+    AND R7, R7
+    JNN fat_mark_done
+    NOP
+    LDI fat_prev_sector
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_mark_err
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JZ fat_mark_done
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_mark_err
+    NOP
+    LSI R7, 15
+fat_mark_prev:
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, 11
+    LDS R2, DS, R3
+    LDI 0x0F
+    MOV R1, R0
+    CMP R2, R1
+    JNZ fat_mark_write2
+    NOP
+    MOV R1, R7
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 0xE5
+    MOV R1, R0
+    STS R1, DS, R3
+    SUB R7, 1
+    AND R7, R7
+    JN fat_mark_write2
+    NOP
+    MOV R12, R0
+    LDI fat_mark_prev
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_mark_write2:
+    LDI f_free_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_mark_err
+    NOP
+fat_mark_done:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+fat_mark_err:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; ---- error codes ------------------------------------------
+.equ FAT_OK, 0
+.equ FAT_ENOCARD, 1
+.equ FAT_EMOUNT, 2
+.equ FAT_ELAYOUT, 3
+.equ FAT_ENAME, 4
+.equ FAT_ENOTFOUND, 5
+.equ FAT_ESTATE, 6
+.equ FAT_EFULL, 7
+.equ FAT_EIO, 8
+.equ FAT_ERO, 9
+
+; ---- pair copies for the handle ---------------------------
+fat_val2h:
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_clus_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_clus_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_a2h:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_clus_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_clus_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_h2a:
+    LDI f_h_clus_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_h_clus_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_val2hstart:
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_start_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_start_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+fat_a2hstart:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_start_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R8, CS, R2
+    LDI f_h_start_hi
+    MOV R2, R0
+    STS R8, CS, R2
+    JMP LR
+    NOP
+
+; ---- caller memory moves ----------------------------------
+; fat_copy_to_caller: R7 = count, R8 = buffer-A offset, f_out = dest.
+; ES must already select the caller's DS.
+fat_copy_to_caller:
+    LSI R9, 0
+fctc_loop:
+    CMP R9, R7
+    JNC fctc_done
+    NOP
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R8
+    ADD R3, R9
+    LDS R1, DS, R3
+    LDI f_out
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R3, R9
+    STS R1, ES, R3
+    ADD R9, 1
+    MOV R10, R0
+    LDI fctc_loop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fctc_done:
+    LDI f_out
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, R7
+    STS R1, CS, R2
+    JMP LR
+    NOP
+
+; fat_copy_from_caller: R7 = count, R8 = buffer-A offset, f_out = source.
+fat_copy_from_caller:
+    LSI R9, 0
+fcfc_loop:
+    CMP R9, R7
+    JNC fcfc_done
+    NOP
+    LDI f_out
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R3, R9
+    LDS R1, ES, R3
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R8
+    ADD R3, R9
+    STS R1, DS, R3
+    ADD R9, 1
+    MOV R10, R0
+    LDI fcfc_loop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fcfc_done:
+    LDI f_out
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, R7
+    STS R1, CS, R2
+    JMP LR
+    NOP
+
+; ---- cluster walk for the handle --------------------------
+; fat_h_advance: move from the current cluster to the next.  In write
+; mode an end-of-chain allocates and links a new cluster; in read mode
+; it is a bad chain.  R0 = 0 ok, else code.
+fat_h_advance:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_fat_get
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fha_err
+    NOP
+    LDI f_val_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fha_not_eoc
+    NOP
+    LDI f_val_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 8
+    MOV R3, R0
+    ADD R1, R3
+    JC fha_eoc
+    NOP
+fha_not_eoc:
+    MOV R12, R0
+    LDI fat_val2a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_cmp32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JZ fha_err
+    NOP
+    MOV R12, R0
+    LDI fat_val2a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_maxclus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_cmp32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JZ fha_err
+    NOP
+    MOV R12, R0
+    LDI fat_val2h
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fha_eoc:
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fha_err
+    NOP
+    MOV R12, R0
+    LDI fat_alloc
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fha_full
+    NOP
+    MOV R12, R0
+    LDI fat_val2e
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_fat_set
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fha_err
+    NOP
+    LDI f_e_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_a2h
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fha_err:
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fha_full:
+    LSI R0, FAT_EFULL
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- open -------------------------------------------------
+; R1 = NUL-terminated name in caller DS; R4 = 0 read, 1 write/truncate.
+fat_open:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_mode
+    MOV R2, R0
+    STS R4, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fopen_go
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_go:
+    LDI f_y
+    MOV R2, R0
+    LDS R7, CS, R2
+    MOV R12, R0
+    LDI fat_norm_name
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fopen_norm_ok
+    NOP
+    LSI R0, FAT_ENAME
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_norm_ok:
+    MOV R12, R0
+    LDI fat_lookup
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fopen_notfound
+    NOP
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fopen_fill
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x10
+    MOV R3, R0
+    AND R1, R3
+    JZ fopen_not_dir
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_not_dir:
+    LDI f_ent_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R3, R1
+    JZ fopen_zero_entry
+    NOP
+    MOV R12, R0
+    LDI fat_free_chain
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fopen_zero_entry
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_zero_entry:
+    LSI R1, 0
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_size_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_size_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_update_entry
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fopen_fill
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_notfound:
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ fopen_maybe_create
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_maybe_create:
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fopen_create
+    NOP
+    LSI R0, FAT_ENOTFOUND
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_create:
+    MOV R12, R0
+    LDI fat_dir_scan_free
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fopen_create2
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_create2:
+    MOV R12, R0
+    LDI fat_create_entry
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fopen_fill
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_fill:
+    LSI R1, 1
+    LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_a2hstart
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_a2h
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_rem_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_h_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_dirty
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_entry_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_entry_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- close ------------------------------------------------
+fat_close:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_h_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fclose_go
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fclose_go:
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fclose_invalidate
+    NOP
+    LDI f_h_entry_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_entry_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_start_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_update_entry
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fclose_err
+    NOP
+    MOV R12, R0
+    LDI fat_fsinfo_touch
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+fclose_invalidate:
+    LSI R1, 0
+    LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fclose_err:
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- read -------------------------------------------------
+; R1 = req { handle, dst, len }
+fat_read:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fread_mounted
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_mounted:
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_y
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDS R1, ES, R7
+    LDI f_x
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_out
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_rn
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_h_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fread_valid
+    NOP
+    MOV R10, R0
+    LDI fread_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_valid:
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fread_mode_ok
+    NOP
+    MOV R10, R0
+    LDI fread_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_mode_ok:
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fread_h_ok
+    NOP
+    MOV R10, R0
+    LDI fread_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_h_ok:
+    LSI R1, 0
+    LDI f_rk
+    MOV R2, R0
+    STS R1, CS, R2
+fread_loop:
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fread_have_n
+    NOP
+    MOV R10, R0
+    LDI fread_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_have_n:
+    LDI f_h_rem_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_rem_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JNZ fread_have_rem
+    NOP
+    MOV R10, R0
+    LDI fread_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_have_rem:
+    LDI f_h_rem_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fread_nocap
+    NOP
+    LDI f_h_rem_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    CMP R1, R3
+    JC fread_nocap
+    NOP
+    STS R3, CS, R2
+fread_nocap:
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_spc
+    MOV R3, R0
+    LDS R2, CS, R3
+    CMP R1, R2
+    JC fread_sec_ok
+    NOP
+    LSI R1, 0
+    LDI f_h_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_advance
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fread_adv_err
+    NOP
+fread_sec_ok:
+    LDI f_h_bufvalid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fread_bufok
+    NOP
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_clus_lba
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_add32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_read_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fread_ioerr
+    NOP
+    LSI R1, 1
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+fread_bufok:
+    LDI f_h_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 512
+    MOV R3, R0
+    SUB R3, R1
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    CMP R3, R1
+    JNC fread_chunk_n
+    NOP
+    MOV R1, R3
+fread_chunk_n:
+    LDI f_rj
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_rj
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI f_h_off
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R12, R0
+    LDI fat_copy_to_caller
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_h_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    ADD R1, R4
+    LDI 512
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fread_partial
+    NOP
+    LSI R1, 0
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    MOV R10, R0
+    LDI fread_adv_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_partial:
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+fread_adv_done:
+    LDI f_rk
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    ADD R1, R4
+    STS R1, CS, R2
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    SUB R1, R4
+    STS R1, CS, R2
+    LDI f_h_rem_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_rj
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_sub32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_rem_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R10, R0
+    LDI fread_loop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_adv_err:
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_done:
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_notopen:
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fread_ioerr:
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- write ------------------------------------------------
+; R1 = req { handle, src, len }
+fat_write:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fwrite_mounted
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_mounted:
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_y
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDS R1, ES, R7
+    LDI f_x
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_out
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_rn
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_h_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fwrite_valid
+    NOP
+    MOV R10, R0
+    LDI fwrite_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_valid:
+    LDI f_h_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fwrite_mode_ok
+    NOP
+    MOV R10, R0
+    LDI fwrite_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_mode_ok:
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fwrite_h_ok
+    NOP
+    MOV R10, R0
+    LDI fwrite_notopen
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_h_ok:
+    LSI R1, 0
+    LDI f_rk
+    MOV R2, R0
+    STS R1, CS, R2
+fwrite_loop:
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fwrite_have_n
+    NOP
+    MOV R10, R0
+    LDI fwrite_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_have_n:
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_a_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JNZ fwrite_have_clus
+    NOP
+    MOV R12, R0
+    LDI fat_alloc
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fwrite_alloc_ok_x
+    NOP
+    MOV R10, R0
+    LDI fwrite_full
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_alloc_ok_x:
+    MOV R12, R0
+    LDI fat_val2h
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_start_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_start_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R1, R3
+    JNZ fwrite_start_ok
+    NOP
+    MOV R12, R0
+    LDI fat_h2a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_a2hstart
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+fwrite_start_ok:
+    LSI R1, 0
+    LDI f_h_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+fwrite_have_clus:
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_spc
+    MOV R3, R0
+    LDS R2, CS, R3
+    CMP R1, R2
+    JC fwrite_sec_ok
+    NOP
+    LSI R1, 0
+    LDI f_h_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_advance
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fwrite_adv_ok_x
+    NOP
+    MOV R10, R0
+    LDI fwrite_adv_err
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_adv_ok_x:
+fwrite_sec_ok:
+    LDI f_h_bufvalid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fwrite_bufok
+    NOP
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_clus_lba
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_add32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_read_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fwrite_ioerr
+    NOP
+    LSI R1, 1
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+fwrite_bufok:
+    LDI f_h_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 512
+    MOV R3, R0
+    SUB R3, R1
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    CMP R3, R1
+    JNC fwrite_chunk_n
+    NOP
+    MOV R1, R3
+fwrite_chunk_n:
+    LDI f_rj
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_rj
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI f_h_off
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R12, R0
+    LDI fat_copy_from_caller
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_h_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_clus_lba
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_val_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_add32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_write_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fwrite_ioerr
+    NOP
+    LDI f_h_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    ADD R1, R4
+    LDI 512
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fwrite_partial
+    NOP
+    LSI R1, 0
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    MOV R10, R0
+    LDI fwrite_adv_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_partial:
+    LDI f_h_off
+    MOV R2, R0
+    STS R1, CS, R2
+fwrite_adv_done:
+    LDI f_h_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_rj
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_b_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_b_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_add32
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h_size_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_rk
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    ADD R1, R4
+    STS R1, CS, R2
+    LDI f_rn
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_rj
+    MOV R3, R0
+    LDS R4, CS, R3
+    SUB R1, R4
+    STS R1, CS, R2
+    MOV R10, R0
+    LDI fwrite_loop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_adv_err:
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_done:
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_notopen:
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_full:
+    LSI R0, FAT_EFULL
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fwrite_ioerr:
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- delete -----------------------------------------------
+fat_delete:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fdel_go
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_go:
+    LDI f_y
+    MOV R2, R0
+    LDS R7, CS, R2
+    MOV R12, R0
+    LDI fat_norm_name
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fdel_norm
+    NOP
+    LSI R0, FAT_ENAME
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_norm:
+    MOV R12, R0
+    LDI fat_lookup
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fdel_lookup_fail
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x10
+    MOV R3, R0
+    AND R1, R3
+    JZ fdel_not_dir
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_not_dir:
+    LDI f_ent_clus_lo
+    MOV R6, R0
+    MOV R12, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    OR R3, R1
+    JZ fdel_mark
+    NOP
+    MOV R12, R0
+    LDI fat_free_chain
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fdel_mark
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_mark:
+    MOV R12, R0
+    LDI fat_mark_deleted
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fdel_touch
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_touch:
+    MOV R12, R0
+    LDI fat_fsinfo_touch
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_lookup_fail:
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ fdel_notfound
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fdel_notfound:
+    LSI R0, FAT_ENOTFOUND
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- find -------------------------------------------------
+; R1 = req { nameZ | 0, out }.  R0 = 0 entry, 1 end, else error code.
+fat_find:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ffind_go
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_go:
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_y
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDS R1, ES, R7
+    LDI f_i
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_out
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_i
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ ffind_next
+    NOP
+    MOV R7, R1
+    LSI R1, 0
+    LDI f_find_started
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_norm_name
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ ffind_norm
+    NOP
+    LSI R0, FAT_ENAME
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_norm:
+    MOV R12, R0
+    LDI fat_lookup
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ ffind_lookup_fail
+    NOP
+    MOV R10, R0
+    LDI ffind_emit
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_next:
+    LDI f_find_started
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ffind_do_step
+    NOP
+    LSI R1, 0
+    LDI f_dir_active
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 1
+    LDI f_find_started
+    MOV R2, R0
+    STS R1, CS, R2
+ffind_do_step:
+    MOV R12, R0
+    LDI fat_dir_step
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ ffind_step_end
+    NOP
+    MOV R10, R0
+    LDI ffind_emit
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_step_end:
+    LSI R1, 0
+    LDI f_find_started
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ ffind_end
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_end:
+    LSI R0, 1
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_lookup_fail:
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ ffind_notfound
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_notfound:
+    LSI R0, FAT_ENOTFOUND
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+ffind_emit:
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_out
+    MOV R2, R0
+    LDS R6, CS, R2
+    LSI R7, 0
+ffind_copy_name:
+    LDI f_ent_name
+    MOV R2, R0
+    ADD R2, R7
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, R7
+    STS R1, ES, R3
+    ADD R7, 1
+    LDI 11
+    MOV R1, R0
+    CMP R7, R1
+    JC ffind_copy_name
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, 11
+    STS R1, ES, R3
+    LDI f_ent_clus_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, 12
+    STS R1, ES, R3
+    LDI f_ent_clus_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, 13
+    STS R1, ES, R3
+    LDI f_ent_size_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, 14
+    STS R1, ES, R3
+    LDI f_ent_size_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R3, R6
+    ADD R3, 15
+    STS R1, ES, R3
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ---- BDOS result helpers ----------------------------------
+fat_code_result:
+    AND R0, R0
+    JNZ fat_code_result_err
+    NOP
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fat_code_result_err:
+    MOV R1, R0
+    LSI R0, -1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; ============================================================
+; BDOS functions 30..39: SD block layer and FAT32
+; ============================================================
+bdos_sd_init:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_sd_init
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; 31: R1 = request { lba_lo, lba_hi, dst }, read 512 bytes into caller DS:dst
+bdos_sd_read:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R7, R1
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDS R1, ES, R7
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_out
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    MOV R12, R0
+    LDI fat_read_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ bdos_sd_read_err
+    NOP
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_out
+    MOV R2, R0
+    LDS R9, CS, R2
+    LSI R7, 0
+bdos_sd_read_copy:
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R7
+    LDS R1, DS, R3
+    MOV R3, R9
+    ADD R3, R7
+    STS R1, ES, R3
+    ADD R7, 1
+    LDI 512
+    MOV R1, R0
+    CMP R7, R1
+    JC bdos_sd_read_copy
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LSI R0, 0
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdos_sd_read_err:
+    LSI R1, 0
+    LSI R0, 1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; 32: R1 = request { lba_lo, lba_hi, src }, write 512 bytes from caller DS:src
+bdos_sd_write:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R7, R1
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDS R1, ES, R7
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    ADD R7, 1
+    LDS R1, ES, R7
+    LDI f_out
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_out
+    MOV R2, R0
+    LDS R9, CS, R2
+    LSI R7, 0
+bdos_sd_write_copy:
+    MOV R3, R9
+    ADD R3, R7
+    LDS R1, ES, R3
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R7
+    STS R1, DS, R3
+    ADD R7, 1
+    LDI 512
+    MOV R1, R0
+    CMP R7, R1
+    JC bdos_sd_write_copy
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    MOV R12, R0
+    LDI fat_write_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ bdos_sd_write_err
+    NOP
+    LSI R0, 0
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdos_sd_write_err:
+    LSI R1, 0
+    LSI R0, 1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_mount:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_mount
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R10, R0
+    LDI fat_code_result
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_open:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_open
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R10, R0
+    LDI fat_code_result
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_read:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_read
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ bdos_fat_read_err
+    NOP
+    LDI f_rk
+    MOV R2, R0
+    LDS R0, CS, R2
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdos_fat_read_err:
+    MOV R1, R0
+    LSI R0, -1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_write:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_write
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ bdos_fat_write_err
+    NOP
+    LDI f_rk
+    MOV R2, R0
+    LDS R0, CS, R2
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdos_fat_write_err:
+    MOV R1, R0
+    LSI R0, -1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_close:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_close
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R10, R0
+    LDI fat_code_result
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_delete:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_delete
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R10, R0
+    LDI fat_code_result
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+bdos_fat_find:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_find
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JC bdos_fat_find_ok
+    NOP
+    MOV R1, R4
+    LSI R0, -1
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdos_fat_find_ok:
+    MOV R0, R4
+    LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
