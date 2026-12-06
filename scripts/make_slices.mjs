@@ -39,6 +39,14 @@ export const TYPES = {
   ULAW: 0x0A, CHUNK: 0x0B, SCREEN: 0x0C, SYSTEM: 0x0D, DICT: 0x0E,
 };
 
+// Header word 0 and a directory entry word 0 both carry a four-bit flags
+// field in bits 11:8.  Bit 0 marks a runnable app; bit 1 is the game flag the
+// boot games menu scans for.  Both bits are set on a game so existing app
+// users keep working.
+export const FLAG_APP = 0x1;
+export const FLAG_GAME = 0x2;
+export const GAME_NAMES = new Set(['flappy', 'frogger', 'pacman']);
+
 function loadAssembler() {
   globalThis.window = globalThis.window || {};
   try { return vm.runInThisContext('Deep16Assembler'); } catch { /* not yet */ }
@@ -267,6 +275,7 @@ export function buildSlices(options = {}) {
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
+      'screens/flash/bootmenu.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
     ];
@@ -302,6 +311,7 @@ export function buildSlices(options = {}) {
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
+  const bootmenu = read('screens/flash/bootmenu.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
     throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
@@ -342,15 +352,19 @@ export function buildSlices(options = {}) {
   const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
   // The native editor slice is parked: it is broken and its work is deferred.
   // tests/editor.test.js still builds and boots the block directly.
+  const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
   const pac = buildPacman();
   const pacFirst = sdFirst + sdSlices.length;
-  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman');
+  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman', 0, 0x2000,
+                                  gameFlag('pacman'));
   const flappy = buildFlappy();
   const flappyFirst = pacFirst + pacSlices.length;
-  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg, 1);
+  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg,
+                                    gameFlag('flappy'));
   const frogger = buildFrogger();
   const froggerFirst = flappyFirst + flappySlices.length;
-  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0, frogger.seg, 1);
+  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0,
+                                     frogger.seg, gameFlag('frogger'));
   // The Pole road renderer and its on-board timing harness. They are loaded
   // into segment 0x7000, which is free in the D16D segment map. They are
   // opt-in (--with-pole) while Pole stays developer-only.
@@ -391,6 +405,10 @@ export function buildSlices(options = {}) {
   // `s" asm" need` finds it by name.
   const asmFirst = lilaLibFirst + lilaLibSlices.length;
   const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
+  // The one-line boot question is loaded, answered and forgotten again by
+  // `boot-menu`; it goes last so the app slice numbers stay put.
+  const bootmenuFirst = asmFirst + asmSlices.length;
+  const bootmenuSlices = sourceSlices(bootmenu, bootmenuFirst, 'bootmenu');
 
   // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
   let nextDictFirst = dictFirst + dictSlices.length;
@@ -425,9 +443,9 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
     entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
-    entry({ type: TYPES.BINARY, flags: 1, first: pacFirst, name: 'pacman' }),
-    entry({ type: TYPES.BINARY, flags: 1, first: flappyFirst, name: 'flappy' }),
-    entry({ type: TYPES.BINARY, flags: 1, first: froggerFirst, name: 'frogger' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: pacFirst, name: 'pacman' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
@@ -436,11 +454,12 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
+    entry({ type: TYPES.TEXT, first: bootmenuFirst, name: 'bootmenu' }),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...dictExtraSlices,
      ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
      ...sdSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
      ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices,
-     ...lilaLibSlices, ...asmSlices];
+     ...lilaLibSlices, ...asmSlices, ...bootmenuSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -481,6 +500,7 @@ export function buildSlices(options = {}) {
       'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
                     chars: lilaLib.length },
       asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
+      bootmenu: { first: bootmenuFirst, count: bootmenuSlices.length, chars: bootmenu.length },
     },
     dicts: dictBuilt,
   };

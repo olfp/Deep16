@@ -1378,7 +1378,7 @@ with the current column filled in after each batch:
 
 | item | at `c3a5e59` | now (B16) | the rule |
 |------|---------------|-----------|----------|
-| free dictionary cells after `s" lila" need` | 21,556 | **5,794** | the executable floor is 5,500; new calls use the prelude or the native side |
+| free dictionary cells after `s" lila" need` | 21,556 | **5,392** | the executable floor is 5,300 after the boot menu; new calls use the prelude or the native side |
 | the compiler's own cells | 12,290 | **31,387** | the estimate of the batch |
 | the source | 48,626 chars, 1,592 lines | **162,060 chars, 4,875 lines** | the longest line stays under 128 |
 | the source slices | 25 (49–73) | 58 (52–109) | under 60 (the flash holds 512) |

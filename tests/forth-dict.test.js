@@ -13,7 +13,7 @@ import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYP
 const baseline = boot(source.bytes);
 const snapshot = boot(shipped);
 
-test('the shipped image is the source image plus a boot-dict chain', () => {
+test('the shipped image is the source image plus the DICT chains', () => {
   assert.ok(shipped.length > source.bytes.length, 'the snapshot adds slices');
   assert.equal(shipped.length % 4096, 0);
   const entry = directoryEntry(shipped, 'boot-dict');
@@ -21,18 +21,25 @@ test('the shipped image is the source image plus a boot-dict chain', () => {
   assert.equal(entry.type, TYPES.DICT, 'DICT type');
   const dict = source.manifest.objects.dict;
   assert.equal(entry.first, dict.first + dict.count,
-               'the chain sits right after the dict loader');
-  // Slice 0's directory gains the entry; the chain is spliced in after the
+               'the boot chain sits right after the dict loader');
+  // Slice 0's directory gains the entries; the chains are spliced in after the
   // dict object, so the other source slices are byte-for-byte unchanged.
   const at = entry.first * 4096;
+  const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0);
   const chainBytes = shipped.length - source.bytes.length;
-  assert.equal(chainBytes, manifest.dicts[0].count * 4096, 'the chain is the only insertion');
+  assert.equal(chainBytes, chainSlices * 4096, 'the chains are the only insertion');
   assert.equal(Buffer.compare(shipped.subarray(4096, at), source.bytes.subarray(4096, at)), 0,
                'the slices before the chain are unchanged');
   // The slices after it carry absolute link fields, so they are rebuilt with
   // the new indices rather than copied; the directory still names them all.
-  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm']) {
+  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm', 'bootmenu']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
+  }
+  for (const d of manifest.dicts) {
+    const e = directoryEntry(shipped, d.name);
+    assert.ok(e, `the directory lists ${d.name}`);
+    assert.equal(e.type, TYPES.DICT, `${d.name} is a DICT`);
+    assert.equal(e.first, d.first, `${d.name} first slice`);
   }
   const head = entry.first * SLICE_WORDS;
   assert.equal((shipped.readUInt16LE(head * 2) >> 12) & 0xf, 5, 'slice magic');
@@ -48,6 +55,7 @@ test('the snapshot boot reaches the same dictionary and is faster', () => {
     assert.equal(snapshot.words[start - BASE + i], baseline.words[start - BASE + i],
                  `cell 0x${(start + i).toString(16)}`);
   }
-  assert.ok(snapshot.steps < baseline.steps * 0.75,
+  // The boot menu adds a fixed slice load and its wait to both paths.
+  assert.ok(snapshot.steps < baseline.steps * 0.85,
             `snapshot ${snapshot.steps} vs source ${baseline.steps}`);
 });

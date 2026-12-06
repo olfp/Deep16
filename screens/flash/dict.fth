@@ -13,11 +13,12 @@
 \  16 data check 2  17 meta check
 \ Data starts at cell 18. Continuations carry 2040 cells from cell 8.
 \
-\ `dict-copy` streams a slice straight from the config flash into the
-\ dictionary with `cf-burst`: the 8-cell header lands in a scratch just below
-\ the destination (and is saved/restored), so no bounce buffer and no `move`.
-\ The first slice bursts into `d-scratch`, which is the 26 cells right below
-\ `snapshot-base`: header at +0, metadata at +8, data at +26 = start.
+\ `dict-copy` streams a continuation slice straight from the config flash into
+\ the dictionary with `cf-burst`: the 8-cell header lands in a scratch just
+\ below the destination (and is saved/restored), so no bounce buffer and no
+\ `move`. The first slice is staged in `slice-buf` because a module delta starts
+\ at the current `here`, not at `snapshot-base`; its 2022 payload words are
+\ moved to `start_here` after the metadata checks.
 \
 \ The data guard is a pair of 16-bit wrapping sums computed in Forth; a bitwise
 \ CRC costs more than the compile it saves.
@@ -27,7 +28,6 @@ create dict-err 0 ,
 create snapshot-base 0 ,
 create snapshot-head-cell 0 ,
 create snapshot-prior-head 0 ,
-create d-scratch 0 ,
 create meta 0 ,
 create ds-left 0 ,
 create ds-dst 0 ,
@@ -87,10 +87,10 @@ create sd-name-buf 12 cells allot
 
 : load-dict ( a u -- f )
   slice-find dup 0xffff = if drop 0 exit then
-  dup 512 + d-scratch @ cf-burst
+  dup 512 + slice-buf cf-burst
   drop
-  d-scratch @ 8 cells + meta !
-  d-scratch @ 1 cells + @ ds-next !
+  slice-buf 8 cells + meta !
+  slice-buf 1 cells + @ ds-next !
   meta @ @ 0xD1C7 <> if 0 exit then
   meta @ 17 dict-sum meta @ 17 cells + @ <> if drop 2 dict-fail exit then
   drop
@@ -102,12 +102,19 @@ create sd-name-buf 12 cells allot
   meta @ 6 cells + @ meta @ 5 cells + @ - meta @ 7 cells + @ <> if 8 dict-fail exit then
   meta @ 6 cells + @ here unused + u> if 9 dict-fail exit then
   meta @ 9 cells + @ @ meta @ 8 cells + @ <> if 10 dict-fail exit then
-  meta @ 10 cells + @ meta @ 5 cells + @ < if 11 dict-fail exit then
-  meta @ 10 cells + @ meta @ 6 cells + @ 1- > if 12 dict-fail exit then
+  meta @ 10 cells + @ meta @ 5 cells + @ u< if 11 dict-fail exit then
+  meta @ 10 cells + @ meta @ 6 cells + @ 1- u> if 12 dict-fail exit then
   image-id meta @ 12 cells + @ <> if drop 13 dict-fail exit then
   meta @ 11 cells + @ <> if 14 dict-fail exit then
   meta @ 7 cells + @ ds-left !
   meta @ 5 cells + @ ds-dst !
+  \ The first slice is staged in slice-buf. Copy its 2022 payload words to
+  \ start_here, then point ds-dst at the first continuation.
+  meta @ 7 cells + @ 2022 min    ( n )
+  slice-buf 26 cells +           ( n src )
+  ds-dst @                       ( n src dst )
+  rot                            ( src dst n )
+  move
   meta @ 7 cells + @ 2022 min ds-dst +!
   2022 meta @ 7 cells + @ min ds-left @ swap - ds-left !
   begin
@@ -137,11 +144,9 @@ create sd-name-buf 12 cells allot
 : boot-dict ( -- )
   s" boot-dict" load-dict if -1 boot-loaded ! then ;
 
-\ The baseline starts here. The 26 cells below it are the scratch the first
-\ slice bursts into: header at +0, metadata at +8, data at +26 = start.
+\ The baseline starts here. The first slice is staged in slice-buf, so no
+\ scratch cells are needed above snapshot-base.
 marker snapshot-marker
 ' snapshot-marker 1 cells + @ snapshot-head-cell !
-here d-scratch !
-26 cells allot
 here snapshot-base !
 snapshot-head-cell @ @ snapshot-prior-head !

@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildSlices, SLICE_WORDS, SLICE_PAYLOAD, TYPES, BINARY_MAGIC, BINARY_VERSION,
+  FLAG_APP, FLAG_GAME,
 } from '../scripts/make_slices.mjs';
 import { buildPacman, buildPole, buildPoleBench } from '../scripts/make_showcase.mjs';
 
@@ -23,6 +24,8 @@ test('the pacman block is a valid binary slice', () => {
   assert.ok(man.count >= 1, 'at least one slice');
   const base = man.first * SLICE_WORDS;
   assert.equal(words[base] & 0xff, TYPES.BINARY, 'slice type is binary');
+  assert.equal((words[base] >> 8) & 0xf, FLAG_APP | FLAG_GAME,
+               'the game flag is in the slice header');
   assert.equal(words[base + 8], BINARY_MAGIC, 'payload magic');
   assert.equal(words[base + 9], BINARY_VERSION, 'payload version');
   assert.equal(words[base + 10], 0, 'entry offset');
@@ -115,8 +118,12 @@ test('the directory lists the apps and their flags', () => {
     }
     entries.push({ type, flags: (dir[8 + i * 8] >> 8) & 0xf, name: name.join('') });
   }
-  const apps = entries.filter((e) => e.flags === 1).map((e) => e.name);
+  const apps = entries.filter((e) => e.flags & FLAG_APP).map((e) => e.name);
   assert.deepEqual(apps.sort(), ['bdos', 'flappy', 'frogger', 'pacman']);
+  const games = entries.filter((e) => e.type === TYPES.BINARY && (e.flags & FLAG_GAME))
+    .map((e) => e.name);
+  assert.deepEqual(games.sort(), ['flappy', 'frogger', 'pacman'],
+                   'the game flag marks exactly the games');
   assert.ok(entries.some((e) => e.name === 'games' && e.type === TYPES.TEXT));
   assert.equal(entries.some((e) => e.name === 'ps2host'), false, 'the sender lives in the BIOS');
 });

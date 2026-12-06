@@ -155,11 +155,10 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
-  // Moved by the bulk slice evaluator: `evaluate-slice` is a kernel primitive
-  // (in the free flat BDOS block) and the name parsers share `name_skip`, so
-  // the kernel carries a little more code. The chapter layout is unchanged.
-  assert.equal(img.build, '5af663bdca2437c9', 'build id changed');
-  assert.equal(crc16(img.words), 0xe9e7, 'image bytes changed');
+  // Moved by the boot menu's boot-script stubs and the `screen` return change:
+  // the kernel carries the extra boot words. The chapter layout is unchanged.
+  assert.equal(img.build, '7e966d8479a6308c', 'build id changed');
+  assert.equal(crc16(img.words), 0x95e9, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9276);
 });

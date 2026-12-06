@@ -1,43 +1,141 @@
 # POLEPLAN — Pole Position-style racer for Deep16 FiT
 
 Status: **milestones 1–2 complete; milestone 3 art and dirty redraw built;
-milestones 4–5 implemented 2026-11-20.** The on-board harness ran on the real
-FPGA: 99,127 cycles per frame, 88.1% of the 60 Hz budget. The art pipeline's
-core3 baseline is 56,575 cycles per frame (50.3% of the budget) with the
-dirty skip; it was 56,697 (50.4%) after the scrolling grass and the
-alternating mountain row. The dirty redraw saves 8.33% of the board harness's
-simulated steps on the JS core (848,191 against 925,284, identical picture). The playable game is now the `pole` slice and the
+milestones 4–6 implemented and board-validated 2026-11-20.** The on-board
+harness ran on the real FPGA: 99,127 cycles per frame, 88.1% of the 60 Hz
+budget. The art pipeline's core3 baseline is 56,575 cycles per frame (50.3% of
+the budget) with the dirty skip; it was 56,697 (50.4%) after the scrolling
+grass and the alternating mountain row. The dirty redraw saves 8.33% of the
+board harness's simulated steps on the JS core (848,191 against 925,284,
+identical picture). The playable game is now the `pole` slice and the
 showcase menu launches it with **R**. The board run with the art, the dirty
 redraw and the two-cell edge is done (99,793 cycles/frame, 88.7% of the
 budget); the functional milestone-6 checks pass. The visual pass is close:
 straights are smooth, but sharp curves still step because a 16-pixel edge drop
 needs a third tile cell.
 
+**2026-12-05 revision:** the software-only rule is dropped. The remaining
+visual defect is structural — a road row is one 15-scanline cell, so its
+horizontal position cannot vary within the cell — and the fix is a small RTL
+feature: a per-line horizontal scroll table. Milestone 7 plans that feature
+behind a synthesis/resource gate; the existing game and renderer stay as the
+fallback while it is proven.
+
 ## Objective
 
-Build a Pole Position-inspired pseudo-3D racing game on the current Deep16
-FiT tile/sprite subsystem. The target is a convincing 2.5D racer with a
+Build a Pole Position-inspired pseudo-3D racing game on the Deep16 FiT
+tile/sprite subsystem. The target is a convincing 2.5D racer with a
 perspective road, curves, hills, changing road width, opponents, and a HUD.
-It is not intended to reproduce Namco's scanline-exact rendering.
+It is not intended to reproduce Namco's scanline-exact rendering; a per-line
+horizontal scroll table is enough to make the road edges move smoothly.
 
-## Hard hardware constraint: no RTL changes
+## Revised hardware constraint: RTL allowed behind a resource gate
 
-**RTL changes are not possible for this project. All available FPGA space is
-already used by the current tile build.** Recent synthesis records leave only
-a few CLS at most and use all 26 available BSRAM blocks.
+The earlier software-only rule is **dropped (2026-12-05)**. The visual pass
+showed that the remaining defect is structural: the renderer paints a road
+row as one 15-scanline cell, and the cell's horizontal position cannot change
+inside those 15 lines. More CPU work can move whole cells, but it cannot make
+the edge follow a curve at one-pixel resolution. The fix is a small RTL
+feature: a **per-line horizontal scroll table**.
 
-This is therefore a **software-only plan**:
+RTL is now allowed, but the FPGA is still effectively full. Every RTL feature
+must pass a synthesis gate before the game depends on it:
 
-- no new FiT registers, memory windows, scanline modes, sprite scalers, or
-  render-path changes;
-- no assumption that another BSRAM block is available;
-- no GCoP features may be assumed; `GFX.md` describes a future architecture,
-  not the current FiT implementation;
-- features that cannot fit the CPU, tile, sprite, or palette budgets must be
-  simplified or omitted rather than moved into RTL.
+- BSRAM is **26/26**. The per-line table must not need a new block; it should
+  infer as SSRAM, like the existing 32x16 per-row table. The baseline is
+  **4,260 / 4,320 CLS (60 free), SSRAM 214** (`ERRPLAN.md`); older builds
+  quote up to 81 free CLS, so measure the current fit.
+- The proposed table is **2,880 bits** for two 360-entry, 4-bit pages, or
+  **1,440 bits** at two-line granularity. The raster compare plus the 32x16
+  per-row table came in at about 2 CLS once the table mapped to SSRAM; the new
+  index, page and mode mux are the extra logic to measure.
+- Fallbacks if the gate fails, in order: put the table in the 384 spare words
+  of the scene RAM (no BSRAM, but adds a mux on the palette read path); use a
+  register shift chain (registers, no SSRAM, serial load from the CPU); or use
+  a per-band base+slope table with a small hardware interpolator.
+- No new BSRAM block is assumed. A wider map, an absolute per-line origin
+  table, or a third line buffer requires reclaiming a block first (for example
+  the I2S FIFO or the tilemap-tail split in `TILE256.md` §6).
+- No GCoP features may be assumed; `GFX.md` describes a future architecture,
+  not the current FiT implementation.
+- Sprite scaling, polygons, perspective texture sampling and arbitrary
+  per-line **absolute** origins remain out of scope. The table gives a
+  **+/-8-pixel per-line window** around the cell positions the renderer paints.
 
-The prototype must therefore establish that the visual and CPU approach fits
-the existing hardware before substantial assembly work begins.
+### The per-line scroll table
+
+The existing horizontal path resolves once at fill start:
+
+| Mechanism | Register/table | Granularity | Latch |
+|---|---|---|---|
+| Global smooth scroll | `scroll_x` `0xF2004`, 0..15 | coarse cell 0/1 + fine 0..7 | frame boundary |
+| Per-row fine scroll | control 6 `0xF200C`, 26 entries x 3 bits | one cell row = 15 scanlines | frame boundary |
+| Column window | control 5 bit 11 + control 6 row 31 | fixed left/right panel | frame boundary |
+
+The new table keeps the same 4-bit `scroll_x` semantics, but indexes it by the
+source line the fill is building (`fline`, 0..359) instead of by cell row:
+
+```systemverilog
+// entry = line_scroll[fline]; 0..15, same meaning as scroll_x
+fcol <= entry >> 3;   // 0 or 1
+fpix <= entry & 7;    // 0..7
+```
+
+Screen pixel `x` therefore samples map pixel `entry + x`; content painted at
+map pixel `P` appears at screen `P - entry`. With the map painted where it is
+today, entry 0 reproduces the current `scroll_x = 0` picture. In line mode the
+road bands are painted one cell right (columns 1..80) and use entries around
+8; columns 0 and 81 are painted as background margins. That gives a 16-pixel
+horizontal window per line (entry 0 = 8 px right, entry 8 = neutral, entry
+15 = 7 px left) while every cell stays inside the existing 82-column map. The
+two-line granularity (180 entries) halves the table and the CPU cost; each
+source line is already shown twice on HDMI, so four output lines per step is
+still much finer than 15.
+
+Design points:
+
+- **Two pages, one live.** The CPU writes the back page; a page bit latched at
+  the frame boundary selects the live page. The page bit swaps with the map
+  display bank so the new table and its tilemap become visible together. No
+  360-entry copy and no mid-frame tear.
+- **A mode bit, default off.** `line_scroll_en` in a spare control-6 bit (bit
+  9) is the cheapest option; bit 10 can be the write page. The bits need a
+  reserved row value (the existing row-31 marker is already a control command)
+  so a mode/page store does not also write a per-row phase. When off, the
+  global/per-row/window path is unchanged, so the console, Flappy, Pac-Man,
+  Frogger and the current `pole` slice keep working.
+- **CPU window.** The write-only window can be `0xF6300..0xF6467` (360
+  entries) or `0xF6300..0xF63B3` (180); it is outside the palette range, so
+  `rtl/deep16_top.sv` only needs a wider `attr_hit` compare.
+- **Sprites stay put.** Only the background fetch uses the table. The sprite
+  compositor still compares against screen `fx`, so the player and opponents
+  do not shift with the road.
+- **HUD and sky stay put.** Their lines use entry 0 (or 8) and are painted at
+  the matching origin. No start-line register is needed; the table itself
+  says which line moves.
+- **One extra fill state.** The table read is registered; the fill adds one
+  clock at line start to capture it before `F_FIRST_CELL`. The fill has about
+  460 spare clocks per line.
+- **No raster IRQ per line.** The existing compare can be re-armed at each
+  line, but `scroll_x` and the row table are frame-latched, and only OAM is
+  proven per-line. Driving a live scroll register from 360 IRQs would cost
+  roughly 36k-72k cycles/frame and still jitter by one or two lines. The table
+  is the deterministic hardware equivalent: the CPU precomputes 360 (or 180)
+  values per frame instead of taking 360 interrupts.
+- **CPU cost.** Computing the entries from the existing per-band projection
+  and packing them is roughly 4k-8k cycles/frame at one-line granularity, or
+  2k-4k at two-line granularity. That has to fit in the board's current
+  12.7k-cycle margin; if it does not, the per-band base+slope fallback writes
+  about 48 values instead of 360.
+
+### What this does not fix
+
+The table interpolates the horizontal position of the cell row the renderer
+already painted; it does not add absolute per-line origins, per-line coarse
+map fetches, perspective texture sampling, or sprite scaling. A road curve
+that needs more than +/-8 pixels of movement inside a band must still move the
+band's cells in the tilemap, which is the existing per-band redraw. The table
+removes the sub-cell stepping, not the cell quantization itself.
 
 ## Current FiT capabilities and limits
 
@@ -47,13 +145,16 @@ the existing hardware before substantial assembly work begins.
 | Background | 80x24 cells, 8x15 pixels each | Use roughly 18-24 projected road bands |
 | Tilemap | 82x26 cells with two banks | Maintain a back bank and swap only after it is complete |
 | Art tiles | 128 writable 4bpp slots; slots 0-95 normally hold the font | Keep prototype game art within slots 96-127 if the font is retained |
-| Scrolling | Global X/Y plus a 0-7 pixel fine phase per row | Use redraws for road curvature; fine scroll is only an optional refinement |
+| Scrolling | Global X/Y plus a 0-7 pixel fine phase per 15-line row; per-line table planned | Use per-band cell painting for coarse curvature; the per-line table removes the sub-cell stepping |
+| Per-line scroll (planned) | 360 (or 180) 4-bit entries, +/-8 px, frame-latched, two pages | Paint road bands at columns 1-80 and margins 0/81; write ~90 packed words per frame |
 | Sprites | Eight visible fixed-size 32x32 sprites | Keep the player and nearby opponents in sprites; embed distant objects in the road |
 | Sprite art | 24 groups of 32x32 patterns | Store object scale bins in groups |
-| Effects | One raster compare IRQ | Reserve it for HUD/palette effects, not per-line rendering |
+| Effects | One raster compare IRQ; OAM is per-line but scroll is frame-latched | Keep the raster IRQ for HUD/palette bands; use the per-line table for scroll |
 
-The absence of polygons, perspective texture sampling, arbitrary per-row
-coarse origins, and sprite scaling is the main visual-fidelity limit.
+The absence of polygons, perspective texture sampling, arbitrary per-line
+absolute origins, and sprite scaling is the main visual-fidelity limit. The
+per-line table fixes the sub-cell edge stepping; it does not add absolute
+per-line origins.
 
 ## Software renderer architecture
 
@@ -84,9 +185,18 @@ The visible map is the road rasterizer:
   texture phase;
 - fill runs of cells rather than rendering individual pixels.
 
-Boundary tiles with eight possible sub-cell offsets provide smoother edges
-than whole-cell steps. They must fit alongside sky, grass, road, and stripe
-tiles in the 32 game-art slots when the normal font is retained.
+In per-line mode the renderer paints each road band one cell right (columns
+1-80) and fills columns 0 and 81 with the row's background, so the per-line
+window always has valid margin pixels. The band's cells are the coarse road
+position; the per-line table supplies the difference between that painted
+position and the projected center of each scanline. HUD, sky and mountain
+lines use a fixed entry (0 or 8) and stay put.
+
+Boundary tiles with eight possible sub-cell offsets still give the edge its
+vertical shape. The per-line table adds the missing horizontal slope, so the
+edge can move by one pixel per line instead of seven or thirteen pixels per
+band. The two-cell diagonal remains the starting point; a third edge cell is
+not required for the curve.
 
 ### Double buffering and dirty updates
 
@@ -118,12 +228,17 @@ The D16nano core runs at 6.75 MHz, giving approximately 112,500 cycles per
 | Input, physics, AI, and collisions | 20-25k cycles |
 | Road projection | 15-20k cycles |
 | Tilemap generation and updates | 35-45k cycles |
+| Per-line scroll table | 4-8k cycles (2-4k at two-line granularity) |
 | Sprites and HUD | 5-10k cycles |
-| Safety margin | At least 20k cycles |
+| Safety margin | At least 10k cycles |
 
-These are targets, not measured results. `DIV` and `DIV32` trap to software
-emulation and must not be used in the frame loop. Use 16.16 fixed point,
-`MUL32`, reciprocal-depth tables, and precomputed segment constants.
+These are targets, not measured results. The board renderer currently measures
+99.8k of the 112.5k budget (88.7%), so the per-line table has to come out of
+the 12.7k margin or replace edge work; it cannot simply be added. If one-line
+granularity does not fit, use two-line granularity or the per-band base+slope
+fallback. `DIV` and `DIV32` trap to software emulation and must not be used in
+the frame loop. Use 16.16 fixed point, `MUL32`, reciprocal-depth tables, and
+precomputed segment constants.
 
 ## Milestones
 
@@ -552,30 +667,97 @@ curve's per-band centre shift is halved from 6 to 3: the edge now moves 7 or
 most a three-pixel step. The curves are gentler but keep their shape, and the
 board cost is unchanged.
 
+### Milestone 7 — per-line raster scroll (planned 2026-12-05)
+
+Replace the remaining band step with a per-line horizontal scroll table. The
+goal is a road edge that moves one pixel per line, using the existing
+two-cell edge art as its vertical shape, without a third edge cell and without
+per-line interrupts.
+
+**Phase 1 — JS proof (no RTL).** Add the table to
+`js/deep16_tile_engine.js`: `lineScroll` pages, a mode/page control, the CPU
+window, a `tick()` page swap, and per-line `fine`/`coarse` in `render()`.
+Teach the Pole model/renderer to paint bands at columns 1-80, paint margins 0
+and 81, and compute one entry per line from the per-band projection (linear
+interpolation inside the band). Render before/after frames with
+`npm run render:pole:art` and compare the edge. Try 360 and 180 entries; the
+two-line version is the default if the CPU cost gate is tight.
+
+**Phase 2 — RTL.** In `rtl/dvi/dvi_tile.sv`, add the two 4-bit pages, the
+registered table read and one extra fill state, the `line_scroll_en`/page
+control bits, the frame-boundary page latch, the reset init, and the CPU write
+window. Keep the global/per-row/window path untouched when line mode is off.
+Widen `attr_hit` in `rtl/deep16_top.sv` to cover the new window. Add debug
+telemetry for the line index and entry.
+
+**Phase 3 — resource gate.** Run `npm run synth:tile` before any game work.
+The table must fit without a new BSRAM block and within the SSRAM/CLS budget.
+If it does not, in order: scene-RAM spare, register shift chain, per-band
+base+slope interpolator. Do not widen the map or add a block without reclaiming
+one first.
+
+**Phase 4 — Pole integration.** Update `pole_render.asm`, `pole_state.asm`,
+`pole_game.asm`, `js/deep16_pole_model.js` and the table generator. Paint road
+bands at columns 1-80 and the margins; keep HUD row 0/1 and the sky/mountain
+rows on a fixed entry; keep the OAM x positions and collision on the same
+projected center. Measure `npm run bench:pole` and
+`npm run bench:pole:board`; the board renderer is 99.8k today, so the table is
+only accepted if the game still holds 60 Hz.
+
+**Phase 5 — tests and docs.** Extend `rtl/sim/dvi_tile_tb.cpp` with entries 0,
+8 and 15, line independence, mode-off equivalence, page latch, margins and
+fixed sprites. Add engine/pole tests and update `doc/FiT-Graphics-howto.md`,
+`rtl/dvi/README.md`, `MEMMAP.md`, `FORTH.md`, `STATUS.md` and this plan.
+
+**Acceptance:**
+
+- mode off is pixel-identical to the current picture in the tile bench;
+- each table entry shifts only its own line, sprites stay at screen x;
+- the page swap does not tear, and line mode is off with the table at entry 0
+  after reset;
+- the Pole edge moves one pixel per line where the 7/13-pixel band step was;
+- synthesis keeps BSRAM at 26/26, all clocks meet timing, and the board still
+  reaches 60 Hz;
+- Frogger, Flappy, Pac-Man, the console and the current Pole slice regress
+  cleanly with line mode off.
+
 ## Decision gates
 
 - If the headless result is not visually convincing, stop before assembly
   and revise the projection or art approach.
 - If the D16 renderer exceeds its budget, reduce depth bands, improve dirty
   granularity, and precompute more projection data.
-- Do not respond to a performance shortfall by proposing RTL. Reduce or
-  remove the feature instead.
+- RTL is allowed only when it removes a structural limit that clock cycles
+  cannot remove. The per-line scroll table qualifies; sprite scaling, a wider
+  map and scanline-exact rendering do not, unless a block is reclaimed first.
+- If the per-line table fails the synthesis gate, use the documented fallbacks
+  (scene-RAM spare, register shift chain, per-band base+slope) rather than
+  widening the map or taking a BSRAM block from another subsystem.
+- If the table's CPU cost pushes the board over 112.5k cycles/frame, move to
+  two-line granularity or the per-band interpolator; do not drop the 60 Hz
+  target.
 
 The core3 measurement (55.8k cycles per frame) is inside the allocation, so
 no feature has been cut. The board measurement is still the gate: if the
 board's real memory latency pushes the renderer past its share, the dirty sky
 scheme (now implemented, 8.33% of the board harness's simulated steps) and the
-reduced band count are the next steps, in that order.
+reduced band count are the next steps, in that order. Milestone 7 adds its own
+gate: the table must fit without a new BSRAM block and leave the game at
+60 Hz.
 
 ## References
 
 - `doc/FiT-Graphics-howto.md` — authoritative FiT programming guide.
-- `rtl/dvi/dvi_tile.sv` — current renderer behavior.
+- `rtl/dvi/dvi_tile.sv` — current renderer behavior; per-line table target.
+- `rtl/dvi/README.md` — DVI builds, timing, resource use, control 6/7.
 - `doc/Deep16-Arch.md` — ISA, fixed-point arithmetic, and divide behavior.
 - `HARDWARE.md` — D16nano clocking and board resources.
 - `ERRPLAN.md` — latest synthesis/resource measurements.
-- `SCROLLPLAN.md` — measured scrolling alternatives.
-- `js/deep16_tile_engine.js` — behavioral FiT twin.
+- `SCROLLPLAN.md` — measured scrolling alternatives and the core3 benchmark conventions.
+- `TILE256.md` §6 — BSRAM-reclaim options if the table needs a block.
+- `js/deep16_tile_engine.js` — behavioral FiT twin; per-line prototype target.
+- `js/deep16_pole_model.js`, `asm/pole/pole_render.asm` — shared road model and renderer.
 - `scripts/render_tile.mjs` — existing deterministic PNG workflow.
+- `scripts/render_pole_art.mjs` — hardware-accurate Pole frame renderer.
+- `MEMMAP.md` §7.4 — FiT address map; add the per-line window here.
 - `screens/flash/games.fth` — type-4 game loader and `game-run`.
-- `SCROLLPLAN.md` — the core3 measurement conventions this benchmark follows.

@@ -41,16 +41,84 @@ export const manifest = JSON.parse(
 export const source = buildSlices();
 export { BASE, SLICE_WORDS, TYPES, SCREEN_BASE };
 
-export function boot(bytes) {
+// The same kernel with the UART mirror, for tests that must type at the
+// console. The mirror changes no dictionary address; make_dicts asserts it.
+export const mirror = Deep16D16DImage.assembleNano({
+  kernel: fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'),
+  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
+  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
+  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
+  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
+  defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+});
+mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
+mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
+
+function machine(words, bytes, layout = image) {
   const sim = new Deep16Simulator();
-  Deep16D16DImage.scatterD16SEG(image.words, {
-    bdos: image.bdos, sys: image.sys, memory: sim.memory,
-    headerRanges: image.headerRanges, dictFree: image.dictFree,
+  Deep16D16DImage.scatterD16SEG(words, {
+    bdos: layout.bdos, sys: layout.sys, memory: sim.memory,
+    headerRanges: layout.headerRanges, dictFree: layout.dictFree,
   });
   sim.spiFlash.mem.set(bytes, SCREEN_BASE);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
+  return sim;
+}
+
+// Boot with the UART mirror and drive the console. The caller gets `type` and
+// `number`, which wait for the DeepForth prompt again.
+export function bootConsole(bytes) {
+  const sim = machine(mirror.words, bytes, mirror);
+  let out = '';
+  let steps = 0;
+  const drain = () => {
+    if (sim.uartTx.length) out += String.fromCharCode(...sim.uartTxTake());
+  };
+  const pump = (cap, done) => {
+    for (let i = 0; i < cap && !done(); i++) {
+      sim.step();
+      steps++;
+      drain();
+    }
+    return done();
+  };
+  if (!pump(80_000_000, () => out.endsWith('\n> '))) {
+    throw new Error('the board image did not reach the prompt');
+  }
+  const type = (text, cap = 30_000_000) => {
+    const from = out.length;
+    for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    pump(cap, () => out.slice(from).includes('\r\n> '));
+    return out.slice(from);
+  };
+  const send = (text, cap, until) => {
+    const from = out.length;
+    for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    pump(cap, () => until(out.slice(from)));
+    return out.slice(from);
+  };
+  const number = (text) => {
+    const body = type(text);
+    const m = body.match(/(-?\d+)\s+ok/);
+    if (!m) throw new Error(`no number from ${JSON.stringify(text)}: ${JSON.stringify(body)}`);
+    return Number(m[1]);
+  };
+  return {
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    type,
+    send,
+    number,
+    pump,
+    out: () => out,
+    steps: () => steps,
+    sim,
+  };
+}
+
+export function boot(bytes) {
+  const sim = machine(image.words, bytes);
   const waiting = () => sim.registers[15] >= symbols.rl_getstr &&
                         sim.registers[15] < symbols.rl_no_space;
   let steps = 0;

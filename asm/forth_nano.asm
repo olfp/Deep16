@@ -4289,6 +4289,8 @@ boot_script:
     .string "create sf-l 0 ,"
     .string "create en 0 , create es 0 ,"
     .string "create boot-loaded 0 ,"
+    .string ": boot-once ;"
+    .string ": boot-menu ;"
     .string "create cf-burst-prim 0x2F49 ,"
     .string ": cf-burst ( sector buf -- ) cf-burst-prim execute ;"
     .string "create slice-write-prim 0x4988 ,"
@@ -4304,10 +4306,10 @@ boot_script:
     .string ": screen"
     .string "  es ! 0 en !"
     .string "  begin"
-    .string "    en @ 511 > if quit then"
-    .string "    es @ slice dup slice-valid? 0= if drop quit then drop"
+    .string "    en @ 511 > if exit then"
+    .string "    es @ slice dup slice-valid? 0= if drop exit then drop"
     .string "    slice-buf 8 cells + 2040 evaluate-slice"
-    .string "    slice-buf slice-link dup es ! 0xffff = if quit then"
+    .string "    slice-buf slice-link dup es ! 0xffff = if exit then"
     .string "    en @ 1+ en !"
     .string "  again ;"
     .string ": slice-name= ( e -- f )"
@@ -4338,6 +4340,7 @@ boot_script:
     .string "s\" essentials\" need"
     .string "boot-once"
     .string "0 boot-loaded !"
+    .string "boot-menu"
 ; <<< end generated >>>
     .text ""              ; the empty line that ends the script
 .endif

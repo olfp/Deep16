@@ -93,6 +93,7 @@ test('the saved chain boots as a snapshot and reaches the same dictionary', () =
   // A profile is a running-state capture, so mutable boot cells may differ
   // from a fresh source boot; `here` and the wordlist head must not.
   const baseline = boot(source.bytes);
-  assert.ok(run.steps < baseline.steps * 0.75,
+  // The boot menu adds a fixed slice load and its wait to both paths.
+  assert.ok(run.steps < baseline.steps * 0.85,
             `saved snapshot ${run.steps} vs source ${baseline.steps}`);
 });

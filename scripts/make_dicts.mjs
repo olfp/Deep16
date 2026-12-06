@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// scripts/make_dicts.mjs - build a precompiled dictionary snapshot.
+// scripts/make_dicts.mjs - build the precompiled dictionary chains.
 //
 // Boots the real board image in the JS simulator with the source slices, reads
-// the dictionary the compiler produced, and appends it to the slice image as a
-// DICT chain. The boot falls back to the source slices when the snapshot is
-// missing, stale or corrupt (see screens/flash/dict.fth).
+// the dictionary the compiler produced, and appends it to the slice image as
+// DICT chains. It writes the post-start `boot-dict` baseline and the
+// `asm-dict`/`lila-dict` module deltas; each delta starts at the same post-boot
+// `here` and is captured from a fresh boot. The boot falls back to the source
+// slices when a snapshot is missing, stale or corrupt (see
+// screens/flash/dict.fth).
 //
 // The snapshot is fixed-address by design: compiled threads hold absolute
 // addresses, so it only applies to the exact kernel image it was captured from.
@@ -96,10 +99,10 @@ function bootConsole(img, slices, sym) {
   if (!pump(80_000_000, () => out.endsWith('\n> '))) {
     throw new Error('the board image did not reach the prompt');
   }
-  const type = (text) => {
+  const type = (text, cap = 30_000_000) => {
     const from = out.length;
     for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-    pump(30_000_000, () => out.slice(from).includes('\r\n> '));
+    pump(cap, () => out.slice(from).includes('\r\n> '));
     return out.slice(from);
   };
   const number = (text) => {
@@ -111,6 +114,7 @@ function bootConsole(img, slices, sym) {
   return {
     ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     number,
+    type,
     out: () => out,
     steps: () => steps,
     sym,
@@ -204,64 +208,110 @@ async function main() {
     throw new Error(`init xt 0x${initXt.toString(16)} is outside the dictionary`);
   }
 
-  // prior_head: the head before the snapshot. Walking the wordlist chain from
-  // the newest header ends below `start`, at the loader's own head.
-  let priorHead = booted.ds(headValue);
-  for (let guard = 0; priorHead >= start && guard < 100000; guard++) {
-    priorHead = booted.ds(priorHead);
+  // Capture one profile from a booted machine: the words [from, to), the
+  // wordlist head before and after, and the two guards. The deltas start at
+  // the same post-boot `here` as the baseline, but each is captured from a
+  // fresh boot because an earlier module would move it.
+  const capture = (run, name, from, to, flags, initXt = 0) => {
+    if (!(from < to && to <= limit)) {
+      throw new Error(`${name}: bad range 0x${from.toString(16)}..0x${to.toString(16)}`);
+    }
+    const words = new Uint16Array(to - from);
+    for (let i = 0; i < words.length; i++) words[i] = run.ds(from + i);
+    const runHeadCell = run.ds(sym.current);
+    const runHeadValue = run.ds(runHeadCell);
+    if (!(runHeadValue >= from && runHeadValue < to)) {
+      throw new Error(`${name}: wordlist head 0x${runHeadValue.toString(16)} ` +
+                      `is outside 0x${from.toString(16)}..0x${to.toString(16)}`);
+    }
+    let priorHead = run.ds(runHeadValue);
+    for (let guard = 0; priorHead >= from && guard < 100000; guard++) {
+      priorHead = run.ds(priorHead);
+    }
+    if (priorHead >= from) {
+      throw new Error(`${name}: the wordlist chain does not leave the snapshot`);
+    }
+    if ((flags & 1) && (initXt === 0 || initXt < dictBase || initXt >= to)) {
+      throw new Error(`${name}: init xt 0x${initXt.toString(16)} is outside the dictionary`);
+    }
+    const [s1, s2] = sums(words, 0, words.length);
+    const meta = new Array(18).fill(0);
+    meta[0] = MAGIC;
+    meta[1] = VERSION;
+    meta[2] = 0;                   // append
+    meta[3] = flags;
+    meta[4] = dictBase;
+    meta[5] = from;
+    meta[6] = to;
+    meta[7] = words.length;
+    meta[8] = priorHead;
+    meta[9] = runHeadCell;
+    meta[10] = runHeadValue;
+    meta[11] = build & 0xffff;
+    meta[12] = (build >>> 16) & 0xffff;
+    meta[13] = limit;
+    meta[14] = initXt;
+    meta[15] = s1;
+    meta[16] = s2;
+    meta[17] = sums(meta, 0, 17)[1];   // metadata guard over cells 0..16
+    return { name, meta, data: words, from, to, headValue: runHeadValue, priorHead };
+  };
+
+  const baseline = capture(booted, 'boot-dict', start, here, FLAGS, initXt);
+
+  // Asm is a small delta on the same post-boot state.
+  booted.type('s" asm" need', 50_000_000);
+  const asmEnd = booted.ds(sym.dp_var);
+  const asm = capture(booted, 'asm-dict', here, asmEnd, 0, 0);
+
+  // Lila needs a fresh boot: its start must be the same post-boot `here`, not
+  // the one after Asm. The delta also runs h-init after the restore; the heap
+  // itself lives in PSRAM and is not part of the dictionary snapshot.
+  const lilaBooted = bootConsole(mirror, base, sym);
+  const lilaStart = lilaBooted.ds(sym.dp_var);
+  if (lilaStart !== here) {
+    throw new Error(`the Lila boot starts at 0x${lilaStart.toString(16)}, ` +
+                    `not the baseline 0x${here.toString(16)}`);
   }
-  if (priorHead >= start) throw new Error('the wordlist chain does not leave the snapshot');
+  lilaBooted.type('s" lila" need', 300_000_000);
+  const lilaEnd = lilaBooted.ds(sym.dp_var);
+  const lilaInit = lilaBooted.number("' h-init .");
+  const lila = capture(lilaBooted, 'lila-dict', lilaStart, lilaEnd, 1, lilaInit);
 
-  const words = new Uint16Array(here - start);
-  for (let i = 0; i < words.length; i++) words[i] = booted.ds(start + i);
-  const [s1, s2] = sums(words, 0, words.length);
-  if (process.env.DICT_DEBUG) console.error('capture words[0..8]', Array.from(words.slice(0, 8)).map((v) => v.toString(16)).join(' '), 'check', s1, s2);
-  if (process.env.DICT_DEBUG) console.error('capture w2022..', Array.from(words.slice(2022, 2028)).map((v) => v.toString(16)).join(' '));
-
-  const meta = new Array(18).fill(0);
-  meta[0] = MAGIC;
-  meta[1] = VERSION;
-  meta[2] = 0;                   // append
-  meta[3] = FLAGS;
-  meta[4] = dictBase;
-  meta[5] = start;
-  meta[6] = here;
-  meta[7] = words.length;
-  meta[8] = priorHead;
-  meta[9] = headCell;
-  meta[10] = headValue;
-  meta[11] = build & 0xffff;
-  meta[12] = (build >>> 16) & 0xffff;
-  meta[13] = limit;
-  meta[14] = initXt;
-  meta[15] = s1;
-  meta[16] = s2;
-  meta[17] = sums(meta, 0, 17)[1];   // metadata guard over cells 0..16
-
-  const final = buildSlices({ includePole, dicts: [{ name: 'boot-dict', meta, data: words }] });
-  const entry = final.manifest.dicts[0];
+  const profiles = [baseline, asm, lila];
+  const final = buildSlices({ includePole, dicts: profiles });
 
   // Self-check: the generated slice words must carry the metadata and data
   // verbatim, or the loader's guard would reject a snapshot we just made.
   {
     const { SLICE_WORDS } = await import('./make_slices.mjs');
-    const base = entry.first * SLICE_WORDS;
-    const got = [];
-    for (let i = 0; i < 18; i++) got.push(final.words[base + 8 + i]);
-    let at = 0;
-    let n = Math.min(2040 - 18, words.length);
-    for (let j = 0; j < n; j++) got.push(final.words[base + 8 + 18 + j]);
-    at = n;
-    for (let s = 1; at < words.length; s++) {
-      const b = (entry.first + s) * SLICE_WORDS;
-      const k = Math.min(2040, words.length - at);
-      for (let j = 0; j < k; j++) got.push(final.words[b + 8 + j]);
-      at += k;
+    for (const p of profiles) {
+      const pEntry = final.manifest.dicts.find((d) => d.name === p.name);
+      if (!pEntry) throw new Error(`the manifest has no ${p.name} chain`);
+      const base = pEntry.first * SLICE_WORDS;
+      const got = [];
+      for (let i = 0; i < 18; i++) got.push(final.words[base + 8 + i]);
+      let at = 0;
+      let n = Math.min(2040 - 18, p.data.length);
+      for (let j = 0; j < n; j++) got.push(final.words[base + 8 + 18 + j]);
+      at = n;
+      for (let s = 1; at < p.data.length; s++) {
+        const b = (pEntry.first + s) * SLICE_WORDS;
+        const k = Math.min(2040, p.data.length - at);
+        for (let j = 0; j < k; j++) got.push(final.words[b + 8 + j]);
+        at += k;
+      }
+      for (let i = 0; i < 18; i++) {
+        if (got[i] !== p.meta[i]) throw new Error(`${p.name}: slice meta ${i} differs`);
+      }
+      for (let i = 0; i < p.data.length; i++) {
+        if (got[18 + i] !== p.data[i]) throw new Error(`${p.name}: slice data ${i} differs`);
+      }
+      const [q1, q2] = sums(got, 18, 18 + p.data.length);
+      if (q1 !== p.meta[15] || q2 !== p.meta[16]) {
+        throw new Error(`${p.name}: slice data checksum differs`);
+      }
     }
-    for (let i = 0; i < 18; i++) if (got[i] !== meta[i]) throw new Error(`slice meta ${i} differs`);
-    for (let i = 0; i < words.length; i++) if (got[18 + i] !== words[i]) throw new Error(`slice data ${i} differs`);
-    const [q1, q2] = sums(got, 18, 18 + words.length);
-    if (q1 !== meta[15] || q2 !== meta[16]) throw new Error('slice data checksum differs');
   }
 
   // Verification on the shipping image: both boots stop at read_line; the
@@ -276,8 +326,10 @@ async function main() {
       throw new Error(`the ${what} boot published the wrong wordlist head`);
     }
     const bad = [];
-    for (let i = 0; i < words.length; i++) {
-      if (run.ds(start + i) !== words[i]) bad.push([start + i, run.ds(start + i), words[i]]);
+    for (let i = 0; i < baseline.data.length; i++) {
+      if (run.ds(start + i) !== baseline.data[i]) {
+        bad.push([start + i, run.ds(start + i), baseline.data[i]]);
+      }
     }
     if (bad.length) {
       throw new Error(`the ${what} dictionary differs at ` +
@@ -290,6 +342,7 @@ async function main() {
     throw new Error('the snapshot boot is no faster than the source boot');
   }
 
+  const bootEntry = final.manifest.dicts.find((d) => d.name === 'boot-dict');
   const report = {
     image_build: img.build,
     build,
@@ -297,14 +350,26 @@ async function main() {
     start,
     end: here,
     head_value: headValue,
-    words: words.length,
+    words: baseline.data.length,
     name: 'boot-dict',
-    first: entry.first,
-    count: entry.count,
+    first: bootEntry.first,
+    count: bootEntry.count,
     limit,
     free_after: limit - here,
     source_steps: sourceRun.steps(),
     snapshot_steps: snapRun.steps(),
+    deltas: profiles.slice(1).map((p) => {
+      const e = final.manifest.dicts.find((d) => d.name === p.name);
+      return {
+        name: p.name,
+        first: e.first,
+        count: e.count,
+        words: p.data.length,
+        start: p.from,
+        end: p.to,
+        init: p.meta[14],
+      };
+    }),
   };
 
   if (!check) {
@@ -314,8 +379,12 @@ async function main() {
                      JSON.stringify({ ...final.manifest, snapshot: report }, null, 2) + '\n');
     console.log(`  ${path.relative(ROOT, outPath)}  ${final.bytes.length} bytes, ` +
                 `${final.manifest.slices} slices`);
-    console.log(`  snapshot ${report.name}: ${words.length} words, ${entry.count} slices, ` +
+    console.log(`  snapshot ${report.name}: ${report.words} words, ${bootEntry.count} slices, ` +
                 `0x${start.toString(16)}..0x${here.toString(16)}, build ${img.build}`);
+    for (const d of report.deltas) {
+      console.log(`  delta ${d.name}: ${d.words} words, ${d.count} slices, ` +
+                  `0x${d.start.toString(16)}..0x${d.end.toString(16)}`);
+    }
     console.log(`  boot steps: source ${report.source_steps}, ` +
                 `snapshot ${report.snapshot_steps}`);
   }

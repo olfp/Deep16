@@ -38,9 +38,10 @@ test('need loads the compiler from the flash', () => {
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
   // The source and bytecode buffers are in the heap and the editor is not
-  // booted.  The pcall/dot/string batch leaves about 5,800 cells; keep a
-  // 5,500-cell floor for the next library work.
-  assert.ok(h.limit() - h.here() > 5500,
+  // booted.  The pcall/dot/string batch leaves about 5,800 cells; the boot
+  // menu and its loader cost about 400, so keep a 5,300-cell floor for the
+  // next library work.
+  assert.ok(h.limit() - h.here() > 5300,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 

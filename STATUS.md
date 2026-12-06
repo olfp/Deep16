@@ -1,7 +1,29 @@
 # STATUS.md — Fortschritt des Deep16-Buchs
 
-> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-11-17.
+> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-06.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
+>
+> **2026-12-06:** **Boot-Menü und Modul-DICT-Ketten.** Nach dem Baseline-Snapshot
+> fragt `boot-menu` einzeilig `0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.` und
+> wartet fünf Sekunden auf eine Taste; `0`, Enter oder der Timeout starten das
+> reine Forth. Die Frage liegt in der eigenen `bootmenu`-Scheibe, wird geladen,
+> beantwortet und über die Marker-xt in `boot-mark` wieder entfernt, damit ihre
+> Wörter nicht im Lila-Profil bleiben. `boot-load` lädt `asm-dict` bzw.
+> `lila-dict` als DICT-Deltas am Post-Boot-`here`; beide werden in
+> `scripts/make_dicts.mjs` aus frischen Boots erzeugt, mit Quelltext-Fallback.
+> `lila-dict` trägt `init_xt = h-init`; Option 2 startet direkt die LILA-Sitzung.
+> `load-dict` legt die erste Scheibe in `slice-buf` ab und verschiebt ihre 2.022
+> Wörter nach `start_here`, sodass ein Delta nicht mehr an `snapshot-base`
+> gebunden ist; die Fortsetzungen bleiben bei `dict-copy`. Der neue Game-Flag
+> (Bit 1, `0x0200`) steht im Header und im Verzeichniseintrag von Flappy,
+> Frogger und Pac-Man; das Forth-Spielemenü listet die Typ-4-Scheiben mit diesem
+> Flag alphabetisch, nummeriert, startet sie mit `slice-run` und kehrt nach dem
+> Spiel dorthin zurück. `0` im Spielemenü entfernt die Spielewörter über die
+> `game-mark`-xt und kehrt zur Boot-Frage zurück. `screen` kehrt jetzt zurück
+> (`exit` statt `quit`), damit ein Modul auch in einem Colon-Wort geladen werden
+> kann. Das Lila-Profil hat nach dem Menü noch **5.392** freie Zellen (Floor
+> 5.300), das Bild ist **141 Scheiben** groß; der Snapshot-Boot braucht rund
+> 6,43 M Schritte gegen 7,81 M aus den Quellen.
 >
 > **2026-11-17:** **Ein Forth-Kern, ein Live-Pfad.** Der frühere eigenständige
 > D16MINI-Kern liegt jetzt in `archive/forth.asm`; die alten UART- und

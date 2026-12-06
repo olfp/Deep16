@@ -853,11 +853,13 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The protected-call batch is the current tree: **5,794 free cells** after the
+The protected-call batch is the current tree: **5,392 free cells** after the
 load, the source is 162,060 characters (115,889 after comments) in 58 slices
 (52–109), the prelude is 5,769 characters in 3 slices, and the compiler is
-31,387 cells; the image is 113 slices (115 with the DICT snapshot), the data
-stack is at depth 0, and the executable floor is 5,500 cells. The previous
+31,387 cells; the image is 141 slices with the bootmenu object and the three
+DICT chains, the data stack is at depth 0, and the executable floor is 5,300
+cells. The boot menu and its loader cost about 400 cells; the question itself
+is loaded and removed again, so only the small dispatcher stays. The previous
 batch is `02463a0`, which moved the source and bytecode buffers to the heap and
 made the editor on demand. This batch added the protected call (`OP-PCALL`
 and its eight frame records), the dot form of an index, the `_byte`/`_char`
@@ -921,10 +923,10 @@ name-length and constant-string moves.
 The plan of record is `LILADEVFULL.md`, and the library plan is `LILALIB.md`.
 The language batches, the session, the device access, the space-saving move,
 the base library, the float conversions, the protected calls and the heap
-buffers are done. The profile has **5,794 free dictionary cells**, 294 above
-the 5,500-cell floor. New general helpers should be written as **LILA
-functions in the heap** (Phase 3 of the space plan); only calls that need a
-tag, the heap or the kernel should be natives.
+buffers are done. The profile has **5,392 free dictionary cells**, 92 above
+the 5,300-cell floor; the boot menu costs the difference. New general helpers
+should be written as **LILA functions in the heap** (Phase 3 of the space
+plan); only calls that need a tag, the heap or the kernel should be natives.
 
 The next library call is `table.sort`; `string.upper`, `lower`, `rep`,
 `reverse`, `byte` and `char`, `math.random` and `pcall` are done. The next

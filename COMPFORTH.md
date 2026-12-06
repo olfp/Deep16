@@ -1,13 +1,16 @@
 # COMPFORTH — precompiled DeepForth dictionaries in flash
 
-Status: **phases 1–3 implemented.** A host-generated `boot-dict` snapshot ships
-in `artifacts/image/slices.bin`; the boot tries it and falls back to the source
-slices on any mismatch. `dict-copy` streams a slice straight into the
-dictionary with `cf-burst`, and `save-dict` captures the running dictionary as
-a new profile chain. The simulator boots the shipped image in ~4.1 M steps
-against ~10.1 M from source. Module deltas (`gfx-dict`, `sd-dict`, `lila-dict`)
-remain deferred. Measurements below are from the plan; see §12 for the
-implemented numbers and the corrections to this design.
+Status: **phases 1–3 implemented, plus the Asm and Lila module deltas.** A
+host-generated `boot-dict` snapshot ships in `artifacts/image/slices.bin`; the
+boot tries it and falls back to the source slices on any mismatch. The same
+build writes `asm-dict` and `lila-dict` as deltas at the post-boot `here`;
+`dict-copy` streams a continuation slice straight into the dictionary, and
+`load-dict` stages the first slice in `slice-buf` so a delta can start above
+`snapshot-base`. `save-dict` captures the running dictionary as a new profile
+chain. The simulator boots the shipped image in ~6.4 M steps against ~7.8 M
+from source. Graphics and SD deltas remain deferred. Measurements below are
+from the plan; see §12 for the implemented numbers and the corrections to this
+design.
 
 Goal: compile a body of Forth once, keep the compiled dictionary in the config
 flash, and load it on later boots (or on demand) without re-running the
@@ -342,11 +345,11 @@ caller’s return stack or the interpreter state.
 
 The implemented `dict-copy` is a Forth word in `screens/flash/dict.fth`, not a
 kernel primitive: it calls the existing `cf-burst` to stream the SPI payload
-straight into DS. The first slice bursts into `d-scratch` (the 26 cells below
-`snapshot-base`), so the header and metadata land there and the data lands at
-`start`; a continuation bursts to `dest-8`, saving and restoring the eight
-cells of the previous slice it overwrites. The data guard is still the
-Forth `dict-sum` pair; folding it into the copy was not needed.
+straight into DS. The first slice is staged in `slice-buf`, and its 2,022 data
+words are moved to `start_here` after the guards, so a module delta can start
+above `snapshot-base`; a continuation bursts to `dest-8`, saving and restoring
+the eight cells of the previous slice it overwrites. The data guard is still
+the Forth `dict-sum` pair; folding it into the copy was not needed.
 
 ---
 
@@ -542,13 +545,14 @@ lands; §1’s addresses and step counts describe the current tree, not the
 post-phase-1 image.
 
 **Phase 2 — modules and the fast path.**
-- Generate `gfx-dict`, `sd-dict`, `lila-dict` (after the lila/FPU harness
-  is clean); add `load-dict`/`dict?` UI. *(Modules deferred.)*
-- `dict-copy` is a Forth word in dict.fth: the first slice bursts into
-  `d-scratch` (26 cells below `snapshot-base`), continuations burst to
-  `dest-8` and save/restore the eight clobbered cells. No kernel primitive was
-  added; `cf-burst` already does the SPI read. *(Done.)*
-- Measure and tune; keep source fallback for every module.
+- Generate `asm-dict` and `lila-dict` at the post-boot `here`; both are built
+  from a fresh boot so they share the same `start_here`. *(Done.)* Graphics and
+  SD deltas remain deferred.
+- `dict-copy` is a Forth word in dict.fth: a continuation bursts to `dest-8`
+  and saves/restores the eight clobbered cells. The first slice is staged in
+  `slice-buf` and moved to `start_here`, because a delta starts above
+  `snapshot-base`; no kernel primitive was added. *(Done.)*
+- Measure and tune; keep source fallback for every module. *(Done.)*
 
 **Phase 3 — on-device save.**
 - `save-dict`, profile snapshots (using the `marker` head cell and
@@ -669,8 +673,8 @@ source-booted system.
 | `scripts/make_dicts.mjs` (new) | Boot the board image in the JS simulator, capture dictionary ranges, emit DICT slices + manifest |
 | `scripts/make_image.mjs` | Stamp `image_build_id` from `build`; export/assert the symbol |
 | `asm/forth_nano.asm` | `image_build_id` cell + `image-id`, `dict-publish`, `cache-clear`, `ps2`; no `dict-copy` primitive |
-| `forth/boot.fth` | `boot-loaded` cell; `need` guard; boot lines `boot-dict` / source fallback / clear flag |
-| `screens/flash/dict.fth` (new) | `snapshot-*` cells, `dict-sum`, `dict-copy`, `load-dict`, `boot-dict`, `marker snapshot-marker`, `d-scratch`/`snapshot-base` |
+| `forth/boot.fth` | `boot-loaded` cell; slice-less `boot-once`/`boot-menu` stubs; `need` guard; the boot lines and the final `boot-menu` |
+| `screens/flash/dict.fth` (new) | `snapshot-*` cells, `dict-sum`, `dict-copy`, `load-dict`, `boot-dict`, `marker snapshot-marker`, `snapshot-base` and the `slice-buf` first-slice staging |
 | `screens/flash/essentials.fth` | `boot-finish` + `' boot-finish snapshot-init !`; `DICT` type name; `save-dict` and the `dir-add`/`dir-remove` entry scan |
 | `screens/flash/edit.fth` | end with `boot-finish` instead of `boot.msg` + `bd` |
 | `tests/forth-save-dict.test.js` (new) | capture a profile with `save-dict` and boot it back |
@@ -701,17 +705,21 @@ The prototype is `scripts/make_dicts.mjs` (host generator), `screens/flash/dict.
 slices, boots the real board image in the simulator, captures the dictionary
 and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 
-Measured on the shipping image, 8,161 dictionary words in 5 DICT slices
-(`0x5278..0x7259`):
+Measured on the shipping image, the baseline `boot-dict` is 3,444 dictionary
+words in 2 DICT slices (`0x5235..0x5fa9`). The two module deltas start at the
+same post-boot `here`: `asm-dict` is 1,287 words in 1 slice (`0x5fa9..0x64b0`)
+and `lila-dict` is 31,387 words in 16 slices (`0x5fa9..0xda44`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 10,108,142 |
-| Shipped `boot-dict` snapshot | **4,144,552** |
+| Source slices (`build:slices:source`) | 7,813,640 |
+| Shipped `boot-dict` snapshot | **6,426,591** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the
-metadata falls back to the source path and still reaches the same state.
+metadata falls back to the source path and still reaches the same state. The
+boot-menu question and the games/source loads add fixed work to both paths, so
+the snapshot is about 18 % faster rather than the earlier 59 %.
 
 Corrections to the plan as written:
 
@@ -726,12 +734,12 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
-- The **slice layout** puts the loader `dict` (3–4) and the `boot-dict`
-  chain (5–9) right after start and bdos, so the boot finds them before any
-  module and module growth does not move them; essentials follows at 10–15,
-  edit at 16–23, and the image is 98 slices / 401,408 bytes. The native
-  `editor` binary is parked (broken, deferred); its block is still built for
-  `tests/editor.test.js`.
+- The **slice layout** puts the loader `dict` (7–8) and the `boot-dict`
+  chain (9–10) right after start and bdos, then `asm-dict` (11) and
+  `lila-dict` (12–27); essentials follows at 28–34 and edit at 35–42, and the
+  image is 141 slices / 577,536 bytes with the bootmenu object at 140. The
+  native `editor` binary is parked (broken, deferred); its block is still
+  built for `tests/editor.test.js`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded

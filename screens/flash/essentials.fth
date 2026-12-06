@@ -165,10 +165,16 @@ create bd-sec 0 ,
 
 \ The top-level effects of the source load, callable again after a snapshot
 \ restore. It must not define words or allot: it runs after `here` is published.
-\ On a snapshot restore the source slice is no longer in slice-buf, so put
-\ back the slice number the source load had; bd then saves the same cells it
-\ saved on the source path.
-: boot-finish ( -- ) boot.msg bd-sec @ ?dup if slice-sec ! then bd ;
+\ On a snapshot restore the source slice is no longer in slice-buf, so put back
+\ the slice number and re-read that slice before bd saves its link; otherwise
+\ bd would store the link of whatever DICT slice load-dict left in slice-buf.
+: boot-finish ( -- )
+  boot.msg
+  bd-sec @ ?dup if
+    slice-sec !
+    bd-link @ slice-buf 1 cells + !
+  then
+  bd ;
 \ The source boot needs the same top-level effects as a snapshot restore.
 : boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !
@@ -347,3 +353,30 @@ create p-buf 0 ,
   p-buf @ 0= if here p-buf ! 2040 cells allot then
   swap slice 8 cells + swap 1020 cells * +
   p-buf @ 1020 unpack p-buf @ 2040 included ;
+
+\ ---- boot menu ------------------------------------------------------------
+\ The question itself lives in the on-demand `bootmenu` slice; the marker xt it
+\ leaves in `boot-mark` removes the question again without `forget` (which
+\ would rewind over the evaluate buffer). boot-load then dispatches. The games
+\ marker works the same way via `game-mark`.
+variable boot-choice drop
+variable boot-mark drop
+variable game-mark drop
+variable boot-xt drop
+: boot-load ( -- )
+  boot-choice @
+  case
+    0 of exit endof
+    1 of s" asm-dict" load-dict 0= if s" asm" need then exit endof
+    2 of s" lila-dict" load-dict 0= if s" lila" need then s" lila" evaluate exit endof
+    3 of s" games" need s" games-menu" evaluate
+         game-mark @ execute
+         boot-xt @ execute
+    endof
+  endcase ;
+: boot-menu ( -- )
+  s" bootmenu" need
+  s" boot-ask" evaluate
+  boot-mark @ execute
+  boot-load ;
+' boot-menu boot-xt !

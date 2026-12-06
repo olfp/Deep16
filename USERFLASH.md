@@ -76,16 +76,15 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 103 slices / 412 KB (421,888 bytes): directory 0,
-start 1, the write-protected SYSTEM `bdos` chapter 2, the snapshot loader
-`dict` 3–4 and the precompiled `boot-dict` chain 5–9, then essentials 10–15
-(SPI/config flash, `dir`/`find`, slice editor, `p-screen`, `save-dict`), edit
-16–23, graphics 24–25 (SIC/raster, scene, palettes, I2S, sprites), audio
-26–27 (μ-law player), games 28, sd 29–31, Pac-Man 32–35, Flappy 36–43,
-Frogger 44–48, hello 49, the demo `ping` sample 50 and the 2-second `swoosh`
-sample 51–56, and the on-device LILA compiler 57–104. The native `editor`
-slice is parked: it is broken and its work is deferred (the block is still
-built for its direct test). The Pole harness is only in the `--with-pole`
+The current image is 141 slices / 564 KB: directory 0, start 1, the
+write-protected SYSTEM `bdos` chapter 2–6, the snapshot loader `dict` 7–8, the
+precompiled `boot-dict` 9–10, `asm-dict` 11, `lila-dict` 12–27, essentials
+28–34, edit 35–42, graphics 43–44, audio 45–46, games 47–48, sd 49–50,
+Pac-Man 51–54, Flappy 55–62, Frogger 63–67, hello 68, the demo `ping` sample
+69 and the 2-second `swoosh` sample 70–75, the on-device LILA compiler 76–133,
+`lila-lib` 134–136, `asm` 137–139 and the one-slice `bootmenu` 140. The native
+`editor` slice is parked: it is broken and its work is deferred (the block is
+still built for its direct test). The Pole harness is only in the `--with-pole`
 image, which the default build leaves out.
 
 The LILA compiler is a TEXT object, forty-eight slices long after its
@@ -111,34 +110,53 @@ where the old loader left 12,257 of them free and the new one leaves 32,985.
 (The old figure was measured before the kernel grew by 926 cells.)
 
 The baked boot loader does `1 screen` (start), then loads the `dict` object
-(the snapshot loader), tries `boot-dict`, and falls back to `need essentials`
-and `need edit`. A good snapshot restores essentials and edit without running
-the compiler; `boot-finish` then prints the banner and loads the BDOS chapter.
+(the snapshot loader) and tries `boot-dict`. A good snapshot restores
+essentials without running the compiler; `boot-finish` then prints the banner
+and loads the BDOS chapter. A missing or stale snapshot falls back to
+`s" essentials" need`; edit and the other modules are loaded on demand.
 `dict` is a small TEXT object right after bdos, so the boot reaches it before
 any module and module growth does not move it. `s" name" save-dict` captures
 the running dictionary as a new DICT profile chain and reports its word and
-slice counts; the old entry is removed after the new one is in place. `npm run build:slices` regenerates the
-snapshot with the image; `npm run build:slices:source` writes the source-only
-image for debugging. `dict-err` holds 0 after a restore, or the failing guard
-number when the source path ran. The IDE loads the same `slices.bin` and takes
-the shipped build id from `slices.manifest.json`, so the simulator boots the
-snapshot as well; the transcript's "Config-flash slices loaded" entry means the
-id is in place (assemble again if it arrived late). `graphics`, `audio`, `games` and `sd-card` are loaded
-on demand: `s" graphics" need`, `s" games" need`, `s" sd-card" need`, each
-printing `Loading <name>`. `30 screen` (or `s" hello" find screen`) loads
-the hello test source. The sample player is loaded on demand:
-`s" audio" need`, then `s" swoosh" find sample` plays the 2-second 11.10 kHz
-μ-law demo (blocking). `s" swoosh" find sample-start` plays it in the
-background from the sound window and returns at once; `sample-stop` stops it.
-`s" ping" find sample` is the short one-slice demo. `xmodem` receives a
-CRC file; its message says `Press key to abort`, and any PS/2 key cancels the
-transfer and sends `CAN` twice to the sender.
-`s" lila" need` loads the on-device LILA compiler from the flash.
-Flappy, Frogger and Pac-Man are listed as apps
-(directory flag 1) and are loaded by the BDOS on demand. The PS/2 host
-sender is no longer a slice: it lives in the BIOS, and `binit` initialises
-the keyboard before the menu (BIOS function 8 and the `cls` word repeat it
-without a slice load).
+slice counts; the old entry is removed after the new one is in place.
+`npm run build:slices` regenerates the snapshot and the two module deltas with
+the image; `npm run build:slices:source` writes the source-only image for
+debugging. `dict-err` holds 0 after a restore, or the failing guard number when
+the source path ran. The IDE loads the same `slices.bin` and takes the shipped
+build id from `slices.manifest.json`, so the simulator boots the snapshot as
+well; the transcript's "Config-flash slices loaded" entry means the id is in
+place (assemble again if it arrived late).
+
+After the baseline, `boot-menu` loads the one-slice `bootmenu` object, asks
+
+```text
+0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.
+```
+
+and waits five seconds for a key; `0`, Enter or the timeout selects plain
+Forth. The question words are removed again before a module load, so their
+dictionary cost does not reduce the Lila profile. `1` loads the `asm-dict`
+delta, `2` loads `lila-dict` and enters the Lila session directly, and `3`
+opens the games menu. Each delta falls back to its source object
+(`s" asm" need`, `s" lila" need`) if it is missing or stale. `graphics`,
+`audio`, `games` and `sd-card` remain on-demand: `s" graphics" need`,
+`s" games" need`, `s" sd-card" need`, each printing `Loading <name>`.
+`30 screen` (or `s" hello" find screen`) loads the hello test source. The
+sample player is loaded on demand: `s" audio" need`, then
+`s" swoosh" find sample` plays the 2-second 11.10 kHz μ-law demo (blocking).
+`s" swoosh" find sample-start` plays it in the background from the sound
+window and returns at once; `sample-stop` stops it. `s" ping" find sample` is
+the short one-slice demo. `xmodem` receives a CRC file; its message says
+`Press key to abort`, and any PS/2 key cancels the transfer and sends `CAN`
+twice to the sender. `s" lila" need` still loads the on-device LILA compiler
+from source.
+
+Flappy, Frogger and Pac-Man carry the new game flag (directory/header flag bit
+1, `0x0200`) and are listed by the games menu in alphabetical order. Bit 0
+stays the app flag. A future game only needs the game flag set in
+`make_slices`; the ULAW rate also uses flag bits, so the menu also requires
+type `BINARY`. The PS/2 host sender is no longer a slice: it lives in the
+BIOS, and `binit` initialises the keyboard before the menu (BIOS function 8
+and the `cls` word repeat it without a slice load).
 
 Each game slice carries its own tile pack at segment offset `0x1000`
 (`0x0A57`, count, then index + 32 words per tile). The three art sets overlap

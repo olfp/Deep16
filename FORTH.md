@@ -968,9 +968,10 @@ most 128 characters, so a source line has to stay under that. The line ends
 are found with `search`, which also answers with the number of cells left in
 the slice, so the scan never runs past the end of the slice: a slice that has
 no line feed in it is not a source slice and the load stops there. `screen`
-ends its line: `1 screen` does not return to the words that follow it on the
-same line. A word that is not in the dictionary stops the load there: the
-error is reported like any other and the rest of the chain is not read.
+returns to its caller, so `s" games" need games-menu` can run both on one line
+and the boot menu can load a module and then use it. A word that is not in the
+dictionary stops the load there: the error is reported like any other and the
+rest of the chain is not read.
 
 | word | effect |
 |---|---|
@@ -986,6 +987,36 @@ error is reported like any other and the rest of the chain is not read.
 | `dir-add ( n -- )` / `dir-remove ( n -- )` | edit the directory |
 | `p-screen ( n which -- )` | run one 1020-cell half of a type-8 packed source |
 | `sprite-slice ( n -- )` | copy a type-2 sprite slice to the sprite bank |
+
+### Boot menu and module loads
+
+After the baseline snapshot and `essentials`, the boot script calls
+`boot-menu`. It loads the one-slice `bootmenu` object, prints
+
+```text
+0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.
+```
+
+and waits up to five seconds (300 `0xF0066` frame toggles) for a key. `0`,
+Enter or the timeout selects plain Forth. The question words are removed again
+before a module is loaded by executing the marker xt they leave in
+`boot-mark`; this keeps their dictionary cost out of the Asm and Lila DICT
+deltas.
+
+| key | effect |
+|---|---|
+| `0` | plain Forth prompt |
+| `1` | `asm-dict` DICT delta, falling back to `s" asm" need` |
+| `2` | `lila-dict` DICT delta, falling back to `s" lila" need`, then `lila` |
+| `3` | load the games slice and enter the numbered games menu |
+
+The games menu lists the type-4 slices whose directory flags carry the game
+bit and runs the chosen one with `slice-run`. A game returns to the games
+menu; `0` removes the games words and returns to the boot question. Flappy,
+Frogger and Pac-Man carry the flag today; future games only need the flag set
+in `make_slices`. The `GAME` flag is bit 1 of the flag nibble (`0x0200` in
+header/directory word 0); bit 0 remains the app flag. The ULAW rate also uses
+bits 0–3, so the games menu requires type `BINARY` as well.
 
 ### Precompiled dictionary snapshots
 
@@ -1013,8 +1044,17 @@ dir                       \ the DICT entry appears at the head of the list
 loss leaves the old snapshot bootable; an entry of the same name is removed
 after the new one is in place. A profile is append-only: it can only be loaded
 when `here` equals its recorded start, so a board that has already defined
-words must reboot before loading it. Module deltas (`gfx-dict`, `sd-dict`,
-`lila-dict`) are not generated yet.
+words must reboot before loading it.
+
+`make_dicts.mjs` also writes two module deltas, `asm-dict` and `lila-dict`.
+Both start at the same post-boot `here`, so each is captured from a fresh
+boot: the Asm chain is one slice, the Lila chain about sixteen. `load-dict`
+stages the first slice in `slice-buf` and moves its 2,022 payload words to
+`start_here`; continuations keep the `dict-copy` path. That lets a delta load
+at the current `here`, not only at `snapshot-base`. `lila-dict` carries
+`init_xt = h-init` (flags bit 0) so the heap restarts after the restore; the
+Lila session's own `h-init` runs again. If another module has already moved
+`here`, the delta guard falls back to the source slice.
 
 The SD card's `include ( first count -- )` remains the other source path: it
 reads 512-byte sectors (not slices) from the card and interprets them.

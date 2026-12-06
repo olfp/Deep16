@@ -8,8 +8,8 @@
 \
 \ `screen` reads the source one slice at a time and interprets it one line at a
 \ time, so the text never sits in the dictionary and a chain can be as long as
-\ the flash holds.  The load ends the line, so the module loads must still be
-\ separate boot-script lines.
+\ the flash holds.  It returns to its caller, so a module load may also run
+\ inside a colon word such as the boot menu.
 \
 \ The baked block has room for 941 cells (0x3C20..0x3FCC); the BDOS slice file
 \ code starts at 0x3FCD. Every line of this file costs cells, so the loader is
@@ -22,6 +22,11 @@ create sf-a 0 ,
 create sf-l 0 ,
 create en 0 , create es 0 ,
 create boot-loaded 0 ,
+
+\ Stubs for a slice-less kernel (the float and core tests boot the kernel
+\ without the config-flash objects). essentials / bootmenu redefine them.
+: boot-once ;
+: boot-menu ;
 
 \ cf-burst remains the raw 4 KiB streaming primitive (0x2F49), but the boot
 \ loader reads through BDOS function 11 so the copy and bus polling live in
@@ -77,10 +82,10 @@ create slice-write-prim 0x4988 ,
 : screen
   es ! 0 en !
   begin
-    en @ 511 > if quit then
-    es @ slice dup slice-valid? 0= if drop quit then drop
+    en @ 511 > if exit then
+    es @ slice dup slice-valid? 0= if drop exit then drop
     slice-buf 8 cells + 2040 evaluate-slice
-    slice-buf slice-link dup es ! 0xffff = if quit then
+    slice-buf slice-link dup es ! 0xffff = if exit then
     en @ 1+ en !
   again ;
 
@@ -120,3 +125,4 @@ boot-dict
 s" essentials" need
 boot-once
 0 boot-loaded !
+boot-menu
