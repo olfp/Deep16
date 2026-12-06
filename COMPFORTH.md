@@ -712,8 +712,8 @@ and `lila-dict` is 31,387 words in 16 slices (`0x5fa9..0xda44`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 7,813,640 |
-| Shipped `boot-dict` snapshot | **6,426,591** |
+| Source slices (`build:slices:source`) | 7,795,202 |
+| Shipped `boot-dict` snapshot | **6,405,519** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the
@@ -734,10 +734,13 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
-- The **slice layout** puts the loader `dict` (7–8) and the `boot-dict`
-  chain (9–10) right after start and bdos, then `asm-dict` (11) and
-  `lila-dict` (12–27); essentials follows at 28–34 and edit at 35–42, and the
-  image is 141 slices / 577,536 bytes with the bootmenu object at 140. The
+- The **slice layout is boot-first**. The boot group is start (1), bdos (2–6),
+  the dict loader (7–8), boot-dict (9–10), essentials (11–17) and bootmenu
+  (18). The games group follows: games (19–20), Flappy (21–28), Frogger
+  (29–33), Pac-Man (34–37). The optional group starts at 38: asm-dict (38),
+  lila-dict (39–54), edit (55–62), graphics (63–64), audio (65–66), sd
+  (67–68), hello (69), ping (70), swoosh (71–76), lila (77–134), lila-lib
+  (135–137) and asm (138–140). The image is 141 slices / 577,536 bytes. The
   native `editor` binary is parked (broken, deferred); its block is still
   built for `tests/editor.test.js`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a

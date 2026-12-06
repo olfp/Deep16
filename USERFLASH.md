@@ -76,16 +76,18 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 141 slices / 564 KB: directory 0, start 1, the
-write-protected SYSTEM `bdos` chapter 2–6, the snapshot loader `dict` 7–8, the
-precompiled `boot-dict` 9–10, `asm-dict` 11, `lila-dict` 12–27, essentials
-28–34, edit 35–42, graphics 43–44, audio 45–46, games 47–48, sd 49–50,
-Pac-Man 51–54, Flappy 55–62, Frogger 63–67, hello 68, the demo `ping` sample
-69 and the 2-second `swoosh` sample 70–75, the on-device LILA compiler 76–133,
-`lila-lib` 134–136, `asm` 137–139 and the one-slice `bootmenu` 140. The native
-`editor` slice is parked: it is broken and its work is deferred (the block is
-still built for its direct test). The Pole harness is only in the `--with-pole`
-image, which the default build leaves out.
+The current image is 141 slices / 564 KB, grouped boot-first:
+directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–6, the
+snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
+11–17 and the one-slice `bootmenu` 18. The games group follows at 19–37:
+`games` 19–20, Flappy 21–28, Frogger 29–33, Pac-Man 34–37. The optional
+modules are 38–140: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
+63–64, audio 65–66, sd 67–68, hello 69, the demo `ping` sample 70 and the
+2-second `swoosh` sample 71–76, the on-device LILA compiler 77–134,
+`lila-lib` 135–137 and `asm` 138–140. The native `editor` slice is parked:
+it is broken and its work is deferred (the block is still built for its
+direct test). The Pole harness is only in the `--with-pole` image, which the
+default build leaves out.
 
 The LILA compiler is a TEXT object, forty-eight slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads

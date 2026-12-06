@@ -22,8 +22,11 @@
 > `game-mark`-xt und kehrt zur Boot-Frage zurück. `screen` kehrt jetzt zurück
 > (`exit` statt `quit`), damit ein Modul auch in einem Colon-Wort geladen werden
 > kann. Das Lila-Profil hat nach dem Menü noch **5.392** freie Zellen (Floor
-> 5.300), das Bild ist **141 Scheiben** groß; der Snapshot-Boot braucht rund
-> 6,43 M Schritte gegen 7,81 M aus den Quellen.
+> 5.300), das Bild ist **141 Scheiben** groß; die Boot-Scheiben liegen zuerst
+> (start, bdos, dict, boot-dict, essentials, bootmenu), dann die Spiele
+> (games, Flappy, Frogger, Pac-Man), dann die optionalen Module und
+> DICT-Deltas. Der Snapshot-Boot braucht rund 6,41 M Schritte gegen 7,80 M aus
+> den Quellen.
 >
 > **2026-11-17:** **Ein Forth-Kern, ein Live-Pfad.** Der frühere eigenständige
 > D16MINI-Kern liegt jetzt in `archive/forth.asm`; die alten UART- und

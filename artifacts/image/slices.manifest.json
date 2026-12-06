@@ -1,5 +1,5 @@
 {
-  "build_id": "261206-2219 6a0960d4",
+  "build_id": "261206-2219 0840681a",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 141,
@@ -21,84 +21,84 @@
       "chars": 3374
     },
     "essentials": {
-      "first": 28,
+      "first": 11,
       "count": 7,
       "chars": 13519
     },
     "edit": {
-      "first": 35,
+      "first": 55,
       "count": 8,
       "chars": 15175
     },
     "graphics": {
-      "first": 43,
+      "first": 63,
       "count": 2,
       "chars": 3050
     },
     "audio": {
-      "first": 45,
+      "first": 65,
       "count": 2,
       "chars": 3528
     },
     "games": {
-      "first": 47,
+      "first": 19,
       "count": 2,
       "chars": 2517
     },
     "sd": {
-      "first": 49,
+      "first": 67,
       "count": 2,
       "chars": 3792
     },
     "pacman": {
-      "first": 51,
+      "first": 34,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 55,
+      "first": 21,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 63,
+      "first": 29,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 68,
+      "first": 69,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 69,
+      "first": 70,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 70,
+      "first": 71,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 76,
+      "first": 77,
       "count": 58,
       "chars": 115889
     },
     "lila-lib": {
-      "first": 134,
+      "first": 135,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 137,
+      "first": 138,
       "count": 3,
       "chars": 5589
     },
     "bootmenu": {
-      "first": 140,
+      "first": 18,
       "count": 1,
       "chars": 1821
     }
@@ -113,13 +113,13 @@
       "end": 24533,
       "build": 2123787652,
       "check": [
-        4146,
-        55390
+        4096,
+        54851
       ]
     },
     {
       "name": "asm-dict",
-      "first": 11,
+      "first": 38,
       "count": 1,
       "words": 1287,
       "start": 24533,
@@ -132,7 +132,7 @@
     },
     {
       "name": "lila-dict",
-      "first": 12,
+      "first": 39,
       "count": 16,
       "words": 31387,
       "start": 24533,
@@ -157,12 +157,12 @@
     "count": 2,
     "limit": 61312,
     "free_after": 36779,
-    "source_steps": 7813640,
-    "snapshot_steps": 6426591,
+    "source_steps": 7795202,
+    "snapshot_steps": 6405519,
     "deltas": [
       {
         "name": "asm-dict",
-        "first": 11,
+        "first": 38,
         "count": 1,
         "words": 1287,
         "start": 24533,
@@ -171,7 +171,7 @@
       },
       {
         "name": "lila-dict",
-        "first": 12,
+        "first": 39,
         "count": 16,
         "words": 31387,
         "start": 24533,

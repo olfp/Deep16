@@ -116,14 +116,6 @@ function sourceCuts(text) {
   return cuts;
 }
 
-// Build a DICT chain: 18 metadata cells, then raw dictionary cells. The first
-// slice carries 2022 payload words after the metadata; continuations carry
-// 2040. The loader derives the slice count from the metadata's word count.
-function dictChainCount(length) {
-  const first = Math.min(SLICE_PAYLOAD - 18, length);
-  return 1 + Math.ceil(Math.max(0, length - first) / SLICE_PAYLOAD);
-}
-
 function dictChain(meta, data, firstIndex, name) {
   const firstCount = Math.min(SLICE_PAYLOAD - 18, data.length);
   const count = 1 + Math.ceil(Math.max(0, data.length - firstCount) / SLICE_PAYLOAD);
@@ -331,51 +323,80 @@ export function buildSlices(options = {}) {
   const bdosFirst = startFirst + startSlices.length;
   const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1,
                                   true, TYPES.SYSTEM);
-  // The dictionary loader and the precompiled snapshot sit right after start
-  // and bdos, so the boot finds them before any module and their sectors stay
-  // put when the module slices grow.
+  // Boot-required slices first: start, bdos, the dict loader, boot-dict,
+  // essentials and the boot question. Then the games group, then the optional
+  // modules and DICT deltas.
   const dictFirst = bdosFirst + bdosSlices.length;
   const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
   const extraDicts = options.dicts ?? [];
-  const extraCount = extraDicts.reduce((n, d) => n + dictChainCount(d.data.length), 0);
-  const essFirst = dictFirst + dictSlices.length + extraCount;
+  const bootDicts = extraDicts.filter((d) => d.name === 'boot-dict');
+  const restDicts = extraDicts.filter((d) => d.name !== 'boot-dict');
+  const dictChains = (dicts, first) => {
+    let at = first;
+    const slices = [];
+    const entries = [];
+    const built = [];
+    for (const d of dicts) {
+      const arr = dictChain(d.meta, d.data, at, d.name);
+      slices.push(...arr);
+      entries.push(entry({ type: TYPES.DICT, first: at, name: d.name }));
+      built.push({
+        name: d.name,
+        first: at,
+        count: arr.length,
+        words: d.data.length,
+        start: d.meta[5],
+        end: d.meta[6],
+        build: (d.meta[12] << 16) | d.meta[11],
+        check: [d.meta[15], d.meta[16]],
+      });
+      at += arr.length;
+    }
+    return { slices, entries, built, next: at };
+  };
+
+  const boot = dictChains(bootDicts, dictFirst + dictSlices.length);
+  const essFirst = boot.next;
   const essSlices = sourceSlices(essentials, essFirst, 'essentials');
-  const editFirst = essFirst + essSlices.length;
+  const bootmenuFirst = essFirst + essSlices.length;
+  const bootmenuSlices = sourceSlices(bootmenu, bootmenuFirst, 'bootmenu');
+
+  const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
+  const gamesFirst = bootmenuFirst + bootmenuSlices.length;
+  const gameSlices = sourceSlices(games, gamesFirst, 'games');
+  const flappyFirst = gamesFirst + gameSlices.length;
+  const flappy = buildFlappy();
+  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg,
+                                    gameFlag('flappy'));
+  const froggerFirst = flappyFirst + flappySlices.length;
+  const frogger = buildFrogger();
+  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0,
+                                     frogger.seg, gameFlag('frogger'));
+  const pacFirst = froggerFirst + froggerSlices.length;
+  const pac = buildPacman();
+  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman', 0, 0x2000,
+                                  gameFlag('pacman'));
+  // The Pole road renderer and its on-board timing harness. They are loaded
+  // into segment 0x7000; they are opt-in (--with-pole) while Pole stays
+  // developer-only.
+  let pole = null;
+  let poleSlices = [];
+  const poleFirst = pacFirst + pacSlices.length;
+  if (includePole) {
+    pole = buildPole();
+    poleSlices = binarySlices(pole.words, poleFirst, 'pole', 0, pole.seg, 1);
+  }
+
+  const rest = dictChains(restDicts, poleFirst + poleSlices.length);
+  const editFirst = rest.next;
   const editSlices = sourceSlices(edit, editFirst, 'edit');
   const gfxFirst = editFirst + editSlices.length;
   const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
   const audioFirst = gfxFirst + gfxSlices.length;
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
-  const gamesFirst = audioFirst + audioSlices.length;
-  const gameSlices = sourceSlices(games, gamesFirst, 'games');
-  const sdFirst = gamesFirst + gameSlices.length;
+  const sdFirst = audioFirst + audioSlices.length;
   const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
-  // The native editor slice is parked: it is broken and its work is deferred.
-  // tests/editor.test.js still builds and boots the block directly.
-  const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
-  const pac = buildPacman();
-  const pacFirst = sdFirst + sdSlices.length;
-  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman', 0, 0x2000,
-                                  gameFlag('pacman'));
-  const flappy = buildFlappy();
-  const flappyFirst = pacFirst + pacSlices.length;
-  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg,
-                                    gameFlag('flappy'));
-  const frogger = buildFrogger();
-  const froggerFirst = flappyFirst + flappySlices.length;
-  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0,
-                                     frogger.seg, gameFlag('frogger'));
-  // The Pole road renderer and its on-board timing harness. They are loaded
-  // into segment 0x7000, which is free in the D16D segment map. They are
-  // opt-in (--with-pole) while Pole stays developer-only.
-  let pole = null;
-  let poleSlices = [];
-  let poleFirst = froggerFirst + froggerSlices.length;
-  if (includePole) {
-    pole = buildPole();
-    poleSlices = binarySlices(pole.words, poleFirst, 'pole', 0, pole.seg, 1);
-  }
-  const helloFirst = poleFirst + poleSlices.length;
+  const helloFirst = sdFirst + sdSlices.length;
   const helloSlices = sourceSlices(hello, helloFirst, 'hello');
   const samples = buildSamples();
   const ping = samples.ping;
@@ -384,11 +405,10 @@ export function buildSlices(options = {}) {
   const swoosh = samples.swoosh;
   const swooshFirst = pingFirst + pingSlices.length;
   const swooshSlices = sampleSlices(swoosh.bytes, swooshFirst, swoosh.name, swoosh.rate);
-  // The new object goes last so the slice numbers of everything else stay.
   const lilaFirst = swooshFirst + swooshSlices.length;
   const lilaSlices = sourceSlices(lila, lilaFirst, 'lila');
-  // The on-board Pole timing harness. It goes last so the app slices keep
-  // their numbers; it is a developer object, not a menu entry.
+  // The on-board Pole timing harness, then the LILA prelude and the loadable
+  // assembler, stay at the end of the optional group.
   let poleBench = null;
   let poleBenchSlices = [];
   const poleBenchFirst = lilaFirst + lilaSlices.length;
@@ -397,56 +417,29 @@ export function buildSlices(options = {}) {
     poleBenchSlices = binarySlices(poleBench.words, poleBenchFirst, 'polebench', 0,
                                    poleBench.seg, 1);
   }
-  // The LILA prelude goes after the developer harness so the app slices keep
-  // their numbers.  The session finds it by name and follows its link chain.
   const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
   const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
-  // The loadable Forth assembler goes last so the app slice numbers stay put.
-  // `s" asm" need` finds it by name.
   const asmFirst = lilaLibFirst + lilaLibSlices.length;
   const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
-  // The one-line boot question is loaded, answered and forgotten again by
-  // `boot-menu`; it goes last so the app slice numbers stay put.
-  const bootmenuFirst = asmFirst + asmSlices.length;
-  const bootmenuSlices = sourceSlices(bootmenu, bootmenuFirst, 'bootmenu');
 
-  // Precompiled dictionary snapshots supplied by scripts/make_dicts.mjs.
-  let nextDictFirst = dictFirst + dictSlices.length;
-  const dictEntries = [];
-  const dictExtraSlices = [];
-  const dictBuilt = [];
-  for (const d of extraDicts) {
-    const arr = dictChain(d.meta, d.data, nextDictFirst, d.name);
-    dictExtraSlices.push(...arr);
-    dictEntries.push(entry({ type: TYPES.DICT, first: nextDictFirst, name: d.name }));
-    dictBuilt.push({
-      name: d.name,
-      first: nextDictFirst,
-      count: arr.length,
-      words: d.data.length,
-      start: d.meta[5],
-      end: d.meta[6],
-      build: (d.meta[12] << 16) | d.meta[11],
-      check: [d.meta[15], d.meta[16]],
-    });
-    nextDictFirst += arr.length;
-  }
-
+  const dictBuilt = [...boot.built, ...rest.built];
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
     entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
-    ...dictEntries,
+    ...boot.entries,
     entry({ type: TYPES.TEXT, first: essFirst, name: 'essentials' }),
-    entry({ type: TYPES.TEXT, first: editFirst, name: 'edit' }),
-    entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
-    entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
+    entry({ type: TYPES.TEXT, first: bootmenuFirst, name: 'bootmenu' }),
     entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
-    entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: pacFirst, name: 'pacman' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
+    ...rest.entries,
+    entry({ type: TYPES.TEXT, first: editFirst, name: 'edit' }),
+    entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
+    entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
+    entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
@@ -454,12 +447,11 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
-    entry({ type: TYPES.TEXT, first: bootmenuFirst, name: 'bootmenu' }),
-  ]), ...startSlices, ...bdosSlices, ...dictSlices, ...dictExtraSlices,
-     ...essSlices, ...editSlices, ...gfxSlices, ...audioSlices, ...gameSlices,
-     ...sdSlices, ...pacSlices, ...flappySlices, ...froggerSlices, ...poleSlices,
-     ...helloSlices, ...pingSlices, ...swooshSlices, ...lilaSlices, ...poleBenchSlices,
-     ...lilaLibSlices, ...asmSlices, ...bootmenuSlices];
+  ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
+     ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
+     ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
+     ...audioSlices, ...sdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
+     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
