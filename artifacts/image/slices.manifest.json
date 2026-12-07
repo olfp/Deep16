@@ -1,8 +1,8 @@
 {
-  "build_id": "261206-2219 0840681a",
+  "build_id": "261206-2219 e82e84f7",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 141,
+  "slices": 143,
   "objects": {
     "start": {
       "first": 1,
@@ -23,7 +23,7 @@
     "essentials": {
       "first": 11,
       "count": 7,
-      "chars": 13519
+      "chars": 13535
     },
     "edit": {
       "first": 55,
@@ -97,6 +97,12 @@
       "count": 3,
       "chars": 5589
     },
+    "ted": {
+      "first": 141,
+      "count": 2,
+      "words": 2643,
+      "segment": "0x800"
+    },
     "bootmenu": {
       "first": 18,
       "count": 1,
@@ -108,13 +114,13 @@
       "name": "boot-dict",
       "first": 9,
       "count": 2,
-      "words": 3444,
+      "words": 3450,
       "start": 21089,
-      "end": 24533,
+      "end": 24539,
       "build": 2123787652,
       "check": [
-        4096,
-        54851
+        9179,
+        38303
       ]
     },
     {
@@ -122,12 +128,12 @@
       "first": 38,
       "count": 1,
       "words": 1287,
-      "start": 24533,
-      "end": 25820,
+      "start": 24539,
+      "end": 25826,
       "build": 2123787652,
       "check": [
-        37775,
-        58280
+        38699,
+        46422
       ]
     },
     {
@@ -135,12 +141,12 @@
       "first": 39,
       "count": 16,
       "words": 31387,
-      "start": 24533,
-      "end": 55920,
+      "start": 24539,
+      "end": 55926,
       "build": 2123787652,
       "check": [
-        4979,
-        55246
+        43769,
+        47892
       ]
     }
   ],
@@ -149,24 +155,24 @@
     "build": 2123787652,
     "dict_base": 18961,
     "start": 21089,
-    "end": 24533,
-    "head_value": 24488,
-    "words": 3444,
+    "end": 24539,
+    "head_value": 24494,
+    "words": 3450,
     "name": "boot-dict",
     "first": 9,
     "count": 2,
     "limit": 61312,
-    "free_after": 36779,
-    "source_steps": 7795202,
-    "snapshot_steps": 6405519,
+    "free_after": 36773,
+    "source_steps": 8386729,
+    "snapshot_steps": 6994824,
     "deltas": [
       {
         "name": "asm-dict",
         "first": 38,
         "count": 1,
         "words": 1287,
-        "start": 24533,
-        "end": 25820,
+        "start": 24539,
+        "end": 25826,
         "init": 0
       },
       {
@@ -174,9 +180,9 @@
         "first": 39,
         "count": 16,
         "words": 31387,
-        "start": 24533,
-        "end": 55920,
-        "init": 29015
+        "start": 24539,
+        "end": 55926,
+        "init": 29021
       }
     ]
   }

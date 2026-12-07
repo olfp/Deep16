@@ -76,7 +76,7 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 141 slices / 564 KB, grouped boot-first:
+The current image is 143 slices / 585,728 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–6, the
 snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
 11–17 and the one-slice `bootmenu` 18. The games group follows at 19–37:
@@ -84,10 +84,11 @@ snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
 modules are 38–140: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
 63–64, audio 65–66, sd 67–68, hello 69, the demo `ping` sample 70 and the
 2-second `swoosh` sample 71–76, the on-device LILA compiler 77–134,
-`lila-lib` 135–137 and `asm` 138–140. The native `editor` slice is parked:
-it is broken and its work is deferred (the block is still built for its
-direct test). The Pole harness is only in the `--with-pole` image, which the
-default build leaves out.
+`lila-lib` 135–137 and `asm` 138–140. The native `editor` slice is parked;
+its replacement is `ted`, the type-4 app slice at 141–142, launched from Forth
+with `ted` (it prompts for the text slice). The old editor block is still built
+for its direct test. The Pole harness is only in the `--with-pole` image, which
+the default build leaves out.
 
 The LILA compiler is a TEXT object, forty-eight slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads

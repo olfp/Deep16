@@ -1,0 +1,3040 @@
+; =====================================================================
+; asm/ted.asm - ted, the Deep16 text editor app-slice (phase 1).
+;
+; `ted` is the assembler re-implementation of the Forth `text-edit` word:
+; it edits one type-3 text slice (2040 characters), draws through the tile
+; map directly, and keeps line 24 as the status line.
+;
+; Loaded as a type-4 app slice into segment 0x0800 and entered at offset 0.
+; The block owns DS=SS=0x9000 while it runs; call-far gives it R10:R11 as the
+; return pair and runs with I=0, so the PS/2 controller register is polled
+; directly (the register is readable without an IRQ).
+;
+; Memory (segment offsets, all relative to DS=SS=0x9000):
+;   0x0000-0x0FFF  code and constants (in CS=0x0800)
+;   0x2FB8         bd_count, the cell BDOS 7 reads from the caller's DS
+;   0x3000-0x30FF  file name, NUL-terminated
+;   0x3100-0x31FF  status message, NUL-terminated
+;   0x3300-0x3AFF  raw 4 KiB slice buffer
+;   0x3C00-0x3CFF  state cells
+;   0x4000-0xBFFF  text (a gap buffer, pre at 0x4000+cur)
+;   0xD000         stack top
+;
+; Display: 80x23 text rows plus status row 23, mode-1 cells at
+; 0xF1000 + row*82 + col, word = 0x8000 | pair<<12 | style<<9 | (ch-32).
+; No BIOS/BDOS call is used to touch a cell: every write is a direct STS.
+; =====================================================================
+
+.equ TD_SEG      0x0800
+.equ TD_DATA_SEG 0x9000
+.equ SCR_MAP     0x1000
+.equ SCR_W       82
+.equ SCR_COLS    80
+.equ SCR_ROWS    23              ; rows 0..22; row 23 is the status line
+.equ SCR_LINES   24
+.equ ATTR_TEXT   0x8000
+.equ ATTR_MARK   0xF000
+
+.equ NAME_BUF    0x3000
+.equ MSG_BUF     0x3100
+.equ RAW_BUF     0x3300
+
+; The block runs with CS = 0x0800 (code) and DS = SS = 0x9000 (data), so its
+; cells and text sit at 0x90000..0x9BFFF, clear of the Forth dictionary (which
+; grows from 0x4000), the BDOS chapter at 0x40000, the game segments and the
+; 0xF0000 I/O/tile window. bd_count stays at DS:0x2FB8, which BDOS 7 reads
+; from the caller's DS; here it falls in the free gap below NAME_BUF, so the
+; value is written and read in the same segment.
+.equ td_ret10,   0x3C00
+.equ td_ret11,   0x3C01
+.equ td_slice,   0x3C02
+.equ td_dirty,   0x3C03
+.equ td_pre,     0x3C04
+.equ td_post,    0x3C05
+.equ td_cur,     0x3C06
+.equ td_len,     0x3C07
+.equ td_top,     0x3C08
+.equ td_cline,   0x3C09
+.equ td_ccol,    0x3C0A
+.equ td_lr_draw, 0x3C0B
+.equ td_lr_ask,  0x3C0C
+.equ td_lr_load, 0x3C0D
+.equ td_lr_save, 0x3C0E
+.equ td_lr_bdos, 0x3C0F
+.equ td_lr_stat, 0x3C10
+.equ td_lr_str,  0x3C11
+.equ td_tmp,     0x3C12
+.equ td_tmp2,    0x3C13
+.equ td_tmp3,    0x3C14
+.equ td_quit,    0x3C15
+.equ td_namelen, 0x3C16
+.equ td_lr_num,  0x3C17
+.equ td_lr_open, 0x3C18
+.equ td_lr_nav1, 0x3C19
+.equ td_lr_nav2, 0x3C1A
+.equ td_lr_nav3, 0x3C1B
+.equ td_lr_nav4, 0x3C1C
+.equ td_lr_nav5, 0x3C1D
+.equ td_lr_goto, 0x3C1E
+.equ td_lr_nav6, 0x3C1F
+.equ td_mode,    0x3C20         ; redraw request: 0 cursor, 1 line, 2 down, 3 all
+.equ td_xoff,    0x3C21         ; first visible text column
+.equ td_drawn_top, 0x3C22       ; viewport top when the screen was last drawn
+.equ td_drawn_xoff, 0x3C23
+.equ td_line_start, 0x3C24      ; logical offset of the cursor line's first char
+.equ td_cx_row,  0x3C25         ; screen cell of the drawn cursor, or 0xFFFF
+.equ td_cx_col,  0x3C26
+.equ td_cx_off,  0x3C27         ; logical text offset under the drawn cursor
+.equ td_lr_line, 0x3C28
+.equ td_lr_from, 0x3C29
+.equ td_lr_ptr,  0x3C2A
+.equ td_lr_seek, 0x3C2B
+.equ td_lr_curs, 0x3C2C
+.equ td_lr_update, 0x3C2D
+.equ td_draw_off, 0x3C2E      ; current line offset while drawing
+.equ td_draw_row, 0x3C2F
+.equ td_lr_line2, 0x3C30
+.equ td_lr_from2, 0x3C31
+.equ td_iter_row, 0x3C32
+.equ td_iter_off, 0x3C33
+.equ td_seek_target, 0x3C34
+.equ td_seek_off, 0x3C35
+.equ td_seek_line, 0x3C36
+.equ td_lr_next, 0x3C37
+.equ td_lr_seek2, 0x3C38
+.equ td_lr_char, 0x3C39
+.equ td_lr_restore, 0x3C3A
+.equ td_lr_cursor, 0x3C3B
+.equ td_lr_line3, 0x3C3C
+.equ td_lr_all, 0x3C3D
+.equ td_lr_from3, 0x3C3E
+
+.org 0
+td_start:
+        MVS R0, CS
+        LDI 0x0900              ; 0x0900 << 4 = 0x9000
+        SL R0, 4
+        MVS DS, R0
+        MVS SS, R0
+        LDI 0x5000              ; sign-extends to 0xD000: ted's own stack top
+        MOV SP, R0
+        LDI td_ret10
+        MOV R2, R0
+        ST R10, R2, 0
+        LDI td_ret11
+        MOV R2, R0
+        ST R11, R2, 0
+        LDI -1
+        MOV R3, R0
+        LDI td_slice
+        MOV R2, R0
+        ST R3, R2, 0
+
+        ; empty gap at 0x4000..0xBFFF
+        LDI 1
+        SL R0, 14
+        MOV R3, R0
+        LDI td_pre
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 0x4000              ; sign-extends to 0xC000: the buffer end
+        MOV R3, R0
+        LDI td_post
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_cur
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_len
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_quit
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_namelen
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_xoff
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_drawn_xoff
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI -1                  ; force the first full paint
+        MOV R3, R0
+        LDI td_drawn_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_cx_row
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_cx_col
+        MOV R2, R0
+        ST R3, R2, 0
+
+        LDI td_clear
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_ask_name
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_load
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LSI R3, 3               ; the load changed the whole screen
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+
+td_loop:
+        LDI td_update
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_status
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+
+td_wait:
+        ; poll the PS/2 controller directly: the block has no SWI vector
+        LDI 0x0FFF
+        INV R0
+        MVS ES, R0
+        LDI 0x0060
+        MOV R1, R0
+        LDS R0, ES, R1
+        AND R0, R0
+        JZ td_wait
+        NOP
+        LDI 0x0062
+        MOV R1, R0
+        LDS R0, ES, R1
+        MOV R6, R0
+        LDI 0x00FF
+        MOV R1, R0
+        AND R6, R1              ; the key
+
+        ; CR / LF
+        LDI 13
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_enter
+        LDI 10
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_enter
+        ; BS / DEL
+        LDI 8
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_bs
+        LDI 127
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_bs
+        ; C-D delete forward
+        LDI 4
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_del
+        ; C-B / C-F left/right
+        LDI 2
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_left
+        LDI 6
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_right
+        ; C-P / C-N up/down
+        LDI 16
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_up
+        LDI 14
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_down
+        ; C-A / C-E home/end
+        LDI 1
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_home
+        LDI 5
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_end
+        ; C-S save, C-Q quit, C-O open
+        LDI 19
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_save
+        LDI 17
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_quit
+        LDI 15
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_key_open
+        ; printable
+        LDI 32
+        MOV R2, R0
+        CMP R6, R2
+        JC td_loop
+        NOP
+        LDI 127
+        MOV R2, R0
+        CMP R6, R2
+        JC td_insert_key
+        NOP
+        LDI 0xC0
+        MOV R2, R0
+        CMP R6, R2
+        JC td_loop
+        NOP
+td_insert_key:
+        MOV R3, R6
+        LDI td_insert
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_enter:
+        LDI 10
+        MOV R3, R0
+        LDI td_insert
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_bs:
+        LDI td_back
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_del:
+        LDI td_delete
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_left:
+        LDI td_left
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_right:
+        LDI td_right
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_up:
+        LDI td_up
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_down:
+        LDI td_down
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_home:
+        LDI td_home
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_end:
+        LDI td_end
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_save:
+        LDI td_save
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_open:
+        LDI td_open
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+
+td_key_quit:
+        LDI td_quit
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JNZ td_quit_armed
+        NOP
+        ; first quit while dirty: warn
+        LDI td_dirty
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_quit_now
+        NOP
+        LSI R3, 1
+        LDI td_quit
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_msg_dirty
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_loop
+        MOV PC, R0
+        NOP
+td_quit_armed:
+td_quit_now:
+        LDI td_clear
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_ret10
+        MOV R2, R0
+        LD R10, R2, 0
+        LDI td_ret11
+        MOV R2, R0
+        LD R11, R2, 0
+        JML R10
+        NOP
+
+; ---------------------------------------------------------------------
+; td_bdos: call BDOS with R0 = function, R1 = arg, R4 = arg4.
+; Returns the handler's R0/R1. Preserves LR (the caller's).
+; ---------------------------------------------------------------------
+td_bdos:
+        LDI td_lr_bdos
+        MOV R2, R0
+        ST LR, R2, 0
+        MOV R9, R7              ; the function is in R7
+        MVS R3, CS
+        MOV R10, R3
+        LDI td_bdos_back
+        MOV R11, R0
+        MOV R7, R9              ; the kernel's shared BDOS far-entry stub
+        LSI R2, 0
+        LDI 0x3FE2              ; bdos_call: sets CS=0x4000, PC=0x0000
+        MOV R3, R0
+        JML R2
+        NOP
+td_bdos_back:
+        MOV R4, R0              ; keep the BDOS result out of the LDI
+        LDI td_lr_bdos
+        MOV R2, R0
+        LD LR, R2, 0
+        MOV R0, R4
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_cell: draw R3 at (R1 row, R2 col) with attr R4.
+; Clobbers R0, R3, R5 and ES; leaves R1, R2, R4 and R6..R9 alone.
+; ---------------------------------------------------------------------
+td_cell:
+        ; R3 char -> 128-slot glyph. ASCII first; the seven German Latin-1
+        ; codes follow; anything else is a space.
+        LDI 0x20
+        CMP R3, R0
+        JC td_cell_space
+        NOP
+        LDI 0x7F
+        CMP R3, R0
+        JC td_cell_ascii
+        NOP
+        LDI 0xC4
+        CMP R3, R0
+        JZ td_cell_g0
+        NOP
+        LDI 0xD6
+        CMP R3, R0
+        JZ td_cell_g1
+        NOP
+        LDI 0xDC
+        CMP R3, R0
+        JZ td_cell_g2
+        NOP
+        LDI 0xDF
+        CMP R3, R0
+        JZ td_cell_g3
+        NOP
+        LDI 0xE4
+        CMP R3, R0
+        JZ td_cell_g4
+        NOP
+        LDI 0xF6
+        CMP R3, R0
+        JZ td_cell_g5
+        NOP
+        LDI 0xFC
+        CMP R3, R0
+        JZ td_cell_g6
+        NOP
+        LDI td_cell_space
+        MOV PC, R0
+        NOP
+td_cell_ascii:
+        LDI 0x20
+        SUB R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g0:
+        LDI 96
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g1:
+        LDI 97
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g2:
+        LDI 98
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g3:
+        LDI 99
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g4:
+        LDI 100
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g5:
+        LDI 101
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_g6:
+        LDI 102
+        MOV R3, R0
+        LDI td_cell_addr
+        MOV PC, R0
+        NOP
+td_cell_space:
+        LSI R3, 0
+td_cell_addr:
+        MOV R5, R1
+        SL R5, 6
+        MOV R0, R1
+        SL R0, 4
+        ADD R5, R0
+        MOV R0, R1
+        SL R0, 1
+        ADD R5, R0
+        LDI SCR_MAP
+        ADD R5, R0
+        ADD R5, R2
+        OR R3, R4
+        LDI 0x0FFF
+        INV R0
+        MVS ES, R0
+        STS R3, ES, R5
+        JMP LR
+        NOP
+
+; td_getc: R1 = pointer -> R0 = char or -1, R1 = next pointer.
+; Jumps the gap at td_pre and stops at 0xC000.
+td_getc:
+        LDI td_pre
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R1, R3
+        JNZ td_getc_nogap
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+td_getc_nogap:
+        LDI 0x4000              ; 0xC000
+        MOV R2, R0
+        CMP R1, R2
+        JC td_getc_ok
+        NOP
+        LSI R0, -1
+        MOV PC, LR
+        NOP
+td_getc_ok:
+        LD R0, R1, 0
+        MOV R4, R0              ; keep the char out of the address load
+        ADD R1, 1
+        LDI td_pre
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R1, R3
+        JNZ td_getc_done
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+td_getc_done:
+        MOV R0, R4
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_scan: recompute cline/ccol/line_start from the pre-gap text, adjust
+; td_top and td_xoff. O(text length); the text is one 2040-char slice.
+; ---------------------------------------------------------------------
+td_scan:
+        LDI 1
+        SL R0, 14
+        MOV R1, R0              ; ptr = 0x4000
+        LDI td_pre
+        MOV R2, R0
+        LD R4, R2, 0            ; end of the pre-gap
+        LSI R2, 0               ; line
+        LSI R3, 0               ; col
+        LSI R6, 0               ; logical offset
+        LSI R7, 0               ; line-start offset
+td_scan_loop:
+        CMP R1, R4
+        JNC td_scan_done
+        NOP
+        LDI 10
+        MOV R5, R0
+        LD R0, R1, 0
+        ADD R1, 1
+        ADD R6, 1
+        CMP R0, R5
+        JNZ td_scan_col
+        NOP
+        ADD R2, 1
+        LSI R3, 0
+        MOV R7, R6
+        LDI td_scan_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_scan_col:
+        ADD R3, 1
+        LDI td_scan_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_scan_done:
+        LDI td_cline
+        MOV R5, R0
+        ST R2, R5, 0
+        LDI td_ccol
+        MOV R5, R0
+        ST R3, R5, 0
+        LDI td_line_start
+        MOV R5, R0
+        ST R7, R5, 0
+        ; top: line < top -> top = line; line >= top+23 -> top = line-22
+        LDI td_top
+        MOV R5, R0
+        LD R0, R5, 0
+        CMP R2, R0
+        JNC td_scan_below
+        NOP
+        ST R2, R5, 0
+        LDI td_scan_xoff
+        MOV PC, R0
+        NOP
+        NOP
+td_scan_below:
+        LDI td_top
+        MOV R5, R0
+        LD R1, R5, 0
+        LDI SCR_ROWS
+        ADD R1, R0
+        CMP R2, R1
+        JC td_scan_xoff
+        NOP
+        MOV R1, R2
+        LDI 22
+        SUB R1, R0
+        ST R1, R5, 0
+td_scan_xoff:
+        ; keep the cursor visible: left edge follows a back-tab, right edge
+        ; scrolls one column at a time.
+        LDI td_xoff
+        MOV R5, R0
+        LD R0, R5, 0
+        CMP R3, R0
+        JNC td_scan_xright
+        NOP
+        ST R3, R5, 0
+        JMP LR
+        NOP
+td_scan_xright:
+        LDI td_xoff
+        MOV R5, R0
+        LD R1, R5, 0
+        LDI SCR_COLS
+        ADD R1, R0
+        CMP R3, R1
+        JC td_scan_ret
+        NOP
+        MOV R1, R3
+        LDI 79
+        SUB R1, R0
+        ST R1, R5, 0
+td_scan_ret:
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_clear: fill the 24x82 tile map with spaces.
+; ---------------------------------------------------------------------
+td_clear:
+        LDI 0x0FFF
+        INV R0
+        MVS ES, R0
+        LDI SCR_MAP
+        MOV R1, R0
+        LDI 1
+        SL R0, 15               ; 0x8000
+        MOV R3, R0
+        LDI 1968
+        MOV R4, R0
+td_clear_loop:
+        STS R3, ES, R1
+        ADD R1, 1
+        SUB R4, 1
+        JNZ td_clear_loop
+        NOP
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_reset_view: a different text was loaded; force a full paint.
+; ---------------------------------------------------------------------
+td_reset_view:
+        LSI R3, 0
+        LDI td_xoff
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_drawn_xoff
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_mode
+        MOV R2, R0
+        LSI R3, 3
+        ST R3, R2, 0
+        LDI -1
+        MOV R3, R0
+        LDI td_drawn_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_cx_row
+        MOV R2, R0
+        ST R3, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_insert: insert R3 at the cursor.
+; ---------------------------------------------------------------------
+td_insert:
+        LDI td_pre
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_post
+        MOV R5, R0
+        LD R0, R5, 0
+        CMP R1, R0
+        JNC td_insert_full
+        NOP
+        ST R3, R1, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        ADD R0, 1
+        ST R0, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R0, R2, 0
+        ADD R0, 1
+        ST R0, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        LSI R0, 1
+        ST R0, R2, 0
+        ; an edit re-arms the quit warning
+        LSI R1, 0
+        LDI td_quit
+        MOV R2, R0
+        ST R1, R2, 0
+        ; A newline changes every row below the cursor; anything else only
+        ; changes the cursor line.
+        LDI 10
+        MOV R1, R0
+        CMP R3, R1
+        JZ td_insert_newline
+        NOP
+        LSI R3, 1
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+        JMP LR
+        NOP
+td_insert_newline:
+        LSI R3, 2
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+td_insert_full:
+        JMP LR
+        NOP
+
+; td_back: delete before the cursor.
+td_back:
+        LDI td_pre
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI 1
+        SL R0, 14
+        CMP R1, R0
+        JZ td_back_done
+        NOP
+        SUB R1, 1
+        ST R1, R2, 0
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        SUB R0, 1
+        ST R0, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R0, R2, 0
+        SUB R0, 1
+        ST R0, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        LSI R0, 1
+        ST R0, R2, 0
+        ; Joining two lines redraws down to the bottom; a plain character
+        ; only changes this one line.
+        LD R3, R1, 0            ; the character that was removed
+        LSI R1, 0               ; an edit re-arms the quit warning
+        LDI td_quit
+        MOV R2, R0
+        ST R1, R2, 0
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_back_join
+        NOP
+        LSI R3, 1
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+        JMP LR
+        NOP
+td_back_join:
+        LSI R3, 2
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+td_back_done:
+        JMP LR
+        NOP
+
+; td_delete: delete at the cursor.
+td_delete:
+        LDI td_cur
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_len
+        MOV R5, R0
+        LD R0, R5, 0
+        CMP R1, R0
+        JNC td_delete_done
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+        LD R3, R1, 0            ; the character being removed
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R0, R2, 0
+        SUB R0, 1
+        ST R0, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        LSI R0, 1
+        ST R0, R2, 0
+        LSI R1, 0               ; an edit re-arms the quit warning
+        LDI td_quit
+        MOV R2, R0
+        ST R1, R2, 0
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_delete_join
+        NOP
+        LSI R3, 1
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+        JMP LR
+        NOP
+td_delete_join:
+        LSI R3, 2
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+td_delete_done:
+        JMP LR
+        NOP
+
+; td_left / td_right: move the gap one cell.
+td_left:
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        AND R0, R0
+        JZ td_left_done
+        NOP
+        LDI td_pre
+        MOV R5, R0
+        LD R1, R5, 0
+        SUB R1, 1
+        ST R1, R5, 0
+        LDI td_post
+        MOV R5, R0
+        LD R3, R5, 0
+        SUB R3, 1
+        ST R3, R5, 0
+        LD R0, R1, 0
+        ST R0, R3, 0
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        SUB R0, 1
+        ST R0, R2, 0
+td_left_done:
+        JMP LR
+        NOP
+
+td_right:
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R5, R0
+        LD R1, R5, 0
+        CMP R3, R1
+        JNC td_right_done
+        NOP
+        LDI td_pre
+        MOV R5, R0
+        LD R1, R5, 0
+        LDI td_post
+        MOV R5, R0
+        LD R3, R5, 0
+        LD R0, R3, 0
+        ST R0, R1, 0
+        ADD R1, 1
+        LDI td_pre
+        MOV R5, R0
+        ST R1, R5, 0
+        ADD R3, 1
+        LDI td_post
+        MOV R5, R0
+        ST R3, R5, 0
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        ADD R0, 1
+        ST R0, R2, 0
+td_right_done:
+        JMP LR
+        NOP
+
+; td_goto: move the cursor to text offset R1 (bounded by the text length).
+td_goto:
+        LDI td_lr_goto
+        MOV R2, R0
+        ST LR, R2, 0
+td_goto_loop:
+        LDI td_cur
+        MOV R2, R0
+        LD R0, R2, 0
+        CMP R0, R1
+        JZ td_goto_done
+        NOP
+        JC td_goto_right
+        NOP
+        LDI td_left
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_goto_loop
+        MOV PC, R0
+        NOP
+td_goto_right:
+        LDI td_right
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_goto_loop
+        MOV PC, R0
+        NOP
+td_goto_done:
+        LDI td_lr_goto
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_bol: move to the beginning of the current line.
+td_bol:
+        LDI td_lr_nav1
+        MOV R2, R0
+        ST LR, R2, 0
+td_bol_loop:
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_bol_done
+        NOP
+        LDI td_pre
+        MOV R2, R0
+        LD R1, R2, 0
+        SUB R1, 1
+        LDI 10
+        MOV R3, R0
+        LD R0, R1, 0
+        CMP R0, R3
+        JZ td_bol_done
+        NOP
+        LDI td_left
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_bol_loop
+        MOV PC, R0
+        NOP
+td_bol_done:
+        LDI td_lr_nav1
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_eol: move to the end of the current line (the LF or the text end).
+td_eol:
+        LDI td_lr_nav2
+        MOV R2, R0
+        ST LR, R2, 0
+td_eol_loop:
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R5, R0
+        LD R4, R5, 0
+        CMP R3, R4
+        JZ td_eol_done
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI 10
+        MOV R3, R0
+        LD R0, R1, 0
+        CMP R0, R3
+        JZ td_eol_done
+        NOP
+        LDI td_right
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_eol_loop
+        MOV PC, R0
+        NOP
+td_eol_done:
+        LDI td_lr_nav2
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_right_to: R6 = columns to move right, stopping at LF or EOF.
+td_right_to:
+        LDI td_lr_nav3
+        MOV R2, R0
+        ST LR, R2, 0
+td_rt_loop:
+        AND R6, R6
+        JZ td_rt_done
+        NOP
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R5, R0
+        LD R4, R5, 0
+        CMP R3, R4
+        JZ td_rt_done
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI 10
+        MOV R3, R0
+        LD R0, R1, 0
+        CMP R0, R3
+        JZ td_rt_done
+        NOP
+        LDI td_right
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        SUB R6, 1
+        LDI td_rt_loop
+        MOV PC, R0
+        NOP
+td_rt_done:
+        LDI td_lr_nav3
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_up: previous line, same column.
+td_up:
+        LDI td_lr_nav4
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_ccol
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI td_bol
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_up_done
+        NOP
+        LDI td_left
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_bol
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_right_to
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+td_up_done:
+        LDI td_lr_nav4
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_down: next line, same column.
+td_down:
+        LDI td_lr_nav5
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_ccol
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI td_eol
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R5, R0
+        LD R4, R5, 0
+        CMP R3, R4
+        JZ td_down_done
+        NOP
+        LDI td_right
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_right_to
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+td_down_done:
+        LDI td_lr_nav5
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; td_home / td_end
+td_home:
+        LDI td_lr_goto
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_bol
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_goto
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+td_end:
+        LDI td_lr_nav6
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_eol
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_nav6
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_ptr_at: R1 = logical text offset -> R0 = physical pointer.
+; The gap sits at td_cur; offsets below it live in the pre-gap, the rest in
+; the post-gap. Clobbers R2/R3.
+; ---------------------------------------------------------------------
+td_ptr_at:
+        LDI td_cur
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JC td_ptr_pre
+        NOP
+        LDI td_post
+        MOV R3, R0
+        LD R0, R3, 0
+        MOV R3, R1
+        SUB R3, R2
+        ADD R0, R3
+        JMP LR
+        NOP
+td_ptr_pre:
+        LDI 1
+        SL R0, 14
+        ADD R0, R1
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_char_at: R1 = logical offset -> R0 = char, or -1 at end of text.
+; ---------------------------------------------------------------------
+td_char_at:
+        LDI td_lr_char
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JC td_char_ok
+        NOP
+        LSI R3, -1
+        LDI td_char_return
+        MOV PC, R0
+        NOP
+        NOP
+td_char_ok:
+        LDI td_ptr_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R1, R0
+        LDI td_getc
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+td_char_return:
+        LDI td_lr_char
+        MOV R2, R0
+        LD LR, R2, 0
+        MOV R0, R3
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_next_line: R1 = start offset of a line -> R0 = start of the next line
+; (the offset just past its LF, or td_len at the end of the text).
+; ---------------------------------------------------------------------
+td_next_line:
+        LDI td_lr_next
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_seek_off
+        MOV R2, R0
+        ST R1, R2, 0
+td_next_loop:
+        LDI td_seek_off
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JNC td_next_done
+        NOP
+        LDI td_char_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_next_step
+        NOP
+        LDI td_seek_off
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_next_done
+        MOV PC, R0
+        NOP
+        NOP
+td_next_step:
+        LDI td_seek_off
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_next_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_next_done:
+        LDI td_seek_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_lr_next
+        MOV R2, R0
+        LD LR, R2, 0
+        MOV R0, R3
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_seek_line: R1 = line number -> R0 = logical offset of its first char
+; (td_len when the line is past the end).
+; ---------------------------------------------------------------------
+td_seek_line_fn:
+        LDI td_lr_seek2
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_seek_target
+        MOV R2, R0
+        ST R1, R2, 0
+        LDI td_seek_line
+        MOV R2, R0
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI td_seek_off
+        MOV R2, R0
+        ST R3, R2, 0
+td_seek_loop:
+        LDI td_seek_line
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_seek_target
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JNC td_seek_done
+        NOP
+        LDI td_seek_off
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JNC td_seek_done
+        NOP
+        LDI td_char_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_seek_step
+        NOP
+        LDI td_seek_line
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+td_seek_step:
+        LDI td_seek_off
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_seek_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_seek_done:
+        LDI td_seek_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_lr_seek2
+        MOV R2, R0
+        LD LR, R2, 0
+        MOV R0, R3
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_draw_line: R1 = screen row, R2 = logical start offset of the line.
+; Draws exactly SCR_COLS cells, starting td_xoff columns into the line.
+; Every cell is one direct tile-map store.
+; ---------------------------------------------------------------------
+td_draw_line:
+        LDI td_lr_line3
+        MOV R3, R0
+        ST LR, R3, 0
+        LDI td_draw_row
+        MOV R3, R0
+        ST R1, R3, 0
+        LDI td_xoff
+        MOV R3, R0
+        LD R3, R3, 0
+        ADD R2, R3              ; start of the visible part
+        LDI td_draw_off
+        MOV R3, R0
+        ST R2, R3, 0
+        MOV R1, R2
+        LDI td_ptr_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_tmp
+        MOV R2, R0
+        ST R3, R2, 0            ; physical read pointer
+        LSI R7, 0               ; screen column
+td_line_loop:
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R7, R2
+        JNC td_line_done
+        NOP
+        LDI td_tmp
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_getc
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_tmp
+        MOV R2, R0
+        ST R1, R2, 0
+        LDI -1
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_line_pad
+        NOP
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_line_pad
+        NOP
+        LDI td_draw_row
+        MOV R2, R0
+        LD R1, R2, 0
+        MOV R2, R7
+        LDI 1
+        SL R0, 15
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R7, 1
+        LDI td_line_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_line_pad:
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R7, R2
+        JNC td_line_done
+        NOP
+        LDI td_draw_row
+        MOV R2, R0
+        LD R1, R2, 0
+        MOV R2, R7
+        LDI 32
+        MOV R3, R0
+        LDI 1
+        SL R0, 15
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R7, 1
+        LDI td_line_pad
+        MOV PC, R0
+        NOP
+        NOP
+td_line_done:
+        LDI td_lr_line3
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_cursor_restore: put the character back under the old cursor cell.
+; ---------------------------------------------------------------------
+td_cursor_restore:
+        LDI td_lr_restore
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_cx_row
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI -1
+        MOV R3, R0
+        CMP R1, R3
+        JZ td_restore_done
+        NOP
+        LDI td_cx_off
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_char_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI -1
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_restore_char
+        NOP
+        LDI 32
+        MOV R3, R0
+        LDI td_restore_draw
+        MOV PC, R0
+        NOP
+        NOP
+td_restore_char:
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_restore_draw
+        NOP
+        LDI 32
+        MOV R3, R0
+td_restore_draw:
+        LDI td_cx_row
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_cx_col
+        MOV R2, R0
+        LD R2, R2, 0
+        LDI 1
+        SL R0, 15
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+td_restore_done:
+        LDI -1
+        MOV R3, R0
+        LDI td_cx_row
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_lr_restore
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_draw_cursor: invert the cell under the cursor and remember it.
+; ---------------------------------------------------------------------
+td_draw_cursor:
+        LDI td_lr_cursor
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_cline
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI td_top
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R6, R3              ; screen row
+        LDI SCR_ROWS
+        MOV R2, R0
+        CMP R6, R2
+        JNC td_cursor_off
+        NOP
+        LDI td_ccol
+        MOV R2, R0
+        LD R7, R2, 0
+        LDI td_xoff
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R7, R3              ; screen column
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R7, R2
+        JNC td_cursor_off
+        NOP
+        LDI td_cur
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_char_at
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI -1
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_cursor_char
+        NOP
+        LDI 32
+        MOV R3, R0
+        LDI td_cursor_draw
+        MOV PC, R0
+        NOP
+        NOP
+td_cursor_char:
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_cursor_draw
+        NOP
+        LDI 32
+        MOV R3, R0
+td_cursor_draw:
+        LDI td_cx_row
+        MOV R2, R0
+        ST R6, R2, 0
+        LDI td_cx_col
+        MOV R2, R0
+        ST R7, R2, 0
+        LDI td_cur
+        MOV R2, R0
+        LD R8, R2, 0
+        LDI td_cx_off
+        MOV R2, R0
+        ST R8, R2, 0
+        MOV R1, R6
+        MOV R2, R7
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_cursor_done
+        MOV PC, R0
+        NOP
+        NOP
+td_cursor_off:
+        LDI -1
+        MOV R3, R0
+        LDI td_cx_row
+        MOV R2, R0
+        ST R3, R2, 0
+td_cursor_done:
+        LDI td_lr_cursor
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_draw_all: paint every text row from td_top, then the cursor.
+; Assumes td_scan has already set cline/ccol/top/xoff.
+; ---------------------------------------------------------------------
+td_draw_all:
+        LDI td_lr_all
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_top
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_seek_line_fn
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_iter_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_iter_row
+        MOV R2, R0
+        ST R3, R2, 0
+td_all_loop:
+        LDI td_iter_row
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI SCR_ROWS
+        MOV R2, R0
+        CMP R1, R2
+        JNC td_all_done
+        NOP
+        LDI td_iter_off
+        MOV R2, R0
+        LD R2, R2, 0
+        LDI td_draw_line
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_iter_off
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_next_line
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_iter_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_iter_row
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_all_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_all_done:
+        LDI td_draw_cursor
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_top
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_drawn_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_xoff
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_drawn_xoff
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_lr_all
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_draw_from: repaint from the cursor line to the bottom.
+; ---------------------------------------------------------------------
+td_draw_from:
+        LDI td_lr_from3
+        MOV R2, R0
+        ST LR, R2, 0
+        ; Start one line above the cursor when possible: Enter leaves the
+        ; old line's tail behind, so the split line must be repainted too.
+        LDI td_cline
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_top
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R1, R3
+        JZ td_from_seek
+        NOP
+        SUB R1, 1
+td_from_seek:
+        LDI td_seek_line_fn
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_iter_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_seek_target
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_top
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R1, R3
+        LDI td_iter_row
+        MOV R2, R0
+        ST R1, R2, 0
+td_from_loop:
+        LDI td_iter_row
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI SCR_ROWS
+        MOV R2, R0
+        CMP R1, R2
+        JNC td_from_done
+        NOP
+        LDI td_iter_off
+        MOV R2, R0
+        LD R2, R2, 0
+        LDI td_draw_line
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_iter_off
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_next_line
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        MOV R3, R0
+        LDI td_iter_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_iter_row
+        MOV R2, R0
+        LD R1, R2, 0
+        ADD R1, 1
+        ST R1, R2, 0
+        LDI td_from_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_from_done:
+        LDI td_draw_cursor
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_from3
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_update: finish one key. Scan the cursor, then redraw only what changed.
+;   mode 0  cursor moved
+;   mode 1  current line changed
+;   mode 2  line structure changed from the cursor down
+;   mode 3  viewport or whole buffer changed
+; ---------------------------------------------------------------------
+td_update:
+        LDI td_lr_update
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_scan
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        ; a scroll or horizontal jump needs the whole text area
+        LDI td_mode
+        MOV R2, R0
+        LD R3, R2, 0
+        LSI R0, 3
+        CMP R3, R0
+        JZ td_update_all
+        NOP
+        LDI td_top
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_drawn_top
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JNZ td_update_all
+        NOP
+        LDI td_xoff
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_drawn_xoff
+        MOV R2, R0
+        LD R2, R2, 0
+        CMP R1, R2
+        JNZ td_update_all
+        NOP
+        LDI td_mode
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_update_cursor
+        NOP
+        LDI 2
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_update_from
+        NOP
+        ; mode 1: the current line
+        LDI td_cline
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_top
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R1, R3
+        MOV R3, R1
+        LDI td_line_start
+        MOV R2, R0
+        LD R2, R2, 0
+        MOV R1, R3
+        LDI td_draw_line
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_draw_cursor
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_update_clear
+        MOV PC, R0
+        NOP
+        NOP
+td_update_cursor:
+        LDI td_cursor_restore
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_draw_cursor
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_update_clear
+        MOV PC, R0
+        NOP
+        NOP
+td_update_from:
+        LDI td_draw_from
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_update_clear
+        MOV PC, R0
+        NOP
+        NOP
+td_update_all:
+        LDI td_draw_all
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+td_update_clear:
+        LSI R3, 0
+        LDI td_mode
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_lr_update
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_digit: R3 = value, R5 = divisor -> R0 = digit, R3 = remainder.
+; ---------------------------------------------------------------------
+td_digit:
+        LSI R8, 0               ; the digit count (R0 carries the loop address)
+td_digit_loop:
+        CMP R3, R5
+        JC td_digit_done
+        NOP
+        SUB R3, R5
+        ADD R8, 1
+        LDI td_digit_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_digit_done:
+        MOV R0, R8
+        JMP LR
+        NOP
+
+; td_num4 / td_num3: draw R3 at (R1 row, R2 col), decimal, R4 attr.
+td_num4:
+        LDI td_lr_num
+        MOV R6, R0
+        ST LR, R6, 0
+        MOV R9, R3              ; td_cell clobbers R3; R9 survives it
+        LDI 1000
+        MOV R5, R0
+        MOV R3, R9
+        LDI td_digit
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        MOV R9, R3
+        MOV R6, R0
+        LDI '0'
+        MOV R3, R0
+        ADD R3, R6
+        LDI td_cell
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        ADD R2, 1
+        LDI 100
+        MOV R5, R0
+        MOV R3, R9
+        LDI td_digit
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        MOV R9, R3
+        MOV R6, R0
+        LDI '0'
+        MOV R3, R0
+        ADD R3, R6
+        LDI td_cell
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        ADD R2, 1
+        LDI 10
+        MOV R5, R0
+        MOV R3, R9
+        LDI td_digit
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        MOV R9, R3
+        MOV R6, R0
+        LDI '0'
+        MOV R3, R0
+        ADD R3, R6
+        LDI td_cell
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        ADD R2, 1
+        LDI 1
+        MOV R5, R0
+        MOV R3, R9
+        LDI td_digit
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        MOV R9, R3
+        MOV R6, R0
+        LDI '0'
+        MOV R3, R0
+        ADD R3, R6
+        LDI td_cell
+        MOV R6, R0
+        LINK
+        JMP R6
+        NOP
+        ADD R2, 1
+        LDI td_lr_num
+        MOV R6, R0
+        LD LR, R6, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_status: row 23, name, dirty mark, line:col and message.
+; ---------------------------------------------------------------------
+td_status:
+        LDI td_lr_stat
+        MOV R2, R0
+        ST LR, R2, 0
+        ; clear row 23
+        LSI R6, 0
+td_stat_clear:
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R6, R2
+        JNC td_stat_name
+        NOP
+        LDI 23
+        MOV R1, R0
+        MOV R2, R6
+        LDI 32
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R6, 1
+        LDI td_stat_clear
+        MOV PC, R0
+        NOP
+        NOP
+td_stat_name:
+        LDI NAME_BUF
+        MOV R7, R0
+        LSI R8, 0
+td_stat_name_loop:
+        LD R3, R7, 0
+        AND R3, R3
+        JZ td_stat_star
+        NOP
+        LDI 12
+        MOV R2, R0
+        CMP R8, R2
+        JNC td_stat_star
+        NOP
+        LDI 23
+        MOV R1, R0
+        MOV R2, R8
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R7, 1
+        ADD R8, 1
+        LDI td_stat_name_loop
+        MOV PC, R0
+        NOP
+        NOP
+td_stat_star:
+        LDI td_dirty
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_stat_pos
+        NOP
+        LDI 23
+        MOV R1, R0
+        LSI R2, 13
+        LDI '*'
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+td_stat_pos:
+        LDI 23
+        MOV R1, R0
+        LSI R2, 15
+        LDI 'L'
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; line at 16
+        LDI 23
+        MOV R1, R0
+        LDI 16
+        MOV R2, R0
+        LDI td_cline
+        MOV R3, R0
+        LD R3, R3, 0
+        ADD R3, 1
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_num4
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; ':' at 20
+        LDI 23
+        MOV R1, R0
+        LDI 20
+        MOV R2, R0
+        LDI ':'
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; col at 21
+        LDI 23
+        MOV R1, R0
+        LDI 21
+        MOV R2, R0
+        LDI td_ccol
+        MOV R3, R0
+        LD R3, R3, 0
+        ADD R3, 1
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_num4
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; message at 26
+        LDI MSG_BUF
+        MOV R7, R0
+        LDI 26
+        MOV R8, R0
+td_stat_msg:
+        LD R3, R7, 0
+        AND R3, R3
+        JZ td_stat_done
+        NOP
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R8, R2
+        JNC td_stat_done
+        NOP
+        LDI 23
+        MOV R1, R0
+        MOV R2, R8
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R7, 1
+        ADD R8, 1
+        LDI td_stat_msg
+        MOV PC, R0
+        NOP
+        NOP
+td_stat_done:
+        LDI td_lr_stat
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+; ---------------------------------------------------------------------
+; td_draw_text: R1 row, R2 col, R3 = NUL string, R4 attr.
+; ---------------------------------------------------------------------
+td_draw_text:
+        LDI td_lr_str
+        MOV R2, R0
+        ST LR, R2, 0
+        MOV R6, R3
+        MOV R7, R1
+        MOV R8, R2
+        MOV R9, R4
+td_dt_loop:
+        LDS R3, CS, R6
+        AND R3, R3
+        JZ td_dt_done
+        NOP
+        MOV R1, R7
+        MOV R2, R8
+        MOV R4, R9
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R6, 1
+        ADD R8, 1
+        LDI td_dt_loop
+        MOV PC, R0
+        NOP
+td_dt_done:
+        LDI td_lr_str
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_set_msg: R3 = NUL string -> MSG_BUF.
+; ---------------------------------------------------------------------
+td_set_msg:
+        LDI MSG_BUF
+        MOV R1, R0
+        MOV R2, R3
+td_sm_loop:
+        LDS R0, CS, R2
+        ST R0, R1, 0
+        AND R0, R0
+        JZ td_sm_done
+        NOP
+        ADD R1, 1
+        ADD R2, 1
+        LDI td_sm_loop
+        MOV PC, R0
+        NOP
+td_sm_done:
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_ask_name: prompt on row 23 and read the name into NAME_BUF.
+; ---------------------------------------------------------------------
+td_ask_name:
+        LDI td_lr_ask
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI NAME_BUF
+        MOV R2, R0
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI td_namelen
+        MOV R2, R0
+        ST R3, R2, 0
+        ; clear row 23
+        LSI R6, 0
+td_ask_clear:
+        LDI SCR_COLS
+        MOV R2, R0
+        CMP R6, R2
+        JNC td_ask_prompt
+        NOP
+        LDI 23
+        MOV R1, R0
+        MOV R2, R6
+        LDI 32
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ADD R6, 1
+        LDI td_ask_clear
+        MOV PC, R0
+        NOP
+td_ask_prompt:
+        LDI 23
+        MOV R1, R0
+        LSI R2, 0
+        LDI td_prompt
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_draw_text
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+td_ask_key:
+        LDI 0x0FFF
+        INV R0
+        MVS ES, R0
+        LDI 0x0060
+        MOV R1, R0
+        LDS R0, ES, R1
+        AND R0, R0
+        JZ td_ask_key
+        NOP
+        LDI 0x0062
+        MOV R1, R0
+        LDS R0, ES, R1
+        MOV R3, R0
+        LDI 0x00FF
+        MOV R1, R0
+        AND R3, R1
+        LDI td_tmp
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_tmp
+        MOV R3, R0
+        LD R3, R3, 0
+        ; CR / LF
+        LDI 13
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_ask_done
+        NOP
+        LDI 10
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_ask_done
+        NOP
+        ; BS / DEL
+        LDI 8
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_ask_bs
+        NOP
+        LDI 127
+        MOV R2, R0
+        CMP R3, R2
+        JZ td_ask_bs
+        NOP
+        ; printable only
+        LDI 32
+        MOV R2, R0
+        CMP R3, R2
+        JC td_ask_key
+        NOP
+        LDI 127
+        MOV R2, R0
+        CMP R3, R2
+        JNC td_ask_key
+        NOP
+        ; slice names are at most 12 characters
+        LDI td_namelen
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI 12
+        MOV R5, R0
+        CMP R6, R5
+        JNC td_ask_key
+        NOP
+        ; NAME_BUF[len] = char
+        LDI NAME_BUF
+        MOV R1, R0
+        ADD R1, R6
+        LDI td_tmp
+        MOV R5, R0
+        LD R3, R5, 0
+        ST R3, R1, 0
+        ADD R1, 1
+        LSI R3, 0
+        ST R3, R1, 0
+        ADD R6, 1
+        ST R6, R2, 0
+        ; draw at row 23, col 6 + len - 1
+        LDI 23
+        MOV R1, R0
+        MOV R2, R6
+        ADD R2, 5
+        LDI td_tmp
+        MOV R5, R0
+        LD R3, R5, 0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_ask_key
+        MOV PC, R0
+        NOP
+td_ask_bs:
+        LDI td_namelen
+        MOV R2, R0
+        LD R6, R2, 0
+        AND R6, R6
+        JZ td_ask_key
+        NOP
+        SUB R6, 1
+        ST R6, R2, 0
+        LDI NAME_BUF
+        MOV R1, R0
+        ADD R1, R6
+        LSI R3, 0
+        ST R3, R1, 0
+        ; erase the last character cell
+        LDI 23
+        MOV R1, R0
+        MOV R2, R6
+        ADD R2, 6
+        LDI 32
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_cell
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_ask_key
+        MOV PC, R0
+        NOP
+td_ask_done:
+        LDI td_lr_ask
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_load: look the name up, read one text slice into the gap.
+; ---------------------------------------------------------------------
+td_load:
+        LDI td_lr_load
+        MOV R2, R0
+        ST LR, R2, 0
+        LSI R7, 2
+        LDI NAME_BUF
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        MOV R3, R0
+        LDI td_slice
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_load_new
+        NOP
+        ; read the raw slice
+        LSI R7, 11
+        LDI td_slice
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI RAW_BUF
+        MOV R4, R0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; type must be 3 (text)
+        LDI RAW_BUF
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 0x00FF
+        MOV R2, R0
+        AND R3, R2
+        LDI 3
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_load_bad
+        NOP
+        ; size
+        LDI 29
+        MOV R7, R0
+        LDI td_slice
+        MOV R2, R0
+        LD R1, R2, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0              ; fsize result
+        LDI 2040
+        MOV R2, R0
+        CMP R6, R2
+        JC td_load_size
+        NOP
+        MOV R6, R2
+td_load_size:
+        MOV R3, R6
+        LDI td_len
+        MOV R2, R0
+        ST R3, R2, 0
+        ; post = 0xC000 - len
+        LDI 0x4000
+        MOV R3, R0
+        SUB R3, R6
+        LDI td_post
+        MOV R2, R0
+        ST R3, R2, 0
+        ; copy len chars from RAW_BUF+8 to post
+        LDI RAW_BUF
+        MOV R1, R0
+        ADD R1, 8
+        LDI td_post
+        MOV R2, R0
+        LD R2, R2, 0
+        LDI td_len
+        MOV R3, R0
+        LD R3, R3, 0
+td_load_copy:
+        AND R3, R3
+        JZ td_load_copied
+        NOP
+        LD R0, R1, 0
+        ST R0, R2, 0
+        ADD R1, 1
+        ADD R2, 1
+        SUB R3, 1
+        LDI td_load_copy
+        MOV PC, R0
+        NOP
+td_load_copied:
+        LDI 1
+        SL R0, 14
+        MOV R3, R0
+        LDI td_pre
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_cur
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_msg_empty
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_load
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_load_new:
+        LDI -1
+        MOV R3, R0
+        LDI td_slice
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_len
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 1
+        SL R0, 14
+        MOV R3, R0
+        LDI td_pre
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 0x4000
+        MOV R3, R0
+        LDI td_post
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_cur
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_dirty
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_msg_new
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_load
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_load_bad:
+        LDI td_msg_bad
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_load
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_save: write the text as one type-3 slice (create when new).
+; ---------------------------------------------------------------------
+td_save:
+        LDI td_lr_save
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_slice
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI -1
+        MOV R3, R0
+        CMP R6, R3
+        JNZ td_save_have
+        NOP
+        LDI 27
+        MOV R7, R0
+        LDI NAME_BUF
+        MOV R1, R0
+        LSI R4, 3
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_save_create_fail
+        NOP
+        LDI td_slice
+        MOV R2, R0
+        ST R6, R2, 0
+td_save_have:
+        ; read the slice header/payload into RAW_BUF
+        LSI R7, 11
+        LDI td_slice
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI RAW_BUF
+        MOV R4, R0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; one slice only
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 1
+        LDI -1
+        MOV R3, R0
+        ST R3, R2, 0
+        ; copy the pre-gap text
+        LDI 1
+        SL R0, 14
+        MOV R1, R0
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 8
+        LDI td_cur
+        MOV R3, R0
+        LD R3, R3, 0
+td_save_pre:
+        AND R3, R3
+        JZ td_save_post
+        NOP
+        LD R0, R1, 0
+        ST R0, R2, 0
+        ADD R1, 1
+        ADD R2, 1
+        SUB R3, 1
+        LDI td_save_pre
+        MOV PC, R0
+        NOP
+td_save_post:
+        LDI td_post
+        MOV R1, R0
+        LD R1, R1, 0
+        LDI td_len
+        MOV R3, R0
+        LD R3, R3, 0
+        LDI td_cur
+        LD R0, R0, 0
+        SUB R3, R0
+td_save_post_loop:
+        AND R3, R3
+        JZ td_save_pad
+        NOP
+        LD R0, R1, 0
+        ST R0, R2, 0
+        ADD R1, 1
+        ADD R2, 1
+        SUB R3, 1
+        LDI td_save_post_loop
+        MOV PC, R0
+        NOP
+td_save_pad:
+        ; fill the remaining payload with LF
+        LDI td_len
+        MOV R5, R0
+        LD R5, R5, 0
+        LDI 2040
+        MOV R4, R0
+        SUB R4, R5
+td_save_pad_loop:
+        AND R4, R4
+        JZ td_save_write
+        NOP
+        LDI 10
+        MOV R3, R0
+        ST R3, R2, 0
+        ADD R2, 1
+        SUB R4, 1
+        LDI td_save_pad_loop
+        MOV PC, R0
+        NOP
+td_save_write:
+        ; bd_count = 2048 in the caller's DS
+        LDI 0x2FB8
+        MOV R2, R0
+        LDI 2048
+        MOV R3, R0
+        ST R3, R2, 0
+        LSI R7, 7
+        LDI td_slice
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI RAW_BUF
+        MOV R4, R0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI 0x0800
+        MOV R2, R0
+        CMP R6, R2
+        JNZ td_save_fail
+        NOP
+        LDI td_dirty
+        MOV R2, R0
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI td_quit
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_msg_saved
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_save
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_save_fail:
+        LDI td_msg_sfail
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_save
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_save_create_fail:
+        LDI td_msg_cfail
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_save
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_open: ask for a name and load it.
+; ---------------------------------------------------------------------
+td_open:
+        LDI td_lr_open
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_ask_name
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_load
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_open
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; Strings (one character per cell).
+; ---------------------------------------------------------------------
+td_prompt:
+    .text "file: "
+td_msg_empty:
+    .word 0
+td_msg_new:
+    .text "new file"
+td_msg_bad:
+    .text "not a text slice"
+td_msg_saved:
+    .text "saved"
+td_msg_sfail:
+    .text "save failed"
+td_msg_cfail:
+    .text "create failed"
+td_msg_dirty:
+    .text "unsaved: ^S save, ^Q again"

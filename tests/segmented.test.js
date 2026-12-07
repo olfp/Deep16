@@ -1114,6 +1114,53 @@ test('run flappy starts in play mode and returns to the prompt', () => {
   assert.ok(sim.running);
 });
 
+test('run ted loads the app slice, draws, and returns to the prompt', () => {
+  // ted is the assembler text editor: a type-4 app slice with DS=SS=0x9000.
+  // The far call must load both linked slices, keep the app clear of the
+  // kernel, and restore the kernel's segments on the way back.
+  const from = out.length;
+  for (const ch of 'run ted\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  let entered = false;
+  for (let i = 0; i < 20_000_000; i++) {
+    step(1);
+    if (sim.segmentRegisters.CS === 0x0800) { entered = true; break; }
+    if (out.indexOf('\r\n> ', from) >= 0) break;
+  }
+  assert.ok(entered, 'ted took over CS=0x0800');
+
+  for (const ch of 'hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  const row = (r, n) => {
+    let s = '';
+    for (let c = 0; c < n; c++) {
+      const w = sim.memory[0xF1000 + r * 82 + c] & 0xffff;
+      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1ff)) : ' ';
+    }
+    return s;
+  };
+  // The app temporarily returns to CS=0 while a BDOS call runs through the
+  // kernel trampoline, so wait for the status line, not for CS to stay put.
+  let ready = false;
+  for (let i = 0; i < 20_000_000; i++) {
+    step(1);
+    if (row(23, 5) === 'hello') { ready = true; break; }
+  }
+  assert.ok(ready, `ted shows the slice name on line 24 (CS=0x${sim.segmentRegisters.CS.toString(16)}, `
+                   + `PC=0x${sim.registers[15].toString(16)}, row=${JSON.stringify(row(23, 40))})`);
+  assert.match(row(0, 30), /^\\ screens\/flash\/hello\.fth/,
+               'the text area starts with the file');
+
+  sim.kbdBuffer.push(0x11);             // ^Q
+  for (let i = 0; i < 10_000_000; i++) {
+    step(1);
+    if (out.indexOf('\r\n> ', from) >= 0) break;
+  }
+  assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
+  assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
+  assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
+  assert.ok(sim.running);
+});
+
 test('the BIOS code blocks do not overlap', () => {
   // .org rewinds the address counter silently, so a routine that grows into a
   // later fixed block overwrites code instead of failing. This caught gfx_back

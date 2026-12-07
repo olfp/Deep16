@@ -20,9 +20,11 @@ const LEGACY = new Set([
   'deep16_rom.asm',
   'deep16bios.asm',
   'test_suite.asm',
-  // A slice program: it expects CS=0x0800/DS=0x0900 and polls the keyboard,
-  // so tests/editor.test.js boots it with its own segments instead.
+  // Slice programs: they expect their own CS/DS segments and poll the
+  // keyboard, so tests/editor.test.js and tests/ted.test.js boot them with
+  // their own segments instead.
   'editor.asm',
+  'ted.asm',
   // Libraries included by the FPU kernel, not standalone examples. They have
   // no entry point or HALT; tests/softfloat.test.js and tests/forth-float.test.js
   // exercise every routine and word.

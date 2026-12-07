@@ -740,9 +740,10 @@ Corrections to the plan as written:
   (29–33), Pac-Man (34–37). The optional group starts at 38: asm-dict (38),
   lila-dict (39–54), edit (55–62), graphics (63–64), audio (65–66), sd
   (67–68), hello (69), ping (70), swoosh (71–76), lila (77–134), lila-lib
-  (135–137) and asm (138–140). The image is 141 slices / 577,536 bytes. The
+  (135–137) and asm (138–140). The image is 143 slices / 585,728 bytes. The
   native `editor` binary is parked (broken, deferred); its block is still
-  built for `tests/editor.test.js`.
+  built for `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app
+  slice at 141–142; `ted` in Forth loads it and prompts for the text slice.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded

@@ -1,5 +1,18 @@
 # EDITPLAN — native Deep16 text editor (mxedit-derived)
 
+**Status 2026-12-07: `ted` (phase 1) supersedes the parked editor.** The new
+app-slice is `asm/ted.asm`: the assembler re-implementation of the Forth
+`text-edit` word. It edits one type-3 text slice, uses 23 text rows with line
+24 as the status line, and writes every cell directly to the tile map (no
+BIOS/BDOS call per cell). Keys are redrawn incrementally: cursor moves, the
+current line, the cursor-down region, or the whole viewport. Launch it from
+Forth with `ted` (or `run ted`); it prompts for the slice name. The slice is a
+type-4 app object at segment 0x0800 with DS=SS=0x9000, clear of the Forth
+dictionary and the 0xF0000 I/O window. `tests/ted.test.js` boots it directly.
+
+The rest of this document is the original planning note. The older
+`asm/editor.asm` implementation remains parked for `tests/editor.test.js`.
+
 Goal: a **fast, non-Forth** text editor for Deep16/FiT, derived from
 mxedit's editing model but stripped of menus and box drawing. It assumes a
 single task (all memory available to it) and a BIOS/BDOS layer that can

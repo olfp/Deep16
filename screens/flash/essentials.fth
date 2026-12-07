@@ -232,7 +232,8 @@ variable gentry drop
   game-load dup 0= if drop exit then
   call-far ;
 : run ( "name" -- ) bl word count slice-run ;
-: nedit ( -- ) s" editor" slice-run ;
+: ted ( -- ) s" ted" slice-run ;
+: nedit ( -- ) ted ;
 : load ( "name" -- ) bl word count need ;
 
 : dir-add ( n -- )

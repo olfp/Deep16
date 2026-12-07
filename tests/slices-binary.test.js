@@ -10,7 +10,7 @@ import {
   buildSlices, SLICE_WORDS, SLICE_PAYLOAD, TYPES, BINARY_MAGIC, BINARY_VERSION,
   FLAG_APP, FLAG_GAME,
 } from '../scripts/make_slices.mjs';
-import { buildPacman, buildPole, buildPoleBench } from '../scripts/make_showcase.mjs';
+import { buildPacman, buildPole, buildPoleBench, buildTed } from '../scripts/make_showcase.mjs';
 
 function payloadWord(words, first, i) {
   const n = Math.floor(i / SLICE_PAYLOAD);
@@ -34,6 +34,28 @@ test('the pacman block is a valid binary slice', () => {
   const pac = buildPacman();
   assert.equal(man.words, pac.max + 1);
   for (const [addr, value] of pac.words) {
+    assert.equal(payloadWord(words, man.first, 5 + addr), value,
+                 `word 0x${addr.toString(16)}`);
+  }
+});
+
+test('the ted editor block is a valid runnable app slice', () => {
+  const { words, manifest } = buildSlices();
+  const man = manifest.objects.ted;
+  assert.ok(man, 'the directory lists ted');
+  assert.ok(man.count >= 1, 'at least one slice');
+  const base = man.first * SLICE_WORDS;
+  assert.equal(words[base] & 0xff, TYPES.BINARY, 'slice type is binary');
+  assert.equal((words[base] >> 8) & 0xf, FLAG_APP,
+               'ted carries the app flag and not the game flag');
+  assert.equal(words[base + 8], BINARY_MAGIC, 'payload magic');
+  assert.equal(words[base + 9], BINARY_VERSION, 'payload version');
+  assert.equal(words[base + 10], 0, 'entry offset');
+  assert.equal(words[base + 11], man.words, 'word count matches the manifest');
+  assert.equal(words[base + 12], 0x0800, 'load segment');
+  const block = buildTed();
+  assert.equal(man.words, block.max + 1);
+  for (const [addr, value] of block.words) {
     assert.equal(payloadWord(words, man.first, 5 + addr), value,
                  `word 0x${addr.toString(16)}`);
   }
@@ -119,7 +141,7 @@ test('the directory lists the apps and their flags', () => {
     entries.push({ type, flags: (dir[8 + i * 8] >> 8) & 0xf, name: name.join('') });
   }
   const apps = entries.filter((e) => e.flags & FLAG_APP).map((e) => e.name);
-  assert.deepEqual(apps.sort(), ['bdos', 'flappy', 'frogger', 'pacman']);
+  assert.deepEqual(apps.sort(), ['bdos', 'flappy', 'frogger', 'pacman', 'ted']);
   const games = entries.filter((e) => e.type === TYPES.BINARY && (e.flags & FLAG_GAME))
     .map((e) => e.name);
   assert.deepEqual(games.sort(), ['flappy', 'frogger', 'pacman'],

@@ -23,7 +23,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor } from './make_showcase.mjs';
+import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor, buildTed } from './make_showcase.mjs';
 import { buildSamples } from './make_samples.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -270,6 +270,7 @@ export function buildSlices(options = {}) {
       'screens/flash/bootmenu.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
+      'asm/ted.asm',
     ];
     const buildFiles = [
       'scripts/make_slices.mjs',
@@ -421,6 +422,11 @@ export function buildSlices(options = {}) {
   const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
   const asmFirst = lilaLibFirst + lilaLibSlices.length;
   const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
+  // ted, the assembler text editor, is a runnable app slice. It is appended
+  // after the source objects so the established slice numbers do not move.
+  const tedFirst = asmFirst + asmSlices.length;
+  const ted = buildTed();
+  const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
 
   const dictBuilt = [...boot.built, ...rest.built];
   const slices = [directory([
@@ -447,11 +453,12 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
+    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
      ...audioSlices, ...sdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
-     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices];
+     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -492,6 +499,8 @@ export function buildSlices(options = {}) {
       'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
                     chars: lilaLib.length },
       asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
+      ted: { first: tedFirst, count: tedSlices.length, words: ted.max + 1,
+             segment: `0x${ted.seg.toString(16)}` },
       bootmenu: { first: bootmenuFirst, count: bootmenuSlices.length, chars: bootmenu.length },
     },
     dicts: dictBuilt,
