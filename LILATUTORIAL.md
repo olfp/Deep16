@@ -380,7 +380,10 @@ print(log(2.0))     -- 0.6931
 ```
 
 **The optional prelude.** The rest of the library is LILA code in the flash.
-Type `!lib` once in a session to compile it into the heap:
+Type `!lib` once in a session to compile it into the heap. It takes no
+argument and always loads the `lila-lib` slice; it prints `Loading lila-lib`
+before the compile and `library loaded` afterwards (the compile takes a
+while):
 
 ```lisp
 !lib

@@ -75,6 +75,7 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     'print(string.upper("aBc"), math.random(5, 5))',
     'print(pcall(function() return 7 end))',
   ], 800_000_000, false, 600_000_000);
+  assert.match(out, /Loading lila-lib/);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);

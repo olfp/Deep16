@@ -147,3 +147,5 @@ export function directoryEntry(bytes, name) {
   }
   return null;
 }
+
+export { Deep16D16DImage, Deep16Simulator };

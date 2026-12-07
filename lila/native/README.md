@@ -78,7 +78,7 @@ The sigil is free because a LILA statement always starts with a name.
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the program buffer |
-| `!lib` | compile the optional math/table prelude from the flash |
+| `!lib` | compile the always-`lila-lib` math/table prelude from the flash (no argument) |
 | `!cancel` | drop the statement that is waiting for more lines |
 | `!quit` | end the session |
 | `!help` | the two lines of the table |
@@ -99,7 +99,7 @@ out of the dictionary.
 
 ## On the device
 
-The sliced source is 115,889 characters, so it needs fifty-eight source
+The sliced source is 115,921 characters, so it needs fifty-eight source
 slices. It is registered in the config-flash catalog as the TEXT object
 `lila`:
 

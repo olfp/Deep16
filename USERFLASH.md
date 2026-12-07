@@ -81,7 +81,7 @@ directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–6, the
 snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
 11–17 and the one-slice `bootmenu` 18. The games group follows at 19–37:
 `games` 19–20, Flappy 21–28, Frogger 29–33, Pac-Man 34–37. The optional
-modules are 38–140: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
+modules are 38–142: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
 63–64, audio 65–66, sd 67–68, hello 69, the demo `ping` sample 70 and the
 2-second `swoosh` sample 71–76, the on-device LILA compiler 77–134,
 `lila-lib` 135–137 and `asm` 138–140. The native `editor` slice is parked;
