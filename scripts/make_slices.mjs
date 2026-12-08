@@ -264,6 +264,10 @@ export function buildSlices(options = {}) {
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
       'screens/flash/sd.fth',
+      'screens/flash/sd-inc.fth',
+      'screens/flash/dev.fth',
+      'screens/flash/devedit.fth',
+      'screens/flash/lilasd.fth',
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
@@ -297,6 +301,10 @@ export function buildSlices(options = {}) {
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
   const sd = read('screens/flash/sd.fth');
+  const sdInc = read('screens/flash/sd-inc.fth');
+  const dev = read('screens/flash/dev.fth');
+  const devedit = read('screens/flash/devedit.fth');
+  const lilasd = read('screens/flash/lilasd.fth');
   const hello = read('screens/flash/hello.fth');
   // The on-device LILA compiler. It is long enough to need eight TEXT
   // slices; a packed source (type 8) would halve that, but the packed
@@ -397,7 +405,15 @@ export function buildSlices(options = {}) {
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
   const sdFirst = audioFirst + audioSlices.length;
   const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
-  const helloFirst = sdFirst + sdSlices.length;
+  const sdIncFirst = sdFirst + sdSlices.length;
+  const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
+  const devFirst = sdIncFirst + sdIncSlices.length;
+  const devSlices = sourceSlices(dev, devFirst, 'dev');
+  const deveditFirst = devFirst + devSlices.length;
+  const deveditSlices = sourceSlices(devedit, deveditFirst, 'devedit');
+  const lilasdFirst = deveditFirst + deveditSlices.length;
+  const lilasdSlices = sourceSlices(lilasd, lilasdFirst, 'lilasd');
+  const helloFirst = lilasdFirst + lilasdSlices.length;
   const helloSlices = sourceSlices(hello, helloFirst, 'hello');
   const samples = buildSamples();
   const ping = samples.ping;
@@ -446,6 +462,10 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
+    entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
+    entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
+    entry({ type: TYPES.TEXT, first: deveditFirst, name: 'devedit' }),
+    entry({ type: TYPES.TEXT, first: lilasdFirst, name: 'lilasd' }),
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
@@ -457,7 +477,8 @@ export function buildSlices(options = {}) {
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
-     ...audioSlices, ...sdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
+     ...audioSlices, ...sdSlices, ...sdIncSlices, ...devSlices,
+     ...deveditSlices, ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
@@ -481,6 +502,10 @@ export function buildSlices(options = {}) {
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
       sd: { first: sdFirst, count: sdSlices.length, chars: sd.length },
+      'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
+      dev: { first: devFirst, count: devSlices.length, chars: dev.length },
+      devedit: { first: deveditFirst, count: deveditSlices.length, chars: devedit.length },
+      lilasd: { first: lilasdFirst, count: lilasdSlices.length, chars: lilasd.length },
       pacman: { first: pacFirst, count: pacSlices.length, words: pac.max + 1 },
       flappy: { first: flappyFirst, count: flappySlices.length, words: flappy.max + 1 },
       frogger: { first: froggerFirst, count: froggerSlices.length, words: frogger.max + 1 },

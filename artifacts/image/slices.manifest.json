@@ -1,8 +1,8 @@
 {
-  "build_id": "261207-0817 54c41114",
+  "build_id": "261208-1020 4cd2b4a8",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 144,
+  "slices": 151,
   "objects": {
     "start": {
       "first": 1,
@@ -47,8 +47,28 @@
     },
     "sd": {
       "first": 67,
-      "count": 3,
-      "chars": 5219
+      "count": 5,
+      "chars": 8406
+    },
+    "sd-inc": {
+      "first": 72,
+      "count": 1,
+      "chars": 713
+    },
+    "dev": {
+      "first": 73,
+      "count": 2,
+      "chars": 3453
+    },
+    "devedit": {
+      "first": 75,
+      "count": 1,
+      "chars": 1117
+    },
+    "lilasd": {
+      "first": 76,
+      "count": 1,
+      "chars": 668
     },
     "pacman": {
       "first": 34,
@@ -66,39 +86,39 @@
       "words": 9993
     },
     "hello": {
-      "first": 70,
+      "first": 77,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 71,
+      "first": 78,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 72,
+      "first": 79,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 78,
+      "first": 85,
       "count": 58,
-      "chars": 115889
+      "chars": 115960
     },
     "lila-lib": {
-      "first": 136,
+      "first": 143,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 139,
+      "first": 146,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 142,
+      "first": 149,
       "count": 2,
       "words": 2643,
       "segment": "0x800"
@@ -119,8 +139,8 @@
       "end": 24540,
       "build": -2055525879,
       "check": [
-        32412,
-        59617
+        32549,
+        60523
       ]
     },
     {
@@ -140,13 +160,13 @@
       "name": "lila-dict",
       "first": 39,
       "count": 16,
-      "words": 31387,
+      "words": 31424,
       "start": 24540,
-      "end": 55927,
+      "end": 55964,
       "build": -2055525879,
       "check": [
-        50234,
-        57589
+        29809,
+        31618
       ]
     }
   ],
@@ -179,9 +199,9 @@
         "name": "lila-dict",
         "first": 39,
         "count": 16,
-        "words": 31387,
+        "words": 31424,
         "start": 24540,
-        "end": 55927,
+        "end": 55964,
         "init": 29022
       }
     ]

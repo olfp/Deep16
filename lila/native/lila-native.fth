@@ -488,12 +488,15 @@ variable l-gmb drop      \ the xt of gc-mark-block
   1024 HT-RAW halloc l-code ! ;
 
 \ Print n bytes from the heap.  The kernel's `type` reads the dictionary, so
-\ a string in the heap needs a loop of its own.  `emit` masks with 0xFF, and
-\ a byte cell holds 0..255, so the byte is printed as it is.
+\ a string in the heap needs a loop of its own.  `emit` goes through the BIOS,
+\ which leaves ES at the I/O segment on the board, so the heap segment is set
+\ again before every byte.  `emit` masks with 0xFF, and a byte cell holds
+\ 0..255, so the byte is printed as it is.
 : h-print ( addr n -- )
-  HEAP-SEG seg-base!
-  0 ?do dup i + es@ emit loop
-  drop
+  0 ?do
+    HEAP-SEG seg-base!
+    dup i + es@ emit
+  loop drop
   IO-SEG seg-base! ;
 
 \ Compare two strings in the heap.  The answer is 0 when they are equal and
@@ -4686,6 +4689,8 @@ create l-ops
   then
   ." saved " l-pgname l-pgnl @ type cr ;
 
+create save-cmd ' l-cmd-save ,
+
 : l-cmd-rename ( -- )
   l-aa @ l-an @ l-split
   l-vn @ 0= if ." ? !rename from to" cr exit then
@@ -4721,6 +4726,7 @@ create l-ops
 : l-cmd-new ( -- ) pg-clear 0 l-pgnl ! ;
 : l-cmd-lib ( -- )
   l-lib? @ if ." library is loaded" cr exit then
+  ." Loading lila-lib" cr
   l-lib
   l-lib? @ if ." library loaded" cr then ;
 : l-cmd-cancel ( -- ) 0 l-src-n ! 0 l-perr ! ." cancelled" cr ;
@@ -4732,7 +4738,7 @@ create l-ops
   l-cva @ l-vn @ s-run 3 compare 0= if l-cmd-run exit then
   l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
   l-cva @ l-vn @ s-load 4 compare 0= if l-cmd-load exit then
-  l-cva @ l-vn @ s-save 4 compare 0= if l-cmd-save exit then
+  l-cva @ l-vn @ s-save 4 compare 0= if save-cmd @ execute exit then
   l-cva @ l-vn @ s-rename 6 compare 0= if l-cmd-rename exit then
   l-cva @ l-vn @ s-edit 4 compare 0= if l-cmd-edit exit then
   l-cva @ l-vn @ s-renum 8 compare 0= if l-cmd-renumber exit then

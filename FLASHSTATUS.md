@@ -2,8 +2,8 @@
 
 Status: **measured 2026-12-07** on the development board (PUYA P25Q32H,
 32 Mbit = 4 MiB), with the D16D tile build of 2026-12-02 and the slice image
-of 2026-12-07. The bitstream occupies the first 434 KiB, the boot image sits
-at 1 MiB, and the slice pool uses 144 of its 512 slots.
+of 2026-12-08. The bitstream occupies the first 434 KiB, the boot image sits
+at 1 MiB, and the slice pool uses 151 of its 512 slots.
 
 ## Lower 2 MiB — bitstream and boot image
 
@@ -28,14 +28,14 @@ lines); its parsed binary is 444,430 bytes.
 ## Upper 2 MiB — slice pool
 
 The slice area is `0x200000`–`0x3FFFFF`: 512 slots of 4 KiB. The current
-image uses 144 slots (slices 0–143) and leaves 368 slots free.
+image uses 151 slots (slices 0–150) and leaves 361 slots free.
 
 | Region | Byte range | Size | Notes |
 |---|---|---:|---|
-| slice image | `0x200000`–`0x28FFFF` | 589,824 B (576 KiB) | `0x90000`, 144 slices |
-| free | `0x290000`–`0x3FFFFF` | 1,507,328 B (1.44 MiB) | `0x170000`, 368 slots |
+| slice image | `0x200000`–`0x296FFF` | 618,496 B (604 KiB) | `0x97000`, 151 slices |
+| free | `0x297000`–`0x3FFFFF` | 1,478,656 B (1.41 MiB) | `0x169000`, 361 slots |
 
-Slice 0 is the directory; the other 143 slices are the objects below.
+Slice 0 is the directory; the other 150 slices are the objects below.
 
 | Slice | Object | Slices | KiB |
 |---:|---|---:|---:|
@@ -55,34 +55,39 @@ Slice 0 is the directory; the other 143 slices are the objects below.
 | 55 | edit | 8 | 32 |
 | 63 | graphics | 2 | 8 |
 | 65 | audio | 2 | 8 |
-| 67 | sd | 3 | 12 |
-| 70 | hello | 1 | 4 |
-| 71 | ping | 1 | 4 |
-| 72 | swoosh | 6 | 24 |
-| 78 | lila (compiler) | 58 | 232 |
-| 136 | lila-lib | 3 | 12 |
-| 139 | asm (Forth assembler) | 3 | 12 |
-| 142 | ted | 2 | 8 |
-| | **total** | **144** | **576** |
+| 67 | sd | 5 | 20 |
+| 72 | sd-inc | 1 | 4 |
+| 73 | dev | 2 | 8 |
+| 75 | devedit | 1 | 4 |
+| 76 | lilasd | 1 | 4 |
+| 77 | hello | 1 | 4 |
+| 78 | ping | 1 | 4 |
+| 79 | swoosh | 6 | 24 |
+| 85 | lila (compiler) | 58 | 232 |
+| 143 | lila-lib | 3 | 12 |
+| 146 | asm (Forth assembler) | 3 | 12 |
+| 149 | ted | 2 | 8 |
+| | **total** | **151** | **604** |
 
-LILA is the largest consumer: 61 slices including its library, 42.4% of the
+LILA is the largest consumer: 61 slices including its library, 40.4% of the
 image. The editor is 8 slices; `ted` is a separate 2-slice app.
 
 ## Whole chip
 
 | Measure | Bytes | Share of 4 MiB |
 |---|---:|---:|
-| used (reserved lower + slice image) | 1,112,078 | **26.51%** |
-| free | 3,082,226 (2.94 MiB) | 73.49% |
+| used (reserved lower + slice image) | 1,140,750 | **27.20%** |
+| free | 3,053,554 (2.91 MiB) | 72.80% |
 
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
   `0xdc9c`, build `857b2a09a902fe21`.
-- Slice image: build `261207-0817 54c41114`, manifest
+- Slice image: build `261208-1020 4cd2b4a8`, manifest
   `artifacts/image/slices.manifest.json`.
-- Working tree: `7676d97` plus the uncommitted boot-menu feedback,
-  `sd-dir`/auto-mount and PS/2 init fixes. The images above include all three.
+- Working tree: merge of `origin/main` `9e70cf3` with the board fixes
+  (PS/2 pre-banner setup, SD auto-mount, game sprite clear). The images above
+  include both sides.
 - The P25Q32H `BP = 0x38` setting protects the lower 2 MiB (bitstream and
   boot image); the slice pool sits above it. The development board is
   normally left unprotected (`BP = 0`); `cf-unprotect` is needed only before

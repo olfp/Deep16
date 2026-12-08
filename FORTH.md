@@ -880,13 +880,18 @@ which is also where the listing stops if the thread runs past its own end (a
 definition whose `;` never ran).
 
 That is the whole dictionary: 213 words. New words are added at the head of the
-current wordlist and found newest-first; `forget` rewinds to a name.
+current wordlist and found newest-first; `forget` rewinds to a name. The
+interpreter probes a small header cache before it walks the chain, so defining
+the same name twice does not change what a call resolves to until the cache is
+cleared; `dict-publish` does that, and the on-demand modules flush it at the
+end by publishing the current head to a scratch cell.
 
 ## SD card, blocks and FAT32
 
 The card driver and the FAT32 filesystem live in the BDOS chapter at
 `CS=0x4000` (functions 30..39). `screens/flash/sd.fth` is a thin Forth wrapper,
-loaded with `s" sd-card" need`; it uses the kernel word
+loaded on demand after `s" dev" need`; `dev` installs the BF:/SD: dispatchers
+and `sd-card` fills their hook cells. It uses the kernel word
 `bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register itself. The full
 chapter is loaded from the `bdos` slices by `bd` (see below), so the FAT words
 work only after `edit` has brought the chapter in.
@@ -903,11 +908,16 @@ work only after `edit` has brought the chapter in.
 | `swrite ( h src len -- n )` | write `len` bytes; bytes written or `-1` |
 | `sclose ( h -- n )` | flush the directory entry; `0` or `-1` |
 | `sdel ( addr len -- n )` | delete a file and its LFN entries; `0` or `-1` |
-| `sd-buf ( -- a )` | the 12-sector staging buffer |
+| `sd-buf ( -- a )` | the 512-cell sector buffer; the 6,144-cell staging area is `sd-big` in SD-SEG |
 | `blk ( -- a )` | the sector cached by `block`; `-1` before the first `block` |
 | `block ( n -- a )` | sector `n`, read on a miss, then `sd-buf` |
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
-| `include ( first count -- )` | read `count` sectors and interpret them |
+| `include ( first count -- )` | on-demand `sd-inc`: read `count` sectors and interpret them |
+| `sd-on ( -- )` | mount the card once and report a failure |
+| `dir BF:` / `dir SD:` | list the config flash or the FAT root |
+| `run` / `load` / `list` / `edit` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
+| `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
+| `delete ( "name" -- )` | SD: remove a FAT file |
 
 Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
 FAT layer normalises them to 8.3 (uppercase, space padded). The record filled
@@ -963,7 +973,9 @@ remains the raw streaming primitive for the slice editor and tests:
 ```text
 s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
 s" games" need        \ slice-run, run, nedit (the native editor)
-s" sd-card" need      \ sd, block, include
+s" dev" need          \ BF:/SD: tool dispatchers
+s" sd-card" need      \ sd, block, sd-on, the FAT hooks
+s" sd-inc" need       \ raw-sector include
 30 screen             \ hello.fth
 hello                 \ hello from the user flash
 ```

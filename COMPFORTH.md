@@ -7,7 +7,7 @@ build writes `asm-dict` and `lila-dict` as deltas at the post-boot `here`;
 `dict-copy` streams a continuation slice straight into the dictionary, and
 `load-dict` stages the first slice in `slice-buf` so a delta can start above
 `snapshot-base`. `save-dict` captures the running dictionary as a new profile
-chain. The simulator boots the shipped image in ~6.4 M steps against ~7.8 M
+chain. The simulator boots the shipped image in ~7.0 M steps against ~8.4 M
 from source. Graphics and SD deltas remain deferred. Measurements below are
 from the plan; see §12 for the implemented numbers and the corrections to this
 design.
@@ -705,15 +705,15 @@ The prototype is `scripts/make_dicts.mjs` (host generator), `screens/flash/dict.
 slices, boots the real board image in the simulator, captures the dictionary
 and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 
-Measured on the shipping image, the baseline `boot-dict` is 3,444 dictionary
-words in 2 DICT slices (`0x5235..0x5fa9`). The two module deltas start at the
-same post-boot `here`: `asm-dict` is 1,287 words in 1 slice (`0x5fa9..0x64b0`)
-and `lila-dict` is 31,387 words in 16 slices (`0x5fa9..0xda44`).
+Measured on the shipping image, the baseline `boot-dict` is 3,450 dictionary
+words in 2 DICT slices (`0x5261..0x5fdb`). The two module deltas start at the
+same post-boot `here`: `asm-dict` is 1,287 words in 1 slice (`0x5fdb..0x64e2`)
+and `lila-dict` is 31,408 words in 16 slices (`0x5fdb..0xda8b`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 7,795,202 |
-| Shipped `boot-dict` snapshot | **6,405,519** |
+| Source slices (`build:slices:source`) | 8,386,729 |
+| Shipped `boot-dict` snapshot | **6,994,824** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the
@@ -740,10 +740,11 @@ Corrections to the plan as written:
   (29–33), Pac-Man (34–37). The optional group starts at 38: asm-dict (38),
   lila-dict (39–54), edit (55–62), graphics (63–64), audio (65–66), sd
   (67–68), hello (69), ping (70), swoosh (71–76), lila (77–134), lila-lib
-  (135–137) and asm (138–140). The image is 143 slices / 585,728 bytes. The
-  native `editor` binary is parked (broken, deferred); its block is still
-  built for `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app
-  slice at 141–142; `ted` in Forth loads it and prompts for the text slice.
+  (135–137), asm (138–140) and ted (141–142). The image is 143 slices /
+  585,728 bytes. The native `editor` binary is parked (broken, deferred); its
+  block is still built for `tests/editor.test.js`. Its replacement, `ted`, is
+  the type-4 app slice at 141–142; `ted` in Forth loads it and prompts for the
+  text slice.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded

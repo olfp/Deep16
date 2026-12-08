@@ -75,6 +75,7 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     'print(string.upper("aBc"), math.random(5, 5))',
     'print(pcall(function() return 7 end))',
   ], 800_000_000, false, 600_000_000);
+  assert.match(out, /Loading lila-lib/);
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);
@@ -93,4 +94,12 @@ test('the compiler loaded from the flash decodes the string escapes', () => {
 
 test('a successful run leaves the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
+});
+
+test('lilasd routes !save sd: to the SD hook', () => {
+  h.line('s" dev" need');
+  h.line('s" lilasd" need');
+  h.startSession();
+  assert.match(h.type('!save sd:x', 4_000_000, false), /SD: not loaded/);
+  h.type('!quit', 4_000_000, true);
 });

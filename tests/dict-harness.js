@@ -32,7 +32,7 @@ export const symbols = Deep16D16DImage.assembleNano({
   forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-  defines: { D16D: 1 },
+  defines: { D16D: 1, CONSOLE_UART: 1 },
 }).result.symbols;
 
 export const shipped = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.bin'));
@@ -49,7 +49,7 @@ export const mirror = Deep16D16DImage.assembleNano({
   forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-  defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+  defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
 });
 mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
 mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
@@ -147,3 +147,5 @@ export function directoryEntry(bytes, name) {
   }
   return null;
 }
+
+export { Deep16D16DImage, Deep16Simulator };
