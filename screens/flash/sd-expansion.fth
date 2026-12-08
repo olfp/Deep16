@@ -116,18 +116,16 @@ variable tb-lines drop
 : type-buf ( a n -- )
   tb-n ! tb-a !
   0 tb-lines !
-  0 tb-n @ ?do
+  tb-n @ 0 ?do
     tb-a @ i + c@
-    dup 32 127 within if emit
-    else
-      dup 10 = if
-        cr 1 tb-lines +!
-        tb-lines @ 23 = if
-          i 1+ tb-n @ < if ." -- more --" key drop cr 0 tb-lines ! then
-        then
+    dup 10 = if
+      drop cr 1 tb-lines +!
+      tb-lines @ 23 = if
+        i 1+ tb-n @ < if ." -- more --" key drop cr 0 tb-lines ! then
       then
+    else
+      dup 32 127 within if emit else drop then
     then
-    drop
   loop ;
 
 : sd-list-word ( a u -- )

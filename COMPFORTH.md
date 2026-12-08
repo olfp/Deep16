@@ -716,8 +716,8 @@ and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 Measured on the shipping image, the baseline `boot-dict` is 4,057 dictionary
 words in 2 DICT slices (`0x5278..0x6251`). The Forth boot then loads the
 `bx` helper (`build:slices` puts it right after `utilities`) and the
-`util-dict` delta: 3,138 words in 2 slices (`0x62f7..0x6f39`). `asm-dict` is
-a further delta on top of util: 1,287 words in 1 slice (`0x6f39..0x7440`).
+`util-dict` delta: 3,141 words in 2 slices (`0x62f7..0x6f3c`). `asm-dict` is
+a further delta on top of util: 1,287 words in 1 slice (`0x6f3c..0x7443`).
 `lila-dict` is still a delta on the base: 32,101 words in 16 slices
 (`0x6251..0xdfb6`).
 

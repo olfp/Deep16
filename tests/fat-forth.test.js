@@ -20,6 +20,7 @@ const putName = (b, o, s) => { for (let i = 0; i < s.length; i++) b[o + i] = s.c
 
 function entry(sector, slot, name, cluster, size) {
   const off = slot * 32;
+  for (let i = 0; i < 11; i++) sector[off + i] = 0x20;
   putName(sector, off, name);
   sector[off + 11] = 0x20;
   put16(sector, off + 20, (cluster >>> 16) & 0xffff);
@@ -71,6 +72,7 @@ function volume({ serial = 0x12345678, rows } = {}) {
   put32(fat, 16, 5);                     // cluster 4 -> 5
   put32(fat, 20, 6);                     // cluster 5 -> 6
   put32(fat, 24, 0x0fffffff);            // cluster 6: end
+  for (let c = 7; c <= 8; c++) put32(fat, c * 4, 0x0fffffff);
   sectors.set(RESERVED, fat);
   sectors.set(RESERVED + FATSZ, fat);
 
@@ -109,6 +111,27 @@ test('sd-dir lists the 8.3 names and returns to the prompt', () => {
   assert.match(body, /HELLO\.TXT 5 \r\nBIG\.BIN 1500 \r\n ok\r\n> $/,
                'two rows, then the prompt');
   assert.ok(body.length < 200, `sd-dir printed ${body.length} bytes`);
+});
+
+test('list SD: prints a file body, including a two-character extension', () => {
+  const data = volume({
+    rows: [
+      ['HELLO   TXT', 3, 5],
+      ['README  MD', 7, 12],
+    ],
+  });
+  const hello = new Uint8Array(512);
+  putName(hello, 0, 'hello');
+  data.set(DATA + 1, hello);
+  const readme = new Uint8Array(512);
+  putName(readme, 0, 'hello readme');
+  data.set(DATA + 5, readme);
+  const h = bootWithSd(data);
+
+  assert.match(h.type('list SD:HELLO.TXT'), /hello ok\r\n> $/);
+  assert.match(h.type('list SD:README.MD'), /hello readme ok\r\n> $/,
+               'the 8.3 name matcher pads a two-character extension');
+  assert.equal(h.number('depth . cr'), 0, 'list leaves the stack clean');
 });
 
 test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {

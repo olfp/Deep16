@@ -13,9 +13,11 @@
 > `asm-dict`; Lila lädt nur `lila-dict`. `boot-modules` merkt sich, was ein
 > gespeicherter Prompt-Snapshot schon enthält, damit nichts doppelt geladen
 > wird. Das Bild ist **160 Scheiben / 655.360 Bytes**: `boot-dict` 4.057
-> Wörter/2, `util-dict` 3.138/2, `asm-dict` 1.287/1, `lila-dict` 32.101/16.
+> Wörter/2, `util-dict` 3.141/2, `asm-dict` 1.287/1, `lila-dict` 32.101/16.
 > Der Snapshot-Boot braucht rund 9,06 M Schritte gegen 14,51 M aus den
-> Quellen; die volle Suite ist mit 1.182 Tests grün.
+> Quellen; die volle Suite ist mit 1.184 Tests grün. `list SD:name` druckt den
+> Dateiinhalt wieder: der `type-buf`-Loop hatte die `?do`-Grenzen vertauscht
+> und nach jedem druckbaren Zeichen ein `drop` auf dem leeren Stack ausgeführt.
 >
 > **2026-12-06:** **Boot-Menü und Modul-DICT-Ketten.** Nach dem Baseline-Snapshot
 > fragt `boot-menu` einzeilig `0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.` und
