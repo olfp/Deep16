@@ -46,11 +46,12 @@ The data path:
 | Set-2 state | `rtl/ps2_rx.sv` | break `0xF0`, extended `0xE0`, Shift/Ctrl/Alt/Caps |
 | Hardware remap | `rtl/ps2_rx.sv` | extended arrows/Home/End -> synthetic `0x90..`; AltGr -> synthetic `0x80..` |
 | Character map | `rtl/ps2_rx.sv` + `scripts/make_ps2map.mjs` | 2048 × 8 pROM, address `{ctrl, caps, shift, scan_code}`, German QWERTZ |
-| Board push | `rtl/deep16_board.sv` | decoded ASCII -> `kbd_push` and (if enabled) UART RX |
+| Board push | `rtl/deep16_board.sv` | raw 16-bit event (bit 15 = 1) -> `kbd_push` and (if enabled) UART RX |
 | FIFO | `rtl/deep16_top.sv` | 16 × 16-bit, `0xF0060`/`0xF0062` |
-| Console | `asm/forth_nano.asm` | BIOS f4 `getch`, f5 `getstr`, both read FIFO bytes |
+| Console | `asm/forth_nano.asm` | BIOS f4 `getch`, f5 `getstr`, both decode FIFO events |
 | Keyboard IRQ | `asm/forth_nano.asm` | drains the FIFO into a 32-cell ring at DS `0x52C0`; BIOS f12 pops one byte |
-| Games/menu | `asm/showcase/*.asm`, `asm/pole/pole_game.asm` | poll `0xF0060`/`0xF0062` directly and compare ASCII |
+| Games/menu | `asm/showcase/*.asm`, `asm/pole/pole_game.asm` | BIOS f4 `getch` by `SWI 4`; the menu calls the decoder directly |
+| App slices | `asm/ted.asm` (live), `asm/editor.asm` (parked) | `ted` uses BIOS f4 `getch` by `SWI 4`; the parked editor still polls the FIFO and is not shipped |
 | Host cores | `js/deep16_simulator.js`, WASM core | push ASCII through `enqueueKeyCode`/`kbd_push` |
 
 The map generator is the only source of layout truth. `ps2map.hex` is baked

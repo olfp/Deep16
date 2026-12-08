@@ -7,8 +7,12 @@
 ;
 ; Loaded as a type-4 app slice into segment 0x0800 and entered at offset 0.
 ; The block owns DS=SS=0x9000 while it runs; call-far gives it R10:R11 as the
-; return pair and runs with I=0, so the PS/2 controller register is polled
-; directly (the register is readable without an IRQ).
+; return pair and runs with I=0. Keys come from BIOS getch (SWI 4), the same
+; call the games make: the PS/2 FIFO carries raw make events, not ASCII, and
+; the BIOS decoder applies the active layout and the Ctrl/Caps rules. An empty
+; poll answers 0xFFFF; the character arrives in the handler's R0, read with
+; SMV. A BIOS SWI uses the shared scratch registers (R4, R7, R9-R12), so the
+; two key sites keep nothing live there.
 ;
 ; Memory (segment offsets, all relative to DS=SS=0x9000):
 ;   0x0000-0x0FFF  code and constants (in CS=0x0800)
@@ -230,23 +234,16 @@ td_loop:
         NOP
 
 td_wait:
-        ; poll the PS/2 controller directly: the block has no SWI vector
-        LDI 0x0FFF
-        INV R0
-        MVS ES, R0
-        LDI 0x0060
-        MOV R1, R0
-        LDS R0, ES, R1
-        AND R0, R0
+        ; BIOS getch decodes the raw FIFO event (layout, Ctrl, Caps). It
+        ; answers 0xFFFF while no key is waiting; the character is in the
+        ; handler's R0, which SMV reads from the caller's alternate bank.
+        LDI 4
+        SWI
+        SMV R6, AR0
+        LDI -1
+        CMP R6, R0
         JZ td_wait
         NOP
-        LDI 0x0062
-        MOV R1, R0
-        LDS R0, ES, R1
-        MOV R6, R0
-        LDI 0x00FF
-        MOV R1, R0
-        AND R6, R1              ; the key
 
         ; CR / LF
         LDI 13
@@ -2668,22 +2665,14 @@ td_ask_prompt:
         JMP R5
         NOP
 td_ask_key:
-        LDI 0x0FFF
-        INV R0
-        MVS ES, R0
-        LDI 0x0060
-        MOV R1, R0
-        LDS R0, ES, R1
-        AND R0, R0
+        ; BIOS getch, as in td_wait; stay here while no key is waiting.
+        LDI 4
+        SWI
+        SMV R3, AR0
+        LDI -1
+        CMP R3, R0
         JZ td_ask_key
         NOP
-        LDI 0x0062
-        MOV R1, R0
-        LDS R0, ES, R1
-        MOV R3, R0
-        LDI 0x00FF
-        MOV R1, R0
-        AND R3, R1
         LDI td_tmp
         MOV R2, R0
         ST R3, R2, 0

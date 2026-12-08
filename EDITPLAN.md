@@ -36,8 +36,10 @@ DS = SS = 0x0900 holds the name (0x3000), message (0x3100), raw slice buffer
 (0x3300), state cells (0x3C00) and the 0x4000-0xBFFF gap buffer. The split
 keeps BDOS 7's `bd_count` cell at DS:0x2FB8 out of the code, and the data
 segment is initialised at entry because the type-4 loader only carries the
-code. The editor polls KBD_STATUS/KBD_DATA directly rather than using a BIOS
-SWI: a far-called block has no SWI vector of its own.
+code. The parked editor polls KBD_STATUS/KBD_DATA directly; `ted` instead
+calls BIOS f4 `getch` (`SWI 4`), like the games, so the FIFO's raw PS/2
+events are decoded through the active layout. A far-called block reaches the
+same SWI vector: boot installs it once at physical 0/2.
 
 Implemented: name prompt, BDOS 2 lookup / 11 read / 29 size, gap-buffer
 editing (insert, backspace, delete, left/right/up/down/Home/End), a 23-row
