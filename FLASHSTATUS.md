@@ -3,7 +3,7 @@
 Status: **measured 2026-12-07** on the development board (PUYA P25Q32H,
 32 Mbit = 4 MiB), with the D16D tile build of 2026-12-02 and the slice image
 of 2026-12-08. The bitstream occupies the first 434 KiB, the boot image sits
-at 1 MiB, and the slice pool uses 158 of its 512 slots.
+at 1 MiB, and the slice pool uses 171 of its 512 slots.
 
 ## Lower 2 MiB — bitstream and boot image
 
@@ -28,14 +28,14 @@ lines); its parsed binary is 444,430 bytes.
 ## Upper 2 MiB — slice pool
 
 The slice area is `0x200000`–`0x3FFFFF`: 512 slots of 4 KiB. The current
-image uses 158 slots (slices 0–157) and leaves 354 slots free.
+image uses 171 slots (slices 0–170) and leaves 341 slots free.
 
 | Region | Byte range | Size | Notes |
 |---|---|---:|---|
-| slice image | `0x200000`–`0x29DFFF` | 647,168 B (632 KiB) | `0x9E000`, 158 slices |
-| free | `0x29E000`–`0x3FFFFF` | 1,449,984 B (1.38 MiB) | `0x162000`, 354 slots |
+| slice image | `0x200000`–`0x2AAFFF` | 700,416 B (684 KiB) | `0xAB000`, 171 slices |
+| free | `0x2AB000`–`0x3FFFFF` | 1,396,736 B (1.33 MiB) | `0x155000`, 341 slots |
 
-Slice 0 is the directory; the other 157 slices are the objects below.
+Slice 0 is the directory; the other 170 slices are the objects below.
 
 | Slice | Object | Slices | KiB |
 |---:|---|---:|---:|
@@ -64,31 +64,33 @@ Slice 0 is the directory; the other 157 slices are the objects below.
 | 84 | hello | 1 | 4 |
 | 85 | ping | 1 | 4 |
 | 86 | swoosh | 6 | 24 |
-| 92 | lila (compiler) | 58 | 232 |
-| 150 | lila-lib | 3 | 12 |
-| 153 | asm (Forth assembler) | 3 | 12 |
-| 156 | ted | 2 | 8 |
-| | **total** | **158** | **632** |
+| 92 | lila (compiler) | 59 | 236 |
+| 151 | lila-lib | 3 | 12 |
+| 154 | asm (Forth assembler) | 3 | 12 |
+| 157 | ted | 2 | 8 |
+| 159 | lila-heap (HEAP) | 12 | 48 |
+| | **total** | **171** | **684** |
 
-LILA is the largest consumer: 61 slices including its library, 38.6% of the
-image. The editor is 8 slices; `ted` is a separate 2-slice app.
+LILA is the largest consumer: 62 slices including its library and, with the
+12-slice precompiled heap, 74 slices or 43.3% of the image. The editor is 8
+slices; `ted` is a separate 2-slice app.
 
 ## Whole chip
 
 | Measure | Bytes | Share of 4 MiB |
 |---|---:|---:|
-| used (reserved lower + slice image) | 1,169,422 | **27.88%** |
-| free | 3,024,882 (2.88 MiB) | 72.12% |
+| used (reserved lower + slice image) | 1,222,670 | **29.15%** |
+| free | 2,971,634 (2.83 MiB) | 70.85% |
 
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
   `0x1bc6`, build `a2975383a2366849`.
-- Slice image: build `261208-1210 07209a30`, manifest
+- Slice image: build `261208-1210 3ad323ef`, manifest
   `artifacts/image/slices.manifest.json`.
-- Working tree: merge of `origin/main` `8a9784e` (the finished `ted` editor
-  and the slice-511 bound) with the opt-in `sd-auto` card-swap module. The
-  images above include both sides.
+- Working tree: merge of `origin/main` `afbdd43` (the finished `ted` editor,
+  the slice-511 bound and the precompiled Lila library heap) with the opt-in
+  `sd-auto` card-swap module. The images above include both sides.
 - The P25Q32H `BP = 0x38` setting protects the lower 2 MiB (bitstream and
   boot image); the slice pool sits above it. The development board is
   normally left unprotected (`BP = 0`); `cf-unprotect` is needed only before

@@ -38,10 +38,10 @@ test('need loads the compiler from the flash', () => {
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
   // The source and bytecode buffers are in the heap and the editor is not
-  // booted.  The pcall/dot/string batch leaves about 5,800 cells; the boot
-  // menu and its loader cost about 400, so keep a 5,300-cell floor for the
-  // next library work.
-  assert.ok(h.limit() - h.here() > 5300,
+  // booted.  The pcall/dot/string batch leaves about 5,800 cells; the boot menu and the
+  // precompiled heap loader cost about 400 and 700, so keep a 4,600-cell floor
+  // for the next library work.
+  assert.ok(h.limit() - h.here() > 4600,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -76,6 +76,7 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     'print(pcall(function() return 7 end))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /Loading lila-lib/);
+  assert.match(out, /Loading lila-lib[\r\n]+\./, 'the source path prints progress dots');
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);

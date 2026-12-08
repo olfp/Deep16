@@ -121,14 +121,24 @@ and its functions, tables and strings live in the heap.
 - a float `tostring` and a float-aware `tonumber` (below).
 
 The prelude is **loaded on demand with `!lib`**, not at every session start.
-Compiling it costs about two minutes on the JS simulator for the three-slice
-prelude; a session that does not use it should not pay that. A board with an
-older flash has no `lila-lib` slice, and the session still starts normally.
+It takes no argument and always loads the `lila-lib` source object when the
+fast path is not available. A fresh session loads the precompiled `lila-heap`
+snapshot instead: the whole heap is restored in one bulk copy, about twelve
+4 KB slices, and the source is compiled only when the snapshot is missing,
+stale, or the session has already run a line. The source path costs about two
+minutes on the JS simulator for the three-slice prelude; a session that does
+not use the prelude should not pay that. The loader prints `Loading lila-lib`
+and a dot per compiled source line on the slow path, then `library loaded`.
+A board with an older flash has no `lila-lib` slice, and the session still
+starts normally.
 
-The prelude is now **three source slices**. `l-lib` follows the slice chain,
+The prelude is **three source slices**. `l-lib` follows the slice chain,
 compiles each slice in turn, and keeps the pending source across a boundary,
 so a function may span slices. It frees the temporary `HT-RAW` copy of each
-slice before it moves to the next one.
+slice before it moves to the next one. The precompiled heap is a
+fixed-address copy of the whole fresh-session heap after `!lib`; it is only
+used before any user line, because restoring it overwrites the session prefix
+and all globals.
 
 `sqrt` and `exp` are prelude functions over the language's power operator
 (`x ^ 0.5`, `2.71828 ^ x`), so they return floats. `ceil` is

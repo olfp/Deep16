@@ -99,6 +99,7 @@ variable sn-l drop
     12 of ." SCREEN " endof
     13 of ." SYSTEM " endof
     14 of ." DICT   " endof
+    15 of ." HEAP   " endof
     ." ?      "
   endcase ;
 : dir ( -- )
