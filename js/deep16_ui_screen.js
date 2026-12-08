@@ -11,6 +11,10 @@ class Deep16ScreenUI {
         this.tileImageData = null;
         this.overlayRepeatTimers = new Map();
         this.fullscreenActive = false;
+        // A soft keyboard on iOS has no Ctrl key. The overlay button arms this
+        // flag and the next printable key is sent as its control code.
+        this.ctrlArmed = false;
+        this.ctrlButton = null;
         this.initializeScreen();
     }
 
@@ -60,6 +64,26 @@ class Deep16ScreenUI {
         });
         overlay.appendChild(fsBtn);
 
+        // iOS soft keyboards have no Ctrl key. Tap Ctrl, then the next key on
+        // the soft keyboard is delivered as a control code (Ctrl-S, Ctrl-Q,
+        // Ctrl-A, ...). It also gives a hardware keyboard a way to send a
+        // control byte without stealing the browser's own shortcuts.
+        const ctrlBtn = document.createElement('button');
+        ctrlBtn.type = 'button';
+        ctrlBtn.className = 'screen-overlay-btn screen-ctrl-btn';
+        ctrlBtn.textContent = 'Ctrl';
+        ctrlBtn.setAttribute('aria-label', 'Ctrl: send the next key as a control code');
+        ctrlBtn.setAttribute('aria-pressed', 'false');
+        ctrlBtn.title = 'Ctrl: the next key is a control code';
+        ctrlBtn.addEventListener('pointerdown', (e) => {
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            this.toggleCtrl();
+        });
+        ctrlBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+        overlay.appendChild(ctrlBtn);
+        this.ctrlButton = ctrlBtn;
+
         const dpad = document.createElement('div');
         dpad.className = 'screen-dpad';
         const keys = [
@@ -91,8 +115,57 @@ class Deep16ScreenUI {
         });
     }
 
+    syncCtrlButton() {
+        if (!this.ctrlButton) return;
+        if (this.ctrlButton.classList && typeof this.ctrlButton.classList.toggle === 'function') {
+            this.ctrlButton.classList.toggle('active', this.ctrlArmed);
+        }
+        if (typeof this.ctrlButton.setAttribute === 'function') {
+            this.ctrlButton.setAttribute('aria-pressed', this.ctrlArmed ? 'true' : 'false');
+        }
+    }
+
+    focusTerminalKeyboard() {
+        const hook = typeof document !== 'undefined' && document.getElementById
+            ? document.getElementById('terminal-kbd-hook') : null;
+        if (!hook || document.activeElement === hook) return;
+        try { hook.focus({ preventScroll: true }); } catch (_) { try { hook.focus(); } catch (_) {} }
+    }
+
+    toggleCtrl() {
+        this.ctrlArmed = !this.ctrlArmed;
+        this.syncCtrlButton();
+        // Tapping a button must not take the iOS soft keyboard away.
+        if (this.ctrlArmed) this.focusTerminalKeyboard();
+    }
+
+    clearCtrl() {
+        if (!this.ctrlArmed) return;
+        this.ctrlArmed = false;
+        this.syncCtrlButton();
+    }
+
+    // Turn the next printable key into its control byte. The UI calls this
+    // before handing a key to the machine. A non-printable key (Enter, arrow,
+    // Backspace) is passed through and disarms Ctrl.
+    consumeCtrl(event, code) {
+        if (!this.ctrlArmed) return code;
+        this.clearCtrl();
+        const key = event && typeof event.key === 'string' ? event.key : '';
+        if (key.length !== 1) return code;
+        const upper = key.toUpperCase();
+        if (upper >= 'A' && upper <= 'Z') return upper.charCodeAt(0) & 0x1f;
+        if (key === '[') return 0x1b;
+        if (key === '\\') return 0x1c;
+        if (key === ']') return 0x1d;
+        if (key === '^') return 0x1e;
+        if (key === '_') return 0x1f;
+        return code;
+    }
+
     bindDpadButton(btn, code, key) {
         const send = () => {
+            this.clearCtrl();
             if (this.ui && typeof this.ui.kbdPushCode === 'function') this.ui.kbdPushCode(code);
         };
         const stop = () => {
@@ -231,7 +304,10 @@ class Deep16ScreenUI {
         const screenDisplay = document.getElementById('screen-display');
         if (!screenDisplay) return;
         if (flag) screenDisplay.classList.add('screen-active');
-        else screenDisplay.classList.remove('screen-active');
+        else {
+            screenDisplay.classList.remove('screen-active');
+            this.clearCtrl();
+        }
     }
 
     // The text screen is gone: the FiT canvas is the whole display. The few

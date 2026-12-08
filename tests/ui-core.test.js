@@ -1105,6 +1105,49 @@ test('the echo is not put back on while the machine has unread keystrokes queued
   assert.equal(ui.fileUpload.echoPending, false, 'and the net is spent');
 });
 
+test('a physical Ctrl letter reaches the machine on the screen tab', () => {
+  const ui = makeUi();
+  ui.screenUI = { setActive() {} };
+  ui.addTranscriptEntry = () => {};
+  globalThis.document.activeElement = { id: 'terminal-kbd-hook', tagName: 'INPUT' };
+  const oldQuery = globalThis.document.querySelector;
+  globalThis.document.querySelector = () => ({ dataset: { tab: 'screen' } });
+
+  let prevented = false;
+  ui.handleTerminalKey({ key: 'q', ctrlKey: true, metaKey: false, altKey: false,
+                         preventDefault() { prevented = true; } });
+  assert.equal(prevented, true, 'the browser default is suppressed');
+  assert.equal(ui.simulator.kbdAvailable(), 1);
+  assert.equal(ui.simulator.kbdBuffer[0], 0x11, 'Ctrl-Q becomes 0x11, not Q');
+
+  globalThis.document.querySelector = oldQuery;
+  globalThis.document.activeElement = null;
+  ui.kbdClearAll();
+});
+
+test('the on-screen Ctrl button turns the next key into a control code', () => {
+  const ui = makeUi();
+  ui.screenUI = {
+    setActive() {},
+    consumeCtrl(e, code) {
+      this.last = [e.key, code];
+      return 0x13;                       // Ctrl-S for this probe
+    },
+  };
+  ui.addTranscriptEntry = () => {};
+  globalThis.document.activeElement = { id: 'terminal-kbd-hook', tagName: 'INPUT' };
+
+  const key = (k) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false });
+  ui.handleTerminalKey(key('s'));
+
+  assert.deepEqual(ui.screenUI.last, ['s', 's'.charCodeAt(0)],
+                   'the UI sees the letter and its ordinary code');
+  assert.equal(ui.simulator.kbdAvailable(), 1);
+  assert.equal(ui.simulator.kbdBuffer[0], 0x13, 'the machine receives Ctrl-S');
+  ui.kbdClearAll();
+  globalThis.document.activeElement = null;
+});
+
 test('a file being loaded owns the keyboard: typed keys are discarded', () => {
   // Keys typed during a load land in the same FIFO as the file itself, in the
   // middle of a line the machine is reading, so they are read as part of that

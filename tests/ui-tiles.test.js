@@ -131,6 +131,30 @@ test('front-end is tiles-only with tile build defines', () => {
   assert.ok(canvas.classList.contains('visible'));
 });
 
+test('the tile overlay has a Ctrl key for touch keyboards', () => {
+  const ui = makeUi();
+  assert.ok(ui.screenUI.ctrlButton, 'the overlay created the Ctrl button');
+  assert.equal(ui.screenUI.ctrlButton.textContent, 'Ctrl');
+  assert.equal(ui.screenUI.ctrlArmed, false);
+
+  ui.screenUI.toggleCtrl();
+  assert.equal(ui.screenUI.ctrlArmed, true, 'the first tap arms Ctrl');
+  assert.equal(ui.screenUI.consumeCtrl({ key: 's' }, 's'.charCodeAt(0)), 0x13,
+               'Ctrl-S');
+  assert.equal(ui.screenUI.ctrlArmed, false, 'the control key is one-shot');
+
+  ui.screenUI.toggleCtrl();
+  assert.equal(ui.screenUI.consumeCtrl({ key: 'Q' }, 'Q'.charCodeAt(0)), 0x11,
+               'an uppercase Q still maps to Ctrl-Q');
+  ui.screenUI.toggleCtrl();
+  ui.screenUI.toggleCtrl();             // arm, then disarm
+  assert.equal(ui.screenUI.consumeCtrl({ key: 'a' }, 'a'.charCodeAt(0)),
+               'a'.charCodeAt(0), 'a released Ctrl passes the letter through');
+  ui.screenUI.toggleCtrl();
+  assert.equal(ui.screenUI.consumeCtrl({ key: 'ArrowLeft' }, 0x02), 0x02,
+               'a non-printable key passes through and disarms Ctrl');
+});
+
 test('tile mode with the generic nano console selects the PS/2 input port', () => {
   const ui = makeUi();
   ui.tileBuild = 'nano';

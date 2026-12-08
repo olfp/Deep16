@@ -87,7 +87,7 @@ dup 0x7f = if drop edit-bs exit then
 dup 32 127 within if edit-put exit then
 drop ;
 : edit-slice ( n -- )
-dup 0 511 within 0= if ." edit-slice: 0..511" cr drop exit then
+dup 0 512 within 0= if ." edit-slice: 0..511" cr drop exit then
 slice dup slice-valid? 0= if
 drop ." edit-slice: no slice" cr exit
 then
@@ -108,7 +108,7 @@ dup 0= if nip exit then
 while repeat
 1+ nip ;
 : type-slice ( n -- )
-dup 0 511 within 0= if ." type-slice: 0..511" cr drop exit then
+dup 0 512 within 0= if ." type-slice: 0..511" cr drop exit then
 slice dup slice-valid? 0= if
 drop ." type-slice: no slice" cr exit
 then
@@ -369,7 +369,7 @@ then
 edit-buf te-len @ + 2040 te-len @ - 10 fill
 slice-flush ;
 : text-edit ( n -- )
-dup 0 511 within 0= if ." text-edit: 0..511" cr drop exit then
+dup 0 512 within 0= if ." text-edit: 0..511" cr drop exit then
 slice dup slice-valid? 0= if
 drop ." text-edit: no slice" cr exit
 then

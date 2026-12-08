@@ -35,6 +35,16 @@
 .equ ATTR_TEXT   0x8000
 .equ ATTR_MARK   0xF000
 
+; Status row layout: "ted" + name or "(new buffer)" + dirty + Lnnnn:nnnn.
+.equ STAT_NAME_COL   4
+.equ STAT_NAME_END   16
+.equ STAT_STAR_COL   17
+.equ STAT_L_COL      19
+.equ STAT_LINE_COL   20
+.equ STAT_COLON_COL  24
+.equ STAT_COL_COL    25
+.equ STAT_MSG_COL    30
+
 .equ NAME_BUF    0x3000
 .equ MSG_BUF     0x3100
 .equ RAW_BUF     0x3300
@@ -182,25 +192,30 @@ td_start:
         MOV R2, R0
         ST R3, R2, 0
 
+        ; Start in a fresh unnamed buffer. The name is requested only when it
+        ; is first saved, or when quitting a dirty unnamed buffer.
+        LSI R3, 0
+        LDI NAME_BUF
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI MSG_BUF
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_video_init
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
         LDI td_clear
         MOV R4, R0
         LINK
         JMP R4
         NOP
-        LDI td_ask_name
+        LDI td_reset_view
         MOV R4, R0
         LINK
         JMP R4
         NOP
-        LDI td_load
-        MOV R4, R0
-        LINK
-        JMP R4
-        NOP
-        LSI R3, 3               ; the load changed the whole screen
-        LDI td_mode
-        MOV R2, R0
-        ST R3, R2, 0
 
 td_loop:
         LDI td_update
@@ -440,15 +455,53 @@ td_key_quit:
         MOV R2, R0
         LD R3, R2, 0
         AND R3, R3
-        JNZ td_quit_armed
+        JNZ td_quit_now         ; already warned: discard and leave
         NOP
-        ; first quit while dirty: warn
+        LDI td_dirty
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_quit_now          ; clean buffer leaves without a prompt
+        NOP
+        ; A dirty unnamed buffer asks for its name now. A name means save and
+        ; leave; an empty answer arms the second ^Q that discards.
+        LDI td_slice
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI -1
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_quit_warn
+        NOP
+        LDI td_ask_name
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_namelen
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_quit_warn
+        LDI td_save
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
         LDI td_dirty
         MOV R2, R0
         LD R3, R2, 0
         AND R3, R3
         JZ td_quit_now
+        ; save failed: keep its message and arm the discard path
+        LSI R3, 1
+        LDI td_quit
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_loop
+        MOV PC, R0
         NOP
+td_quit_warn:
         LSI R3, 1
         LDI td_quit
         MOV R2, R0
@@ -465,6 +518,11 @@ td_key_quit:
         NOP
 td_quit_armed:
 td_quit_now:
+        LDI td_video_init
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
         LDI td_clear
         MOV R4, R0
         LINK
@@ -767,25 +825,114 @@ td_scan_ret:
         NOP
 
 ; ---------------------------------------------------------------------
-; td_clear: fill the 24x82 tile map with spaces.
+; td_video_init: put the DVI tile controls back into the terminal state.
+; A game may have left a scroll window, a per-row scroll, a non-zero map
+; page, palette set 2 or visible sprites behind. The editor owns the screen
+; while it runs, so reset all of them: visible window rows 0..23, columns
+; 0..79, page 0, terminal palette, hardware cursor off and no sprites.
+; ---------------------------------------------------------------------
+td_video_init:
+        LDI 0x0FFF
+        INV R0
+        MVS ES, R0
+        LSI R3, 0
+        LDI 0x2000
+        MOV R2, R0
+        STS R3, ES, R2          ; cursor control: hardware cursor off
+        LDI 0x2002
+        MOV R2, R0
+        STS R3, ES, R2          ; row offset 0
+        LDI 0x2004
+        MOV R2, R0
+        STS R3, ES, R2          ; scroll_x 0
+        LDI 0x2006
+        MOV R2, R0
+        STS R3, ES, R2          ; scroll_y 0
+        LDI 0x2008
+        MOV R2, R0
+        STS R3, ES, R2          ; map write page 0, display page 0
+        LDI 0x200A
+        MOV R2, R0
+        STS R3, ES, R2          ; palette 0, OAM base 0, no scroll window
+        LDI 0x200C
+        MOV R2, R0
+        STS R3, ES, R2          ; per-row fine scroll off
+        ; Pair 7 is the reversed status/cursor pair: black ink on the light
+        ; yellow paper. The default table has bright white ink there, which
+        ; makes the status text invisible on the light bar.
+        LDI 0x09FF
+        INV R0
+        MVS ES, R0
+        LDI 0x008E
+        MOV R2, R0
+        LDI 0x00FE
+        MOV R3, R0
+        STS R3, ES, R2          ; pair 7 paper
+        LSI R3, 0
+        ADD R2, 1
+        STS R3, ES, R2          ; pair 7 ink
+        ; OAM: hide all 64 descriptors (128 words at 0xF6000).
+        LDI 0x09FF
+        INV R0
+        MVS ES, R0
+        LSI R2, 0
+        LDI 128
+        MOV R4, R0
+        LSI R3, 0
+td_video_oam:
+        STS R3, ES, R2
+        ADD R2, 1
+        SUB R4, 1
+        JNZ td_video_oam
+        NOP
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_clear: fill the visible 24x80 terminal window with spaces. The map is
+; 82x26, so columns 80/81 and rows 24/25 are the hidden scroll margins; do
+; not treat them as part of the editor.
 ; ---------------------------------------------------------------------
 td_clear:
         LDI 0x0FFF
         INV R0
         MVS ES, R0
+        LSI R6, 0               ; logical row
+td_clear_row:
+        LDI SCR_LINES
+        MOV R2, R0
+        CMP R6, R2
+        JNC td_clear_done
+        NOP
+        ; dest = SCR_MAP + row * 82
+        MOV R5, R6
+        MOV R0, R5
+        SL R5, 6
+        SL R0, 4
+        ADD R5, R0
+        MOV R0, R6
+        SL R0, 1
+        ADD R5, R0
         LDI SCR_MAP
-        MOV R1, R0
+        ADD R5, R0
+        ; 80 visible cells
         LDI 1
         SL R0, 15               ; 0x8000
         MOV R3, R0
-        LDI 1968
+        LDI SCR_COLS
         MOV R4, R0
-td_clear_loop:
-        STS R3, ES, R1
-        ADD R1, 1
+td_clear_col:
+        STS R3, ES, R5
+        ADD R5, 1
         SUB R4, 1
-        JNZ td_clear_loop
+        JNZ td_clear_col
         NOP
+        ADD R6, 1
+        LDI td_clear_row
+        MOV PC, R0
+        NOP
+        NOP
+td_clear_done:
         JMP LR
         NOP
 
@@ -2190,7 +2337,7 @@ td_num4:
         NOP
 
 ; ---------------------------------------------------------------------
-; td_status: row 23, name, dirty mark, line:col and message.
+; td_status: row 23: "ted", buffer name, dirty mark, line:col and message.
 ; ---------------------------------------------------------------------
 td_status:
         LDI td_lr_stat
@@ -2202,7 +2349,7 @@ td_stat_clear:
         LDI SCR_COLS
         MOV R2, R0
         CMP R6, R2
-        JNC td_stat_name
+        JNC td_stat_app
         NOP
         LDI 23
         MOV R1, R0
@@ -2221,16 +2368,57 @@ td_stat_clear:
         MOV PC, R0
         NOP
         NOP
+td_stat_app:
+        ; The app name always comes first, so the line is identifiable even
+        ; before a file exists.
+        LDI 23
+        MOV R1, R0
+        LSI R2, 0
+        LDI td_status_app
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_draw_text
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; A new, not-yet-named buffer says so; a slice shows its name.
+        LDI td_slice
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI -1
+        MOV R2, R0
+        CMP R3, R2
+        JNZ td_stat_name
+        NOP
+        LDI 23
+        MOV R1, R0
+        LDI STAT_NAME_COL
+        MOV R2, R0
+        LDI td_status_new
+        MOV R3, R0
+        LDI 0x7000
+        MOV R4, R0
+        LDI td_draw_text
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_stat_star
+        MOV PC, R0
+        NOP
 td_stat_name:
         LDI NAME_BUF
         MOV R7, R0
-        LSI R8, 0
+        LDI STAT_NAME_COL
+        MOV R8, R0
 td_stat_name_loop:
         LD R3, R7, 0
         AND R3, R3
         JZ td_stat_star
         NOP
-        LDI 12
+        LDI STAT_NAME_END
         MOV R2, R0
         CMP R8, R2
         JNC td_stat_star
@@ -2260,7 +2448,8 @@ td_stat_star:
         NOP
         LDI 23
         MOV R1, R0
-        LSI R2, 13
+        LDI STAT_STAR_COL
+        MOV R2, R0
         LDI '*'
         MOV R3, R0
         LDI 0x7000
@@ -2273,7 +2462,8 @@ td_stat_star:
 td_stat_pos:
         LDI 23
         MOV R1, R0
-        LSI R2, 15
+        LDI STAT_L_COL
+        MOV R2, R0
         LDI 'L'
         MOV R3, R0
         LDI 0x7000
@@ -2283,10 +2473,10 @@ td_stat_pos:
         LINK
         JMP R5
         NOP
-        ; line at 16
+        ; line digits
         LDI 23
         MOV R1, R0
-        LDI 16
+        LDI STAT_LINE_COL
         MOV R2, R0
         LDI td_cline
         MOV R3, R0
@@ -2299,10 +2489,10 @@ td_stat_pos:
         LINK
         JMP R5
         NOP
-        ; ':' at 20
+        ; ':'
         LDI 23
         MOV R1, R0
-        LDI 20
+        LDI STAT_COLON_COL
         MOV R2, R0
         LDI ':'
         MOV R3, R0
@@ -2313,10 +2503,10 @@ td_stat_pos:
         LINK
         JMP R5
         NOP
-        ; col at 21
+        ; column digits
         LDI 23
         MOV R1, R0
-        LDI 21
+        LDI STAT_COL_COL
         MOV R2, R0
         LDI td_ccol
         MOV R3, R0
@@ -2329,10 +2519,10 @@ td_stat_pos:
         LINK
         JMP R5
         NOP
-        ; message at 26
+        ; message
         LDI MSG_BUF
         MOV R7, R0
-        LDI 26
+        LDI STAT_MSG_COL
         MOV R8, R0
 td_stat_msg:
         LD R3, R7, 0
@@ -2366,17 +2556,19 @@ td_stat_done:
         LD LR, R2, 0
         JMP LR
         NOP
+
 ; ---------------------------------------------------------------------
 ; td_draw_text: R1 row, R2 col, R3 = NUL string, R4 attr.
 ; ---------------------------------------------------------------------
 td_draw_text:
-        LDI td_lr_str
-        MOV R2, R0
-        ST LR, R2, 0
+        ; Save the arguments before R2 is reused for the saved-LR cell.
         MOV R6, R3
         MOV R7, R1
         MOV R8, R2
         MOV R9, R4
+        LDI td_lr_str
+        MOV R2, R0
+        ST LR, R2, 0
 td_dt_loop:
         LDS R3, CS, R6
         AND R3, R3
@@ -2425,7 +2617,7 @@ td_sm_done:
         NOP
 
 ; ---------------------------------------------------------------------
-; td_ask_name: prompt on row 23 and read the name into NAME_BUF.
+; td_ask_name: prompt on the status row and read the name into NAME_BUF.
 ; ---------------------------------------------------------------------
 td_ask_name:
         LDI td_lr_ask
@@ -2438,7 +2630,7 @@ td_ask_name:
         LDI td_namelen
         MOV R2, R0
         ST R3, R2, 0
-        ; clear row 23
+        ; clear the status row before the prompt
         LSI R6, 0
 td_ask_clear:
         LDI SCR_COLS
@@ -2553,11 +2745,11 @@ td_ask_key:
         ST R3, R1, 0
         ADD R6, 1
         ST R6, R2, 0
-        ; draw at row 23, col 6 + len - 1
+        ; draw at row 23, col 10 + len - 1
         LDI 23
         MOV R1, R0
         MOV R2, R6
-        ADD R2, 5
+        ADD R2, 9
         LDI td_tmp
         MOV R5, R0
         LD R3, R5, 0
@@ -2589,7 +2781,7 @@ td_ask_bs:
         LDI 23
         MOV R1, R0
         MOV R2, R6
-        ADD R2, 6
+        ADD R2, 10
         LDI 32
         MOV R3, R0
         LDI 0x7000
@@ -2795,6 +2987,13 @@ td_load_new:
         JMP LR
         NOP
 td_load_bad:
+        ; The name prompt overwrote the status row; repaint the old buffer
+        ; under the error message.
+        LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
         LDI td_msg_bad
         MOV R3, R0
         LDI td_set_msg
@@ -2815,6 +3014,31 @@ td_save:
         LDI td_lr_save
         MOV R2, R0
         ST LR, R2, 0
+        ; An unnamed buffer asks for its name only now, on the first save.
+        LDI td_slice
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI -1
+        MOV R3, R0
+        CMP R6, R3
+        JNZ td_save_ready
+        NOP
+        LDI td_namelen
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JNZ td_save_ready
+        LDI td_ask_name
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_namelen
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_save_no_name
+td_save_ready:
         LDI td_slice
         MOV R2, R0
         LD R6, R2, 0
@@ -2969,6 +3193,19 @@ td_save_write:
         LD LR, R2, 0
         JMP LR
         NOP
+td_save_no_name:
+        LDI td_msg_noname
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_save
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
 td_save_fail:
         LDI td_msg_sfail
         MOV R3, R0
@@ -3023,7 +3260,11 @@ td_open:
 ; Strings (one character per cell).
 ; ---------------------------------------------------------------------
 td_prompt:
-    .text "file: "
+    .text "ted file: "
+td_status_app:
+    .text "ted"
+td_status_new:
+    .text "(new buffer)"
 td_msg_empty:
     .word 0
 td_msg_new:
@@ -3032,6 +3273,8 @@ td_msg_bad:
     .text "not a text slice"
 td_msg_saved:
     .text "saved"
+td_msg_noname:
+    .text "save: no name"
 td_msg_sfail:
     .text "save failed"
 td_msg_cfail:

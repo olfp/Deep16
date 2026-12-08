@@ -801,6 +801,12 @@ class DeepWebUI {
     // with three ways to say no (another text field has focus, the user asked
     // for a browser shortcut, a file is being loaded), and none of them is
     // visible from the outside otherwise.
+    terminalScreenActive() {
+        if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return false;
+        const tab = document.querySelector('.tab-button.active');
+        return !!(tab && tab.dataset && tab.dataset.tab === 'screen');
+    }
+
     handleTerminalKey(e) {
         if (!this.simulator) return;
         const active = document.activeElement;
@@ -811,6 +817,22 @@ class DeepWebUI {
             (active.isContentEditable === true)
         );
         if (isTextual && !isHook) return;
+        // On the Screen tab a physical Ctrl+letter belongs to the machine.
+        // Without this the browser hands us the bare letter, so Ctrl-Q would
+        // insert a Q instead of reaching the editor. Other tabs and text
+        // fields keep their browser shortcuts.
+        if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 &&
+            !this.uploadInFlight() && this.terminalScreenActive()) {
+            const letter = e.key.toUpperCase();
+            if (letter >= 'A' && letter <= 'Z') {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                if (this.screenUI && typeof this.screenUI.clearCtrl === 'function') {
+                    this.screenUI.clearCtrl();
+                }
+                this.kbdPushCode(letter.charCodeAt(0) & 0x1f);
+                return;
+            }
+        }
         if (isHook && (e.ctrlKey || e.metaKey || e.altKey)) return; // keep browser shortcuts (save, reload, ...)
         // A file being loaded owns the keyboard. A key typed in the meantime
         // lands in the same 128-deep FIFO as the file itself, in the middle of a
@@ -829,7 +851,13 @@ class DeepWebUI {
         if (this.screenUI && typeof this.screenUI.setActive === 'function') {
             this.screenUI.setActive(true);
         }
-        const code = this.keyEventToCode(e);
+        let code = this.keyEventToCode(e);
+        // The on-screen Ctrl button arms the next key as a control byte. This
+        // is the only Ctrl path on an iOS soft keyboard, and it leaves the
+        // browser's own Ctrl/Meta shortcuts alone on a hardware keyboard.
+        if (code && this.screenUI && typeof this.screenUI.consumeCtrl === 'function') {
+            code = this.screenUI.consumeCtrl(e, code);
+        }
         // One place decides where a keystroke goes: the keyboard FIFO for the
         // screen build, the UART RX for the serial build (kbdPushCode).
         if (code) {
