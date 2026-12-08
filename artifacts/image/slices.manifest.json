@@ -1,5 +1,5 @@
 {
-  "build_id": "261208-1642 b1bdda3a",
+  "build_id": "261208-1650 c0007e16",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 160,
@@ -125,7 +125,7 @@
     "ted": {
       "first": 146,
       "count": 2,
-      "words": 2869,
+      "words": 2851,
       "segment": "0x800"
     },
     "lila-heap": {
@@ -150,8 +150,8 @@
       "end": 25169,
       "build": -82736861,
       "check": [
-        53889,
-        45064
+        53700,
+        1709
       ]
     },
     {
@@ -207,7 +207,7 @@
     "count": 2,
     "limit": 61312,
     "free_after": 36143,
-    "source_steps": 14513176,
+    "source_steps": 14513149,
     "snapshot_steps": 9056423,
     "deltas": [
       {
