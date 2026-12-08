@@ -160,7 +160,7 @@ async function main() {
     kernel, softfloat, forthFloat,
     bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-    defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+    defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
   });
   const sym = mirror.result.symbols;
   for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',

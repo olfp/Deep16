@@ -162,8 +162,9 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 21 | `spi-start` | `R1` = byte | `R0 = 0` | UART |
 | 22 | `spi-poll` | — | `R0 = 1` done, `R1` = byte; `R0 = 0` busy | UART |
 | 23 | `sic-write` (deprecated) | `R1` = value, `R2` = offset | `R0 = 0` | UART |
+| 24 | `ps2-step` | — | `R0` = setup state (`0` idle) | D16D |
 
-`BIOS_FN_COUNT` is 24 for the D16D build. Functions 14 and 15 carry the I2S
+`BIOS_FN_COUNT` is 25 for the D16D build. Functions 14 and 15 carry the I2S
 and SIC operations; the screen build has only entries 0–5. See §5.
 
 ### 2.2 Console calls
@@ -269,18 +270,30 @@ bounded by the keyboard clock; use function 8 for the full setup. D16D only.
 
 #### 8 `ps2-init` — start or restart the PS/2 setup
 
-No input. Arms the BIOS-owned reset/BAT/enable/flush state machine and
-returns `0` immediately. The sequence is advanced by the console poll points
-(functions 4, 5, 12 and 16), one bounded step per call:
+No input. Arms the BIOS-owned fast-path enable/fallback-reset state machine
+and returns `0` immediately. BIOS function 24 advances it; the kernel polls
+that function after `binit`, before the banner and the boot script, so the
+keyboard is ready when Forth starts. The console poll points (functions 4, 5,
+12 and 16) remain as the fallback for a late keyboard. The sequence is:
 
-1. wait 1200 ms for the keyboard's power-on self test;
-2. send `0xFF` (reset);
-3. wait 800 ms for the BAT;
-4. send `0xF4` (enable) eight times, about 250 ms apart;
-5. drain the receiver FIFO.
+1. wait 1200 ms for the keyboard's power-on self test, then empty the receiver
+   (a warm keyboard may still hold CLK);
+2. send `0xF4` (enable) and wait up to 250 ms for its ACK, seen as a change
+   of the frame-toggle bit in `0xF0066`; on the ACK, drain and finish;
+3. retry the enable up to eight times, about 250 ms apart;
+4. if no enable answers, send `0xFF` (reset), wait 1200 ms for the BAT, then
+   send `0xF4` up to eight times, about 250 ms apart;
+5. drain the receiver FIFO and go idle.
 
 An erased status word (`0xFFFF`, the JS core has no PS/2 model) leaves the
 sequence idle. The Forth word `ps2` calls this function. D16D only.
+
+#### 24 `ps2-step` — advance the PS/2 setup
+
+No input. Runs one bounded state-machine step (a timer check, one host frame,
+an ACK check or a FIFO drain) and returns `R0` = the state: `0` idle/ready,
+`1` settle, `2` BAT wait, `4` enable wait, `5` flush. The kernel polls it in a
+loop after `binit`; each call returns immediately. D16D only.
 
 #### 12 `kbd-read` — drain the IRQ keyboard ring
 

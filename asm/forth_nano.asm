@@ -249,9 +249,22 @@ forth_start:
     SWI
 
 .ifdef D16D
-    ; binit above started the BIOS-owned PS/2 sequence; it does not wait for it.
-    ; The console poll points advance the reset/enable steps in the background,
-    ; so all that remains here is the post-binit cleanup.
+  .ifdef CONSOLE_UART
+    ; binit only arms the non-blocking PS/2 setup. Finish it here, before the
+    ; banner and the boot script, by polling BIOS f24 (one bounded pump step
+    ; and the state). The helper lives after the SWI vector so it does not
+    ; push that vector over the test stubs' 0x0200 halt.
+    LDI ps2_wait_boot
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+  .endif
+.endif
+
+.ifdef D16D
+    ; The keyboard is ready now; the console poll points still advance a late
+    ; sequence if the bounded wait above gave up.
     ; BDOS may clobber R2..R9. SCR (R8) is the tile console's cursor and the
     ; menu/banner expect it homed; R9 is its extra-segment twin under ER=8.
     LDI 0x1000
@@ -671,6 +684,36 @@ swi_to_bios_normal:
     MOV R3, R0           ; R3 = 0x0000 (target PC)
 .endif
     JML R2               ; delayed far jump to CS=R2, PC=R3
+
+.ifdef D16D
+  .ifdef CONSOLE_UART
+; ps2_wait_boot: poll BIOS f24 (one bounded PS/2 pump step + state) until the
+; setup is idle. Called once from the reset path before the banner; R5/R6
+; survive every SWI. The BIOS bounds every state and every send timeout, so the
+; loop always ends.
+ps2_wait_boot:
+    ; Preserve >IN/TIB: the boot script runner expects the reset values.
+    SUB SP, 2
+    ST R5, SP, 0
+    ST R6, SP, 1
+ps2_boot_wait:
+    LDI 24
+    SWI
+    SMV R0, AR0
+    AND R0, R0
+    JZ ps2_boot_ready
+    NOP
+    LDI ps2_boot_wait
+    MOV PC, R0
+    NOP
+ps2_boot_ready:
+    LD R6, SP, 1
+    LD R5, SP, 0
+    ADD SP, 2
+    JMP LR
+    NOP
+  .endif
+.endif
 
 ; =============================================
 ; Text Interpreter Core - SIMPLIFIED
@@ -16638,7 +16681,7 @@ waqr_done:
 .ifdef CONSOLE_UART
 .ifdef D16D
 .equ BIOS_UART_READY, 13
-.equ BIOS_FN_COUNT, 24             ; ..22 plus f23 SIC write
+.equ BIOS_FN_COUNT, 25             ; 24 = one PS/2 setup step
 .else
 .equ BIOS_UART_READY, 6
 .equ BIOS_FN_COUNT, 24              ; ..22 plus f23 SIC write
@@ -16747,6 +16790,9 @@ BIOS_JTABLE:
     .word bios_f21 - BIOS_BASE
     .word bios_f22 - BIOS_BASE
     .word bios_f23 - BIOS_BASE
+.ifdef D16D
+    .word bios_f24 - BIOS_BASE
+.endif
 .endif
 bios_f0:
     ; 0: bver -> the handler's R0 = 0x0100 (BIOS 1.0, major << 8 | minor),
@@ -21568,6 +21614,24 @@ ps2_par_loop:
     AND R4, R12
     XOR R4, R12
 
+    ; The keyboard is half-duplex: if it is still clocking out a scan code,
+    ; pulling CLK low for our request can corrupt that frame and leave it
+    ; waiting for a resend. Wait (bounded) until both lines are idle.
+    LDI 0x0060
+    MOV R12, R0
+    LDI 0x7FFF
+    MOV R9, R0
+ps2_idle_wait:
+    LDS R7, ES, R3
+    AND R7, R12
+    LDI 0x0060
+    CMP R7, R0
+    JZ ps2_idle_ok
+    SUB R9, 1
+    JNZ ps2_idle_wait
+    NOP
+ps2_idle_ok:
+
     ; request: CLK low, DATA high, >= 100 us
     LDI 0x0200
     MOV R7, R0
@@ -21725,17 +21789,8 @@ ps2_abort:
     LDI 0
     MOV R11, R0
 ps2_release:
-    LDI 0
-    MOV R7, R0
-    STS R7, ES, R2           ; release both lines
-    LDI ps2_r5 - BIOS_BASE
-    MOV R10, R0
-    LDS R5, CS, R10
-    LDI ps2_r6 - BIOS_BASE
-    MOV R10, R0
-    LDS R6, CS, R10
-    MOV R0, R11              ; 1 = sent, 0 = no keyboard
-    JMP LR
+    LDI ps2_release_tail - BIOS_BASE
+    MOV PC, R0
     NOP
 
 ; ILL entry trampoline (D16SEG): the trap enters at CS=0, PC from vector 0.
@@ -22564,8 +22619,12 @@ ps2_st_deadline:
     .word 0
 ps2_st_count:
     .word 0
+ps2_st_toggle:
+    .word 0
+ps2_st_phase:
+    .word 0
 
-.org 0x6C93
+.org 0x6C95
 .code
 ps2_start:
     LDI 0x0FFF
@@ -22578,6 +22637,17 @@ ps2_start:
     CMP R1, R3
     JZ ps2_start_off
     NOP
+    ; Remember the frame toggle before the first command.
+    LDI 0x0080
+    MOV R3, R0
+    AND R1, R3
+    LDI ps2_st_toggle - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    ; The keyboard's power-on self test can take over a second. Wait it out
+    ; before the first command; a 0xF4 sent during BAT is ignored and can
+    ; disturb the keyboard. Warm boots pay the same settle, then the fast
+    ; enable path.
     LDI 0x0022
     MOV R2, R0
     LDS R1, ES, R2
@@ -22588,6 +22658,10 @@ ps2_start:
     STS R1, CS, R2
     LSI R1, 8
     LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI ps2_st_phase - BIOS_BASE
     MOV R2, R0
     STS R1, CS, R2
     LSI R1, 1
@@ -22604,25 +22678,8 @@ ps2_start_off:
     JMP LR
     NOP
 
-; -> R0 = 1 when the millisecond timer reached the deadline. The low half is
-; enough: every interval here is far below a 32-second wrap.
-ps2_due:
-    LDI 0x0022
-    MOV R2, R0
-    LDS R1, ES, R2
-    LDI ps2_st_deadline - BIOS_BASE
-    MOV R2, R0
-    LDS R3, CS, R2
-    SUB R1, R3
-    JN ps2_due_not
-    NOP
-    LSI R0, 1
-    JMP LR
-    NOP
-ps2_due_not:
-    LSI R0, 0
-    JMP LR
-    NOP
+; -> R0 = 1 when the millisecond timer reached the deadline. Moved to the
+; BIOS tail with ps2_mark to leave room for the fast-path state machine.
 
 ps2_pump:
     ; ps2_due and ps2_send use LINK, so the caller's LR must survive in a cell:
@@ -22647,17 +22704,15 @@ ps2_pump:
     CMP R11, R0
     JZ ps2_pump_bat
     NOP
-    LDI 3
-    CMP R11, R0
-    JZ ps2_pump_enable
-    NOP
     LDI 4
     CMP R11, R0
-    JZ ps2_pump_enable_wait
+    JZ ps2_pump_wait
     NOP
     LDI ps2_pump_flush - BIOS_BASE
     MOV PC, R0
     NOP
+
+; The frame-toggle mark moved to the BIOS tail with ps2_due.
 
 ps2_pump_settle:
     LDI ps2_due - BIOS_BASE
@@ -22668,70 +22723,19 @@ ps2_pump_settle:
     AND R0, R0
     JZ ps2_pump_done
     NOP
-    LDI 0xFF
-    MOV R1, R0
-    LDI ps2_send - BIOS_BASE
+    ; A keyboard left from a warm reset (or busy sending) can hold CLK low
+    ; with frames still in the receiver. Empty them before the enable frame.
+    LDI ps2_drain - BIOS_BASE
     MOV R4, R0
     LINK
     JMP R4
     NOP
-    LDI 0x0022
-    MOV R2, R0
-    LDS R1, ES, R2
-    LDI 800
-    ADD R1, R0
-    LDI ps2_st_deadline - BIOS_BASE
-    MOV R2, R0
-    STS R1, CS, R2
-    LSI R1, 2
-    LDI ps2_st_state - BIOS_BASE
-    MOV R2, R0
-    STS R1, CS, R2
-    LDI ps2_pump_done - BIOS_BASE
-    MOV PC, R0
-    NOP
-
-ps2_pump_bat:
-    LDI ps2_due - BIOS_BASE
+    LDI ps2_mark - BIOS_BASE
     MOV R4, R0
     LINK
     JMP R4
     NOP
-    AND R0, R0
-    JZ ps2_pump_done
-    NOP
-    LSI R1, 3
-    LDI ps2_st_state - BIOS_BASE
-    MOV R2, R0
-    STS R1, CS, R2
-    LDI ps2_pump_enable - BIOS_BASE
-    MOV PC, R0
-    NOP
-
-ps2_pump_enable_wait:
-    LDI ps2_due - BIOS_BASE
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    AND R0, R0
-    JZ ps2_pump_done
-    NOP
-    LSI R1, 3
-    LDI ps2_st_state - BIOS_BASE
-    MOV R2, R0
-    STS R1, CS, R2
-    LDI ps2_pump_enable - BIOS_BASE
-    MOV PC, R0
-    NOP
-
-ps2_pump_enable:
-    LDI ps2_st_count - BIOS_BASE
-    MOV R2, R0
-    LDS R1, CS, R2
-    AND R1, R1
-    JZ ps2_pump_flush
-    NOP
+    ; Fast path: 0xF4 enables scanning and the keyboard answers 0xFA.
     LDI 0xF4
     MOV R1, R0
     LDI ps2_send - BIOS_BASE
@@ -22739,11 +22743,6 @@ ps2_pump_enable:
     LINK
     JMP R4
     NOP
-    LDI ps2_st_count - BIOS_BASE
-    MOV R2, R0
-    LDS R1, CS, R2
-    SUB R1, 1
-    STS R1, CS, R2
     LDI 0x0022
     MOV R2, R0
     LDS R1, ES, R2
@@ -22760,22 +22759,163 @@ ps2_pump_enable:
     MOV PC, R0
     NOP
 
-ps2_pump_flush:
-    LDI 0x0060
+ps2_pump_wait:
+    ; ACK: the frame-toggle bit changed since the command went out.
+    LDI 0x0066
     MOV R2, R0
-ps2_flush_loop:
     LDS R1, ES, R2
-    LSI R3, 1
-    AND R1, R3
-    JZ ps2_flush_done
-    NOP
-    LDI 0x0062
+    LDI 0x0080
     MOV R3, R0
-    LDS R1, ES, R3
-    LDI ps2_flush_loop - BIOS_BASE
+    AND R1, R3
+    LDI ps2_st_toggle - BIOS_BASE
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ ps2_pump_ack
+    NOP
+    ; No ACK yet; wait for the retry deadline.
+    LDI ps2_due - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ ps2_pump_done
+    NOP
+    LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ps2_pump_retry
+    NOP
+    ; Exhausted: reset only if this was the pre-reset round.
+    LDI ps2_st_phase - BIOS_BASE
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ps2_pump_flush
+    NOP
+    LDI ps2_pump_reset - BIOS_BASE
     MOV PC, R0
     NOP
-ps2_flush_done:
+
+ps2_pump_retry:
+    SUB R1, 1
+    STS R1, CS, R2
+    JNZ ps2_pump_resend
+    NOP
+    LDI ps2_st_phase - BIOS_BASE
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ps2_pump_flush
+    NOP
+ps2_pump_reset:
+    ; The enables did not answer: reset once, then retry after BAT.
+    LDI 0xFF
+    MOV R1, R0
+    LDI ps2_send - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI ps2_st_count - BIOS_BASE
+    MOV R2, R0
+    LSI R1, 8
+    STS R1, CS, R2
+    LDI ps2_st_phase - BIOS_BASE
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 1200
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 2
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_done - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_resend:
+    LDI ps2_mark - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI 0xF4
+    MOV R1, R0
+    LDI ps2_send - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 250
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 4
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_done - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_bat:
+    LDI ps2_due - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ ps2_pump_done
+    NOP
+    LDI ps2_mark - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI 0xF4
+    MOV R1, R0
+    LDI ps2_send - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 250
+    ADD R1, R0
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 4
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI ps2_pump_done - BIOS_BASE
+    MOV PC, R0
+    NOP
+
+ps2_pump_ack:
+ps2_pump_flush:
+    LDI ps2_drain - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
     LSI R1, 0
     LDI ps2_st_state - BIOS_BASE
     MOV R2, R0
@@ -22785,6 +22925,98 @@ ps2_pump_done:
     LDI ps2_lr - BIOS_BASE
     MOV R10, R0
     LDS R14, CS, R10
+    JMP LR
+    NOP
+
+; The drain, the sender's exit and the f24 step live in the free BIOS-image
+; tail after f15 so the fast-path state machine fits below f16 at 0x6DA0.
+.org 0x6E40
+.code
+; ps2_drain: empty the receiver FIFO. No state change; used before the fast
+; enable frame (a warm keyboard can still hold the host off) and after the
+; ACK or the final retry. Clobbers R1/R2/R3, leaves R10/R11 and ES alone.
+ps2_drain:
+    LDI 0x0060
+    MOV R2, R0
+ps2_drain_loop:
+    LDS R1, ES, R2
+    LSI R3, 1
+    AND R1, R3
+    JZ ps2_drain_done
+    NOP
+    LDI 0x0062
+    MOV R3, R0
+    LDS R1, ES, R3
+    LDI ps2_drain_loop - BIOS_BASE
+    MOV PC, R0
+    NOP
+ps2_drain_done:
+    JMP LR
+    NOP
+
+; ps2_release_tail: the shared exit of ps2_send. ES, R2 (0x200C) and R11
+; (sent) arrive from the sender; return goes to its caller.
+ps2_release_tail:
+    LDI 0
+    MOV R7, R0
+    STS R7, ES, R2           ; release both lines
+    LDI ps2_r5 - BIOS_BASE
+    MOV R10, R0
+    LDS R5, CS, R10
+    LDI ps2_r6 - BIOS_BASE
+    MOV R10, R0
+    LDS R6, CS, R10
+    MOV R0, R11              ; 1 = sent, 0 = no keyboard
+    JMP LR
+    NOP
+
+; ---- 24: ps2-step -------------------------------------------------------
+; One bounded setup step, then the state: 0 = idle (ready), 1..5 = busy. The
+; kernel polls this after binit, before the banner and the boot script; it is
+; the same non-blocking pump the console poll points use.
+bios_f24:
+    LDI ps2_pump - BIOS_BASE
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI ps2_st_state - BIOS_BASE
+    MOV R2, R0
+    LDS R0, CS, R2
+    RETI
+    NOP
+
+; ps2_due: R0 = 1 when the millisecond timer reached the deadline. The low
+; half is enough; every interval here is far below a 32-second wrap.
+ps2_due:
+    LDI 0x0022
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI ps2_st_deadline - BIOS_BASE
+    MOV R2, R0
+    LDS R3, CS, R2
+    SUB R1, R3
+    JN ps2_due_not
+    NOP
+    LSI R0, 1
+    JMP LR
+    NOP
+ps2_due_not:
+    LSI R0, 0
+    JMP LR
+    NOP
+
+; ps2_mark: record the frame-toggle bit so the next wait can spot the ACK.
+ps2_mark:
+    LDI 0x0066
+    MOV R2, R0
+    LDS R1, ES, R2
+    LDI 0x0080
+    MOV R3, R0
+    AND R1, R3
+    LDI ps2_st_toggle - BIOS_BASE
+    MOV R2, R0
+    STS R1, CS, R2
     JMP LR
     NOP
 

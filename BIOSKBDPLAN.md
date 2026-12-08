@@ -5,10 +5,23 @@ keyboard must work even when a config-flash slice fails to load. It does not
 move the BDOS; the BDOS can stay in `essentials`.
 
 The final shape is a non-blocking BIOS state machine: BIOS function 8 arms the
-reset/BAT/enable/flush sequence, `binit` starts it, and the console poll points
-(functions 4, 5, 12 and 16) advance one bounded step per call. `ps2` calls BIOS
-function 8 directly and `boot-finish` no longer touches the keyboard. The BDOS
-function 9 entry is retired, and the old flat/BDOS copies are gone.
+fast-path enable/fallback-reset sequence, `binit` starts it, and BIOS function
+24 performs one bounded step and returns the state. The kernel polls function
+24 after `binit`, before the banner and the boot script, so the keyboard is
+ready when Forth starts. The console poll points (functions 4, 5, 12 and 16)
+remain as the fallback for a late keyboard. `ps2` calls BIOS function 8
+directly and `boot-finish` no longer touches the keyboard. The BDOS function 9
+entry is retired, and the old flat/BDOS copies are gone.
+
+**Update 2026-12-07.** The first version started the machine but left it to the
+console polls, so the reset ran at the prompt while the user typed and a
+corrupted host frame left the keyboard waiting for a resend. The boot menu was
+not the right place to finish it: Forth had already started. The setup now
+finishes before the banner via a kernel loop over BIOS function 24, using a
+1200 ms settle, an `0xF4` enable with frame-toggle ACK detection and up to
+eight retries, and only then an `0xFF`/1200 ms BAT/eight-enable fallback. The
+settle drains the receiver first (a warm keyboard can still hold the host off),
+and the sender waits for idle CLK/DATA before starting a frame.
 
 ## The problem
 

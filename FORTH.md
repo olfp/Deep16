@@ -896,7 +896,7 @@ work only after `edit` has brought the chapter in.
 | `sd ( -- )` | run `sd-init` and report the card |
 | `sd-init ( -- n )` | reset/identify the card; `0` ready, else the failing stage |
 | `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
-| `sd-dir ( -- )` | print the root directory: 8.3 names and sizes |
+| `sd-dir ( -- )` | blank line, then the root directory: 8.3 names and sizes |
 | `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
 | `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle or `-1` |
 | `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
@@ -916,10 +916,19 @@ attribute, cluster low/high and size low/high. v1 has one handle (`0`) and a
 root-only, short-name filesystem; writes create, overwrite/truncate, extend
 and delete, but never format.
 
+The card and volume come up on first use: `sd-dir`, `sfind`, `sopen` and the
+other FAT words call `sd-ensure`, which runs `sd-init` and `fat-mount` when
+their flags are clear. The raw sector words (`sd-read`, `sd-write`, `block`,
+`include`) only need `sd-init`. A failed init or mount clears the flag, so the
+next access retries. `sd-init`/`fat-mount` remain available to force a retry.
+
+`sd-dir` starts with a blank line. It hides hidden/system entries and the 8.3
+alias macOS creates for its AppleDouble metadata (`._NAME` appears as
+`_NAME~N.EXT`); real long names still show their 8.3 alias.
+
 ```text
 sd                           \ SD card ready
-fat-mount . cr                \ 0
-sd-dir                        \ HELLO.TXT 5 / ...
+sd-dir                       \ (blank line) HELLO.TXT 5 / ...
 s" HELLO.TXT" 0 sopen . cr    \ 0 (the handle)
 s" HELLO.TXT" 1 sopen . cr    \ truncate/create
 ```
@@ -998,10 +1007,13 @@ After the baseline snapshot and `essentials`, the boot script calls
 ```
 
 and waits up to five seconds (300 `0xF0066` frame toggles) for a key. `0`,
-Enter or the timeout selects plain Forth. The question words are removed again
-before a module is loaded by executing the marker xt they leave in
-`boot-mark`; this keeps their dictionary cost out of the Asm and Lila DICT
-deltas.
+Enter or the timeout selects plain Forth. The wait is a plain key-FIFO poll;
+the BIOS-owned PS/2 setup has already finished before the banner and the boot
+script. The answer is announced on its own line, `Starting Forth`,
+`Starting Forth+Asm`, `Starting Lila` or `Starting Games`, before the module
+loads. The question words are removed again before a module is loaded by
+executing the marker xt they leave in `boot-mark`; this keeps their dictionary
+cost out of the Asm and Lila DICT deltas.
 
 | key | effect |
 |---|---|
@@ -1012,7 +1024,9 @@ deltas.
 
 The games menu lists the type-4 slices whose directory flags carry the game
 bit and runs the chosen one with `slice-run`. A game returns to the games
-menu; `0` removes the games words and returns to the boot question. Flappy,
+menu; `slice-run` calls `sprites-off` so the game's OAM descriptors cannot
+stay over the console. `0` removes the games words and returns to the boot
+question. Flappy,
 Frogger and Pac-Man carry the flag today; future games only need the flag set
 in `make_slices`. The `GAME` flag is bit 1 of the flag nibble (`0x0200` in
 header/directory word 0); bit 0 remains the app flag. The ULAW rate also uses

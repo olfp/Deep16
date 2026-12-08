@@ -1193,11 +1193,14 @@ test('the ILL handler runs from the BIOS copy and divtest passes', () => {
 test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // Phase B moved the sender out of a flash slice and this change moved the
   // multi-second reset/enable waits into the BIOS. Function 8 only arms the
-  // sequence; the console poll points advance it one bounded step at a time, so
-  // binit and the `ps2` word return immediately.
-  assert.equal(sym.BIOS_FN_COUNT, 24, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias');
+  // sequence; function 24 performs one bounded step, and the kernel polls it
+  // before the banner and the boot script. The console poll points keep
+  // advancing a late sequence afterwards.
+  assert.equal(sym.BIOS_FN_COUNT, 25, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
+  assert.ok(sym.bios_f24 > sym.bios_f23 && sym.bios_f24 < 0x7000,
+            `f24 in the BIOS tail at 0x${sym.bios_f24.toString(16)}`);
 
   // The state cells sit in the free run after the decoder and layout table,
   // above the DSP/soft-float staging but below the relocated f16 copy.
@@ -1205,6 +1208,7 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
             `state cells at 0x${sym.ps2_st_state.toString(16)}`);
   assert.equal(sym.ps2_st_deadline, sym.ps2_st_state + 1, 'deadline cell follows state');
   assert.equal(sym.ps2_st_count, sym.ps2_st_state + 2, 'count cell follows deadline');
+  assert.equal(sym.ps2_st_toggle, sym.ps2_st_state + 3, 'toggle cell follows count');
   assert.ok(sym.ps2_pump >= sym.ps2_start && sym.ps2_pump < sym.bios_f16, 'pump below f16');
 
   // The cells sit at a fixed .org after the routine; growing the routine must
@@ -1230,8 +1234,13 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   assert.match(src, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
                'constat pumps the state machine');
   const pumps = src.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
-  assert.ok(pumps.length >= 4,
-    `getch/getstr/constat/kbd-read each advance the sequence (${pumps.length} call sites)`);
+  assert.ok(pumps.length >= 5,
+    `getch/getstr/constat/kbd-read and f24 advance the sequence (${pumps.length} call sites)`);
+  assert.match(src, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+               'f24 steps the state machine');
+  assert.ok(src.indexOf('LDI ps2_wait_boot') > 0 &&
+            src.indexOf('LDI ps2_wait_boot') < src.indexOf('hello_msg'),
+            'the kernel waits for the setup before the banner');
   const f1 = src.slice(src.indexOf('bios_f1:'), src.indexOf('bios_uart_ready:'));
   assert.match(f1, /LDI ps2_start - BIOS_BASE/,
                'binit arms the sequence without waiting');
@@ -1259,7 +1268,7 @@ test('the I2S and SIC register calls live in the BIOS tail', () => {
             `SIC at 0x${sym.bios_f15.toString(16)}`);
   assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x7000,
             `SIC alias at 0x${sym.bios_f23.toString(16)}`);
-  assert.equal(sym.BIOS_FN_COUNT, 24, 'no table growth');
+  assert.equal(sym.BIOS_FN_COUNT, 25, 'f24 is the PS/2 step, no other growth');
 });
 
 // ---- the 2-second background sample and xmodem abort --------------------

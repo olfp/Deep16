@@ -20,6 +20,7 @@ function openMenu() {
 
 test('the boot prints the one-line menu', () => {
   assert.match(bootOut, /0: Forth; 1: Forth\+Asm; 2: Lila; 3: Games\./);
+  assert.match(bootOut, /Starting Forth\r\n/, 'the default choice is announced');
   assert.match(bootOut, /Deep16 /);
 });
 
@@ -28,6 +29,7 @@ test('menu 1 loads the Asm DICT chain and returns to the prompt', () => {
   h.sim.kbdBuffer.push(0x31);           // 1
   assert.ok(h.pump(10_000_000, () => h.out().slice(from).endsWith('\r\n> ')),
             'the menu returns to the prompt');
+  assert.match(h.out().slice(from), /Starting Forth\+Asm\r\n/, 'the choice is announced');
   assert.equal(h.ds(symbols.dp_var), asmDelta.end, 'here is the asm delta end');
   assert.equal(h.number('code-base .'), -32768, 'the assembler is loaded');
 });
@@ -38,6 +40,7 @@ test('menu 3 lists the games, and 0 returns to the menu and forgets them', () =>
   h.sim.kbdBuffer.push(0x33);           // 3
   assert.ok(h.pump(20_000_000, () => h.out().slice(from).includes('Games:')),
             'the games menu appears');
+  assert.match(h.out().slice(from), /Starting Games\r\n/, 'the choice is announced');
   assert.ok(h.pump(2_000_000, () => h.out().slice(from).includes('3  pacman')),
             'the alphabetical list is complete');
   const list = h.out().slice(from);
@@ -50,6 +53,7 @@ test('menu 3 lists the games, and 0 returns to the menu and forgets them', () =>
   h.sim.kbdBuffer.push(0x30);           // 0: Forth
   assert.ok(h.pump(10_000_000, () => h.out().slice(from).endsWith('\r\n> ')),
             'the boot menu returns to the prompt');
+  assert.match(h.out().slice(from), /Starting Forth\r\n/, 'the second choice is announced');
   assert.equal(h.ds(symbols.dp_var), before,
                'the games and question words are forgotten');
 });

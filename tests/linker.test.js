@@ -155,10 +155,9 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
-  // Moved by the boot menu's boot-script stubs and the `screen` return change:
-  // the kernel carries the extra boot words. The chapter layout is unchanged.
-  assert.equal(img.build, '7e966d8479a6308c', 'build id changed');
-  assert.equal(crc16(img.words), 0x95e9, 'image bytes changed');
+  // Moved by the pre-banner PS/2 wait and the fast-path state machine.
+  assert.equal(img.build, '857b2a09a902fe21', 'build id changed');
+  assert.equal(crc16(img.words), 0xdc9c, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 9276);
+  assert.equal(img.biosWords, 9343);
 });

@@ -247,12 +247,13 @@ PSRAM writes and checks the entry word, the flat image and both D16SEG copies.
 
 | Build | BSRAM | CLS | Logic |
 |---|---:|---:|---:|
-| **tile config-flash + D16D (29 Oct 2026)** | **24/26** | **4,279/4,320** | **8,435/8,640** |
+| **tile config-flash + D16D (2 Dec 2026)** | **26/26** | **4,290/4,320** | **8,513/8,640** |
 | installer (one-time) | 26/26 | 3,445/4,320 | 6,679/8,640 |
 
-The boot move freed **15 CLS** over the 4,294/4,320 timer build: the on-die
-read controller and the FLASH608K primitive are gone, and the loader reuses the
-SPI master. **41 CLS free** remain.
+The logic count is 6,611 LUT, 834 ALU, 178 SSRAM; the 2,888 registers use 43%
+of the 6,771 flops. **30 CLS and 127 logic cells remain free**. The boot move
+freed **15 CLS** over the 4,294/4,320 timer build: the on-die read controller
+and the FLASH608K primitive are gone, and the loader reuses the SPI master.
 
 ## Files
 

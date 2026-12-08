@@ -1,14 +1,16 @@
-// The PS/2 reset/enable sequence is BIOS-owned now: function 8 arms a
-// non-blocking state machine, and the console poll points (functions 4, 5, 12
-// and 16) advance it one bounded step at a time. This file drives function 8
-// and then function 16 (constat) exactly as `key?` does, advancing the
-// millisecond timer across the settle, BAT and enable deadlines.
+// The keyboard's setup is BIOS-owned now: function 8 arms a non-blocking state
+// machine, and BIOS function 24 performs one bounded step and returns the
+// state. The kernel polls function 24 before the banner; the console poll
+// points (functions 4, 5, 12 and 16) remain as the fallback. This file drives
+// function 8 and then function 16 (constat), advancing the millisecond timer
+// across the settle, ACK, BAT and retry deadlines.
 //
 // The JS core has no PS/2 model, so the erased-status guard (0xFFFF) leaves the
 // sequence idle under the normal REPL tests. Here the keyboard side of the wire
 // is emulated: the host drives CLK/DATA through control 6 (0x200C) and the
-// keyboard clocks each 11-bit frame. That pins the command order, the missed-
-// reset retry, the no-keyboard timeout and the start call's boundedness.
+// keyboard clocks each 11-bit frame and flips the frame toggle. That pins the
+// enable-first ACK path, the reset fallback, the no-keyboard timeout and the
+// start call's boundedness.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,11 +52,11 @@ function machine() {
 // ps2_send polls. `ignore` drops that many requests by never clocking, which is
 // what a keyboard that missed the reset looks like from the host.
 function keyboard({ present = true, ignore = 0 } = {}) {
-  let clk = 1, data = 1;
+  let clk = 1, data = 1, toggle = 0;
   let state = 'idle', phase = 'low', bit = 0, wait = 0, ignored = 0;
   let bits = [];
   const sent = [];
-  const status = () => (clk ? 0x20 : 0) | (data ? 0x40 : 0);
+  const status = () => (toggle ? 0x80 : 0) | (clk ? 0x20 : 0) | (data ? 0x40 : 0);
   return {
     sent,
     tick(sim) {
@@ -82,6 +84,7 @@ function keyboard({ present = true, ignore = 0 } = {}) {
             const good = bits[0] === 0 && bits[10] === 1 && ((ones + bits[9]) & 1) === 1;
             if (!good) throw new Error(`malformed host frame: ${bits.join('')}`);
             sent.push(byte);
+            toggle ^= 1;
           } else { clk = 1; phase = 'high'; }
         } else { clk = 0; phase = 'low'; bit++; }
       }
@@ -151,18 +154,21 @@ test('BIOS function 8 starts the sequence without waiting for it', () => {
   assert.equal(stateCell(sim, 'ps2_st_state'), 1, 'still waiting for the settle');
 });
 
-test('the console poll sends one reset after the settle, then eight enables', () => {
+test('the fast path sends one enable after the settle and stops on its ACK', () => {
   const r = run();
-  assert.deepEqual(r.kbd.sent, [0xFF, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4]);
+  assert.deepEqual(r.kbd.sent, [0xF4], 'only the enable, no reset');
   assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
-  assert.equal(stateCell(r.sim, 'ps2_st_count'), 0, 'all enables sent');
-  assert.ok(r.pumps > 8, `one bounded step per poll (${r.pumps} polls)`);
 });
 
-test('a reset the keyboard does not clock does not stop the enable retries', () => {
+test('an enable the keyboard ignores is retried before the reset', () => {
   const r = run({ ignore: 1 });
-  assert.deepEqual(r.kbd.sent, [0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4, 0xF4],
-                   'the reset was missed, but every enable was clocked');
+  assert.deepEqual(r.kbd.sent, [0xF4], 'the second enable answered');
+  assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
+});
+
+test('a keyboard that ignores every fast enable falls back to the reset', () => {
+  const r = run({ ignore: 8 });
+  assert.deepEqual(r.kbd.sent, [0xFF, 0xF4], 'the reset, then a fresh enable');
   assert.equal(stateCell(r.sim, 'ps2_st_state'), 0, 'sequence finished');
 });
 

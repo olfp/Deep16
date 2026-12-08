@@ -82,8 +82,8 @@ ${loadImm(arg)}
         MOV R9, R0            ; park the argument
         LSI R2, 0
         MOV R10, R2           ; return CS = 0
-        LDI 0x0200
-        MOV R11, R0           ; return PC = 0x0200
+        LDI 0x0300
+        MOV R11, R0           ; return PC = 0x0300 (clear of the SWI vector code)
         LSI R0, 0
         MOV R3, R0            ; jump PC
         LDI 0x2000
@@ -93,7 +93,7 @@ ${loadImm(arg)}
         MOV R0, R8
         JML R2
         NOP
-        .org 0x0200
+        .org 0x0300
         HALT
   `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
@@ -114,7 +114,7 @@ ${loadImm(arg)}
   sim.running = true;
   if (pre) pre(sim);
   for (let i = 0; i < 8_000_000 && sim.running; i++) sim.step();
-  assert.equal(sim.running, false, 'the call returned to the halt at 0x0200');
+  assert.equal(sim.running, false, 'the call returned to the halt at 0x0300');
   return { sim, r0: sim.registers[0] & 0xFFFF, r1: sim.registers[1] & 0xFFFF };
 }
 

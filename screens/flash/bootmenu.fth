@@ -38,6 +38,17 @@ variable boot-loop drop
     boot-count @ 299 > if 0 exit then
   again ;
 
+: boot-start ( -- )
+  ." Starting "
+  boot-choice @
+  case
+    1 of ." Forth+Asm" endof
+    2 of ." Lila" endof
+    3 of ." Games" endof
+    ." Forth"
+  endcase
+  cr ;
+
 : boot-ask ( -- )
   0 boot-choice !
   cr ." 0: Forth; 1: Forth+Asm; 2: Lila; 3: Games." cr
@@ -47,6 +58,7 @@ variable boot-loop drop
     49 of 1 boot-choice ! endof
     50 of 2 boot-choice ! endof
     51 of 3 boot-choice ! endof
-  endcase ;
+  endcase
+  boot-start ;
 
 ' bootmenu-marker boot-mark !
