@@ -18,8 +18,8 @@
   s" : spi-ctrl! ( control div -- ) spi-div es! spi-ctrl es! ;" evaluate
   s" : spi-xfer ( c -- c ) spi-data es! begin spi-stat es@ 1 and 0= until spi-data es@ 0xff and ;" evaluate ;
 spi-install
-\ The flat/nano tile build has no tile-row, but the editor source uses it.
-\ Define a no-op there so `s" edit" need` compiles instead of stopping boot.
+\ The flat/nano tile build has no tile-row, but some source modules use it.
+\ Define a no-op there so such a load compiles instead of stopping boot.
 : row-install ( -- )
   0xFFC0 @ 0xD16C = if exit then
   s" : tile-row 2drop 2drop ;" evaluate ;
@@ -113,9 +113,8 @@ variable sn-l drop
 : find ( addr len -- n ) slice-find ;
 
 \ The boot image stages only read-slice. Replace that core with the full BDOS
-\ from its binary slice. edit.fth calls this on its last line, so the source
-\ slice being interpreted is already consumed; save/restore its link because
-\ slice-find and slice reuse slice-buf.
+\ from its binary slice. boot-once calls this before the menu, so save and
+\ restore the source slice link: slice-find and slice reuse slice-buf.
 variable bd-link drop
 variable bd-left drop
 variable bd-src drop

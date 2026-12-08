@@ -198,14 +198,11 @@ variable sd-rchunk drop
   sd-need 0= if 2drop exit then
   sdel drop ;
 
-: sd-edit-word ( a u -- )
-  2drop ." edit SD: not available yet (BF: only)" cr ;
 
 \ Install the hooks now that the words exist. sds is owned by sd-base.
 : sd-dir-word ( -- ) sd-need 0= if exit then sd-dir ;
 ' sd-dir-word sd-dir-xt !
 ' sd-list-word sd-list-xt !
-' sd-edit-word sd-edit-xt !
 ' sd-run-word  sd-run-xt !
 ' sd-load-word sd-load-xt !
 ' sd-save-word sds !

@@ -734,18 +734,19 @@ Corrections to the plan as written:
   one colon word, so the compiler's placeholders are never crossed.
 - `bd` remembers the caller's slice number and re-reads it after loading the
   BDOS chapter, because the boot source now lives in the same buffer.
-- The **slice layout is boot-first**. The boot group is start (1), bdos (2–6),
-  the dict loader (7–8), boot-dict (9–10), essentials (11–17) and bootmenu
-  (18). The games group follows: games (19–20), Flappy (21–28), Frogger
-  (29–33), Pac-Man (34–37). The optional group starts at 38: asm-dict (38),
-  lila-dict (40–55), edit (56–63), graphics (64–65), audio (66–67),
-  sd-base (68–69), sd-expansion (70–72), sd-inc (73), dev (74–75), devedit
-  (76), lilasd (77), hello (78), ping (79), swoosh (80–85), lila (86–144),
-  lila-lib (145–147), asm (148–150), ted (151–152) and lila-heap (153–164).
-  The image is 165 slices / 675,840 bytes. The native `editor` binary is parked (broken, deferred); its
-  block is still built for `tests/editor.test.js`. Its replacement, `ted`, is
-  the type-4 app slice at 151–152; `ted` in Forth loads it and prompts for
-  the text slice.
+- **The slice layout is boot-first**. The boot group is start (1), bdos (2–7),
+  the dict loader (8–9), boot-dict (10–11), essentials (12–18) and bootmenu
+  (19). The games group follows: games (20–21), Flappy (22–29), Frogger
+  (30–34), Pac-Man (35–38). The optional group starts at 39: asm-dict (39),
+  lila-dict (40–55), utilities (56), graphics (57–58), audio (59–60),
+  sd-base (61–62), sd-expansion (63–65), sd-inc (66), dev (67–68), lilasd
+  (69), hello (70), ping (71), swoosh (72–77), lila (78–136), lila-lib
+  (137–139), asm (140–142), ted (143–144) and lila-heap (145–156). The image
+  is 157 slices / 643,072 bytes. The native `editor` binary is parked (broken,
+  deferred); its block is still built for `tests/editor.test.js`. Its
+  replacement, `ted`, is the type-4 app slice at 143–144; `ted` in Forth loads
+  it and prompts for the text slice. The old `edit`/`devedit` source is
+  retired; `utilities` keeps `type-slice` and `list`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded

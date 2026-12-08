@@ -33,7 +33,7 @@ test('the shipped image is the source image plus the DICT chains and heap', () =
                'the slices before the chain are unchanged');
   // The slices after it carry absolute link fields, so they are rebuilt with
   // the new indices rather than copied; the directory still names them all.
-  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm', 'bootmenu', 'lila-heap']) {
+  for (const name of ['start', 'bdos', 'dict', 'essentials', 'utilities', 'lila', 'asm', 'bootmenu', 'lila-heap']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
   }
   const heap = directoryEntry(shipped, 'lila-heap');

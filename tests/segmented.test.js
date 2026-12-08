@@ -93,7 +93,8 @@ function placeBdosCore(mem) {
 const slices = buildSlices();
 const helloFirst = slices.manifest.objects.hello.first;
 const pingFirst = slices.manifest.objects.ping.first;
-const editFirst = slices.manifest.objects.edit.first;
+const utilitiesFirst = slices.manifest.objects.utilities.first;
+const lilaFirst = slices.manifest.objects.lila.first;
 // Scratch sectors start after the committed image, so editor tests never
 // flush over a game, sample or source slice.
 const SCRATCH_FIRST = slices.words.length / SLICE_WORDS;
@@ -190,7 +191,7 @@ test('sprites-off clears every OAM descriptor', () => {
 
 test('the config flash identifies and the directory is readable', () => {
   // The boot loader brings up start and essentials from the config flash;
-  // the directory still lists every object, including the on-demand edit.
+  // the directory still lists every object, including the on-demand utilities.
   assert.match(boot, /> /);
   const id = line('cf-id');
   assert.match(id, /85 60 16/);
@@ -200,6 +201,7 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /graphics/);
   assert.match(d, /sd-base/);
   assert.match(d, /sd-expansion/);
+  assert.match(d, /utilities/);
   assert.match(d, /TEXT/);
   assert.match(d, /BINARY/);
   assert.match(d, /SYSTEM/);
@@ -297,12 +299,11 @@ function lineWithKeys(text, keys, cap = 60_000_000) {
   return out.slice(from);
 }
 
-test('the editor is loaded on demand', () => {
-  const loaded = line('s" edit" need', 120_000_000);
-  assert.match(loaded, /Loading edit/);
-  // The source is long; make the test wait until its last definition is
-  // visible instead of racing the next test against the loader.
+test('utilities is loaded on demand', () => {
+  const loaded = line('s" utilities" need', 120_000_000);
+  assert.match(loaded, /Loading utilities/);
   assert.match(line("' type-slice . cr"), /\d+/);
+  assert.match(line("' list . cr"), /\d+/);
 });
 
 test('type-slice prints the printable payload and trims the LF padding', () => {
@@ -336,28 +337,9 @@ test('slice 511 is valid for the slice tools', () => {
   line('slice-flush');
 });
 
-test('edit opens a text slice by name', () => {
-  assert.match(line('edit pacman'), /not a text slice/, 'a block slice is refused');
-  const echoed = lineWithKeys('edit hello', [0x18, 0x03]);
-  assert.match(echoed, /discarded/);
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'edit leaves the stack clean');
-});
-
-test('editing a full slice does not write past its buffer', () => {
-  // The edit source's first slice is a full 2040 bytes, so slice-last + 1
-  // used to write one cell past slice-buf. That zeroed the link of the next
-  // header (the boot loader's old text-buf) and cut the dictionary chain
-  // between the catalog and the kernel, so `see` could no longer name kernel
-  // words.
-  lineWithKeys(`${editFirst} text-edit`, [0x18, 0x03]);
-  assert.match(line('see edit'), /bl word count find text-edit/);
-  assert.match(line('see bl'), /constant bl 32/);
-  assert.ok(sim.running);
-});
-
 test('type-slice pages 23 lines and waits for a key', () => {
   const from = out.length;
-  for (const ch of `${editFirst} type-slice\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  for (const ch of `${lilaFirst} type-slice\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   const pages = () => (out.slice(from).match(/-- more --/g) || []).length;
   for (let i = 0; i < 30_000_000 && pages() === 0; i++) step(1);
   assert.equal(pages(), 1, 'the first page stops with -- more --');
@@ -374,252 +356,6 @@ test('type-slice pages 23 lines and waits for a key', () => {
   assert.ok(seen > 1, 'at least one more page was shown');
   sim.kbdBuffer.length = 0;                  // no page keys may leak into later tests
   assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'type-slice leaves the stack clean');
-});
-
-test('edit-slice draws the first tile row without scrolling', () => {
-  const TILE = 0xF1000;
-  const cell = (r, c) => sim.memory[TILE + r * 82 + c] & 0x0FFF;
-  const glyph = (ch) => (ch.charCodeAt(0) - 0x20);
-  const s = scratch(1);
-  line(`${s} 0x0C slice-create`);
-  line('slice-buf 8 cells + 2040 65 fill');
-  line('slice-flush');
-  for (const ch of `${s} edit-slice\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  for (let i = 0; i < 4_000_000 && (cell(0, 0) !== glyph('A') || cell(23, 0) !== glyph('A')); i++) step(1);
-  assert.equal(cell(0, 0), glyph('A'), 'the first row is visible');
-  assert.equal(cell(23, 0), glyph('A'), 'the last row is visible');
-  assert.equal(sim.memory[(BIOS_SEG << 4) + (sym.bios_tile_off - 0x4a00)], 0, 'the editor did not scroll');
-  sim.kbdBuffer.push(0x18, 0x03);            // C-X C-C: discard and exit
-  for (let i = 0; i < 4_000_000 && !out.endsWith('> '); i++) step(1);
-  assert.ok(out.endsWith('> '), 'edit-slice returned to the prompt');
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'edit-slice leaves the stack clean');
-});
-
-test('edit-slice overwrites at the cursor and Ctrl-X Ctrl-S saves', () => {
-  // C-F (right), D at 1, C-A (home), A at 0, C-X C-S.
-  const s = scratch();
-  const echoed = lineWithKeys(`${s} edit-slice`,
-                              [0x06, 'D'.charCodeAt(0), 0x01, 'A'.charCodeAt(0), 0x18, 0x13]);
-  assert.match(echoed, /slice written/);
-  assert.equal(number(line(`${s} slice 8 cells + c@ . cr`),
-                      `${s} slice 8 cells + c@ . cr`), 65, 'A saved at 0');
-  assert.equal(number(line(`${s} slice 8 cells + 1+ c@ . cr`),
-                      `${s} slice 8 cells + 1+ c@ . cr`), 68, 'D saved at 1');
-});
-
-test('edit-slice Ctrl-X Ctrl-C leaves the flash unchanged', () => {
-  const s = scratch();
-  const echoed = lineWithKeys(`${s} edit-slice`,
-                              ['Z'.charCodeAt(0), 0x18, 0x03]);
-  assert.match(echoed, /discarded/);
-  assert.equal(number(line(`${s} slice 8 cells + c@ . cr`),
-                      `${s} slice 8 cells + c@ . cr`), 65, 'still A, not Z');
-});
-
-test('edit-slice Return moves to column 1 of the next line', () => {
-  // The scratch slice still has A at 0. Return moves to 80 (row 1, column 1),
-  // then R overwrites that cell; C-X C-S saves.
-  const s = scratch();
-  const echoed = lineWithKeys(`${s} edit-slice`,
-                              [0x0d, 'R'.charCodeAt(0), 0x18, 0x13]);
-  assert.match(echoed, /slice written/);
-  assert.equal(number(line(`${s} slice 8 cells + 80 + c@ . cr`),
-                      `${s} slice 8 cells + 80 + c@ . cr`), 82, 'R at row 1, col 1');
-  assert.equal(number(line(`${s} slice 8 cells + c@ . cr`),
-                      `${s} slice 8 cells + c@ . cr`), 65, 'row 0 still A');
-});
-
-test('text-edit inserts and joins LF-terminated text', () => {
-  const s = scratch(2);
-  line(`${s} 3 slice-create`);
-  for (const [i, c] of [...'abc\ndef'].entries()) {
-    line(`${c.charCodeAt(0)} slice-buf 8 cells + ${i ? `${i} +` : ''} c!`);
-  }
-  line('slice-flush');
-  // End, X inserts at the line end; Down/Home/Backspace join the lines;
-  // C-X C-S saves.
-  const echoed = lineWithKeys(`${s} text-edit`,
-                              [0x05, 0x58, 0x0e, 0x01, 0x7f, 0x18, 0x13]);
-  assert.match(echoed, /slice written/);
-  const shown = line(`${s} slice 8 cells + 7 type`);
-  assert.match(shown, /abcXdef/, 'the inserted X and the joined line are saved');
-  assert.equal(number(line(`${s} slice 8 cells + 7 + c@ . cr`),
-                       `${s} slice 8 cells + 7 + c@ . cr`), 10, 'the saved text ends in LF');
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'text-edit leaves the stack clean');
-});
-
-test('text-edit deletes forward with C-D', () => {
-  const s = scratch(3);
-  line(`${s} 3 slice-create`);
-  for (const [i, c] of [...'abc\ndef'].entries()) {
-    line(`${c.charCodeAt(0)} slice-buf 8 cells + ${i ? `${i} +` : ''} c!`);
-  }
-  line('slice-flush');
-  const echoed = lineWithKeys(`${s} text-edit`, [0x01, 0x04, 0x18, 0x13]);
-  assert.match(echoed, /slice written/);
-  const shown = line(`${s} slice 8 cells + 7 type`);
-  assert.match(shown, /bc\ndef/, 'C-D removed the character under the cursor');
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'text-edit leaves the stack clean');
-});
-
-test('text-edit normalizes CRLF text to LF on save', () => {
-  const s = scratch(4);
-  line(`${s} 3 slice-create`);
-  for (const [i, c] of [0x61, 0x0d, 0x0a, 0x62].entries()) {
-    line(`${c} slice-buf 8 cells + ${i ? `${i} +` : ''} c!`);
-  }
-  line('slice-flush');
-  lineWithKeys(`${s} text-edit`, [0x18, 0x13]);
-  assert.equal(number(line(`${s} slice 8 cells + c@ . cr`), `${s} slice 8 cells + c@ . cr`), 0x61);
-  assert.equal(number(line(`${s} slice 8 cells + 1+ c@ . cr`), `${s} slice 8 cells + 1+ c@ . cr`), 10,
-               'the CR is gone');
-  assert.equal(number(line(`${s} slice 8 cells + 2 + c@ . cr`), `${s} slice 8 cells + 2 + c@ . cr`), 0x62);
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'text-edit leaves the stack clean');
-});
-
-test('the editors refuse the wrong slice type', () => {
-  const s = scratch(5);
-  line(`${s} 0x0C slice-create`);
-  line('slice-flush');
-  assert.match(line(`${s} text-edit`), /not a text slice/);
-  assert.match(line(`${helloFirst} edit-slice`), /not a screen slice/);
-  assert.ok(sim.running);
-});
-
-// The serial screen prints its own `> ` prompt, so `line('serial')` stops
-// there. Feed the stream afterwards and pump until the result and the next
-// prompt, so the simulator is left at the interpreter, not inside `serial`.
-function serialRun(text, until) {
-  line('serial');
-  const from = out.length;
-  for (const ch of text) sim.uartRxPush(ch.charCodeAt(0));
-  sim.uartRxPush(0x04);
-  // The result appears before the serial prompt; keep pumping after it so the
-  // queued Ctrl-D is consumed and the simulator leaves `serial`.
-  let extra = -1;
-  for (let i = 0; i < 8_000_000; i++) {
-    step(1);
-    if (!sim.running) break;
-    const seen = out.slice(from);
-    if (extra < 0 && seen.includes(until)) extra = 200_000;
-    if (extra === 0) break;
-    if (extra > 0) extra--;
-  }
-  return out.slice(from);
-}
-
-test('serial interprets the UART stream until Ctrl-D', () => {
-  // The typed echo is screen-only in the board build (mirror bit 7 clear).
-  // This profile sets CONSOLE_MIRROR, which mirrors every console byte, so the
-  // captured stream also carries the screen echo; the result and prompt are
-  // what this test can pin down here.
-  const captured = serialRun('2 3 + .\r', '5');
-  assert.match(captured, /5/, 'the result reaches the UART');
-  assert.match(captured, /> /, 'a fresh prompt is printed');
-  assert.ok(sim.running);
-  assert.equal(sim.memory[0xF0064] & 0x80, 0, 'the serial mirror bit is cleared');
-});
-
-test('serial catches a bad line and keeps going', () => {
-  const captured = serialRun('nonesuch\r4 5 + .\r', '9');
-  assert.match(captured, /error -13/, 'undefined word is reported');
-  assert.match(captured, /9/, 'the next line still runs');
-  assert.ok(sim.running);
-});
-
-// XMODEM CRC-16 (poly 0x1021, initial 0), high byte first on the wire.
-function xmodemCrc(buf) {
-  let crc = 0;
-  for (const b of buf) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xffff) : ((crc << 1) & 0xffff);
-    }
-  }
-  return crc & 0xffff;
-}
-
-function xmodemPackets(src) {
-  const data = Buffer.from(src, 'latin1');
-  const out = [];
-  let blk = 1;
-  for (let off = 0; off < data.length; off += 128) {
-    const d = Buffer.alloc(128, 0x1a);
-    data.copy(d, 0, off, Math.min(off + 128, data.length));
-    const crc = xmodemCrc(d);
-    out.push(0x01, blk, 0xff ^ blk, ...d, crc >> 8, crc & 0xff);
-    blk = (blk + 1) & 0xff;
-  }
-  out.push(0x04);
-  return out;
-}
-
-// Type a command on the console (keyboard FIFO) while feeding the serial
-// stream a byte at a time. The UART RX FIFO is 128 bytes and a packet is 134,
-// so a real sender must be paced, not preloaded in one go.
-function lineFeed(text, bytes, cap = 40_000_000) {
-  const from = out.length;
-  for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  let fed = 0;
-  let started = false;
-  for (let i = 0; i < cap; i++) {
-    // xmodem drains the UART before it prints the receiving message, so the
-    // sender must not feed a byte until that message is on the screen.
-    if (!started && out.indexOf('Press key to abort', from) >= 0) started = true;
-    if (started) {
-      while (fed < bytes.length && sim.uartRx.length < 100) sim.uartRxPush(bytes[fed++]);
-    }
-    step(1);
-    if (!sim.running) break;
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  return out.slice(from);
-}
-
-test('xmodem receives a CRC file and runs it directly', () => {
-  const src = ': xm-ok ." xmodem ok" cr ; xm-ok\n';
-  const echoed = lineFeed('xmodem', xmodemPackets(src));
-  assert.match(echoed, /xmodem ok/);
-  assert.ok(sim.running);
-});
-
-test('crc-block matches the standard XMODEM CRC', () => {
-  // "123456789" -> 0x31C3 (the classic XMODEM/CCITT-FALSE vector).
-  assert.equal(number(line('s" 123456789" crc-block . cr'), 's" 123456789" crc-block . cr'), 0x31C3);
-});
-
-test('serial-read packs byte pairs and waits for a slow sender', () => {
-  // The primitive reads two bytes per cell (low byte first), one PSRAM store
-  // per pair. One byte at a time with a long idle gap: a polling loop that
-  // reads DATA without a fresh "ready" would fill the rest with zeros.
-  const from = out.length;
-  for (const ch of 'pad 4 serial-read . cr\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  const bytes = [0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48];
-  let fed = 0, last = 0;
-  for (let i = 0; i < 2_000_000; i++) {
-    if (fed < bytes.length && i - last >= 5000) { sim.uartRxPush(bytes[fed++]); last = i; }
-    step(1);
-    if (!sim.running) break;
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  const echoed = out.slice(from);
-  assert.match(echoed, /\b4\b/, 'four pairs');
-  assert.equal(number(line('pad @ . cr'), 'pad @ . cr'), 0x4241, 'AB packed');
-  assert.equal(number(line('pad 1+ @ . cr'), 'pad 1+ @ . cr'), 0x4443, 'CD packed');
-  assert.equal(number(line('pad 3 + @ . cr'), 'pad 3 + @ . cr'), 0x4847, 'GH packed');
-  assert.ok(sim.running);
-});
-
-test('xmodem receives a tio-style 0x00-padded file', () => {
-  const src = ': foo . ;\n';
-  const data = Buffer.from(src, 'latin1');
-  const d = Buffer.alloc(128, 0x00);
-  data.copy(d);
-  const crc = xmodemCrc(d);
-  const packet = [0x01, 1, 0xfe, ...d, crc >> 8, crc & 0xff, 0x04];
-  const echoed = lineFeed('xmodem', packet);
-  assert.match(echoed, /xmodem: \d+ bytes/);
-  assert.ok(sim.running);
 });
 
 test('a directory entry can be removed', () => {
@@ -753,7 +489,7 @@ test('catch and throw still unwind the return stack', () => {
 test('the 64K data stack holds thousands of cells', () => {
   // The data stack grows down from sp_top (0xF000 on the board, below the
   // relocated headers at 0xFB80) and the dictionary up from dict_free. After
-  // the catalog, the tools slice (edit/serial/xmodem) and the graphics module
+  // the catalog, the utilities/dev/expansion modules and the graphics module
   // the gap here is measured from here(), which is why the count is derived
   // and not a constant. The boot loader no longer keeps source text in the
   // dictionary: it reads one slice into slice-buf and interprets it line by
@@ -832,7 +568,8 @@ test('the μ-law sample runs from the sound window on the FIFO IRQ', () => {
 // framing, token waiting and busy polling against a card that answers.
 
 test('the SD driver identifies the card', () => {
-  line('s" dev" need');       // the device tools and SD hook cells
+  line('s" utilities" need');  // type-slice/list, the tools' catalog helpers
+  line('s" dev" need');        // the device tools and SD hook cells
   line('s" sd-expansion" need');
   const t = line('sd');
   assert.match(t, /SD card ready/);
@@ -922,16 +659,6 @@ test('device prefixes route the slice tools to BF and SD', () => {
   const ld = line('load sd:nope.fth');
   assert.match(ld, /SD:/);
   clean('load sd:nope.fth');
-});
-
-test('devedit routes list/edit to SD and keeps BF', () => {
-  line('s" devedit" need');
-  assert.match(line('list hello'), /hello from the user flash/);
-  assert.match(line('list sd:nope.fth'), /SD:/);
-  assert.match(line('edit sd:nope.fth'), /edit SD:/);
-  assert.match(line('edit pacman'), /not a text slice/);
-  assert.equal(number(line('depth . cr'), 'depth . cr'), 0,
-               'devedit leaves the stack clean');
 });
 
 test('the timer SIC takes vector 1 and the handler counts ticks', () => {
@@ -1324,7 +1051,7 @@ test('the I2S and SIC register calls live in the BIOS tail', () => {
   assert.equal(sym.BIOS_FN_COUNT, 25, 'f24 is the PS/2 step, no other growth');
 });
 
-// ---- the 2-second background sample and xmodem abort --------------------
+// ---- the 2-second background sample -------------------------------------
 // These run last: they exercise the audio IRQ and deliberately abort a
 // transfer, so they must not leave state for another test to inherit.
 test('the 2-second swoosh loads every linked μ-law slice', () => {
@@ -1346,25 +1073,4 @@ test('the 2-second swoosh loads every linked μ-law slice', () => {
   assert.equal(sim.sicEnable & 4, 0, 'SIC audio bit cleared');
 });
 
-test('xmodem aborts when a key is pressed during a block', () => {
-  const from = out.length;
-  for (const ch of 'xmodem\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  for (let i = 0; i < 2_000_000; i++) {
-    step(1);
-    if (out.indexOf('Press key to abort', from) >= 0) break;
-  }
-  // A partial packet leaves the receiver blocked in serial-read; the key then
-  // makes the primitive return a short count, which the caller turns into CAN.
-  const packet = xmodemPackets(': xm-abort ." no" cr ;\n');
-  for (const b of packet.slice(0, 1 + 2 + 20)) sim.uartRxPush(b);
-  for (let i = 0; i < 2_000_000; i++) step(1);
-  sim.kbdBuffer.push(32);
-  for (let i = 0; i < 10_000_000 && sim.running; i++) {
-    step(1);
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  const text = out.slice(from);
-  assert.match(text, /Press key to abort/);
-  assert.match(text, /xmodem: aborted/);
-  assert.ok(sim.running, 'the machine is back at the prompt');
-});
+

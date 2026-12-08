@@ -98,7 +98,6 @@ test('a successful run leaves the data stack at depth 0', () => {
 });
 
 test('lilasd routes !save sd: to the SD hook', () => {
-  h.line('s" dev" need');
   h.line('s" lilasd" need');
   h.startSession();
   assert.match(h.type('!save sd:x', 4_000_000, false), /save: open failed/);

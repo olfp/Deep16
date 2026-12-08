@@ -26,7 +26,7 @@
 //   node scripts/make_dicts.mjs --check         # build and verify, write nothing
 //
 // The source slices stay canonical; run this after any change to the kernel or
-// to start/essentials/edit/dict.fth and ship the .bin beside the image.
+// to start/essentials/utilities/dict.fth and ship the .bin beside the image.
 process.env.D16NANO = '1';
 process.env.D16D = '1';
 process.env.D16SEG = '1';

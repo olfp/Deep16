@@ -291,13 +291,13 @@ export function buildSlices(options = {}) {
   const readIf = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
   const start = read('forth/start.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
-  const edit = read('screens/flash/edit.fth');
+  const utilities = read('screens/flash/utilities.fth');
   const buildStamp = (() => {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
     const contentFiles = [
       'forth/start.fth',
       'screens/flash/essentials.fth',
-      'screens/flash/edit.fth',
+      'screens/flash/utilities.fth',
       'screens/flash/graphics.fth',
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
@@ -305,7 +305,6 @@ export function buildSlices(options = {}) {
       'screens/flash/sd-expansion.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
-      'screens/flash/devedit.fth',
       'screens/flash/lilasd.fth',
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
@@ -343,7 +342,6 @@ export function buildSlices(options = {}) {
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
-  const devedit = read('screens/flash/devedit.fth');
   const lilasd = read('screens/flash/lilasd.fth');
   const hello = read('screens/flash/hello.fth');
   // The on-device LILA compiler. It is long enough to need eight TEXT
@@ -437,9 +435,9 @@ export function buildSlices(options = {}) {
   }
 
   const rest = dictChains(restDicts, poleFirst + poleSlices.length);
-  const editFirst = rest.next;
-  const editSlices = sourceSlices(edit, editFirst, 'edit');
-  const gfxFirst = editFirst + editSlices.length;
+  const utilitiesFirst = rest.next;
+  const utilitiesSlices = sourceSlices(utilities, utilitiesFirst, 'utilities');
+  const gfxFirst = utilitiesFirst + utilitiesSlices.length;
   const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
   const audioFirst = gfxFirst + gfxSlices.length;
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
@@ -451,9 +449,7 @@ export function buildSlices(options = {}) {
   const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
   const devFirst = sdIncFirst + sdIncSlices.length;
   const devSlices = sourceSlices(dev, devFirst, 'dev');
-  const deveditFirst = devFirst + devSlices.length;
-  const deveditSlices = sourceSlices(devedit, deveditFirst, 'devedit');
-  const lilasdFirst = deveditFirst + deveditSlices.length;
+  const lilasdFirst = devFirst + devSlices.length;
   const lilasdSlices = sourceSlices(lilasd, lilasdFirst, 'lilasd');
   const helloFirst = lilasdFirst + lilasdSlices.length;
   const helloSlices = sourceSlices(hello, helloFirst, 'hello');
@@ -506,14 +502,13 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: pacFirst, name: 'pacman' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
     ...rest.entries,
-    entry({ type: TYPES.TEXT, first: editFirst, name: 'edit' }),
+    entry({ type: TYPES.TEXT, first: utilitiesFirst, name: 'utilities' }),
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
     entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
     entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
-    entry({ type: TYPES.TEXT, first: deveditFirst, name: 'devedit' }),
     entry({ type: TYPES.TEXT, first: lilasdFirst, name: 'lilasd' }),
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
@@ -526,9 +521,9 @@ export function buildSlices(options = {}) {
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
-     ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
+     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...gfxSlices,
      ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
-     ...deveditSlices, ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
+     ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
@@ -548,7 +543,7 @@ export function buildSlices(options = {}) {
               segment: '0x4000' },
       dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
       essentials: { first: essFirst, count: essSlices.length, chars: essentials.length },
-      edit: { first: editFirst, count: editSlices.length, chars: edit.length },
+      utilities: { first: utilitiesFirst, count: utilitiesSlices.length, chars: utilities.length },
       graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
@@ -556,7 +551,6 @@ export function buildSlices(options = {}) {
       'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
       'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
       dev: { first: devFirst, count: devSlices.length, chars: dev.length },
-      devedit: { first: deveditFirst, count: deveditSlices.length, chars: devedit.length },
       lilasd: { first: lilasdFirst, count: lilasdSlices.length, chars: lilasd.length },
       pacman: { first: pacFirst, count: pacSlices.length, words: pac.max + 1 },
       flappy: { first: flappyFirst, count: flappySlices.length, words: flappy.max + 1 },

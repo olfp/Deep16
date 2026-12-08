@@ -95,6 +95,7 @@ const forceMediaCheck = (h) => {
 function bootWithSd(sectors) {
   const h = bootConsole(shipped);
   h.sim.sdCard.sectors = sectors;
+  h.type('s" utilities" need');
   h.type('s" dev" need');
   h.type('s" sd-expansion" need');
   return h;

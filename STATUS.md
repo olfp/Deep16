@@ -22,7 +22,7 @@
 > `game-mark`-xt und kehrt zur Boot-Frage zurück. `screen` kehrt jetzt zurück
 > (`exit` statt `quit`), damit ein Modul auch in einem Colon-Wort geladen werden
 > kann. Das Lila-Profil hat nach dem Menü noch **4.651** freie Zellen (Floor
-> 4.600), das Bild ist **165 Scheiben** groß; die Boot-Scheiben liegen zuerst
+> 4.600), das Bild ist **157 Scheiben** groß; die Boot-Scheiben liegen zuerst
 > (start, bdos, dict, boot-dict, essentials, bootmenu), dann die Spiele
 > (games, Flappy, Frogger, Pac-Man), dann die optionalen Module und
 > DICT-Deltas. Der Snapshot-Boot braucht rund 7,60 M Schritte gegen 8,99 M aus

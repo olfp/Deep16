@@ -971,17 +971,18 @@ master directory; `scripts/make_slices.mjs` packs `screens/flash/*.fth` into
 `0x200000`.
 
 The boot loader loads `start` (slice 1), then the `dict` loader and tries
-`boot-dict`. A good snapshot restores essentials and edit without running the
-compiler; a missing or stale one falls back to `s" essentials" need` and
-`s" edit" need`. `s" graphics" need`, `s" games" need`, `s" dev" need` and
-`s" sd-expansion" need` bring in the rest on demand; `sd-base` comes from the
-snapshot. It reads each slice through BDOS function 11 (`bdos-slice`) and
+`boot-dict`. A good snapshot restores essentials and sd-base without running
+the compiler; a missing or stale one falls back to `s" essentials" need` and
+`s" sd-base" need`. `s" utilities" need` adds `type-slice`/`list`;
+`s" dev" need` and `s" sd-expansion" need` bring in the BF:/SD: tools and the
+raw sector layer on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
 remains the raw streaming primitive for the slice editor and tests:
 
 ```text
 s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
 s" games" need        \ slice-run, run, nedit (the native editor)
+s" utilities" need    \ type-slice and list
 s" dev" need          \ BF:/SD: tool dispatchers and hook cells
 s" sd-expansion" need \ sd, block, raw sectors, dir listing, hooks
 s" sd-inc" need       \ raw-sector include

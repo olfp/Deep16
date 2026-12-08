@@ -1,19 +1,19 @@
 \ screens/flash/dev.fth - device-aware slice tools, loaded on demand.
 \
-\ The tool words already exist in essentials; this module redefines dir, run
-\ and load to accept an optional BF:/SD: prefix and adds save and delete.
-\ This Forth caches headers, so a redefinition only wins after the cache is
-\ cleared: the flush at the end publishes the current head back to a scratch
-\ cell, which makes dict-publish clear the cache without moving the dictionary.
-\ Load it before the FAT expansion:
-\     s" sd-base" need   s" dev" need   s" sd-expansion" need
+\ The tool words already exist in essentials; this module redefines dir, run,
+\ load and list to accept an optional BF:/SD: prefix and adds save and delete.
+\ Editing is `ted`; the old full-screen editor slice is gone. This Forth
+\ caches headers, so a redefinition only wins after the cache is cleared: the
+\ flush at the end publishes the current head back to a scratch cell, which
+\ makes dict-publish clear the cache without moving the dictionary.
+\ Load it after utilities and before the FAT expansion:
+\     s" utilities" need   s" dev" need   s" sd-expansion" need
 
 \ ---- SD/FAT hook cells ---------------------------------------------------
 \ dev is loaded before sd-expansion; the FAT tools install the real words
 \ here. The save vector sds is owned by sd-base.
 variable sd-dir-xt drop
 variable sd-list-xt drop
-variable sd-edit-xt drop
 variable sd-run-xt drop
 variable sd-load-xt drop
 variable sd-delete-xt drop
@@ -23,7 +23,6 @@ variable sds drop
 : sd-unloaded4 ( a u na nu -- ) 2drop 2drop sd-unloaded ;
 ' sd-unloaded sd-dir-xt !
 ' sd-unloaded2 sd-list-xt !
-' sd-unloaded2 sd-edit-xt !
 ' sd-unloaded2 sd-run-xt !
 ' sd-unloaded2 sd-load-xt !
 ' sd-unloaded2 sd-delete-xt !
@@ -73,6 +72,17 @@ variable dir-bf-xt drop
   drop
   dup 0= if ." load: missing name" cr 2drop exit then
   sd-load-xt @ execute ;
+
+\ list: the BF catalog reader is `type-slice` from utilities; SD uses the
+\ expansion's page reader.
+: bf-list ( a u -- ) find type-slice ;
+: list ( "name" -- )
+  parse-target
+  dup 0< if drop bf-list exit then
+  dup 0= if drop bf-list exit then
+  drop
+  dup 0= if ." list: missing name" cr 2drop exit then
+  sd-list-xt @ execute ;
 
 variable sv-a drop
 variable sv-u drop
