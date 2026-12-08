@@ -85,7 +85,7 @@ is a separate 2-slice app.
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
   `0x1bc6`, build `a2975383a2366849`.
-- Slice image: build `261208-1153 0066f408`, manifest
+- Slice image: build `261208-1203 0066f408`, manifest
   `artifacts/image/slices.manifest.json`.
 - Working tree: merge of `origin/main` `9e70cf3` with the board fixes
   (PS/2 pre-banner setup, SD auto-mount, game sprite clear). The images above
