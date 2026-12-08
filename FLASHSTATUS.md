@@ -83,12 +83,12 @@ image. The editor is 8 slices; `ted` is a separate 2-slice app.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0xdc9c`, build `857b2a09a902fe21`.
-- Slice image: build `261208-1033 0b532947`, manifest
+  `0x1bc6`, build `a2975383a2366849`.
+- Slice image: build `261208-1210 07209a30`, manifest
   `artifacts/image/slices.manifest.json`.
-- Working tree: merge of `origin/main` `9e70cf3` with the board fixes
-  (PS/2 pre-banner setup, SD auto-mount, game sprite clear). The images above
-  include both sides, plus the opt-in `sd-auto` card-swap module.
+- Working tree: merge of `origin/main` `8a9784e` (the finished `ted` editor
+  and the slice-511 bound) with the opt-in `sd-auto` card-swap module. The
+  images above include both sides.
 - The P25Q32H `BP = 0x38` setting protects the lower 2 MiB (bitstream and
   boot image); the slice pool sits above it. The development board is
   normally left unprotected (`BP = 0`); `cf-unprotect` is needed only before
