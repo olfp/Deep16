@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  image, symbols, shipped, SCREEN_BASE, Deep16D16DImage, Deep16Simulator,
+  image, symbols, shipped, noUtilImage, noUtilSymbols, SCREEN_BASE,
+  Deep16D16DImage, Deep16Simulator,
 } from './dict-harness.js';
 
 const TILEMAP = 0xF1000;
@@ -26,17 +27,19 @@ function tileText(sim) {
 
 test('a Lila string prints on the non-mirror tile console', () => {
   const sim = new Deep16Simulator();
-  Deep16D16DImage.scatterD16SEG(image.words, {
-    bdos: image.bdos, sys: image.sys, memory: sim.memory,
-    headerRanges: image.headerRanges, dictFree: image.dictFree,
+  // The Lila profile starts at the post-boot dictionary, before the Forth
+  // utilities load, so boot the no-util kernel (same console, same map).
+  Deep16D16DImage.scatterD16SEG(noUtilImage.words, {
+    bdos: noUtilImage.bdos, sys: noUtilImage.sys, memory: sim.memory,
+    headerRanges: noUtilImage.headerRanges, dictFree: noUtilImage.dictFree,
   });
   sim.spiFlash.mem.set(shipped, SCREEN_BASE);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
 
-  const waiting = () => sim.registers[15] >= symbols.rl_getstr &&
-                        sim.registers[15] < symbols.rl_no_space;
+  const waiting = () => sim.registers[15] >= noUtilSymbols.rl_getstr &&
+                        sim.registers[15] < noUtilSymbols.rl_no_space;
   let steps = 0;
   for (let i = 0; i < 80_000_000; i++) {
     sim.step();

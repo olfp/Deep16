@@ -76,21 +76,22 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 157 slices / 643,072 bytes, grouped boot-first:
+The current image is 160 slices / 655,360 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
 snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
 12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
 `games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
-modules are 39–156: `asm-dict` 39, `lila-dict` 40–55, `utilities` 56,
-graphics 57–58, audio 59–60, `sd-base` 61–62, `sd-expansion` 63–65, `sd-inc`
-66, dev 67–68, lilasd 69, hello 70, the demo `ping` sample 71 and the
-2-second `swoosh` sample 72–77, the on-device LILA compiler 78–136,
-`lila-lib` 137–139, `asm` 140–142, `ted` 143–144 and the precompiled library
-heap `lila-heap` 145–156. The native `editor` slice is parked; its
-replacement is `ted`, the type-4 app slice at 143–144, launched from Forth
-with `ted` (it prompts for the text slice). The old `edit`/`devedit` source
-is retired; `utilities` keeps only `type-slice` and `list`. The Pole harness
-is only in the `--with-pole` image, which the default build leaves out.
+modules are 39–159: `util-dict` 39–40, `asm-dict` 41, `lila-dict` 42–57,
+`utilities` 58, the `bx` boot helper 59, graphics 60–61, audio 62–63,
+`sd-base` 64–65, `sd-expansion` 66–68, `sd-inc` 69, dev 70–71, lilasd 72,
+hello 73, the demo `ping` sample 74 and the 2-second `swoosh` sample 75–80,
+the on-device LILA compiler 81–139, `lila-lib` 140–142, `asm` 143–145, `ted`
+146–147 and the precompiled library heap `lila-heap` 148–159. The native
+`editor` slice is parked; its replacement is `ted`, the type-4 app slice at
+146–147, launched from Forth with `ted` (it prompts for the text slice). The
+old `edit`/`devedit` source is retired; `utilities` keeps only `type-slice`
+and `list`. The Pole harness is only in the `--with-pole` image, which the
+default build leaves out.
 
 The LILA compiler is a TEXT object, fifty-nine slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
@@ -131,8 +132,8 @@ and loads the BDOS chapter. A missing or stale snapshot falls back to
 any module and module growth does not move it. `s" name" save-dict` captures
 the running dictionary as a new DICT profile chain and reports its word and
 slice counts; the old entry is removed after the new one is in place.
-`npm run build:slices` regenerates the snapshot and the two module deltas with
-the image; `npm run build:slices:source` writes the source-only image for
+`npm run build:slices` regenerates the snapshot and the three module deltas
+with the image; `npm run build:slices:source` writes the source-only image for
 debugging. `dict-err` holds 0 after a restore, or the failing guard number when
 the source path ran. The IDE loads the same `slices.bin` and takes the shipped
 build id from `slices.manifest.json`, so the simulator boots the snapshot as
@@ -147,13 +148,16 @@ After the baseline, `boot-menu` loads the one-slice `bootmenu` object, asks
 
 and waits five seconds for a key; `0`, Enter or the timeout selects plain
 Forth. The question words are removed again before a module load, so their
-dictionary cost does not reduce the Lila profile. `1` loads the `asm-dict`
-delta, `2` loads `lila-dict` and enters the Lila session directly, and `3`
-opens the games menu. Each delta falls back to its source object
-(`s" asm" need`, `s" lila" need`) if it is missing or stale. `graphics`,
-`audio`, `games` and the device modules remain on-demand: `s" graphics" need`,
-`s" games" need`, `s" utilities" need`, `s" dev" need`, `s" sd-expansion" need`,
-`s" sd-inc" need` and `s" lilasd" need`, each printing `Loading <name>`.
+dictionary cost does not reduce the Lila profile. The `bx` helper then loads
+`util-dict` (the `utilities`, `dev` and `sd-expansion` words) for choices 0
+and 1, and `asm-dict` as well for choice 1; `2` loads `lila-dict` and enters
+the Lila session directly, and `3` opens the games menu. Each delta falls back
+to its source object (`s" asm" need`, `s" lila" need`) if it is missing or
+stale. `boot-modules` records what a saved snapshot already carries, so a
+profile captured at the prompt is not loaded a second time. `graphics`,
+`audio`, `games` and the other device modules remain on-demand: `s" graphics"
+need`, `s" games" need`, `s" sd-inc" need` and `s" lilasd" need`, each printing
+`Loading <name>`.
 `sd-base` is pre-loaded in the boot dictionary: it provides the FAT file core
 (mount, open, close, read, write, delete, find/next) for Forth and Lila.
 `utilities` keeps `type-slice`/`list`; the old full-screen `edit` slice and its

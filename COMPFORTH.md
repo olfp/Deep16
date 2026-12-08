@@ -1,13 +1,13 @@
 # COMPFORTH — precompiled DeepForth dictionaries in flash
 
-Status: **phases 1–3 implemented, plus the Asm and Lila module deltas.** A
+Status: **phases 1–3 implemented, plus the util, Asm and Lila module deltas.** A
 host-generated `boot-dict` snapshot ships in `artifacts/image/slices.bin`; the
 boot tries it and falls back to the source slices on any mismatch. The same
-build writes `asm-dict` and `lila-dict` as deltas at the post-boot `here`;
-`dict-copy` streams a continuation slice straight into the dictionary, and
-`load-dict` stages the first slice in `slice-buf` so a delta can start above
+build writes `util-dict`, `asm-dict` and `lila-dict` as deltas above the boot
+base; `dict-copy` streams a continuation slice straight into the dictionary,
+and `load-dict` stages the first slice in `slice-buf` so a delta can start above
 `snapshot-base`. `save-dict` captures the running dictionary as a new profile
-chain. The simulator boots the shipped image in ~7.6 M steps against ~9.0 M
+chain. The simulator boots the shipped image in ~9.1 M steps against ~14.5 M
 from source. Graphics and SD deltas remain deferred. Measurements below are
 from the plan; see §12 for the implemented numbers and the corrections to this
 design.
@@ -392,10 +392,13 @@ the kernel, `start.fth`, `essentials.fth`, `edit.fth` or a module changes.
 
 ```forth
 1 screen
+s" dict" need
 boot-dict
-s" essentials" need
-s" edit" need
-0 boot-loaded !
+s" essentials" need s" sd-base" need
+boot-once 0 boot-loaded !
+boot-menu
+u
+be
 ```
 
 - `boot-dict` tries `s" boot-dict" load-dict`; on success it sets
@@ -406,6 +409,11 @@ s" edit" need
 - After the two lines, `0 boot-loaded !` restores normal `need` behavior.
 - If the snapshot is missing or invalid, `boot-loaded` stays 0 and the original
   source path runs unchanged.
+- `boot-menu` asks the question; `u` then loads the small `bx` helper for the
+  Forth choices, and `be` runs at the boot-script level where the DICT loader
+  is safe. `be` loads `util-dict` (or the `utilities`/`dev`/`sd-expansion`
+  sources) and, for choice 1, `asm-dict` (or `s" asm" need`). `boot-modules`
+  keeps the running-state bits so a saved prompt profile is not reloaded.
 
 `boot-loaded` is a new cell in `forth/boot.fth`, defined before `need`.
 `boot-dict`, `load-dict`, `snapshot-init` and the `snapshot-base` variable are
@@ -545,9 +553,9 @@ lands; §1’s addresses and step counts describe the current tree, not the
 post-phase-1 image.
 
 **Phase 2 — modules and the fast path.**
-- Generate `asm-dict` and `lila-dict` at the post-boot `here`; both are built
-  from a fresh boot so they share the same `start_here`. *(Done.)* Graphics and
-  SD deltas remain deferred.
+- Generate `util-dict`, `asm-dict` and `lila-dict`: `util-dict` starts after the
+  `bx` helper, `asm-dict` at the util end, and `lila-dict` at the post-boot
+  `here` from a fresh boot. *(Done.)* Graphics and SD deltas remain deferred.
 - `dict-copy` is a Forth word in dict.fth: a continuation bursts to `dest-8`
   and saves/restores the eight clobbered cells. The first slice is staged in
   `slice-buf` and moved to `start_here`, because a delta starts above
@@ -705,21 +713,24 @@ The prototype is `scripts/make_dicts.mjs` (host generator), `screens/flash/dict.
 slices, boots the real board image in the simulator, captures the dictionary
 and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 
-Measured on the shipping image, the baseline `boot-dict` is 3,471 dictionary
-words in 2 DICT slices (`0x5261..0x5ff0`). The two module deltas start at the
-same post-boot `here`: `asm-dict` is 1,287 words in 1 slice (`0x5ff0..0x64f7`)
-and `lila-dict` is 32,101 words in 16 slices (`0x5ff0..0xdd55`).
+Measured on the shipping image, the baseline `boot-dict` is 4,057 dictionary
+words in 2 DICT slices (`0x5278..0x6251`). The Forth boot then loads the
+`bx` helper (`build:slices` puts it right after `utilities`) and the
+`util-dict` delta: 3,138 words in 2 slices (`0x62f7..0x6f39`). `asm-dict` is
+a further delta on top of util: 1,287 words in 1 slice (`0x6f39..0x7440`).
+`lila-dict` is still a delta on the base: 32,101 words in 16 slices
+(`0x6251..0xdfb6`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 8,992,235 |
-| Shipped `boot-dict` snapshot | **7,602,446** |
+| Source slices (`build:slices:source`) | 14,513,176 |
+| Shipped `boot-dict` snapshot | **9,056,423** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the
 metadata falls back to the source path and still reaches the same state. The
-boot-menu question and the games/source loads add fixed work to both paths, so
-the snapshot is about 15 % faster rather than the earlier 59 %.
+boot-menu question and the after-menu module loads add fixed work to both
+paths, so the snapshot is about 38 % faster.
 
 Corrections to the plan as written:
 
@@ -737,16 +748,17 @@ Corrections to the plan as written:
 - **The slice layout is boot-first**. The boot group is start (1), bdos (2–7),
   the dict loader (8–9), boot-dict (10–11), essentials (12–18) and bootmenu
   (19). The games group follows: games (20–21), Flappy (22–29), Frogger
-  (30–34), Pac-Man (35–38). The optional group starts at 39: asm-dict (39),
-  lila-dict (40–55), utilities (56), graphics (57–58), audio (59–60),
-  sd-base (61–62), sd-expansion (63–65), sd-inc (66), dev (67–68), lilasd
-  (69), hello (70), ping (71), swoosh (72–77), lila (78–136), lila-lib
-  (137–139), asm (140–142), ted (143–144) and lila-heap (145–156). The image
-  is 157 slices / 643,072 bytes. The native `editor` binary is parked (broken,
-  deferred); its block is still built for `tests/editor.test.js`. Its
-  replacement, `ted`, is the type-4 app slice at 143–144; `ted` in Forth loads
-  it and prompts for the text slice. The old `edit`/`devedit` source is
-  retired; `utilities` keeps `type-slice` and `list`.
+  (30–34), Pac-Man (35–38). The optional group starts at 39: util-dict (39–40),
+  asm-dict (41), lila-dict (42–57), utilities (58), bx (59), graphics (60–61),
+  audio (62–63), sd-base (64–65), sd-expansion (66–68), sd-inc (69), dev
+  (70–71), lilasd (72), hello (73), ping (74), swoosh (75–80), lila (81–139),
+  lila-lib (140–142), asm (143–145), ted (146–147) and lila-heap (148–159).
+  The image is 160 slices / 655,360 bytes. The native `editor` binary is
+  parked (broken, deferred); its block is still built for
+  `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app slice at
+  146–147; `ted` in Forth loads it and prompts for the text slice. The old
+  `edit`/`devedit` source is retired; `utilities` keeps `type-slice` and
+  `list`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded

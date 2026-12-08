@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
 
-const h = bootConsole(shipped);
+const h = bootConsole(shipped, { noUtil: true });
 h.sim.tileStatus = 2;
 const from = h.out().length;
 for (const ch of 'boot-menu\n') h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));

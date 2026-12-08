@@ -973,9 +973,10 @@ master directory; `scripts/make_slices.mjs` packs `screens/flash/*.fth` into
 The boot loader loads `start` (slice 1), then the `dict` loader and tries
 `boot-dict`. A good snapshot restores essentials and sd-base without running
 the compiler; a missing or stale one falls back to `s" essentials" need` and
-`s" sd-base" need`. `s" utilities" need` adds `type-slice`/`list`;
-`s" dev" need` and `s" sd-expansion" need` bring in the BF:/SD: tools and the
-raw sector layer on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
+`s" sd-base" need`. The boot menu then calls the `bx` helper, which loads
+`util-dict` (the `utilities`, `dev` and `sd-expansion` words) for the Forth
+choices and `asm-dict` as well for choice 1. `s" graphics" need` and
+`s" games" need` remain on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
 remains the raw streaming primitive for the slice editor and tests:
 
@@ -1039,8 +1040,8 @@ cost out of the Asm and Lila DICT deltas.
 
 | key | effect |
 |---|---|
-| `0` | plain Forth prompt |
-| `1` | `asm-dict` DICT delta, falling back to `s" asm" need` |
+| `0` | plain Forth prompt, with `util-dict` loaded by `bx` |
+| `1` | `util-dict`, then the `asm-dict` DICT delta (falling back to `s" asm" need`) |
 | `2` | `lila-dict` DICT delta, falling back to `s" lila" need`, then `lila` |
 | `3` | load the games slice and enter the numbered games menu |
 
@@ -1082,15 +1083,19 @@ after the new one is in place. A profile is append-only: it can only be loaded
 when `here` equals its recorded start, so a board that has already defined
 words must reboot before loading it.
 
-`make_dicts.mjs` also writes two module deltas, `asm-dict` and `lila-dict`.
-Both start at the same post-boot `here`, so each is captured from a fresh
-boot: the Asm chain is one slice, the Lila chain about sixteen. `load-dict`
-stages the first slice in `slice-buf` and moves its 2,022 payload words to
-`start_here`; continuations keep the `dict-copy` path. That lets a delta load
-at the current `here`, not only at `snapshot-base`. `lila-dict` carries
-`init_xt = h-init` (flags bit 0) so the heap restarts after the restore; the
-Lila session's own `h-init` runs again. If another module has already moved
-`here`, the delta guard falls back to the source slice.
+`make_dicts.mjs` also writes three module deltas: `util-dict`, `asm-dict`
+and `lila-dict`. `util-dict` starts at the end of the `bx` helper, so it can
+load after `u` has run; `asm-dict` starts at the util end and is a delta on
+top of util; `lila-dict` starts at the base `here` and is captured from a
+fresh boot. The util chain is two slices, the Asm chain one, the Lila chain
+about sixteen. `load-dict` stages the first slice in `slice-buf` and moves its
+2,022 payload words to `start_here`; continuations keep the `dict-copy` path.
+That lets a delta load at the current `here`, not only at `snapshot-base`.
+`lila-dict` carries `init_xt = h-init` (flags bit 0) so the heap restarts
+after the restore; the Lila session's own `h-init` runs again. If another
+module has already moved `here`, the delta guard falls back to the source
+slice. `boot-modules` records the util/asm bits so a profile saved at the
+prompt is not loaded a second time.
 
 The SD card's `include ( first count -- )` remains the other source path: it
 reads 512-byte sectors (not slices) from the card and interprets them.

@@ -54,6 +54,33 @@ export const mirror = Deep16D16DImage.assembleNano({
 mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
 mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
 
+// The capture/no-util boot: same dictionary, but the after-menu helper is a
+// no-op (`q`) instead of `u`. The DICT profiles are captured from this boot.
+const kernelText = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
+const noUtilKernel = kernelText.replace('    .string "boot-menu u"\n    .string "be"',
+                                        '    .string "boot-menu  "\n    .string "  "');
+export const noUtilImage = Deep16D16DImage.assembleNano({
+  kernel: noUtilKernel,
+  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
+  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
+  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
+  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
+  defines: { D16D: 1, CONSOLE_UART: 1 },
+});
+export const noUtilSymbols = noUtilImage.result.symbols;
+noUtilImage.words[noUtilSymbols.image_build_id] = image.words[symbols.image_build_id];
+noUtilImage.words[noUtilSymbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
+export const noUtilMirror = Deep16D16DImage.assembleNano({
+  kernel: noUtilKernel,
+  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
+  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
+  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
+  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
+  defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
+});
+noUtilMirror.words[noUtilSymbols.image_build_id] = image.words[symbols.image_build_id];
+noUtilMirror.words[noUtilSymbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
+
 function machine(words, bytes, layout = image) {
   const sim = new Deep16Simulator();
   Deep16D16DImage.scatterD16SEG(words, {
@@ -69,8 +96,9 @@ function machine(words, bytes, layout = image) {
 
 // Boot with the UART mirror and drive the console. The caller gets `type` and
 // `number`, which wait for the DeepForth prompt again.
-export function bootConsole(bytes) {
-  const sim = machine(mirror.words, bytes, mirror);
+export function bootConsole(bytes, { noUtil = false } = {}) {
+  const layout = noUtil ? noUtilMirror : mirror;
+  const sim = machine(layout.words, bytes, layout);
   let out = '';
   let steps = 0;
   const drain = () => {
@@ -117,10 +145,12 @@ export function bootConsole(bytes) {
   };
 }
 
-export function boot(bytes) {
-  const sim = machine(image.words, bytes);
-  const waiting = () => sim.registers[15] >= symbols.rl_getstr &&
-                        sim.registers[15] < symbols.rl_no_space;
+export function boot(bytes, { noUtil = false } = {}) {
+  const layout = noUtil ? noUtilImage : image;
+  const sym = noUtil ? noUtilSymbols : symbols;
+  const sim = machine(layout.words, bytes, layout);
+  const waiting = () => sim.registers[15] >= sym.rl_getstr &&
+                        sim.registers[15] < sym.rl_no_space;
   let steps = 0;
   for (let i = 0; i < 80_000_000; i++) {
     sim.step();

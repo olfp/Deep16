@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped, manifest, symbols } from './dict-harness.js';
 
-const h = bootConsole(shipped);
+const h = bootConsole(shipped, { noUtil: true });
 const bootOut = h.out();
 const asmDelta = manifest.snapshot.deltas.find((d) => d.name === 'asm-dict');
 
@@ -27,8 +27,13 @@ test('the boot prints the one-line menu', () => {
 test('menu 1 loads the Asm DICT chain and returns to the prompt', () => {
   let from = openMenu();
   h.sim.kbdBuffer.push(0x31);           // 1
-  assert.ok(h.pump(10_000_000, () => h.out().slice(from).endsWith('\r\n> ')),
-            'the menu returns to the prompt');
+  assert.ok(h.pump(10_000_000, () =>
+    h.out().slice(from).includes('Starting Forth+Asm') &&
+    h.out().slice(from).endsWith('\r\n> ')),
+            'the choice is announced and the menu returns');
+  // The after-menu helper is outside boot-menu; the prompt test calls it too.
+  h.type('u');
+  h.type('be');
   assert.match(h.out().slice(from), /Starting Forth\+Asm\r\n/, 'the choice is announced');
   assert.equal(h.ds(symbols.dp_var), asmDelta.end, 'here is the asm delta end');
   assert.equal(h.number('code-base .'), -32768, 'the assembler is loaded');

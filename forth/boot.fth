@@ -27,20 +27,25 @@ create boot-loaded 0 ,
 \ without the config-flash objects). essentials / bootmenu redefine them.
 : boot-once ;
 : boot-menu ;
+: boot-dict ;
+: u ;
+: be ;
 
 \ cf-burst remains the raw 4 KiB streaming primitive (0x2F49), but the boot
 \ loader reads through BDOS function 11 so the copy and bus polling live in
 \ the system layer. cf-burst stays available for the slice editor/tests.
 create cf-burst-prim 0x2F49 ,
-: cf-burst ( sector buf -- ) cf-burst-prim execute ;
+\ cf-burst ( sector buf -- )
+: cf-burst cf-burst-prim execute ;
 
 \ BDOS 7 writes one 4 KiB slice back to the config flash. The primitive at
 \ 0x4988 erases the slice's sector and page-programs it from the buffer.
 create slice-write-prim 0x4988 ,
-: slice-write ( src n u -- r ) slice-write-prim execute ;
+\ slice-write ( src n u -- r )
+: slice-write slice-write-prim execute ;
 
 : slice ( n -- a )
-  dup 0 512 within 0= if ." slice: 0..511" cr drop slice-buf exit then
+  dup 0 512 within 0= if ." slice" cr drop slice-buf exit then
   dup slice-sec ! slice-buf bdos-slice
   slice-buf dup @ 0x8000 and slice-wp ! ;
 : slice-valid? ( a -- f )
@@ -123,6 +128,6 @@ create slice-write-prim 0x4988 ,
 s" dict" need
 boot-dict
 s" essentials" need s" sd-base" need
-boot-once
-0 boot-loaded !
-boot-menu
+boot-once 0 boot-loaded !
+boot-menu u
+be

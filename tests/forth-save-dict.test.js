@@ -88,11 +88,14 @@ test('save-dict writes a chain the directory names', () => {
 
 test('the saved chain boots as a snapshot and reaches the same dictionary', () => {
   const run = boot(saved.flash);
-  assert.equal(run.dp, manifest.snapshot.end, 'here matches the captured end');
-  assert.equal(run.headValue, manifest.snapshot.head_value, 'the head matches');
+  // The shipping boot loads the Forth utilities after the menu, so the saved
+  // chain (captured at the prompt) carries them too. A fresh source boot with
+  // the same kernel must reach the same `here` and wordlist head.
+  const baseline = boot(source.bytes);
+  assert.equal(run.dp, baseline.dp, 'here matches the fresh boot');
+  assert.equal(run.headValue, baseline.headValue, 'the head matches');
   // A profile is a running-state capture, so mutable boot cells may differ
   // from a fresh source boot; `here` and the wordlist head must not.
-  const baseline = boot(source.bytes);
   // The boot menu adds a fixed slice load and its wait to both paths.
   assert.ok(run.steps < baseline.steps * 0.85,
             `saved snapshot ${run.steps} vs source ${baseline.steps}`);

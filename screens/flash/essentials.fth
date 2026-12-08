@@ -369,14 +369,24 @@ variable boot-xt drop
 : boot-load ( -- )
   boot-choice @
   case
-    0 of exit endof
-    1 of s" asm-dict" load-dict 0= if s" asm" need then exit endof
-    2 of s" lila-dict" load-dict 0= if s" lila" need then s" lila" evaluate exit endof
+    0 of endof
+    1 of endof
+    2 of s" lila-dict" load-dict 0= if s" lila" need then s" lila" evaluate endof
     3 of s" games" need s" games-menu" evaluate
          game-mark @ execute
          boot-xt @ execute
     endof
   endcase ;
+
+\ The boot script calls these after the question. `u` only loads the small
+\ boot-helper source for the Forth variants; the next word `be` runs at the
+\ boot-script level, where the DICT loader is safe. `boot-modules` is a
+\ running-state flag: a profile saved at the prompt already carries the
+\ utilities (bit 0) and the assembler (bit 1), so a boot must not load them
+\ a second time.
+variable boot-modules drop
+: u ( -- ) boot-choice @ 2 < boot-modules @ 1 and 0= and if s" bx" need then ;
+
 : boot-menu ( -- )
   s" bootmenu" need
   s" boot-ask" evaluate

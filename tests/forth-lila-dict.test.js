@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped, manifest, symbols } from './dict-harness.js';
 
-const h = bootConsole(shipped);
+const h = bootConsole(shipped, { noUtil: true });
 const baseHere = h.ds(symbols.dp_var);
 const delta = manifest.snapshot.deltas.find((d) => d.name === 'lila-dict');
 

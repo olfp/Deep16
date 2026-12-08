@@ -10,8 +10,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYPES } from './dict-harness.js';
 
-const baseline = boot(source.bytes);
-const snapshot = boot(shipped);
+const baseline = boot(source.bytes, { noUtil: true });
+const snapshot = boot(shipped, { noUtil: true });
 
 test('the shipped image is the source image plus the DICT chains and heap', () => {
   assert.ok(shipped.length > source.bytes.length, 'the snapshot adds slices');

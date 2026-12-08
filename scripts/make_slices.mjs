@@ -292,12 +292,14 @@ export function buildSlices(options = {}) {
   const start = read('forth/start.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
   const utilities = read('screens/flash/utilities.fth');
+  const bx = read('screens/flash/bx.fth');
   const buildStamp = (() => {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
     const contentFiles = [
       'forth/start.fth',
       'screens/flash/essentials.fth',
       'screens/flash/utilities.fth',
+      'screens/flash/bx.fth',
       'screens/flash/graphics.fth',
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
@@ -437,7 +439,9 @@ export function buildSlices(options = {}) {
   const rest = dictChains(restDicts, poleFirst + poleSlices.length);
   const utilitiesFirst = rest.next;
   const utilitiesSlices = sourceSlices(utilities, utilitiesFirst, 'utilities');
-  const gfxFirst = utilitiesFirst + utilitiesSlices.length;
+  const bxFirst = utilitiesFirst + utilitiesSlices.length;
+  const bxSlices = sourceSlices(bx, bxFirst, 'bx');
+  const gfxFirst = bxFirst + bxSlices.length;
   const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
   const audioFirst = gfxFirst + gfxSlices.length;
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
@@ -503,6 +507,7 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
     ...rest.entries,
     entry({ type: TYPES.TEXT, first: utilitiesFirst, name: 'utilities' }),
+    entry({ type: TYPES.TEXT, first: bxFirst, name: 'bx' }),
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
@@ -521,7 +526,7 @@ export function buildSlices(options = {}) {
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
-     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...gfxSlices,
+     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...bxSlices, ...gfxSlices,
      ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
@@ -544,6 +549,7 @@ export function buildSlices(options = {}) {
       dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
       essentials: { first: essFirst, count: essSlices.length, chars: essentials.length },
       utilities: { first: utilitiesFirst, count: utilitiesSlices.length, chars: utilities.length },
+      bx: { first: bxFirst, count: bxSlices.length, chars: bx.length },
       graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },

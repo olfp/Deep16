@@ -1,7 +1,21 @@
 # STATUS.md — Fortschritt des Deep16-Buchs
 
-> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-06.
+> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-08.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
+>
+> **2026-12-08:** **SD-Basis und Boot-Profile.** `sd-base` (FAT-Kern für Forth
+> und Lila) liegt jetzt im `boot-dict`-Snapshot; `sd-expansion` bleibt auf
+> Abruf. BDOS-Funktion 40 prüft die Volume-Seriennummer nach einer Sekunde
+> Ruhe und stößt bei Kartenwechsel oder fehlender Karte den normalen Mount an.
+> `edit`/`devedit` sind entfernt, `utilities` hält nur noch `type-slice` und
+> `list`, Editor ist `ted`. Die Forth-Profile 0/1 laden über den kleinen
+> `bx`-Helfer `util-dict` (utilities + dev + sd-expansion), Profil 1 danach
+> `asm-dict`; Lila lädt nur `lila-dict`. `boot-modules` merkt sich, was ein
+> gespeicherter Prompt-Snapshot schon enthält, damit nichts doppelt geladen
+> wird. Das Bild ist **160 Scheiben / 655.360 Bytes**: `boot-dict` 4.057
+> Wörter/2, `util-dict` 3.138/2, `asm-dict` 1.287/1, `lila-dict` 32.101/16.
+> Der Snapshot-Boot braucht rund 9,06 M Schritte gegen 14,51 M aus den
+> Quellen; die volle Suite ist mit 1.182 Tests grün.
 >
 > **2026-12-06:** **Boot-Menü und Modul-DICT-Ketten.** Nach dem Baseline-Snapshot
 > fragt `boot-menu` einzeilig `0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.` und

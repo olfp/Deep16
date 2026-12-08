@@ -143,12 +143,19 @@ function number(echoed, text) {
   return Number(m[1]);
 }
 
+let bannerHere = null;
 const boot = (() => {
   // The boot compiles the SD driver and the whole catalog from flash with the
   // Forth interpreter (find is a linear scan, so the cost grows with the
   // dictionary): 22M steps today, and the cap leaves headroom for a few more
-  // catalog slices.
-  for (let i = 0; i < 60_000_000 && !out.includes('> '); i++) step(1);
+  // catalog slices. Record `here` at the banner, before the Forth utilities
+  // load, so the free count can be checked against the here it printed.
+  for (let i = 0; i < 60_000_000 && !out.includes('> '); i++) {
+    step(1);
+    if (bannerHere === null && out.includes(' free')) {
+      bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
+    }
+  }
   return out;
 })();
 // The kernel's cells live in DS=0x1000, not in the flat copy the assembler wrote
@@ -168,7 +175,9 @@ test('the scattered image boots into the segmented map', () => {
 });
 
 test('the dictionary is the PSRAM segment and reports its free count', () => {
-  assert.ok(boot.includes(`${limit() - here()} free`), 'the summary prints free = limit - here');
+  assert.ok(bannerHere !== null, 'the banner printed the free count');
+  assert.ok(boot.includes(`${limit() - bannerHere} free`),
+            'the summary prints free = limit - here at the banner');
   assert.ok(here() >= sym.dict_free && here() < limit(), 'here is inside the dictionary range');
 });
 

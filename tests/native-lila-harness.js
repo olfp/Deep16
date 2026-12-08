@@ -65,7 +65,8 @@ export function bootNative() {
                      'js/deep16_simulator.js', 'js/deep16_d16d_image.js');
   const Deep16D16DImage = vm.runInThisContext('Deep16D16DImage');
 
-  const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
+  const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8')
+    .replace('    .string "boot-menu u"\n    .string "be"', '    .string "boot-menu  "\n    .string "  "');
   const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
   const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
 
