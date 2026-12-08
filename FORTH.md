@@ -896,6 +896,14 @@ and `sd-card` fills their hook cells. It uses the kernel word
 chapter is loaded from the `bdos` slices by `bd` (see below), so the FAT words
 work only after `edit` has brought the chapter in.
 
+`s" sd-auto" need`, after `sd-card`, is the optional card-swap layer. It
+keeps one record per FAT volume (volume 0 is the removable card) and records
+the FAT32 volume serial at BPB byte 67 when it mounts. After one idle second
+the next access re-reads the serial; a change, or no readable BPB, drops the
+cached mount and mounts again. An I/O failure does the same once and retries
+the call. It redefines the same public words and device hooks as `sd-card`,
+so the base module behaves exactly as before when `sd-auto` is not loaded.
+
 | word | stack effect | meaning |
 |---|---|---|
 | `sd ( -- )` | run `sd-init` and report the card |
@@ -975,6 +983,7 @@ s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
 s" games" need        \ slice-run, run, nedit (the native editor)
 s" dev" need          \ BF:/SD: tool dispatchers
 s" sd-card" need      \ sd, block, sd-on, the FAT hooks
+s" sd-auto" need      \ optional card-swap detection and retry
 s" sd-inc" need       \ raw-sector include
 30 screen             \ hello.fth
 hello                 \ hello from the user flash

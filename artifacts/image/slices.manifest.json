@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1033 4cd2b4a8",
+  "build_id": "261208-1033 0b532947",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 151,
+  "slices": 158,
   "objects": {
     "start": {
       "first": 1,
@@ -50,23 +50,28 @@
       "count": 5,
       "chars": 8406
     },
-    "sd-inc": {
+    "sd-auto": {
       "first": 72,
+      "count": 7,
+      "chars": 12827
+    },
+    "sd-inc": {
+      "first": 79,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 73,
+      "first": 80,
       "count": 2,
       "chars": 3453
     },
     "devedit": {
-      "first": 75,
+      "first": 82,
       "count": 1,
       "chars": 1117
     },
     "lilasd": {
-      "first": 76,
+      "first": 83,
       "count": 1,
       "chars": 668
     },
@@ -86,39 +91,39 @@
       "words": 9993
     },
     "hello": {
-      "first": 77,
+      "first": 84,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 78,
+      "first": 85,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 79,
+      "first": 86,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 85,
+      "first": 92,
       "count": 58,
       "chars": 115960
     },
     "lila-lib": {
-      "first": 143,
+      "first": 150,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 146,
+      "first": 153,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 149,
+      "first": 156,
       "count": 2,
       "words": 2643,
       "segment": "0x800"
@@ -139,8 +144,8 @@
       "end": 24540,
       "build": -2055525879,
       "check": [
-        32553,
-        60576
+        32413,
+        59572
       ]
     },
     {

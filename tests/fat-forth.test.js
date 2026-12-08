@@ -27,8 +27,9 @@ function entry(sector, slot, name, cluster, size) {
 }
 
 // A minimal FAT32 volume: two root entries, HELLO.TXT in cluster 3 and
-// BIG.BIN across clusters 4..6.
-function volume() {
+// BIG.BIN across clusters 4..6. `serial` and `rows` let a test model a
+// different card.
+function volume({ serial = 0x12345678, rows } = {}) {
   const sectors = new Map();
   const bs = blank();
   bs[0] = 0xeb; bs[1] = 0x58; bs[2] = 0x90;
@@ -48,7 +49,7 @@ function volume() {
   put16(bs, 48, 1);                      // FSInfo sector
   put16(bs, 50, 6);
   bs[64] = 0x80; bs[66] = 0x29;
-  put32(bs, 67, 0x12345678);
+  put32(bs, 67, serial);
   putName(bs, 71, 'NO NAME    ');
   putName(bs, 82, 'FAT32   ');
   bs[510] = 0x55; bs[511] = 0xaa;
@@ -73,8 +74,11 @@ function volume() {
   sectors.set(RESERVED + FATSZ, fat);
 
   const root = blank();
-  entry(root, 0, 'HELLO   TXT', 3, 5);
-  entry(root, 1, 'BIG     BIN', 4, 1500);
+  const list = rows ?? [
+    ['HELLO   TXT', 3, 5],
+    ['BIG     BIN', 4, 1500],
+  ];
+  list.forEach(([name, clus, size], slot) => entry(root, slot, name, clus, size));
   sectors.set(DATA, root);
   return sectors;
 }
@@ -107,4 +111,64 @@ test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
   assert.match(body, /HELLO\.TXT 5 \r\nBIG\.BIN 1500 \r\n ok\r\n> $/,
                'the first access mounted the card');
   assert.doesNotMatch(body, /_AGENT/, 'the AppleDouble alias is hidden');
+});
+
+// sd-auto keeps one record per FAT volume: volume 0 is the removable card,
+// volume 1 is the on-board flash. A card swap must be noticed and the mount
+// rebuilt before the next access, but volume 1 must never be probed or reset.
+test('sd-auto remounts a swapped card and keeps the flash volume fixed', () => {
+  const h = bootConsole(shipped);
+  h.sim.sdCard.sectors = volume();
+  h.type('s" dev" need');
+  h.type('s" sd-card" need');
+  h.type('s" sd-auto" need');
+
+  assert.match(h.type('sd-dir'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
+  assert.equal(h.number('0 vol 2 cells + @ . cr'), 0x5678,
+               'the first serial is recorded');
+  assert.equal(h.number('1 vol-swappable? . cr'), 0,
+               'the flash volume is not swappable');
+
+  // Replace the card with another FAT32 volume: a different serial and files.
+  h.sim.sdCard.sectors = volume({
+    serial: 0x87654321,
+    rows: [
+      ['SECOND  TXT', 3, 6],
+      ['OTHER   BIN', 4, 900],
+    ],
+  });
+  // Let the quiet period expire so the next access fingerprints the card.
+  h.sim.msTimer = () => 100_000;
+  h.type('0 vol 6 cells + 0 swap !');
+
+  const body = h.type('dir SD:');
+  assert.match(body, /SECOND\.TXT 6 \r\nOTHER\.BIN 900/, 'the new card is listed');
+  assert.doesNotMatch(body, /HELLO/, 'the old card is gone');
+  assert.equal(h.number('0 vol 2 cells + @ . cr'), 0x4321,
+               'the new serial replaced the old one');
+  assert.equal(h.number('depth . cr'), 0, 'dir SD: leaves the stack clean');
+});
+
+test('sd-auto reports a pulled card and recovers when it returns', () => {
+  const h = bootConsole(shipped);
+  h.sim.sdCard.sectors = volume();
+  h.type('s" dev" need');
+  h.type('s" sd-card" need');
+  h.type('s" sd-auto" need');
+  assert.match(h.type('sd-dir'), /HELLO\.TXT 5/);
+
+  // An empty card has no BPB, so the probe sees the volume disappear.
+  h.sim.sdCard.sectors = new Map();
+  h.sim.msTimer = () => 100_000;
+  h.type('0 vol 6 cells + 0 swap !');
+  const gone = h.type('dir SD:');
+  assert.match(gone, /SD: card not ready/);
+  assert.equal(h.number('depth . cr'), 0);
+
+  // Put a card back; the next access after the quiet period mounts it.
+  h.sim.sdCard.sectors = volume({ serial: 0x0BADF00D });
+  h.sim.msTimer = () => 200_000;
+  h.type('0 vol 6 cells + 0 swap !');
+  assert.match(h.type('dir SD:'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
+  assert.equal(h.number('depth . cr'), 0);
 });
