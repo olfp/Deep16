@@ -76,22 +76,23 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 150 slices / 614,400 bytes, grouped boot-first:
+The current image is 164 slices / 671,744 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–6, the
 snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
 11–17 and the one-slice `bootmenu` 18. The games group follows at 19–37:
 `games` 19–20, Flappy 21–28, Frogger 29–33, Pac-Man 34–37. The optional
-modules are 38–149: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
-63–64, audio 65–66, sd-card 67–70, `sd-inc` 71, dev 72–73, devedit 74,
-lilasd 75, hello 76, the demo `ping` sample 77 and the 2-second `swoosh`
-sample 78–83, the on-device LILA compiler 84–141, `lila-lib` 142–144 and
-`asm` 145–147. The native `editor` slice is parked; its replacement is `ted`,
-the type-4 app slice at 148–149, launched from Forth with `ted` (it prompts
-for the text slice). The old editor block is still built for its direct test.
-The Pole harness is only in the `--with-pole` image, which the default build
-leaves out.
+modules are 38–163: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
+63–64, audio 65–66, sd-card 67–71, `sd-inc` 72, dev 73–74, devedit 75,
+lilasd 76, hello 77, the demo `ping` sample 78 and the 2-second `swoosh`
+sample 79–84, the on-device LILA compiler 85–143, `lila-lib` 144–146,
+`asm` 147–149, `ted` 150–151 and the precompiled library heap
+`lila-heap` 152–163. The native `editor` slice is parked; its replacement is
+`ted`, the type-4 app slice at 150–151, launched from Forth with `ted` (it
+prompts for the text slice). The old editor block is still built for its
+direct test. The Pole harness is only in the `--with-pole` image, which the
+default build leaves out.
 
-The LILA compiler is a TEXT object, forty-eight slices long after its
+The LILA compiler is a TEXT object, fifty-nine slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
 one slice into `slice-buf` and hands the whole 2,040 cells to the kernel's
 `evaluate-slice` in one call; the tokenizer treats LF as whitespace, so a
@@ -102,6 +103,14 @@ primitive: it saves and restores the outer input, and no Forth call frame is
 pushed between slices to sit above the compiler's control-flow placeholders.
 (`bd` re-reads the caller's slice after it loads the BDOS chapter, because it
 reads through the same buffer.)
+
+The optional math/table prelude is loaded with `!lib` (no argument; it always
+loads `lila-lib`). In a fresh Lila session the loop restores the prepared
+`lila-heap` object (152–163) instead of compiling the three source slices;
+the fixed-address snapshot holds the whole heap after `!lib`. Once the session
+has run any line, the guard refuses the snapshot and the source path compiles
+with a dot per line and a final `library loaded`. A missing or stale snapshot
+falls back to that source path.
 
 The loader's own footprint is the 2,049-cell `slice-buf` (one cell of NUL
 room) and a handful of variables; the source text is interpreted out of the

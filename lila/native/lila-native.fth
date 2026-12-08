@@ -578,8 +578,15 @@ create l-pgname 12 allot  \ the name of the program: the slice it came from
 variable l-pgnl drop      \ its length
 variable l-quit drop      \ `!quit` asks the session to end
 variable l-prompts drop   \ print the "L> " prompt (a test hook)
+1 constant l-heap-version \ bump when the heap layout changes
 variable l-lib? drop      \ the math/table prelude has been loaded
 variable l-libblk drop    \ the prelude source while it is compiled
+variable l-basehp drop    \ the heap pointer after a fresh session init
+variable l-fresh? drop    \ no user line has run yet
+variable l-heapleft drop  \ the cells left while a heap snapshot loads
+variable l-heapnext drop  \ the next snapshot slice
+create l-hmeta 18 cells allot \ the snapshot metadata while it loads
+variable l-heap-init-xt drop \ reset a fresh session after a bad snapshot
 variable l-ferr drop      \ the code of the last Forth throw
 variable l-fd drop        \ the Forth depth at the start of `forth` or `tonumber`
 variable l-fn drop        \ the number of arguments or results of `forth`
@@ -712,6 +719,7 @@ create s-rename 114 c, 101 c, 110 c, 97 c, 109 c, 101 c,
 create s-edit   101 c, 100 c, 105 c, 116 c,
 create s-renum  114 c, 101 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create s-lib    108 c, 105 c, 108 c, 97 c, 45 c, 108 c, 105 c, 98 c,
+create s-libheap 108 c, 105 c, 108 c, 97 c, 45 c, 104 c, 101 c, 97 c, 112 c,
 create s-libcmd 108 c, 105 c, 98 c,
 create s-hash   35 c,
 
@@ -4419,6 +4427,16 @@ create l-ops
   loop
   IO-SEG seg-base! ;
 
+\ Copy raw heap cells from the dictionary to the heap.  The snapshot keeps a
+\ cell per heap cell, not a character per cell.
+: hmove-cells ( src dst n -- )
+  l-hn ! l-hdst ! l-hsrc !
+  HEAP-SEG seg-base!
+  l-hn @ 0 ?do
+    l-hsrc @ i + @ l-hdst @ i + es!
+  loop
+  IO-SEG seg-base! ;
+
 \ A copy that goes from the end, for a move that goes up.  It keeps its
 \ own variables: the caller's are still needed after the move.
 : hmove-back ( src dst n -- )
@@ -4548,7 +4566,7 @@ create l-ops
 \ the prelude.
 : l-lib ( -- )
   s-lib 8 slice-find
-  dup 0< if drop exit then
+  dup 0< if drop cr exit then
   l-pgcur !
   1 l-lib? !
   0 l-src-n ! 0 l-perr !
@@ -4575,13 +4593,70 @@ create l-ops
         IO-SEG seg-base!
         l-lbuf l-pj @ l-feed
         l-pending drop
+        ." ."
         l-perr @ if 0 l-lib? ! 0 l-perr ! then
         l-pi @ l-pj @ + 1+ l-pi !
       repeat
       l-libblk @ hfree 0 l-libblk !
     then
   repeat
+  cr
   0 l-src-n ! 0 l-perr ! 0 l-progline ! ;
+
+\ A fresh session may load the precompiled library heap.  The snapshot is a
+\ fixed-address copy of the whole heap, so it is only valid when the session
+\ has not allocated or defined anything yet; l-fresh? and l-basehp enforce
+\ that.  A bad snapshot resets the fresh session before the source fallback.
+: l-heap-fail ( -- 0 )
+  0 l-lib? !
+  l-heap-init-xt @ ?dup if execute then
+  0 ;
+
+: l-load-heap ( -- f )
+  s-libheap 9 slice-find
+  dup 0xffff = if drop 0 exit then
+  slice drop
+  slice-buf 8 cells + l-hmeta 18 cells move
+  l-hmeta @ 0xD1C8 <> if l-heap-fail exit then
+  l-hmeta 1 cells + @ l-heap-version <> if l-heap-fail exit then
+  l-hmeta 4 cells + @ 0xB000 <> if l-heap-fail exit then
+  l-hmeta 5 cells + @ l-basehp @ <> if l-heap-fail exit then
+  l-hp @ l-basehp @ <> if l-heap-fail exit then
+  l-hmeta 6 cells + @ l-hmeta 7 cells + @ <> if l-heap-fail exit then
+  l-hmeta 6 cells + @ 0xFFF8 u> if l-heap-fail exit then
+  l-hmeta 12 cells + @ l-symblk @ <> if l-heap-fail exit then
+  l-hmeta 13 cells + @ l-varsblk @ <> if l-heap-fail exit then
+  l-hmeta 14 cells + @ l-src @ <> if l-heap-fail exit then
+  l-hmeta 15 cells + @ l-code @ <> if l-heap-fail exit then
+  image-id l-hmeta 17 cells + @ <> if l-heap-fail exit then
+  l-hmeta 16 cells + @ <> if l-heap-fail exit then
+  l-hmeta 6 cells + @ l-heapleft !
+  slice-buf 26 cells + l-sym-n 128 cells move
+  0 l-hdst !
+  l-heapleft @ 1894 min dup l-hn !
+  slice-buf 154 cells + l-hdst @ rot hmove-cells
+  l-hn @ l-hdst +!
+  l-hn @ l-heapleft @ swap - l-heapleft !
+  slice-buf 1 cells + @ l-heapnext !
+  begin l-heapleft @ 0> while
+    l-heapnext @ 0xffff = if l-heap-fail exit then
+    l-heapnext @ 512 > if l-heap-fail exit then
+    l-heapnext @ slice drop
+    l-heapleft @ 2040 min dup l-hn !
+    slice-buf 8 cells + l-hdst @ rot hmove-cells
+    l-hn @ l-hdst +!
+    l-hn @ l-heapleft @ swap - l-heapleft !
+    slice-buf 1 cells + @ l-heapnext !
+  repeat
+  l-heapnext @ 0xffff <> if l-heap-fail exit then
+  l-hmeta 3 cells + @ l-nsym !
+  l-hmeta 6 cells + @ l-hp !
+  l-hmeta 8 cells + @ l-hused !
+  l-hmeta 9 cells + @ l-hf !
+  l-hmeta 10 cells + @ l-gcfloor !
+  0 l-src-n ! 0 l-perr ! 0 l-progline !
+  1 l-lib? !
+  -1 ;
 
 \ --- the name of the program and saving it ---
 \ The name of the program is the slice it came from or the one it was saved
@@ -4727,6 +4802,7 @@ create save-cmd ' l-cmd-save ,
 : l-cmd-lib ( -- )
   l-lib? @ if ." library is loaded" cr exit then
   ." Loading lila-lib" cr
+  l-fresh? @ if l-load-heap if ." library loaded" cr exit then then
   l-lib
   l-lib? @ if ." library loaded" cr then ;
 : l-cmd-cancel ( -- ) 0 l-src-n ! 0 l-perr ! ." cancelled" cr ;
@@ -4811,13 +4887,9 @@ create save-cmd ' l-cmd-save ,
   s-ubyte 5 20 l-native-store
   s-uchar 5 21 l-native-store ;
 
-\ The session itself: the tables and the strings live as long as the session
-\ does.  The heap is empty at the start of a session, and the tables and the
-\ strings of the last session are gone with it.  A board without RAM in the
-\ heap segment cannot have tables or strings at all.
-: l-session ( -- )
-  decimal
-  h-probe 0= if -35 l-err exit then
+\ Reset the heap and the session blocks.  Called at session start and again
+\ when a bad library snapshot has already touched the heap.
+: l-heap-init ( -- )
   0 l-nsym ! 0 l-src-n ! 0 l-pn !
   0 l-progline ! 0 l-perr ! 0 l-pgnl !
   h-init
@@ -4827,7 +4899,19 @@ create save-cmd ' l-cmd-save ,
   l-buffers-init
   l-native-globals
   pg-init
-  0 l-lib? !
+  l-hp @ l-basehp !
+  0 l-lib? ! ;
+' l-heap-init l-heap-init-xt !
+
+\ The session itself: the tables and the strings live as long as the session
+\ does.  The heap is empty at the start of a session, and the tables and the
+\ strings of the last session are gone with it.  A board without RAM in the
+\ heap segment cannot have tables or strings at all.
+: l-session ( -- )
+  decimal
+  h-probe 0= if -35 l-err exit then
+  l-heap-init
+  -1 l-fresh? !
   0 l-quit !
   ." Lila ready." cr
   begin
@@ -4839,6 +4923,7 @@ create save-cmd ' l-cmd-save ,
     else
       l-dispatch if l-pending drop then
     then
+    0 l-fresh? !
     l-quit @ if
       l-pg @ 0<> if l-pg @ hfree 0 l-pg ! then
       ." Lila ended. Type lila to start again." cr

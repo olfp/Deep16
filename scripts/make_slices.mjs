@@ -37,7 +37,14 @@ export const TYPES = {
   EMPTY: 0x00, TEST: 0x01, SPRITE: 0x02, TEXT: 0x03, BINARY: 0x04,
   PCM: 0x05, FONT: 0x06, DIRECTORY: 0x07, PACKED: 0x08, RLL: 0x09,
   ULAW: 0x0A, CHUNK: 0x0B, SCREEN: 0x0C, SYSTEM: 0x0D, DICT: 0x0E,
+  HEAP: 0x0F,
 };
+
+// A HEAP chain stores a fixed-address copy of the Lila heap after the library
+// prelude has been compiled.  The metadata is taller than a DICT snapshot:
+// baseline/end, the heap bookkeeping cells, the session block addresses, the
+// image build id and two data sums.
+export const HEAP_META = 18;
 
 // Header word 0 and a directory entry word 0 both carry a four-bit flags
 // field in bits 11:8.  Bit 0 marks a runnable app; bit 1 is the game flag the
@@ -116,7 +123,7 @@ function sourceCuts(text) {
   return cuts;
 }
 
-function dictChain(meta, data, firstIndex, name) {
+function dictChain(meta, data, firstIndex, name, type = TYPES.DICT) {
   const firstCount = Math.min(SLICE_PAYLOAD - 18, data.length);
   const count = 1 + Math.ceil(Math.max(0, data.length - firstCount) / SLICE_PAYLOAD);
   const out = [];
@@ -124,7 +131,7 @@ function dictChain(meta, data, firstIndex, name) {
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
     const h = header({
-      type: i === 0 ? TYPES.DICT : TYPES.EMPTY,
+      type: i === 0 ? type : TYPES.EMPTY,
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
       name: i === 0 ? name : `${name.slice(0, 9)}${i + 1}`,
     });
@@ -133,6 +140,37 @@ function dictChain(meta, data, firstIndex, name) {
       for (let j = 0; j < 18; j++) words[8 + j] = meta[j] & 0xffff;
       const n = firstCount;
       for (let j = 0; j < n; j++) words[8 + 18 + j] = data[j] & 0xffff;
+      at = n;
+    } else {
+      const n = Math.min(SLICE_PAYLOAD, data.length - at);
+      for (let j = 0; j < n; j++) words[8 + j] = data[at + j] & 0xffff;
+      at += n;
+    }
+    out.push(words);
+  }
+  return out;
+}
+
+// Build a HEAP chain: 18 metadata cells, then raw heap cells.  It has the
+// same payload geometry as a DICT chain; only the type differs.
+function heapChain(meta, data, firstIndex, name, lens = []) {
+  const firstCount = Math.min(SLICE_PAYLOAD - 18 - lens.length, data.length);
+  const count = 1 + Math.ceil(Math.max(0, data.length - firstCount) / SLICE_PAYLOAD);
+  const out = [];
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const words = new Uint16Array(SLICE_WORDS);
+    const h = header({
+      type: i === 0 ? TYPES.HEAP : TYPES.EMPTY,
+      link: i === count - 1 ? 0xffff : firstIndex + i + 1,
+      name: i === 0 ? name : `${name.slice(0, 9)}${i + 1}`,
+    });
+    words.set(h, 0);
+    if (i === 0) {
+      for (let j = 0; j < 18; j++) words[8 + j] = meta[j] & 0xffff;
+      for (let j = 0; j < lens.length; j++) words[8 + 18 + j] = lens[j] & 0xffff;
+      const n = firstCount;
+      for (let j = 0; j < n; j++) words[8 + 18 + lens.length + j] = data[j] & 0xffff;
       at = n;
     } else {
       const n = Math.min(SLICE_PAYLOAD, data.length - at);
@@ -443,6 +481,12 @@ export function buildSlices(options = {}) {
   const tedFirst = asmFirst + asmSlices.length;
   const ted = buildTed();
   const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
+  // The precompiled Lila preamble heap, supplied by scripts/make_dicts.mjs.
+  let heapSlices = [];
+  const heapFirst = tedFirst + tedSlices.length;
+  if (options.libheap) {
+    heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst, 'lila-heap', options.libheap.lens ?? []);
+  }
 
   const dictBuilt = [...boot.built, ...rest.built];
   const slices = [directory([
@@ -474,12 +518,14 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
     entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
+    ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
      ...audioSlices, ...sdSlices, ...sdIncSlices, ...devSlices,
      ...deveditSlices, ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
-     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices];
+     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
+     ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -526,6 +572,10 @@ export function buildSlices(options = {}) {
       asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
       ted: { first: tedFirst, count: tedSlices.length, words: ted.max + 1,
              segment: `0x${ted.seg.toString(16)}` },
+      ...(heapSlices.length ? {
+        'lila-heap': { first: heapFirst, count: heapSlices.length,
+                       words: options.libheap.data.length, segment: '0xb000' },
+      } : {}),
       bootmenu: { first: bootmenuFirst, count: bootmenuSlices.length, chars: bootmenu.length },
     },
     dicts: dictBuilt,

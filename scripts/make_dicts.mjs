@@ -5,8 +5,10 @@
 // the dictionary the compiler produced, and appends it to the slice image as
 // DICT chains. It writes the post-start `boot-dict` baseline and the
 // `asm-dict`/`lila-dict` module deltas; each delta starts at the same post-boot
-// `here` and is captured from a fresh boot. The boot falls back to the source
-// slices when a snapshot is missing, stale or corrupt (see
+// `here` and is captured from a fresh boot. It also captures the Lila library
+// heap after a fresh `!lib`, as a HEAP chain; the runtime restores that fixed
+// heap only as the first line of a fresh Lila session. The boot falls back to
+// the source slices when a snapshot is missing, stale or corrupt (see
 // screens/flash/dict.fth).
 //
 // The snapshot is fixed-address by design: compiled threads hold absolute
@@ -105,9 +107,15 @@ function bootConsole(img, slices, sym) {
     pump(cap, () => out.slice(from).includes('\r\n> '));
     return out.slice(from);
   };
+  const send = (text, cap, until) => {
+    const from = out.length;
+    for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    pump(cap, () => until(out.slice(from)));
+    return out.slice(from);
+  };
   const number = (text) => {
     const body = type(text);
-    const m = body.match(/(\d+)\s+ok/);
+    const m = body.match(/(-?\d+)\s+ok/);
     if (!m) throw new Error(`no number from ${JSON.stringify(text)}: ${JSON.stringify(body)}`);
     return Number(m[1]);
   };
@@ -115,8 +123,10 @@ function bootConsole(img, slices, sym) {
     ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     number,
     type,
+    send,
     out: () => out,
     steps: () => steps,
+    sim,
     sym,
   };
 }
@@ -278,8 +288,71 @@ async function main() {
   const lilaInit = lilaBooted.number("' h-init .");
   const lila = capture(lilaBooted, 'lila-dict', lilaStart, lilaEnd, 1, lilaInit);
 
+  // The Lila library heap: start a fresh session, record its baseline, then
+  // start another fresh session and run !lib.  The whole heap is captured so
+  // the precompiled library is a fixed-address restore; the fresh-session
+  // guard in l-cmd-lib decides whether it may be used.
+  const varAddr = {};
+  for (const w of ['l-hp', 'l-hused', 'l-hf', 'l-gcfloor', 'l-gc?', 'l-symblk',
+                   'l-varsblk', 'l-src', 'l-code', 'l-nsym', 'l-sym-n', 'l-basehp']) {
+    varAddr[w] = lilaBooted.number(`${w} .`);
+  }
+  const heapVersion = lilaBooted.number('l-heap-version .');
+  lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
+  lilaBooted.send('!quit', 20_000_000, (s) => s.includes('Lila ended.') && s.endsWith('\r\n> '));
+  const baseHp = lilaBooted.ds(varAddr['l-hp']);
+  const baseBase = lilaBooted.ds(varAddr['l-basehp']);
+  if (baseHp !== baseBase) {
+    throw new Error(`the fresh Lila session starts at 0x${baseHp.toString(16)}, ` +
+                    `but l-basehp says 0x${baseBase.toString(16)}`);
+  }
+  lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
+  lilaBooted.send('!lib', 900_000_000, (s) => s.includes('library loaded'));
+  // Capture the heap while the session still owns its program buffer; the
+  // fast path starts from a session that has that block allocated.
+  const heapEnd = lilaBooted.ds(varAddr['l-hp']);
+  const heapHused = lilaBooted.ds(varAddr['l-hused']);
+  const heapHf = lilaBooted.ds(varAddr['l-hf']);
+  const heapGcfloor = lilaBooted.ds(varAddr['l-gcfloor']);
+  const heapGc = lilaBooted.ds(varAddr['l-gc?']);
+  const heapSym = lilaBooted.ds(varAddr['l-symblk']);
+  const heapVars = lilaBooted.ds(varAddr['l-varsblk']);
+  const heapSrc = lilaBooted.ds(varAddr['l-src']);
+  const heapCode = lilaBooted.ds(varAddr['l-code']);
+  const heapNsym = lilaBooted.ds(varAddr['l-nsym']);
+  const lensAddr = varAddr['l-sym-n'];
+  const heapLens = new Uint16Array(128);
+  for (let i = 0; i < heapLens.length; i++) heapLens[i] = lilaBooted.ds(lensAddr + i) & 0xffff;
+  if (!(baseHp < heapEnd && heapEnd <= 0xFFF8)) {
+    throw new Error(`bad Lila heap range 0x${baseHp.toString(16)}..0x${heapEnd.toString(16)}`);
+  }
+  const heapData = new Uint16Array(heapEnd);
+  const heapBase = 0xB000 << 4;
+  for (let i = 0; i < heapData.length; i++) heapData[i] = lilaBooted.sim.memory[heapBase + i] & 0xffff;
+  lilaBooted.send('!quit', 30_000_000, (s) => s.includes('Lila ended.') && s.endsWith('\r\n> '));
+  const heapMeta = new Array(18).fill(0);
+  heapMeta[0] = 0xD1C8;
+  heapMeta[1] = heapVersion;
+  heapMeta[2] = 0;                 // flags
+  heapMeta[3] = heapNsym;       // global name count
+  heapMeta[4] = 0xB000;            // heap segment
+  heapMeta[5] = baseHp;            // fresh-session baseline
+  heapMeta[6] = heapEnd;
+  heapMeta[7] = heapData.length;
+  heapMeta[8] = heapHused;
+  heapMeta[9] = heapHf;
+  heapMeta[10] = heapGcfloor;
+  heapMeta[11] = heapGc;
+  heapMeta[12] = heapSym;
+  heapMeta[13] = heapVars;
+  heapMeta[14] = heapSrc;
+  heapMeta[15] = heapCode;
+  heapMeta[16] = build & 0xffff;
+  heapMeta[17] = (build >>> 16) & 0xffff;
+  const libheap = { meta: heapMeta, data: heapData, lens: heapLens };
+
   const profiles = [baseline, asm, lila];
-  const final = buildSlices({ includePole, dicts: profiles });
+  const final = buildSlices({ includePole, dicts: profiles, libheap });
 
   // Self-check: the generated slice words must carry the metadata and data
   // verbatim, or the loader's guard would reject a snapshot we just made.
@@ -370,6 +443,11 @@ async function main() {
         init: p.meta[14],
       };
     }),
+    libheap: {
+      ...final.manifest.objects['lila-heap'],
+      start: baseHp,
+      end: heapEnd,
+    },
   };
 
   if (!check) {

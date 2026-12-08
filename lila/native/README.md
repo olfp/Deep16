@@ -287,7 +287,10 @@ Supported today:
   float-aware `tostring` and `tonumber` (`1.5000`, `1.0000e6`,
   `tonumber("1.5")`). `math.random()` gives a float in `[0, 1)`,
   `math.random(m)` an integer in `1..m` and `math.random(m, n)` one in
-  `m..n`. The sequence is a deterministic 15-bit LCG seeded with 12345
+  `m..n`. The sequence is a deterministic 15-bit LCG seeded with 12345.
+  `!lib` takes no argument and always loads `lila-lib`. A fresh session uses
+  the precompiled `lila-heap` snapshot; later sessions compile the three
+  source slices and print a dot per line.
 - dot syntax: `a.b` is `a["b"]`, `t.a.b = v` writes a nested field and
   `t.f(2)` calls a field; a field name must be a bare name, so `t.1` and a
   trailing `t.` are `-20`. The prelude tables are reached as `math.abs` and

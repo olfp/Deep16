@@ -168,6 +168,7 @@ test('!lib loads the math and table prelude', { timeout: 300_000 }, () => {
     'print(type(math.random()), math.random(5, 5))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /Loading lila-lib/);
+  assert.match(out, /Loading lila-lib[\r\n]+\./, 'the source path prints progress dots');
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd\t3/);

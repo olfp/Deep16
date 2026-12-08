@@ -13,7 +13,7 @@ import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYP
 const baseline = boot(source.bytes);
 const snapshot = boot(shipped);
 
-test('the shipped image is the source image plus the DICT chains', () => {
+test('the shipped image is the source image plus the DICT chains and heap', () => {
   assert.ok(shipped.length > source.bytes.length, 'the snapshot adds slices');
   assert.equal(shipped.length % 4096, 0);
   const entry = directoryEntry(shipped, 'boot-dict');
@@ -25,16 +25,20 @@ test('the shipped image is the source image plus the DICT chains', () => {
   // Slice 0's directory gains the entries; the chains are spliced in after the
   // dict object, so the other source slices are byte-for-byte unchanged.
   const at = entry.first * 4096;
-  const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0);
+  const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0)
+    + manifest.objects['lila-heap'].count;
   const chainBytes = shipped.length - source.bytes.length;
-  assert.equal(chainBytes, chainSlices * 4096, 'the chains are the only insertion');
+  assert.equal(chainBytes, chainSlices * 4096, 'the chains and heap are the only insertion');
   assert.equal(Buffer.compare(shipped.subarray(4096, at), source.bytes.subarray(4096, at)), 0,
                'the slices before the chain are unchanged');
   // The slices after it carry absolute link fields, so they are rebuilt with
   // the new indices rather than copied; the directory still names them all.
-  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm', 'bootmenu']) {
+  for (const name of ['start', 'bdos', 'dict', 'essentials', 'edit', 'lila', 'asm', 'bootmenu', 'lila-heap']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
   }
+  const heap = directoryEntry(shipped, 'lila-heap');
+  assert.equal(heap.type, TYPES.HEAP, 'the library heap is a HEAP object');
+  assert.ok(manifest.objects['lila-heap'].words >= 20000, 'the snapshot carries the heap');
   for (const d of manifest.dicts) {
     const e = directoryEntry(shipped, d.name);
     assert.ok(e, `the directory lists ${d.name}`);

@@ -853,11 +853,11 @@ compiler's own stack, as the `while` loop does, and the nested loops work.
   names, and the name of a `local function` is still not visible in its own
   body.
 
-The protected-call batch is the current tree: **5,365 free cells** after the
-load, the source is 162,060 characters (115,921 after comments) in 58 slices
+The protected-call batch is the current tree: **4,651 free cells** after the
+load, the source is 162,060 characters (118,739 after comments) in 59 slices
 (52–109), the prelude is 5,769 characters in 3 slices, and the compiler is
-31,408 cells; the image is 143 slices with the bootmenu and ted objects and the three
-DICT chains, the data stack is at depth 0, and the executable floor is 5,300
+32,101 cells; the image is 164 slices with the bootmenu, ted and lila-heap objects and
+the three DICT chains, the data stack is at depth 0, and the executable floor is 4,600
 cells. The boot menu and its loader cost about 400 cells; the question itself
 is loaded and removed again, so only the small dispatcher stays. The previous
 batch is `02463a0`, which moved the source and bytecode buffers to the heap and
@@ -923,8 +923,8 @@ name-length and constant-string moves.
 The plan of record is `LILADEVFULL.md`, and the library plan is `LILALIB.md`.
 The language batches, the session, the device access, the space-saving move,
 the base library, the float conversions, the protected calls and the heap
-buffers are done. The profile has **5,365 free dictionary cells**, 65 above
-the 5,300-cell floor; the boot menu costs the difference. New general helpers
+buffers are done. The profile has **4,651 free dictionary cells**, 51 above
+the 4,600-cell floor; the boot menu and the precompiled heap loader cost the difference. New general helpers
 should be written as **LILA functions in the heap** (Phase 3 of the space
 plan); only calls that need a tag, the heap or the kernel should be natives.
 
