@@ -66,7 +66,7 @@ variable sample-first drop
 : sample-start ( n -- )
   sample-stop
   dup sample-first !
-  dup 0 511 within 0= if ." sample: 0..511" cr drop exit then
+  dup 0 512 within 0= if ." sample: 0..511" cr drop exit then
   slice dup slice-valid? 0= if
     drop ." sample: no slice" cr exit
   then

@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1033 0b532947",
+  "build_id": "261208-1114 0be2ab66",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 158,
+  "slices": 151,
   "objects": {
     "start": {
       "first": 1,
@@ -50,28 +50,23 @@
       "count": 5,
       "chars": 8406
     },
-    "sd-auto": {
-      "first": 72,
-      "count": 7,
-      "chars": 12827
-    },
     "sd-inc": {
-      "first": 79,
+      "first": 72,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 80,
+      "first": 73,
       "count": 2,
       "chars": 3453
     },
     "devedit": {
-      "first": 82,
+      "first": 75,
       "count": 1,
       "chars": 1117
     },
     "lilasd": {
-      "first": 83,
+      "first": 76,
       "count": 1,
       "chars": 668
     },
@@ -91,41 +86,41 @@
       "words": 9993
     },
     "hello": {
-      "first": 84,
+      "first": 77,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 85,
+      "first": 78,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 86,
+      "first": 79,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 92,
+      "first": 85,
       "count": 58,
       "chars": 115960
     },
     "lila-lib": {
-      "first": 150,
+      "first": 143,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 153,
+      "first": 146,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 156,
+      "first": 149,
       "count": 2,
-      "words": 2643,
+      "words": 2869,
       "segment": "0x800"
     },
     "bootmenu": {
@@ -142,10 +137,10 @@
       "words": 3451,
       "start": 21089,
       "end": 24540,
-      "build": -2055525879,
+      "build": -1567140989,
       "check": [
-        32413,
-        59572
+        32549,
+        60577
       ]
     },
     {
@@ -155,7 +150,7 @@
       "words": 1287,
       "start": 24540,
       "end": 25827,
-      "build": -2055525879,
+      "build": -1567140989,
       "check": [
         38853,
         755
@@ -168,7 +163,7 @@
       "words": 31424,
       "start": 24540,
       "end": 55964,
-      "build": -2055525879,
+      "build": -1567140989,
       "check": [
         29809,
         31618
@@ -176,8 +171,8 @@
     }
   ],
   "snapshot": {
-    "image_build": "857b2a09a902fe21",
-    "build": 2239441417,
+    "image_build": "a2975383a2366849",
+    "build": 2727826307,
     "dict_base": 18961,
     "start": 21089,
     "end": 24540,

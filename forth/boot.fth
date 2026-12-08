@@ -40,7 +40,7 @@ create slice-write-prim 0x4988 ,
 : slice-write ( src n u -- r ) slice-write-prim execute ;
 
 : slice ( n -- a )
-  dup 0 511 within 0= if ." slice: 0..511" cr drop slice-buf exit then
+  dup 0 512 within 0= if ." slice: 0..511" cr drop slice-buf exit then
   dup slice-sec ! slice-buf bdos-slice
   slice-buf dup @ 0x8000 and slice-wp ! ;
 : slice-valid? ( a -- f )

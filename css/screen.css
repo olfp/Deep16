@@ -127,6 +127,13 @@
     }
     .screen-dpad-btn { font-size: 16px; border-radius: 6px; }
     .screen-fullscreen-btn { width: 32px; height: 32px; font-size: 18px; top: 6px; right: 6px; }
+    .screen-ctrl-btn {
+        right: 6px;
+        top: 44px;
+        min-width: 52px;
+        height: 34px;
+        font-size: 11px;
+    }
 }
 
 /* Typing a file in. The button looks like the other screen controls, and the
@@ -220,6 +227,18 @@
     font-size: 20px;
     line-height: 1;
     padding: 0;
+}
+
+.screen-ctrl-btn {
+    position: absolute;
+    right: 8px;
+    top: 52px;
+    min-width: 58px;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
 }
 
 .screen-dpad {

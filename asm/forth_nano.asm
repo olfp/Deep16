@@ -4339,7 +4339,7 @@ boot_script:
     .string "create slice-write-prim 0x4988 ,"
     .string ": slice-write ( src n u -- r ) slice-write-prim execute ;"
     .string ": slice ( n -- a )"
-    .string "  dup 0 511 within 0= if .\" slice: 0..511\" cr drop slice-buf exit then"
+    .string "  dup 0 512 within 0= if .\" slice: 0..511\" cr drop slice-buf exit then"
     .string "  dup slice-sec ! slice-buf bdos-slice"
     .string "  slice-buf dup @ 0x8000 and slice-wp ! ;"
     .string ": slice-valid? ( a -- f )"

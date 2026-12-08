@@ -313,6 +313,25 @@ test('list finds a slice by name and prints it', () => {
   assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'list leaves the stack clean');
 });
 
+test('slice 511 is valid for the slice tools', () => {
+  // fcreate allocates downward from 512, so its first slice is 511.
+  // The tools used 0..510 because `0 511 within` excluded the top slice.
+  line('511 3 slice-create');
+  line('s" foo511" slice-name!');
+  line('s" hello511" slice-buf 8 cells + swap move');
+  line('slice-flush');
+  line('511 dir-add');
+
+  const listed = line('list foo511');
+  assert.match(listed, /hello511/);
+  assert.doesNotMatch(listed, /0\.\.511/);
+
+  line('511 dir-remove');
+  line('511 slice drop');
+  line('slice-buf 0xFFFF swap !');
+  line('slice-flush');
+});
+
 test('edit opens a text slice by name', () => {
   assert.match(line('edit pacman'), /not a text slice/, 'a block slice is refused');
   const echoed = lineWithKeys('edit hello', [0x18, 0x03]);
@@ -1157,6 +1176,7 @@ test('run ted loads the app slice, draws, and returns to the prompt', () => {
   }
   assert.ok(entered, 'ted took over CS=0x0800');
 
+  sim.kbdBuffer.push(0x0F);             // ^O: open a slice
   for (const ch of 'hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   const row = (r, n) => {
     let s = '';
@@ -1171,7 +1191,7 @@ test('run ted loads the app slice, draws, and returns to the prompt', () => {
   let ready = false;
   for (let i = 0; i < 20_000_000; i++) {
     step(1);
-    if (row(23, 5) === 'hello') { ready = true; break; }
+    if (row(23, 40).includes('ted hello')) { ready = true; break; }
   }
   assert.ok(ready, `ted shows the slice name on line 24 (CS=0x${sim.segmentRegisters.CS.toString(16)}, `
                    + `PC=0x${sim.registers[15].toString(16)}, row=${JSON.stringify(row(23, 40))})`);
