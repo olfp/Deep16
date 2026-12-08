@@ -8,6 +8,7 @@ import path from 'node:path';
 import { assemble, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildTed } from '../scripts/make_showcase.mjs';
+import { layoutWords, makeEvent, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -15,6 +16,7 @@ const DEFINITIONS = { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 };
 const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'),
                         { defines: DEFINITIONS });
 assert.equal(kernel.success, true, kernel.errors?.join('; '));
+const sym = kernel.symbols;
 const bdos = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
                       { defines: DEFINITIONS });
 assert.equal(bdos.success, true, bdos.errors?.join('; '));
@@ -23,20 +25,35 @@ const slices = buildSlices();
 const hello = slices.manifest.objects.hello;
 const TED_SEG = 0x0800;
 const DATA_SEG = 0x9000;
+const DS_SEG = 0x1000;
+const BIOS_SEG = 0x3000;
 const STATUS_ROW = 23;
+const RETURN_OFF = 0x0F00;     // free tail word of ted's slice: the exit halt
 
 function boot() {
   const mem = buildMemory(kernel);
+  // The board's loader copies the DS cells and the BIOS block into their
+  // runtime segments and overlays the PS/2 layout tables into the BIOS tail,
+  // then boot installs the SWI vector. ted calls BIOS getch (SWI 4), so a
+  // direct boot needs the same path: the raw FIFO is events, not ASCII.
+  const tables = layoutWords();
+  for (let i = 0; i < tables.length; i++) mem[PS2_LAYOUT_BASE + i] = tables[i];
+  for (let w = 0x3000; w <= 0x57dc; w++) mem[(DS_SEG << 4) + w] = mem[w];
+  for (let w = 0x4a00; w <= 0x6fff; w++) mem[(BIOS_SEG << 4) + (w - 0x4a00)] = mem[w];
+  mem[(DS_SEG << 4) + sym.ps2_layout] = 0;   // DE, the default layout
+  mem[2] = sym.swi_to_bios;                  // SWI bridge entry
   for (const c of bdos.memoryChanges) mem[0x40000 + c.address] = c.value & 0xFFFF;
   for (const [addr, value] of ted.words) mem[(TED_SEG << 4) + addr] = value;
-  mem[0x0200] = 0xFFFF;                 // HALT: the far-call return
+  // The far-call return lives at the tail of ted's own slice: 0x0200 is the
+  // SWI bridge (0x01F3), so a halt there would break the getch call.
+  mem[(TED_SEG << 4) + RETURN_OFF] = 0xFFFF;
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
   Object.assign(sim.segmentRegisters, { CS: TED_SEG, DS: DATA_SEG, SS: DATA_SEG, ES: 0 });
   sim.registers[13] = 0xD000;
-  sim.registers[10] = 0;
-  sim.registers[11] = 0x0200;
+  sim.registers[10] = TED_SEG;
+  sim.registers[11] = RETURN_OFF;
   sim.registers[15] = 0;
   sim.running = true;
   return sim;
@@ -125,13 +142,40 @@ test('ted draws the text area and line 24 status, edits and saves', () => {
 
   sim.kbdBuffer.push(0x11);             // ^Q
   runUntil(sim, () => !sim.running);
-  assert.equal(sim.running, false, 'ted returned to the halt at 0x0200');
+  assert.equal(sim.running, false, 'ted returned to the slice-tail halt');
 
   const words = savedWords(sim, hello.first);
   assert.equal(words[0], 0x5003, 'the saved slice is still type 3');
   assert.equal(words[1], 0xFFFF, 'single-slice file');
   assert.equal(words[8], 'X'.charCodeAt(0), 'the edit was written back');
   assert.equal(words[9], '\\'.charCodeAt(0), 'the rest of the line follows the edit');
+});
+
+test('ted decodes raw PS/2 events through the BIOS, not as ASCII', () => {
+  const sim = boot();
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('ted (new buffer)'));
+  openFile(sim, 'hello');
+
+  // Set-2 make codes: d = 0x23, f = 0x2B, g = 0x34. Read as ASCII they would
+  // be "#+4", the device symptom when the app polls the FIFO directly.
+  for (const event of [makeEvent(0x23), makeEvent(0x2b), makeEvent(0x34)]) {
+    sim.kbdBuffer.push(event);
+  }
+  runUntil(sim, (s) => rowText(s, 0, 3) === 'dfg');
+  assert.equal(rowText(sim, 0, 3), 'dfg', 'raw d/f/g decode through the layout');
+
+  // Return is make code 0x5A, which reads as 'Z' without the decoder.
+  sim.kbdBuffer.push(makeEvent(0x5a));
+  runUntil(sim, (s) => rowText(s, 1, 24) === '\\ screens/flash/hello.f');
+  assert.match(rowText(sim, 1, 40), /^\\ screens\/flash\/hello\.fth/,
+               'Return splits the line');
+
+  // Ctrl-Q is 0x8815 on the wire; the decoder turns it into ^Q (0x11).
+  // A dirty named buffer warns once, then the second ^Q discards and leaves.
+  sim.kbdBuffer.push(makeEvent(0x15, { ctrl: true }));
+  sim.kbdBuffer.push(makeEvent(0x15, { ctrl: true }));
+  runUntil(sim, () => !sim.running);
+  assert.equal(sim.running, false, 'raw Ctrl-Q quits');
 });
 
 test('ted resets a game video state and keeps the visible window', () => {
@@ -169,12 +213,12 @@ test('ted moves the inverse cursor with the arrow codes', () => {
   runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('L0001:0001'));
 
   assert.equal(cell(sim, 0, 0) & 0x7000, 0x7000, 'the cursor starts on cell 0,0');
-  sim.kbdBuffer.push(0x06);             // C-F / right
+  sim.kbdBuffer.push(makeEvent(0x74, { extended: true }));   // Right -> C-F / 0x06
   runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('L0001:0002'));
   assert.equal(cell(sim, 0, 0) & 0x7000, 0, 'the old cell is normal text again');
   assert.equal(cell(sim, 0, 1) & 0x7000, 0x7000, 'the cursor moved one cell right');
 
-  sim.kbdBuffer.push(0x0E);             // C-N / down
+  sim.kbdBuffer.push(makeEvent(0x72, { extended: true }));   // Down -> C-N / 0x0E
   runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('L0002:0002'));
   assert.equal(cell(sim, 0, 1) & 0x7000, 0, 'the old row cell is restored');
   assert.equal(cell(sim, 1, 1) & 0x7000, 0x7000, 'the cursor moved down one row');
