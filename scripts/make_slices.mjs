@@ -302,6 +302,8 @@ export function buildSlices(options = {}) {
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
       'screens/flash/sd.fth',
+      'screens/flash/sd-base.fth',
+      'screens/flash/sd-expansion.fth',
       'screens/flash/sd-auto.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
@@ -340,6 +342,8 @@ export function buildSlices(options = {}) {
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
   const sd = read('screens/flash/sd.fth');
+  const sdBase = read('screens/flash/sd-base.fth');
+  const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdAuto = read('screens/flash/sd-auto.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
@@ -447,7 +451,11 @@ export function buildSlices(options = {}) {
   const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
   const sdAutoFirst = sdFirst + sdSlices.length;
   const sdAutoSlices = sourceSlices(sdAuto, sdAutoFirst, 'sd-auto');
-  const sdIncFirst = sdAutoFirst + sdAutoSlices.length;
+  const sdBaseFirst = sdAutoFirst + sdAutoSlices.length;
+  const sdBaseSlices = sourceSlices(sdBase, sdBaseFirst, 'sd-base');
+  const sdExpFirst = sdBaseFirst + sdBaseSlices.length;
+  const sdExpSlices = sourceSlices(sdExpansion, sdExpFirst, 'sd-expansion');
+  const sdIncFirst = sdExpFirst + sdExpSlices.length;
   const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
   const devFirst = sdIncFirst + sdIncSlices.length;
   const devSlices = sourceSlices(dev, devFirst, 'dev');
@@ -511,6 +519,8 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
     entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
     entry({ type: TYPES.TEXT, first: sdAutoFirst, name: 'sd-auto' }),
+    entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
+    entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
     entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
     entry({ type: TYPES.TEXT, first: deveditFirst, name: 'devedit' }),
@@ -527,7 +537,8 @@ export function buildSlices(options = {}) {
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
-     ...audioSlices, ...sdSlices, ...sdAutoSlices, ...sdIncSlices, ...devSlices,
+     ...audioSlices, ...sdSlices, ...sdAutoSlices, ...sdBaseSlices,
+...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...deveditSlices, ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...heapSlices];
@@ -554,6 +565,8 @@ export function buildSlices(options = {}) {
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
       sd: { first: sdFirst, count: sdSlices.length, chars: sd.length },
       'sd-auto': { first: sdAutoFirst, count: sdAutoSlices.length, chars: sdAuto.length },
+      'sd-base': { first: sdBaseFirst, count: sdBaseSlices.length, chars: sdBase.length },
+      'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
       'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
       dev: { first: devFirst, count: devSlices.length, chars: dev.length },
       devedit: { first: deveditFirst, count: deveditSlices.length, chars: devedit.length },

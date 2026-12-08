@@ -1,0 +1,212 @@
+\ screens/flash/sd-expansion.fth - raw sectors, block cache and the SD tools.
+\
+\ Loaded after sd-base and dev on the non-Lila boots:
+\     s" dev" need   s" sd-base" need   s" sd-expansion" need
+\ Lila uses sd-base alone; this module adds the sector buffer, raw reads and
+\ writes, the block cache, the console directory listing and the BF:/SD:
+\ runner/loader/editor hooks.
+\
+\ The file core (open/read/write/close/delete/find/next) lives in sd-base and
+\ is not redefined here.
+
+0x8000 constant SD-SEG
+: sd-base! ( -- ) SD-SEG seg-base! ;
+: sd-io!   ( -- ) 0xF000 seg-base! ;
+0 constant sd-big                  \ first cell of the staging area in SD-SEG
+
+create sd-buf 512 cells allot      \ one sector: block cache and I/O staging
+variable blk drop
+-1 blk !
+
+create sec-req 3 cells allot       \ { lba_lo, lba_hi, dst|src }
+
+\ Raw sectors only need the card, not the filesystem.
+: sd-ensure-init ( -- status )
+  sd-inited @ if 0 exit then
+  sd-init ;
+
+\ ---- raw sectors: block, save-block -----------------------------------
+: sd-read ( lba -- n )
+  sd-ensure-init ?dup if drop drop -1 exit then
+  sec-req !  0 sec-req 1 cells + !
+  sd-buf sec-req 2 cells + !
+  sec-req 0 31 bdos ;
+
+: sd-write ( lba -- n )
+  sd-ensure-init ?dup if drop drop -1 exit then
+  sec-req !  0 sec-req 1 cells + !
+  sd-buf sec-req 2 cells + !
+  sec-req 0 32 bdos ;
+
+: block ( n -- a )
+  dup blk @ = if drop sd-buf exit then
+  dup sd-read ?dup if ." SD read error " . cr sd-buf exit then
+  dup blk ! drop sd-buf ;
+
+: save-block ( -- n )    blk @ sd-write ;
+
+\ ---- directory listing --------------------------------------------------
+variable fat-ext drop
+: .fat-name ( a -- )
+  dup 8 + c@ 0x20 <> over 9 + c@ 0x20 <> or
+  over 10 + c@ 0x20 <> or fat-ext !
+  8 0 do
+    dup i + c@ dup 0x20 <> if emit else drop then
+  loop
+  fat-ext @ if 0x2e emit then
+  11 8 do
+    dup i + c@ dup 0x20 <> if emit else drop then
+  loop
+  drop ;
+
+\ Hide system/hidden entries and the 8.3 alias macOS gives AppleDouble
+\ metadata (._NAME -> _NAME~N.EXT).
+: dir-skip? ( -- f )
+  find-out 11 + @ 0x06 and if -1 exit then
+  find-out c@ 0x5F <> if 0 exit then
+  0
+  11 0 do find-out i + c@ 0x7E = or loop
+  0<> ;
+
+: sd-dir ( -- )
+  cr
+  sd-ensure ?dup if ." SD: " . cr exit then
+  begin
+    find-out snext
+    dup 0= if
+      drop
+      dir-skip? 0= if
+        find-out .fat-name
+        0x20 emit
+        find-out 14 + @ find-out 15 + @ d.
+        cr
+      then
+      0
+    else
+      drop -1
+    then
+  until ;
+
+\ ---- status words -------------------------------------------------------
+: sd-on ( -- )
+  sd-ensure 0<> if ." SD: card not ready" cr then ;
+
+: sd ( -- )
+  sd-init ?dup if ." SD init error " . else ." SD card ready" then cr ;
+
+\ ---- Forth save vector (installed into dev's sds cell) -----------------
+: sd-need ( -- f )
+  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
+
+variable save-h drop
+: sd-save-word ( a u na nu -- )
+  sd-need 0= if 2drop 2drop exit then
+  2swap >r >r
+  1 sopen save-h !
+  save-h @ 0< if
+    r> r> 2drop ." save: open failed" cr exit
+  then
+  save-h @ r> r> swrite drop
+  save-h @ sclose drop ;
+
+\ ---- console tool hooks ------------------------------------------------
+variable tb-a drop
+variable tb-n drop
+variable tb-lines drop
+: type-buf ( a n -- )
+  tb-n ! tb-a !
+  0 tb-lines !
+  0 tb-n @ ?do
+    tb-a @ i + c@
+    dup 32 127 within if emit
+    else
+      dup 10 = if
+        cr 1 tb-lines +!
+        tb-lines @ 23 = if
+          i 1+ tb-n @ < if ." -- more --" key drop cr 0 tb-lines ! then
+        then
+      then
+    then
+    drop
+  loop ;
+
+: sd-list-word ( a u -- )
+  sd-need 0= if 2drop exit then
+  2dup find-out sfind
+  0<> if ." list: not found: " 2dup type cr 2drop exit then
+  0 sopen dup 0< if drop ." list: open failed" cr exit then
+  >r
+  begin
+    r@ sd-buf 512 sread dup 0>
+  while
+    sd-buf swap type-buf
+  repeat drop
+  r> sclose drop ;
+
+variable sd-slen drop
+: sd-load-word ( a u -- )
+  sd-need 0= if 2drop exit then
+  2dup find-out sfind
+  0<> if ." load: not found: " 2dup type cr 2drop exit then
+  find-out 14 + @ dup 2040 > if
+    drop ." load: file is larger than 2040 bytes" cr 2drop exit
+  then
+  sd-slen !
+  0 sopen dup 0< if drop ." load: open failed" cr exit then
+  >r
+  r@ slice-buf 8 cells + sd-slen @ sread drop
+  r> sclose drop
+  sd-slen @ 0> if
+    slice-buf 8 cells + sd-slen @ evaluate-slice
+  then ;
+
+variable sd-rleft drop
+variable sd-rseg drop
+variable sd-roff drop
+variable sd-rchunk drop
+: sd-run-word ( a u -- )
+  sd-need 0= if 2drop exit then
+  2dup find-out sfind
+  0<> if ." run: not found: " 2dup type cr 2drop exit then
+  0 sopen dup 0< if drop ." run: open failed" cr exit then
+  >r
+  r@ sd-buf 10 sread drop
+  sd-buf @ 0xD16B <> if
+    r> sclose drop ." run: not a binary (0xD16B)" cr exit
+  then
+  sd-buf 3 cells + @ sd-rleft !
+  sd-buf 4 cells + @ sd-rseg !
+  sd-rseg @ seg-base!
+  0 sd-roff !
+  begin sd-rleft @ 0> while
+    sd-rleft @ 512 min sd-rchunk !
+    r@ sd-buf sd-rchunk @ sread
+    dup 0< over 0= or if drop r> sclose drop ." run: short file" cr sd-io! exit then
+    dup 2/ >r
+    0 ?do
+      sd-buf i cells + @ sd-roff @ es!
+      1 sd-roff +!
+    loop
+    r> sd-rleft @ swap - sd-rleft !
+  repeat
+  r> sclose drop
+  sd-io!
+  sd-rseg @ call-far
+  sprites-off ;
+
+: sd-delete-word ( a u -- )
+  sd-need 0= if 2drop exit then
+  sdel drop ;
+
+: sd-edit-word ( a u -- )
+  2drop ." edit SD: not available yet (BF: only)" cr ;
+
+\ Install the hooks now that the words exist. sds is owned by sd-base.
+: sd-dir-word ( -- ) sd-need 0= if exit then sd-dir ;
+' sd-dir-word sd-dir-xt !
+' sd-list-word sd-list-xt !
+' sd-edit-word sd-edit-xt !
+' sd-run-word  sd-run-xt !
+' sd-load-word sd-load-xt !
+' sd-save-word sds !
+' sd-delete-word sd-delete-xt !

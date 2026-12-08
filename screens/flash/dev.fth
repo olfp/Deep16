@@ -5,11 +5,12 @@
 \ This Forth caches headers, so a redefinition only wins after the cache is
 \ cleared: the flush at the end publishes the current head back to a scratch
 \ cell, which makes dict-publish clear the cache without moving the dictionary.
-\ Load it before the FAT module:
-\     s" dev" need   s" sd-card" need
+\ Load it before the FAT expansion:
+\     s" sd-base" need   s" dev" need   s" sd-expansion" need
 
 \ ---- SD/FAT hook cells ---------------------------------------------------
-\ dev is loaded before sd.fth; the FAT module installs the real words here.
+\ dev is loaded before sd-expansion; the FAT tools install the real words
+\ here. The save vector sds is owned by sd-base.
 variable sd-dir-xt drop
 variable sd-list-xt drop
 variable sd-edit-xt drop

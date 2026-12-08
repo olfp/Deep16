@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1217 3ad323ef",
+  "build_id": "261208-1217 9d65aabc",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 171,
+  "slices": 176,
   "objects": {
     "start": {
       "first": 1,
@@ -55,25 +55,35 @@
       "count": 7,
       "chars": 12827
     },
-    "sd-inc": {
+    "sd-base": {
       "first": 79,
+      "count": 2,
+      "chars": 2694
+    },
+    "sd-expansion": {
+      "first": 81,
+      "count": 3,
+      "chars": 5713
+    },
+    "sd-inc": {
+      "first": 84,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 80,
+      "first": 85,
       "count": 2,
-      "chars": 3453
+      "chars": 3527
     },
     "devedit": {
-      "first": 82,
+      "first": 87,
       "count": 1,
       "chars": 1117
     },
     "lilasd": {
-      "first": 83,
+      "first": 88,
       "count": 1,
-      "chars": 668
+      "chars": 913
     },
     "pacman": {
       "first": 34,
@@ -91,45 +101,45 @@
       "words": 9993
     },
     "hello": {
-      "first": 84,
+      "first": 89,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 85,
+      "first": 90,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 86,
+      "first": 91,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 92,
+      "first": 97,
       "count": 59,
       "chars": 118739
     },
     "lila-lib": {
-      "first": 151,
+      "first": 156,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 154,
+      "first": 159,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 157,
+      "first": 162,
       "count": 2,
       "words": 2869,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 159,
+      "first": 164,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -150,8 +160,8 @@
       "end": 24560,
       "build": -1567140989,
       "check": [
-        42469,
-        27388
+        42521,
+        27664
       ]
     },
     {
@@ -217,7 +227,7 @@
       }
     ],
     "libheap": {
-      "first": 159,
+      "first": 164,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",
