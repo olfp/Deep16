@@ -122,7 +122,7 @@ create slice-write-prim 0x4988 ,
 1 screen
 s" dict" need
 boot-dict
-s" essentials" need
+s" essentials" need s" sd-base" need
 boot-once
 0 boot-loaded !
 boot-menu

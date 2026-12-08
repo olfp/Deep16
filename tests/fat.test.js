@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
+import { assemble, bdosBlockImage, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { BIG, FAT1, FAT2, buildVolume } from './fat-fixture.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
@@ -118,10 +118,11 @@ test('sd-init and mount read the FAT32 BPB and FSInfo', () => {
   assert.equal(mount.r0, 0, 'mount');
   // maxclus = (70000 - 1072) + 1, and the FSInfo hint is 7.
   const C = 0x40000;
-  assert.equal(m.sim.memory[C + 0x746], 0x0d41, 'max cluster low');
-  assert.equal(m.sim.memory[C + 0x747], 1, 'max cluster high');
-  assert.equal(m.sim.memory[C + 0x748], 7, 'alloc hint from FSInfo');
-  assert.equal(m.sim.memory[C + 0x749], 0, 'alloc hint high');
+  const b = bdosBlockImage().symbols;
+  assert.equal(m.sim.memory[C + b.f_maxclus_lo], 0x0d41, 'max cluster low');
+  assert.equal(m.sim.memory[C + b.f_maxclus_hi], 1, 'max cluster high');
+  assert.equal(m.sim.memory[C + b.f_alloc_hint_lo], 7, 'alloc hint from FSInfo');
+  assert.equal(m.sim.memory[C + b.f_alloc_hint_hi], 0, 'alloc hint high');
 });
 
 test('the root directory lists short names with their size', () => {

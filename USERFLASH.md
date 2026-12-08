@@ -76,21 +76,21 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 171 slices / 700,416 bytes, grouped boot-first:
-directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–6, the
-snapshot loader `dict` 7–8, the precompiled `boot-dict` 9–10, essentials
-11–17 and the one-slice `bootmenu` 18. The games group follows at 19–37:
-`games` 19–20, Flappy 21–28, Frogger 29–33, Pac-Man 34–37. The optional
-modules are 38–170: `asm-dict` 38, `lila-dict` 39–54, edit 55–62, graphics
-63–64, audio 65–66, sd-card 67–71, `sd-auto` 72–78, `sd-inc` 79, dev 80–81,
-devedit 82, lilasd 83, hello 84, the demo `ping` sample 85 and the 2-second
-`swoosh` sample 86–91, the on-device LILA compiler 92–150, `lila-lib`
-151–153 and `asm` 154–156. The native `editor` slice is parked; its
-replacement is `ted`, the type-4 app slice at 157–158, launched from Forth
-with `ted` (it prompts for the text slice). The precompiled Lila library heap
-`lila-heap` follows at 159–170. The old editor block is still built for its
-direct test. The Pole harness is only in the `--with-pole` image, which the
-default build leaves out.
+The current image is 165 slices / 675,840 bytes, grouped boot-first:
+directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
+snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
+12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
+`games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
+modules are 39–164: `asm-dict` 39, `lila-dict` 40–55, edit 56–63, graphics
+64–65, audio 66–67, `sd-base` 68–69, `sd-expansion` 70–72, `sd-inc` 73, dev
+74–75, devedit 76, lilasd 77, hello 78, the demo `ping` sample 79 and the
+2-second `swoosh` sample 80–85, the on-device LILA compiler 86–144,
+`lila-lib` 145–147, `asm` 148–150, `ted` 151–152 and the precompiled library
+heap `lila-heap` 153–164. The native `editor` slice is parked; its
+replacement is `ted`, the type-4 app slice at 151–152, launched from Forth
+with `ted` (it prompts for the text slice). The old editor block is still
+built for its direct test. The Pole harness is only in the `--with-pole`
+image, which the default build leaves out.
 
 The LILA compiler is a TEXT object, fifty-nine slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads
@@ -106,7 +106,7 @@ reads through the same buffer.)
 
 The optional math/table prelude is loaded with `!lib` (no argument; it always
 loads `lila-lib`). In a fresh Lila session the loop restores the prepared
-`lila-heap` object (159–170) instead of compiling the three source slices;
+`lila-heap` object (153–164) instead of compiling the three source slices;
 the fixed-address snapshot holds the whole heap after `!lib`. Once the session
 has run any line, the guard refuses the snapshot and the source path compiles
 with a dot per line and a final `library loaded`. A missing or stale snapshot
@@ -152,12 +152,14 @@ delta, `2` loads `lila-dict` and enters the Lila session directly, and `3`
 opens the games menu. Each delta falls back to its source object
 (`s" asm" need`, `s" lila" need`) if it is missing or stale. `graphics`,
 `audio`, `games` and the device modules remain on-demand: `s" graphics" need`,
-`s" games" need`, `s" dev" need`, `s" sd-card" need`, `s" sd-auto" need`,
-`s" sd-inc" need`, `s" devedit" need` and `s" lilasd" need`, each printing
-`Loading <name>`. `dev` installs the `BF:`/`SD:` tool dispatchers; `sd-card`
-fills its hooks. `sd-auto` is optional: it adds card-swap detection (a BPB
-volume-serial probe after one idle second, plus a remount-and-retry on an I/O
-failure) while leaving the base `sd-card` surface unchanged.
+`s" games" need`, `s" dev" need`, `s" sd-expansion" need`, `s" sd-inc" need`,
+`s" devedit" need` and `s" lilasd" need`, each printing `Loading <name>`.
+`sd-base` is pre-loaded in the boot dictionary: it provides the FAT file core
+(mount, open, close, read, write, delete, find/next) for Forth and Lila. `dev`
+installs the `BF:`/`SD:` tool dispatchers; `sd-expansion` adds the raw-sector
+buffer, the block cache, the directory listing and the console hooks. BDOS
+function 40 owns the one-second volume-serial check and remounts through the
+normal FAT mount; there is no separate `sd-auto` module.
 `30 screen` (or `s" hello" find screen`) loads the hello test source. The
 sample player is loaded on demand: `s" audio" need`, then
 `s" swoosh" find sample` plays the 2-second 11.10 kHz μ-law demo (blocking).

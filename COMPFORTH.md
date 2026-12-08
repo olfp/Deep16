@@ -596,9 +596,9 @@ Add `tests/forth-dict.test.js` (and extend `tests/segmented.test.js`):
    correctly.
 7. **Init adoption:** after a baseline restore, `snapshot-init @` equals
    `init_xt`; after a module delta, it is unchanged.
-8. **Modules:** load `graphics`, `sd-card` (and `lila` once its harness is
-   clean) from snapshots; call representative words; compare `here`/head and
-   key data cells (`sd-clk`, `blk`) with the source load.
+8. **Modules:** load `graphics`, `dev` + `sd-expansion` (and `lila` once its
+   harness is clean) from snapshots; call representative words; compare
+   `here`/head and key data cells with the source load.
 9. **Build:** `make_dicts` deterministic; manifest build id equals the image
    cell; total slices < 512; no source object index changed.
 10. **Regression:** `tests/segmented.test.js`, `tests/nano-boot.test.js`,
@@ -738,13 +738,13 @@ Corrections to the plan as written:
   the dict loader (7–8), boot-dict (9–10), essentials (11–17) and bootmenu
   (18). The games group follows: games (19–20), Flappy (21–28), Frogger
   (29–33), Pac-Man (34–37). The optional group starts at 38: asm-dict (38),
-  lila-dict (39–54), edit (55–62), graphics (63–64), audio (65–66), sd
-  (67–71), sd-auto (72–78), sd-inc (79), dev (80–81), devedit (82), lilasd
-  (83), hello (84), ping (85), swoosh (86–91), lila (92–150), lila-lib
-  (151–153), asm (154–156), ted (157–158) and lila-heap (159–170). The image
-  is 171 slices / 700,416 bytes. The native `editor` binary is parked (broken, deferred); its
+  lila-dict (40–55), edit (56–63), graphics (64–65), audio (66–67),
+  sd-base (68–69), sd-expansion (70–72), sd-inc (73), dev (74–75), devedit
+  (76), lilasd (77), hello (78), ping (79), swoosh (80–85), lila (86–144),
+  lila-lib (145–147), asm (148–150), ted (151–152) and lila-heap (153–164).
+  The image is 165 slices / 675,840 bytes. The native `editor` binary is parked (broken, deferred); its
   block is still built for `tests/editor.test.js`. Its replacement, `ted`, is
-  the type-4 app slice at 157–158; `ted` in Forth loads it and prompts for
+  the type-4 app slice at 151–152; `ted` in Forth loads it and prompts for
   the text slice.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it

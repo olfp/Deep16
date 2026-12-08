@@ -198,7 +198,8 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /hello/);
   assert.match(d, /essentials/);
   assert.match(d, /graphics/);
-  assert.match(d, /sd-card/);
+  assert.match(d, /sd-base/);
+  assert.match(d, /sd-expansion/);
   assert.match(d, /TEXT/);
   assert.match(d, /BINARY/);
   assert.match(d, /SYSTEM/);
@@ -299,6 +300,9 @@ function lineWithKeys(text, keys, cap = 60_000_000) {
 test('the editor is loaded on demand', () => {
   const loaded = line('s" edit" need', 120_000_000);
   assert.match(loaded, /Loading edit/);
+  // The source is long; make the test wait until its last definition is
+  // visible instead of racing the next test against the loader.
+  assert.match(line("' type-slice . cr"), /\d+/);
 });
 
 test('type-slice prints the printable payload and trims the LF padding', () => {
@@ -829,7 +833,7 @@ test('the μ-law sample runs from the sound window on the FIFO IRQ', () => {
 
 test('the SD driver identifies the card', () => {
   line('s" dev" need');       // the device tools and SD hook cells
-  line('s" sd-card" need');
+  line('s" sd-expansion" need');
   const t = line('sd');
   assert.match(t, /SD card ready/);
   assert.equal(number(line('sd-init . cr'), 'sd-init . cr'), 0);
@@ -905,8 +909,8 @@ test('a seven-sector source file loads from the card and runs', () => {
 });
 
 test('device prefixes route the slice tools to BF and SD', () => {
-  // sd-card is already loaded by the earlier SD tests; the card is blank, so
-  // the SD branch reports that the FAT volume is not mounted.
+  // sd-expansion is already loaded by the earlier SD tests; the card is
+  // blank, so the SD branch reports that the FAT volume is not mounted.
   const clean = (where) => assert.equal(
     number(line('depth . cr'), 'depth . cr'), 0, `clean after ${where}`);
   const bf = line('dir BF:');

@@ -618,5 +618,5 @@ x-len @ allot
 cr ." xmodem: " x-len @ . ." bytes" cr
 x-buf @ x-len @ included ;
 
-\ The banner prints, then the full BDOS chapter arrives after the source is consumed.
-boot-finish
+\ boot-finish installed the full BDOS chapter before this source was loaded;
+\ a second bd here would clobber slice-buf while the loader is still reading.

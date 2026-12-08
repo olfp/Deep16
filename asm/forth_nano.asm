@@ -4380,7 +4380,7 @@ boot_script:
     .string "1 screen"
     .string "s\" dict\" need"
     .string "boot-dict"
-    .string "s\" essentials\" need"
+    .string "s\" essentials\" need s\" sd-base\" need"
     .string "boot-once"
     .string "0 boot-loaded !"
     .string "boot-menu"

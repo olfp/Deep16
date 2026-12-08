@@ -4,7 +4,7 @@
 \ This module redefines both to route SD: through the FAT module while keeping
 \ the editor's BF behaviour, then flushes the header cache so the new bodies
 \ are visible. Load it after the editor, dev and the SD module:
-\     s" edit" need   s" dev" need   s" sd-card" need   s" devedit" need
+\     s" edit" need   s" dev" need   s" sd-expansion" need   s" devedit" need
 
 : bf-list ( a u -- ) find type-slice ;
 : bf-edit ( a u -- ) find text-edit ;

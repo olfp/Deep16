@@ -889,39 +889,38 @@ end by publishing the current head to a scratch cell.
 ## SD card, blocks and FAT32
 
 The card driver and the FAT32 filesystem live in the BDOS chapter at
-`CS=0x4000` (functions 30..39). `screens/flash/sd.fth` is a thin Forth wrapper,
-loaded on demand after `s" dev" need`; `dev` installs the BF:/SD: dispatchers
-and `sd-card` fills their hook cells. It uses the kernel word
-`bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register itself. The full
-chapter is loaded from the `bdos` slices by `bd` (see below), so the FAT words
-work only after `edit` has brought the chapter in.
+`CS=0x4000` (functions 30..40). The file core is `screens/flash/sd-base.fth`,
+pre-loaded in the `boot-dict` snapshot before the boot menu. It uses the kernel
+word `bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register itself.
+`screens/flash/sd-expansion.fth` adds the sector buffer, the block cache, the
+console directory listing and the BF:/SD: hooks; load it after `s" dev" need`
+on the non-Lila boots.
 
-`s" sd-auto" need`, after `sd-card`, is the optional card-swap layer. It
-keeps one record per FAT volume (volume 0 is the removable card) and records
-the FAT32 volume serial at BPB byte 67 when it mounts. After one idle second
-the next access re-reads the serial; a change, or no readable BPB, drops the
-cached mount and mounts again. An I/O failure does the same once and retries
-the call. It redefines the same public words and device hooks as `sd-card`,
-so the base module behaves exactly as before when `sd-auto` is not loaded.
+BDOS function 40 is the media check. It rereads the FAT32 volume serial at BPB
+byte 67 after a one-second quiet period and compares it with the serial
+recorded at mount. `sd-base` calls it before a file operation; a changed or
+absent card drops the cached mount and re-runs the normal mount, so Forth and
+Lila share the same swap behaviour. A successful open is retried once after a
+failed one.
 
 | word | stack effect | meaning |
 |---|---|---|
 | `sd ( -- )` | run `sd-init` and report the card |
 | `sd-init ( -- n )` | reset/identify the card; `0` ready, else the failing stage |
 | `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
-| `sd-dir ( -- )` | blank line, then the root directory: 8.3 names and sizes |
+| `sd-dir ( -- )` | blank line, then the root directory: 8.3 names and sizes (expansion) |
 | `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
 | `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle or `-1` |
 | `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
 | `swrite ( h src len -- n )` | write `len` bytes; bytes written or `-1` |
 | `sclose ( h -- n )` | flush the directory entry; `0` or `-1` |
 | `sdel ( addr len -- n )` | delete a file and its LFN entries; `0` or `-1` |
-| `sd-buf ( -- a )` | the 512-cell sector buffer; the 6,144-cell staging area is `sd-big` in SD-SEG |
+| `sd-buf ( -- a )` | the 512-cell sector buffer (expansion); the 6,144-cell staging area is `sd-big` in SD-SEG |
 | `blk ( -- a )` | the sector cached by `block`; `-1` before the first `block` |
-| `block ( n -- a )` | sector `n`, read on a miss, then `sd-buf` |
+| `block ( n -- a )` | sector `n`, read on a miss, then `sd-buf` (expansion) |
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
 | `include ( first count -- )` | on-demand `sd-inc`: read `count` sectors and interpret them |
-| `sd-on ( -- )` | mount the card once and report a failure |
+| `sd-on ( -- )` | mount the card once and report a failure (expansion) |
 | `dir BF:` / `dir SD:` | list the config flash or the FAT root |
 | `run` / `load` / `list` / `edit` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
 | `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
@@ -935,10 +934,11 @@ root-only, short-name filesystem; writes create, overwrite/truncate, extend
 and delete, but never format.
 
 The card and volume come up on first use: `sd-dir`, `sfind`, `sopen` and the
-other FAT words call `sd-ensure`, which runs `sd-init` and `fat-mount` when
-their flags are clear. The raw sector words (`sd-read`, `sd-write`, `block`,
-`include`) only need `sd-init`. A failed init or mount clears the flag, so the
-next access retries. `sd-init`/`fat-mount` remain available to force a retry.
+other FAT words call `sd-ensure`, which runs the BDOS media check, `sd-init`
+and `fat-mount` when their flags are clear. The raw sector words (`sd-read`,
+`sd-write`, `block`, `include`) only need `sd-init`. A failed init, mount or
+open clears or forces the flags so the next access re-initializes.
+`sd-init`/`fat-mount` remain available to force a retry.
 
 `sd-dir` starts with a blank line. It hides hidden/system entries and the 8.3
 alias macOS creates for its AppleDouble metadata (`._NAME` appears as
@@ -973,17 +973,17 @@ master directory; `scripts/make_slices.mjs` packs `screens/flash/*.fth` into
 The boot loader loads `start` (slice 1), then the `dict` loader and tries
 `boot-dict`. A good snapshot restores essentials and edit without running the
 compiler; a missing or stale one falls back to `s" essentials" need` and
-`s" edit" need`. `s" graphics" need`, `s" games" need` and `s" sd-card" need`
-bring in the rest on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
+`s" edit" need`. `s" graphics" need`, `s" games" need`, `s" dev" need` and
+`s" sd-expansion" need` bring in the rest on demand; `sd-base` comes from the
+snapshot. It reads each slice through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
 remains the raw streaming primitive for the slice editor and tests:
 
 ```text
 s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
 s" games" need        \ slice-run, run, nedit (the native editor)
-s" dev" need          \ BF:/SD: tool dispatchers
-s" sd-card" need      \ sd, block, sd-on, the FAT hooks
-s" sd-auto" need      \ optional card-swap detection and retry
+s" dev" need          \ BF:/SD: tool dispatchers and hook cells
+s" sd-expansion" need \ sd, block, raw sectors, dir listing, hooks
 s" sd-inc" need       \ raw-sector include
 30 screen             \ hello.fth
 hello                 \ hello from the user flash

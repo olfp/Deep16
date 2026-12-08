@@ -38,10 +38,10 @@ test('need loads the compiler from the flash', () => {
   assert.doesNotMatch(load, /too long/, 'the boot loader refused the source');
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
   // The source and bytecode buffers are in the heap and the editor is not
-  // booted.  The pcall/dot/string batch leaves about 5,800 cells; the boot menu and the
-  // precompiled heap loader cost about 400 and 700, so keep a 4,600-cell floor
-  // for the next library work.
-  assert.ok(h.limit() - h.here() > 4600,
+  // booted. The pcall/dot/string batch leaves about 5,800 cells; the boot menu
+  // and precompiled heap loader cost about 400 and 700, and sd-base now takes
+  // its 569 cells from the base dictionary, so keep a 3,900-cell floor.
+  assert.ok(h.limit() - h.here() > 3900,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -101,6 +101,6 @@ test('lilasd routes !save sd: to the SD hook', () => {
   h.line('s" dev" need');
   h.line('s" lilasd" need');
   h.startSession();
-  assert.match(h.type('!save sd:x', 4_000_000, false), /SD: not loaded/);
+  assert.match(h.type('!save sd:x', 4_000_000, false), /save: open failed/);
   h.type('!quit', 4_000_000, true);
 });

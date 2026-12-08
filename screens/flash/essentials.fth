@@ -141,7 +141,7 @@ create bd-sec 0 ,
   slice-sec @ bd-sec !
   slice-buf 1 cells + @ bd-link !
   0xFFC0 @ 0xD16C <> if bd-keep exit then
-  0x4000 seg-base! 0x12 es@ 0x37 = 0= if
+  0x4000 seg-base! 0 es@ 0xF880 = 0= if
     0xF000 seg-base! bd-keep exit then
   0xF000 seg-base!
   s" bdos" slice-find dup 0xffff = if

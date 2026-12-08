@@ -301,10 +301,8 @@ export function buildSlices(options = {}) {
       'screens/flash/graphics.fth',
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
-      'screens/flash/sd.fth',
       'screens/flash/sd-base.fth',
       'screens/flash/sd-expansion.fth',
-      'screens/flash/sd-auto.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
       'screens/flash/devedit.fth',
@@ -341,10 +339,8 @@ export function buildSlices(options = {}) {
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
-  const sd = read('screens/flash/sd.fth');
   const sdBase = read('screens/flash/sd-base.fth');
   const sdExpansion = read('screens/flash/sd-expansion.fth');
-  const sdAuto = read('screens/flash/sd-auto.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
   const devedit = read('screens/flash/devedit.fth');
@@ -447,11 +443,7 @@ export function buildSlices(options = {}) {
   const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
   const audioFirst = gfxFirst + gfxSlices.length;
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
-  const sdFirst = audioFirst + audioSlices.length;
-  const sdSlices = sourceSlices(sd, sdFirst, 'sd-card');
-  const sdAutoFirst = sdFirst + sdSlices.length;
-  const sdAutoSlices = sourceSlices(sdAuto, sdAutoFirst, 'sd-auto');
-  const sdBaseFirst = sdAutoFirst + sdAutoSlices.length;
+  const sdBaseFirst = audioFirst + audioSlices.length;
   const sdBaseSlices = sourceSlices(sdBase, sdBaseFirst, 'sd-base');
   const sdExpFirst = sdBaseFirst + sdBaseSlices.length;
   const sdExpSlices = sourceSlices(sdExpansion, sdExpFirst, 'sd-expansion');
@@ -517,8 +509,6 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: editFirst, name: 'edit' }),
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
-    entry({ type: TYPES.TEXT, first: sdFirst, name: 'sd-card' }),
-    entry({ type: TYPES.TEXT, first: sdAutoFirst, name: 'sd-auto' }),
     entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
     entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
@@ -537,8 +527,7 @@ export function buildSlices(options = {}) {
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...editSlices, ...gfxSlices,
-     ...audioSlices, ...sdSlices, ...sdAutoSlices, ...sdBaseSlices,
-...sdExpSlices, ...sdIncSlices, ...devSlices,
+     ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...deveditSlices, ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...heapSlices];
@@ -563,8 +552,6 @@ export function buildSlices(options = {}) {
       graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
-      sd: { first: sdFirst, count: sdSlices.length, chars: sd.length },
-      'sd-auto': { first: sdAutoFirst, count: sdAutoSlices.length, chars: sdAuto.length },
       'sd-base': { first: sdBaseFirst, count: sdBaseSlices.length, chars: sdBase.length },
       'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
       'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },

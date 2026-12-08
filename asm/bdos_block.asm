@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 40          ; 0..29 slice FS, 30..39 SD/FAT
+.equ BDOS_FN_COUNT, 41          ; 0..29 slice FS, 30..40 SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -88,6 +88,7 @@ BDOS_JTABLE:
     .word bdos_fat_close
     .word bdos_fat_delete
     .word bdos_fat_find
+    .word bdos_media_check
 .endif
 
 bdos_unknown:
@@ -2215,6 +2216,12 @@ f_part_lo:
     .word 0
 f_part_hi:
     .word 0
+f_volser_lo:
+    .word 0
+f_volser_hi:
+    .word 0
+f_last_check:
+    .word 0
 f_root_lo:
     .word 0
 f_root_hi:
@@ -4049,6 +4056,168 @@ fat_bpb_u32:
     NOP
 
 ; ---- mount ------------------------------------------------
+; fat_media_check: 0 = same card, 1 = changed, 2 = absent/invalid.
+; The check rereads the BPB at the mounted partition start and compares the
+; FAT32 volume serial recorded by fat_mount. It does not remount: sd-base
+; owns the policy and calls mount 33 when the status says so.
+fat_media_check:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fmc_go
+    NOP
+    LSI R12, 2
+    LDI fmc_done
+    MOV PC, R0
+    NOP
+fmc_go:
+    ; Quiet period: the low half of the 0xF0022 millisecond timer.
+    ; ES is already 0xF000 here (fat_enter).
+    LDI 0x22
+    MOV R7, R0
+    LDS R1, ES, R7
+    LDI f_last_check
+    MOV R2, R0
+    LDS R3, CS, R2
+    MOV R4, R1
+    SUB R4, R3
+    LDI 1000
+    MOV R5, R0
+    CMP R4, R5
+    JC fmc_not_due
+    NOP
+    STS R1, CS, R2
+    ; f_lba = the partition start stored at mount time
+    LDI f_part_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fmc_absent
+    NOP
+    LDI 510
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x55
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fmc_absent
+    NOP
+    LDI 511
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xAA
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fmc_absent
+    NOP
+    ; new serial -> f_a
+    LDI 67
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_a_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_a_hi
+    MOV R3, R0
+    STS R2, CS, R3
+    LDI f_volser_lo
+    MOV R6, R0
+    LDI fat_ld_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI fat_cmp32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0
+    MOV R3, R0
+    CMP R4, R3
+    JNZ fmc_changed
+    NOP
+    ; same volume: the sector buffer may have been overwritten
+    LSI R1, 0
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R12, 0
+    LDI fmc_done
+    MOV PC, R0
+    NOP
+
+fmc_not_due:
+    LSI R12, 0
+    LDI fmc_done
+    MOV PC, R0
+    NOP
+
+fmc_changed:
+    LSI R1, 0
+    LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R12, 1
+    LDI fmc_done
+    MOV PC, R0
+    NOP
+
+fmc_absent:
+    LSI R1, 0
+    LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R12, 2
+
+fmc_done:
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
 ; fat_mount: R0 = 0 ok, or 1 SD, 2 not FAT32, 3 geometry.
 fat_mount:
     LDI f_sp
@@ -4270,6 +4439,20 @@ merr_skip_7:
 merr_skip_8:
     NOP
 mount_bpb:
+    ; Record the FAT32 volume serial while the BPB is still in buffer A.
+    LDI 67
+    MOV R7, R0
+    LDI fat_bpb_u32
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_volser_lo
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_volser_hi
+    MOV R3, R0
+    STS R2, CS, R3
     LDI 11
     MOV R7, R0
     LDI fat_bpb_u16
@@ -10391,6 +10574,31 @@ bdos_fat_find:
 bdos_fat_find_ok:
     MOV R0, R4
     LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; 40: check whether the mounted card is still the same volume.
+; R1 = volume (0 = SD; other volumes reserved).
+; R0 = 0 same, 1 changed, 2 absent/invalid.
+bdos_media_check:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_media_check
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
     MOV R10, R0
     LDI fat_done
     MOV R5, R0

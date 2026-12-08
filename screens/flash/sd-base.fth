@@ -36,22 +36,48 @@ create find-out 16 cells allot
 : fat-mount ( -- status )
   0 0 33 bdos
   dup 0= if 1 sd-inited ! 1 fat-mounted ! else 0 fat-mounted ! then ;
-\ Bring the FAT volume up if needed; 0 = ready.
+\ Bring the FAT volume up if needed; 0 = ready. BDOS 40 owns the 1 s
+\ quiet period and the volume-serial comparison; this word owns the remount
+\ policy. It is called before every file operation, so the check is one BDOS
+\ call that returns immediately until the quiet period has passed.
 : sd-ensure ( -- status )
-  fat-mounted @ if 0 exit then
+  fat-mounted @ if
+    0 0 40 bdos
+    dup 0= if drop 0 exit then
+    dup 1 = if
+      drop
+      0 fat-mounted !
+      fat-mount
+      exit
+    then
+    drop
+    0 fat-mounted !
+    0 sd-inited !
+    -1 exit
+  then
   sd-inited @ 0= if sd-init ?dup if exit then then
   fat-mount ;
 
 \ ---- files --------------------------------------------------------------
+variable op-m drop
 : sopen ( addr len mode -- handle )
-  sd-ensure ?dup if 2drop 2drop -1 exit then
-  >r >z r> 34 bdos ;
+  op-m !
+  sd-ensure 0<> if -1 exit then
+  >z op-m @ 34 bdos
+  dup 0< if
+    drop
+    0 fat-mounted !
+    0 sd-inited !
+    sd-ensure 0<> if -1 exit then
+    zbuf op-m @ 34 bdos
+  then ;
 : sclose ( handle -- status )
-  sd-ensure ?dup if drop drop -1 exit then
+  sd-ensure 0<> if drop -1 exit then
   0 37 bdos ;
 : sdel ( addr len -- status )
-  sd-ensure ?dup if 2drop drop -1 exit then
-  >z 0 38 bdos ;
+  sd-ensure 0<> if 2drop -1 exit then
+  >z 0 38 bdos
+  dup if 0 fat-mounted ! 0 sd-inited ! then ;
 
 : sread ( handle dst len -- n )
   sd-ensure ?dup if 2drop 2drop -1 exit then

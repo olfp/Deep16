@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1217 9d65aabc",
+  "build_id": "261208-1256 38384bb6",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 176,
+  "slices": 165,
   "objects": {
     "start": {
       "first": 1,
@@ -11,141 +11,131 @@
     },
     "bdos": {
       "first": 2,
-      "count": 5,
-      "words": 10023,
+      "count": 6,
+      "words": 10198,
       "segment": "0x4000"
     },
     "dict": {
-      "first": 7,
+      "first": 8,
       "count": 2,
       "chars": 3374
     },
     "essentials": {
-      "first": 11,
+      "first": 12,
       "count": 7,
-      "chars": 13622
+      "chars": 13621
     },
     "edit": {
-      "first": 55,
+      "first": 56,
       "count": 8,
-      "chars": 15175
+      "chars": 15232
     },
     "graphics": {
-      "first": 63,
+      "first": 64,
       "count": 2,
       "chars": 3050
     },
     "audio": {
-      "first": 65,
+      "first": 66,
       "count": 2,
       "chars": 3528
     },
     "games": {
-      "first": 19,
+      "first": 20,
       "count": 2,
       "chars": 2517
     },
-    "sd": {
-      "first": 67,
-      "count": 5,
-      "chars": 8406
-    },
-    "sd-auto": {
-      "first": 72,
-      "count": 7,
-      "chars": 12827
-    },
     "sd-base": {
-      "first": 79,
+      "first": 68,
       "count": 2,
-      "chars": 2694
+      "chars": 3292
     },
     "sd-expansion": {
-      "first": 81,
+      "first": 70,
       "count": 3,
       "chars": 5713
     },
     "sd-inc": {
-      "first": 84,
+      "first": 73,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 85,
+      "first": 74,
       "count": 2,
       "chars": 3527
     },
     "devedit": {
-      "first": 87,
+      "first": 76,
       "count": 1,
       "chars": 1117
     },
     "lilasd": {
-      "first": 88,
+      "first": 77,
       "count": 1,
       "chars": 913
     },
     "pacman": {
-      "first": 34,
+      "first": 35,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 21,
+      "first": 22,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 29,
+      "first": 30,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 89,
+      "first": 78,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 90,
+      "first": 79,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 91,
+      "first": 80,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 97,
+      "first": 86,
       "count": 59,
       "chars": 118739
     },
     "lila-lib": {
-      "first": 156,
+      "first": 145,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 159,
+      "first": 148,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 162,
+      "first": 151,
       "count": 2,
       "words": 2869,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 164,
+      "first": 153,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
     },
     "bootmenu": {
-      "first": 18,
+      "first": 19,
       "count": 1,
       "chars": 2003
     }
@@ -153,81 +143,81 @@
   "dicts": [
     {
       "name": "boot-dict",
-      "first": 9,
+      "first": 10,
       "count": 2,
-      "words": 3471,
-      "start": 21089,
-      "end": 24560,
-      "build": -1567140989,
+      "words": 4040,
+      "start": 21097,
+      "end": 25137,
+      "build": 604992360,
       "check": [
-        42521,
-        27664
+        4299,
+        32100
       ]
     },
     {
       "name": "asm-dict",
-      "first": 38,
+      "first": 39,
       "count": 1,
       "words": 1287,
-      "start": 24560,
-      "end": 25847,
-      "build": -1567140989,
+      "start": 25137,
+      "end": 26424,
+      "build": 604992360,
       "check": [
-        41933,
-        4919
+        65265,
+        13402
       ]
     },
     {
       "name": "lila-dict",
-      "first": 39,
+      "first": 40,
       "count": 16,
       "words": 32101,
-      "start": 24560,
-      "end": 56661,
-      "build": -1567140989,
+      "start": 25137,
+      "end": 57238,
+      "build": 604992360,
       "check": [
-        35541,
-        34574
+        30946,
+        8842
       ]
     }
   ],
   "snapshot": {
-    "image_build": "a2975383a2366849",
-    "build": 2727826307,
-    "dict_base": 18961,
-    "start": 21089,
-    "end": 24560,
-    "head_value": 24515,
-    "words": 3471,
+    "image_build": "240f736835ac064f",
+    "build": 604992360,
+    "dict_base": 18969,
+    "start": 21097,
+    "end": 25137,
+    "head_value": 25102,
+    "words": 4040,
     "name": "boot-dict",
-    "first": 9,
+    "first": 10,
     "count": 2,
     "limit": 61312,
-    "free_after": 36752,
-    "source_steps": 8992235,
-    "snapshot_steps": 7602446,
+    "free_after": 36175,
+    "source_steps": 14484390,
+    "snapshot_steps": 9035109,
     "deltas": [
       {
         "name": "asm-dict",
-        "first": 38,
+        "first": 39,
         "count": 1,
         "words": 1287,
-        "start": 24560,
-        "end": 25847,
+        "start": 25137,
+        "end": 26424,
         "init": 0
       },
       {
         "name": "lila-dict",
-        "first": 39,
+        "first": 40,
         "count": 16,
         "words": 32101,
-        "start": 24560,
-        "end": 56661,
-        "init": 29042
+        "start": 25137,
+        "end": 57238,
+        "init": 29619
       }
     ],
     "libheap": {
-      "first": 164,
+      "first": 153,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

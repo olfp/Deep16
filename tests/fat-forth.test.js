@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
+import { bdosBlockImage } from './helpers.js';
 
 const RESERVED = 32, NUMFATS = 2, FATSZ = 520, TOTSEC = 70000;
 const DATA = RESERVED + NUMFATS * FATSZ;
@@ -83,10 +84,24 @@ function volume({ serial = 0x12345678, rows } = {}) {
   return sectors;
 }
 
-test('sd-dir lists the 8.3 names and returns to the prompt', () => {
+const bdosSym = bdosBlockImage().symbols;
+const forceMediaCheck = (h) => {
+  const now = h.sim.msTimer() & 0xFFFF;
+  h.sim.memory[0x40000 + bdosSym.f_last_check] = (now - 1000) & 0xFFFF;
+};
+
+// sd-base is pre-loaded in the boot snapshot. sd-expansion supplies sd-dir and
+// the console hooks; dev owns the hook cells, so load it first.
+function bootWithSd(sectors) {
   const h = bootConsole(shipped);
-  h.sim.sdCard.sectors = volume();
-  h.type('s" sd-card" need');
+  h.sim.sdCard.sectors = sectors;
+  h.type('s" dev" need');
+  h.type('s" sd-expansion" need');
+  return h;
+}
+
+test('sd-dir lists the 8.3 names and returns to the prompt', () => {
+  const h = bootWithSd(volume());
   assert.equal(h.number('fat-mount . cr'), 0, 'the volume mounts');
 
   const body = h.type('sd-dir');
@@ -96,7 +111,6 @@ test('sd-dir lists the 8.3 names and returns to the prompt', () => {
 });
 
 test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
-  const h = bootConsole(shipped);
   const sectors = volume();
   // macOS leaves a ._AGENT.md AppleDouble file behind; its 8.3 alias is
   // _AGENT~7.MD. The listing must not show the alias.
@@ -104,8 +118,7 @@ test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
   putName(root, 2 * 32, '_AGENT~7.MD');
   root[2 * 32 + 11] = 0x20;
   put32(root, 2 * 32 + 28, 0);
-  h.sim.sdCard.sectors = sectors;
-  h.type('s" sd-card" need');
+  const h = bootWithSd(sectors);
 
   const body = h.type('sd-dir');
   assert.match(body, /HELLO\.TXT 5 \r\nBIG\.BIN 1500 \r\n ok\r\n> $/,
@@ -113,23 +126,10 @@ test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
   assert.doesNotMatch(body, /_AGENT/, 'the AppleDouble alias is hidden');
 });
 
-// sd-auto keeps one record per FAT volume: volume 0 is the removable card,
-// volume 1 is the on-board flash. A card swap must be noticed and the mount
-// rebuilt before the next access, but volume 1 must never be probed or reset.
-test('sd-auto remounts a swapped card and keeps the flash volume fixed', () => {
-  const h = bootConsole(shipped);
-  h.sim.sdCard.sectors = volume();
-  h.type('s" dev" need');
-  h.type('s" sd-card" need');
-  h.type('s" sd-auto" need');
+test('the BDOS media check remounts a swapped card', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('dir SD:'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
 
-  assert.match(h.type('sd-dir'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
-  assert.equal(h.number('0 vol 2 cells + @ . cr'), 0x5678,
-               'the first serial is recorded');
-  assert.equal(h.number('1 vol-swappable? . cr'), 0,
-               'the flash volume is not swappable');
-
-  // Replace the card with another FAT32 volume: a different serial and files.
   h.sim.sdCard.sectors = volume({
     serial: 0x87654321,
     rows: [
@@ -137,38 +137,29 @@ test('sd-auto remounts a swapped card and keeps the flash volume fixed', () => {
       ['OTHER   BIN', 4, 900],
     ],
   });
-  // Let the quiet period expire so the next access fingerprints the card.
-  h.sim.msTimer = () => 100_000;
-  h.type('0 vol 6 cells + 0 swap !');
+  // Force the quiet period so the next access fingerprint the card.
+  forceMediaCheck(h);
 
   const body = h.type('dir SD:');
   assert.match(body, /SECOND\.TXT 6 \r\nOTHER\.BIN 900/, 'the new card is listed');
   assert.doesNotMatch(body, /HELLO/, 'the old card is gone');
-  assert.equal(h.number('0 vol 2 cells + @ . cr'), 0x4321,
-               'the new serial replaced the old one');
   assert.equal(h.number('depth . cr'), 0, 'dir SD: leaves the stack clean');
 });
 
-test('sd-auto reports a pulled card and recovers when it returns', () => {
-  const h = bootConsole(shipped);
-  h.sim.sdCard.sectors = volume();
-  h.type('s" dev" need');
-  h.type('s" sd-card" need');
-  h.type('s" sd-auto" need');
-  assert.match(h.type('sd-dir'), /HELLO\.TXT 5/);
+test('the BDOS media check reports a pulled card and recovers', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('dir SD:'), /HELLO\.TXT 5/);
 
-  // An empty card has no BPB, so the probe sees the volume disappear.
+  // An empty card has no BPB, so the media check sees the volume disappear.
   h.sim.sdCard.sectors = new Map();
-  h.sim.msTimer = () => 100_000;
-  h.type('0 vol 6 cells + 0 swap !');
+  forceMediaCheck(h);
   const gone = h.type('dir SD:');
   assert.match(gone, /SD: card not ready/);
   assert.equal(h.number('depth . cr'), 0);
 
   // Put a card back; the next access after the quiet period mounts it.
   h.sim.sdCard.sectors = volume({ serial: 0x0BADF00D });
-  h.sim.msTimer = () => 200_000;
-  h.type('0 vol 6 cells + 0 swap !');
+  forceMediaCheck(h);
   assert.match(h.type('dir SD:'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
   assert.equal(h.number('depth . cr'), 0);
 });
