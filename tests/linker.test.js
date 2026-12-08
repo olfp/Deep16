@@ -155,9 +155,10 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
-  // Moved by the pre-banner PS/2 wait and the fast-path state machine.
-  assert.equal(img.build, '857b2a09a902fe21', 'build id changed');
-  assert.equal(crc16(img.words), 0xdc9c, 'image bytes changed');
+  // Moved by the pre-banner PS/2 wait and the fast-path state machine, then
+  // again when the slice tools learned that 511 is a valid slice.
+  assert.equal(img.build, 'a2975383a2366849', 'build id changed');
+  assert.equal(crc16(img.words), 0x1bc6, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9343);
 });
