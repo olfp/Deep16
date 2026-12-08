@@ -95,3 +95,11 @@ test('the compiler loaded from the flash decodes the string escapes', () => {
 test('a successful run leaves the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
 });
+
+test('lilasd routes !save sd: to the SD hook', () => {
+  h.line('s" dev" need');
+  h.line('s" lilasd" need');
+  h.startSession();
+  assert.match(h.type('!save sd:x', 4_000_000, false), /SD: not loaded/);
+  h.type('!quit', 4_000_000, true);
+});

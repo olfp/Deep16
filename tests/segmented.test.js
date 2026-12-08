@@ -809,6 +809,7 @@ test('the μ-law sample runs from the sound window on the FIFO IRQ', () => {
 // framing, token waiting and busy polling against a card that answers.
 
 test('the SD driver identifies the card', () => {
+  line('s" dev" need');       // the device tools and SD hook cells
   line('s" sd-card" need');
   const t = line('sd');
   assert.match(t, /SD card ready/);
@@ -846,6 +847,8 @@ test('a card that never answers is reported, not hung on', () => {
 });
 
 test('a seven-sector source file loads from the card and runs', () => {
+  line('s\" sd-inc\" need');   // include lives in the on-demand module
+
   // The starfield used to be baked into the boot script. It lives on the card
   // now (screens/starfield.fth): seven sectors, one `include`, and `demo` runs.
   const text = fs.readFileSync(path.join(ROOT, 'screens', 'starfield.fth'));
@@ -880,6 +883,25 @@ test('a seven-sector source file loads from the card and runs', () => {
   for (let i = 0; i < 3_000_000 && sim.running; i++) step(1);
   assert.ok(out.includes('\x1b[?1049l'), 'did not leave the alternate screen');
   assert.match(out.slice(-40), /\r\n ok\r\n> $/);
+});
+
+test('device prefixes route the slice tools to BF and SD', () => {
+  // sd-card is already loaded by the earlier SD tests; the card is blank, so
+  // the SD branch reports that the FAT volume is not mounted.
+  const bf = line('dir BF:');
+  assert.match(bf, /essentials/);
+  const sd = line('dir SD:');
+  assert.match(sd, /SD:/);
+  const ld = line('load sd:nope.fth');
+  assert.match(ld, /SD:/);
+});
+
+test('devedit routes list/edit to SD and keeps BF', () => {
+  line('s" devedit" need');
+  assert.match(line('list hello'), /hello from the user flash/);
+  assert.match(line('list sd:nope.fth'), /SD:/);
+  assert.match(line('edit sd:nope.fth'), /edit SD:/);
+  assert.match(line('edit pacman'), /not a text slice/);
 });
 
 test('the timer SIC takes vector 1 and the handler counts ticks', () => {

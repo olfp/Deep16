@@ -4689,6 +4689,8 @@ create l-ops
   then
   ." saved " l-pgname l-pgnl @ type cr ;
 
+create save-cmd ' l-cmd-save ,
+
 : l-cmd-rename ( -- )
   l-aa @ l-an @ l-split
   l-vn @ 0= if ." ? !rename from to" cr exit then
@@ -4736,7 +4738,7 @@ create l-ops
   l-cva @ l-vn @ s-run 3 compare 0= if l-cmd-run exit then
   l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
   l-cva @ l-vn @ s-load 4 compare 0= if l-cmd-load exit then
-  l-cva @ l-vn @ s-save 4 compare 0= if l-cmd-save exit then
+  l-cva @ l-vn @ s-save 4 compare 0= if save-cmd @ execute exit then
   l-cva @ l-vn @ s-rename 6 compare 0= if l-cmd-rename exit then
   l-cva @ l-vn @ s-edit 4 compare 0= if l-cmd-edit exit then
   l-cva @ l-vn @ s-renum 8 compare 0= if l-cmd-renumber exit then
