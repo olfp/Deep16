@@ -49,18 +49,15 @@ Known POC simplifications / follow-ups:
 
 ## Phase 1 — `snake-pretty` (implemented)
 
-- Art baked from the supplied sheets (`tmp/Snake-Snake.webp`,
-  `tmp/Snake-Aux.webp`) into the tile pack (`snake-art`, tiles 96..167).
-  Snake skin is posterised body art; heads/necks/tails are 16x15 silhouettes
-  filled with that skin, so the face, tongue and taper stay readable at this
-  size. Fruit, grass ground and the wooden frame are direct downscales.
-- Seven fruits (apple, banana, cherries, watermelon, grapes, orange,
-  strawberry) drawn as double tiles and picked at random.
-- Grass playfield; wooden frame around the 38x22 field with a dark
-  "SCORE nnn" plaque in the top bar. The playfield starts one double tile
-  inside the frame.
-- Bends use dedicated corner tiles (rounded outer edge); the cell behind the
-  head gets a rounded neck tile; the tail points away from the body.
+- Art baked from `tmp/Snake-Tiles.png` into the tile pack (`snake-art`,
+  tiles 96..169): four head directions, body, four bends, four tails,
+  nine fruits (apple, banana, cherries, watermelon, grapes, orange,
+  strawberry, pear, pineapple) and a stone-and-vine frame. The playfield
+  is one plain dark-green palette entry, so there is no ground texture.
+- The frame corners are unions of the horizontal and vertical border
+  bands, which keeps the planks joined.
+- Bends use dedicated corner tiles (rounded outer edge); the cell behind
+  the head gets a rounded neck tile; the tail points away from the body.
 - Sound effects for eating and crashing (existing Forth SFX path / `sfx!` +
   `sfx-ctl!`), non-blocking; mute on exit.
 - Small UX: score/HUD line, restart/pause, optional speed ramp.
