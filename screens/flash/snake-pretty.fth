@@ -2104,16 +2104,16 @@ variable nside 0 nside !
 : neck-at ( i -- t )
   load-neighbours
   py1 @ my @ = py2 @ my @ = and if
-    mx @ px2 @ < if nk-l else nk-r then exit then
+    mx @ px2 @ < if nk-r else nk-l then exit then
   px1 @ mx @ = px2 @ mx @ = and if
-    my @ py2 @ < if nk-u else nk-d then exit then
+    py2 @ my @ < if nk-u else nk-d then exit then
   bend-sides ;
 
 : draw-snake ( -- )
   slen @ 0 do
     i 0= if tail-tile else
     i slen @ 1- = if head-tile else
-    i slen @ 2 - = if neck-at else
+    i slen @ 2 - = if i neck-at else
     i mid-tile
     then then then
     i seg@ dt!
