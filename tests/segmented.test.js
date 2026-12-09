@@ -690,7 +690,18 @@ test('dir BF: filters names and shows the start slice', () => {
   assert.match(line('dir BF:lila'),
                new RegExp(`lila/TXT\\s+${lilaFirst}\\b`));
   assert.doesNotMatch(line('dir BF:zzz*'), /\/TXT/);
-  assert.match(line('dir BF:pa*c'), /dir: one trailing \* only/);
+  assert.match(line('dir BF:pa*c'), /dir: bad wildcard/);
+
+  assert.match(line('dir BF:*.BIN'), /pacman\/BIN/);
+  assert.match(line('dir BF:*/TXT'), /lila\/TXT/,
+               'the separator before the type is arbitrary');
+  assert.match(line('dir BF:*.txt'), /lila\/TXT/,
+               'the type match is case-insensitive');
+  assert.match(line('dir *.TXT'), /lila\/TXT/,
+               'a bare suffix pattern defaults to BF');
+  assert.doesNotMatch(line('dir BF:*.ZZZ'), /\/TXT/);
+  assert.match(line('dir BF:*TXT'), /dir: bad wildcard/);
+  assert.match(line('dir BF:**TXT'), /dir: bad wildcard/);
   clean('dir BF:lila');
 });
 

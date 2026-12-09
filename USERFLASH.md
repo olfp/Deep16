@@ -76,20 +76,20 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 195 slices / 798,720 bytes, grouped boot-first:
+The current image is 197 slices / 806,912 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
 snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
 12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
 `games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
-modules are 39–194: `util-dict` 39–41, `asm-dict` 42, `lila-dict` 43–58,
-`utilities` 59, the `bx` boot helper 60, graphics 61–62, audio 63–64,
-`sd-base` 65–66, `sd-expansion` 67–72, `sd-inc` 73, dev 74–77, lilasd 78,
-hello 79, the demo `ping` sample 80 and the 2-second `swoosh` sample 81–86,
-the Snake set 87–115 (`snake-simple` 87–89, `snake-pretty` 90–103,
-`snake-full` 104, `snake-art` 105–115), the on-device LILA compiler
-116–174, `lila-lib` 175–177, `asm` 178–180, `ted` 181–182 and the
-precompiled library heap `lila-heap` 183–194. The native `editor` slice is parked; its replacement
-is `ted`, the type-4 app slice at 181–182, launched from Forth with `ted` (it
+modules are 39–196: `util-dict` 39–42, `asm-dict` 43, `lila-dict` 44–59,
+`utilities` 60, the `bx` boot helper 61, graphics 62–63, audio 64–65,
+`sd-base` 66–67, `sd-expansion` 68–73, `sd-inc` 74, dev 75–79, lilasd 80,
+hello 81, the demo `ping` sample 82 and the 2-second `swoosh` sample 83–88,
+the Snake set 89–117 (`snake-simple` 89–91, `snake-pretty` 92–105,
+`snake-full` 106, `snake-art` 107–117), the on-device LILA compiler
+118–176, `lila-lib` 177–179, `asm` 180–182, `ted` 183–184 and the
+precompiled library heap `lila-heap` 185–196. The native `editor` slice is parked; its replacement
+is `ted`, the type-4 app slice at 183–184, launched from Forth with `ted` (it
 prompts for the text slice). The old `edit`/`devedit` source is retired;
 `utilities` keeps only `type-slice` and `list`. The Pole harness is only in
 the `--with-pole` image, which the default build leaves out.

@@ -155,7 +155,15 @@ test('dir SD: filters a trailing * and accepts an exact name', () => {
   assert.match(h.type('dir SD:*'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
   const none = h.type('dir SD:Z*');
   assert.doesNotMatch(none, /HELLO|BIG|README/);
-  assert.match(h.type('dir SD:HEL*X'), /dir: one trailing \* only/);
+  assert.match(h.type('dir SD:HEL*X'), /dir: bad wildcard/);
+  assert.match(h.type('dir SD:*.TXT'), /HELLO\.TXT\s+5/);
+  assert.doesNotMatch(h.type('dir SD:*.TXT'), /BIG\.BIN/);
+  assert.match(h.type('dir SD:*.BIN'), /BIG\.BIN\s+1500/);
+  assert.match(h.type('dir SD:*.MD'), /README\.MD\s+30/);
+  assert.match(h.type('dir SD:*_TXT'), /HELLO\.TXT/,
+               'the separator before the extension is arbitrary');
+  assert.doesNotMatch(h.type('dir SD:*.ZZZ'), /HELLO|BIG|README/);
+  assert.match(h.type('dir SD:*TXT'), /dir: bad wildcard/);
   assert.equal(h.number('depth . cr'), 0, 'dir leaves the stack clean');
 });
 

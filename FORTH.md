@@ -952,9 +952,10 @@ open clears or forces the flags so the next access re-initializes.
 `dir` prints three 26-character columns. BF cells are `NAME/TYP START`
 (`TYP` is the three-letter slice type, `START` the object's first slice); FAT
 cells are `NAME SIZE` with the size right-aligned in eight characters.
-`dir pac*` is the BF default; `dir BF:pac*` and `dir SD:pac*` select the
-store. Matching is case-insensitive, the single `*` must be the last
-character, and a name without `*` matches exactly.
+`dir pac*` is the BF name-prefix form; `dir *.TXT` (or `*/TXT`, `*-TXT`)
+matches the BF type code or the FAT extension. The store is selected by
+`BF:`/`SD:`; a bare pattern defaults to BF. Matching is case-insensitive and a
+name without `*` matches exactly.
 
 `sd-dir` starts with a blank line. It hides hidden/system entries and the 8.3
 alias macOS creates for its AppleDouble metadata (`._NAME` appears as

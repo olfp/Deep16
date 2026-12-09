@@ -50,25 +50,74 @@ variable sds drop
 \ in three 26-character columns; the same pattern parser serves the FAT side.
 variable dir-pat-a drop
 variable dir-pat-l drop
-variable dir-pat-star drop
+variable dir-pat-mode drop
 variable dir-col drop
+variable ci-a drop
+variable ci-l1 drop
+variable ci-b drop
+variable ci-l2 drop
 
+: alnum? ( c -- f )
+  dup 0x30 0x39 within if drop 1 exit then
+  upc 0x41 0x5a within ;
+
+: dir-ci= ( a u b v -- f )
+  ci-l2 ! ci-b ! ci-l1 ! ci-a !
+  ci-l1 @ ci-l2 @ <> if 0 exit then
+  ci-l1 @ 0 ?do
+    ci-a @ i + c@ upc
+    ci-b @ i + c@ upc <> if 0 unloop exit then
+  loop 1 ;
+
+\ 0 = exact, 1 = trailing-* prefix, 2 = leading-* type/extension suffix.
 : dir-set-pattern ( a u -- f )
   over dir-pat-a !
   dup dir-pat-l !
   dup 0= if
-    2drop 1 dir-pat-star ! 0 exit
+    2drop 1 dir-pat-mode ! 0 exit
+  then
+  over c@ 0x2a = if
+    dup 1 = if
+      2drop 0 dir-pat-l ! 1 dir-pat-mode ! 0 exit
+    then
+    over 1+ c@ dup 0x2a = if drop 2drop -1 exit then
+    alnum? if 2drop -1 exit then
+    dup 2 < if 2drop -1 exit then
+    over 2 + dir-pat-a !
+    dup 2 - dir-pat-l !
+    2drop
+    2 dir-pat-mode !
+    dir-pat-l @ 0 ?do
+      dir-pat-a @ i + c@ 0x2a = if -1 unloop exit then
+    loop
+    0 exit
   then
   2dup + 1- c@ 0x2a = if
-    1 dir-pat-star ! dir-pat-l @ 1- dir-pat-l !
+    1 dir-pat-mode ! dir-pat-l @ 1- dir-pat-l !
   else
-    0 dir-pat-star !
+    0 dir-pat-mode !
   then
   2drop
   dir-pat-l @ 0 ?do
     dir-pat-a @ i + c@ 0x2a = if -1 unloop exit then
   loop
   0 ;
+
+create type-codes 48 cells allot
+s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
+
+: dir-type-num ( a u -- n )
+  dup 3 <> if 2drop -1 exit then
+  16 0 do
+    2dup type-codes i 3 * + 3 dir-ci=
+    if 2drop i unloop exit then
+  loop
+  2drop -1 ;
+
+: dir-type-match? ( a -- f )
+  dir-pat-a @ dir-pat-l @ dir-type-num
+  dup 0< if drop drop 0 exit then
+  swap @ 0xff and = ;
 
 : dir-name-char ( a i -- c )
   dup 1 and >r
@@ -91,13 +140,12 @@ variable dir-col drop
   loop drop 1 ;
 
 : dir-match? ( a -- f )
-  dir-pat-star @ if
-    dup dir-name-len dir-pat-l @ < if drop 0 exit then
-    dir-prefix?
-  else
-    dup dir-name-len dir-pat-l @ <> if drop 0 exit then
-    dir-prefix?
-  then ;
+  dir-pat-mode @ case
+    0 of dup dir-name-len dir-pat-l @ <> if drop 0 exit then dir-prefix? endof
+    1 of dup dir-name-len dir-pat-l @ < if drop 0 exit then dir-prefix? endof
+    2 of dir-type-match? endof
+    drop 0
+  endcase ;
 
 : dir-name ( a -- )
   dup dir-name-len 0 ?do
@@ -138,7 +186,7 @@ variable dir-col drop
   dir-col @ 1+ dup dir-col ! 3 = if cr 0 dir-col ! then ;
 
 : bf-dir ( a u -- )
-  dir-set-pattern if ." dir: one trailing * only" cr exit then
+  dir-set-pattern if ." dir: bad wildcard" cr exit then
   cr 0 dir-col !
   0 slice 255 0 do
     dup i 8 * cells +

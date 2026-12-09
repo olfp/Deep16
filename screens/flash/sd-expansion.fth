@@ -84,14 +84,16 @@ variable sd-col drop
     i fat-name-char upc
     dir-pat-a @ i + c@ upc <> if 0 unloop exit then
   loop 1 ;
+: fat-ext-match? ( -- f )
+  dir-pat-l @ fat-ext-len <> if 0 exit then
+  dir-pat-a @ dir-pat-l @ find-out 8 + fat-ext-len dir-ci= ;
 : fat-match? ( -- f )
-  dir-pat-star @ if
-    fat-name-len dir-pat-l @ < if 0 exit then
-    fat-prefix?
-  else
-    fat-name-len dir-pat-l @ <> if 0 exit then
-    fat-prefix?
-  then ;
+  dir-pat-mode @ case
+    0 of fat-name-len dir-pat-l @ <> if 0 exit then fat-prefix? endof
+    1 of fat-name-len dir-pat-l @ < if 0 exit then fat-prefix? endof
+    2 of fat-ext-match? endof
+    0
+  endcase ;
 
 : .fat-name ( a -- )
   dup 8 + c@ 0x20 <> over 9 + c@ 0x20 <> or
@@ -131,7 +133,7 @@ variable sd-col drop
 : sd-dir-pattern ( a u -- )
   cr
   sd-need 0= if 2drop exit then
-  dir-set-pattern if ." dir: one trailing * only" cr exit then
+  dir-set-pattern if ." dir: bad wildcard" cr exit then
   0 sd-col !
   begin
     find-out snext
