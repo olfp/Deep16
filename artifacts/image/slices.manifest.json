@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1736 28ebcc09",
+  "build_id": "261209-0950 893f04df",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 166,
+  "slices": 170,
   "objects": {
     "start": {
       "first": 1,
@@ -26,22 +26,22 @@
       "chars": 14004
     },
     "utilities": {
-      "first": 58,
+      "first": 59,
       "count": 1,
       "chars": 1392
     },
     "bx": {
-      "first": 59,
+      "first": 60,
       "count": 1,
       "chars": 735
     },
     "graphics": {
-      "first": 60,
+      "first": 61,
       "count": 2,
       "chars": 3052
     },
     "audio": {
-      "first": 62,
+      "first": 63,
       "count": 2,
       "chars": 3528
     },
@@ -51,27 +51,27 @@
       "chars": 2517
     },
     "sd-base": {
-      "first": 64,
+      "first": 65,
       "count": 2,
       "chars": 3292
     },
     "sd-expansion": {
-      "first": 66,
-      "count": 3,
-      "chars": 5596
+      "first": 67,
+      "count": 4,
+      "chars": 7146
     },
     "sd-inc": {
-      "first": 69,
+      "first": 71,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 70,
-      "count": 2,
-      "chars": 3897
+      "first": 72,
+      "count": 4,
+      "chars": 6095
     },
     "lilasd": {
-      "first": 72,
+      "first": 76,
       "count": 1,
       "chars": 913
     },
@@ -91,65 +91,65 @@
       "words": 9993
     },
     "hello": {
-      "first": 73,
+      "first": 77,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 74,
+      "first": 78,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 75,
+      "first": 79,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "snake-simple": {
-      "first": 81,
+      "first": 85,
       "count": 3,
       "chars": 4896
     },
     "snake-pretty": {
-      "first": 84,
+      "first": 88,
       "count": 1,
       "chars": 185
     },
     "snake-full": {
-      "first": 85,
+      "first": 89,
       "count": 1,
       "chars": 174
     },
     "snake-art": {
-      "first": 86,
+      "first": 90,
       "count": 1,
       "chars": 157
     },
     "lila": {
-      "first": 87,
+      "first": 91,
       "count": 59,
       "chars": 118739
     },
     "lila-lib": {
-      "first": 146,
+      "first": 150,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 149,
+      "first": 153,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 152,
+      "first": 156,
       "count": 2,
       "words": 2851,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 154,
+      "first": 158,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -170,39 +170,39 @@
       "end": 25169,
       "build": -82736861,
       "check": [
-        53811,
-        118
+        53769,
+        41197
       ]
     },
     {
       "name": "util-dict",
       "first": 39,
-      "count": 2,
-      "words": 3141,
+      "count": 3,
+      "words": 4264,
       "start": 25335,
-      "end": 28476,
+      "end": 29599,
       "build": -82736861,
       "check": [
-        42292,
-        49607
+        65088,
+        4905
       ]
     },
     {
       "name": "asm-dict",
-      "first": 41,
+      "first": 42,
       "count": 1,
       "words": 1287,
-      "start": 28476,
-      "end": 29763,
+      "start": 29599,
+      "end": 30886,
       "build": -82736861,
       "check": [
-        55196,
-        50292
+        31525,
+        8968
       ]
     },
     {
       "name": "lila-dict",
-      "first": 42,
+      "first": 43,
       "count": 16,
       "words": 32101,
       "start": 25169,
@@ -227,30 +227,30 @@
     "count": 2,
     "limit": 61312,
     "free_after": 36143,
-    "source_steps": 14513119,
+    "source_steps": 14513422,
     "snapshot_steps": 9056423,
     "deltas": [
       {
         "name": "util-dict",
         "first": 39,
-        "count": 2,
-        "words": 3141,
+        "count": 3,
+        "words": 4264,
         "start": 25335,
-        "end": 28476,
+        "end": 29599,
         "init": 0
       },
       {
         "name": "asm-dict",
-        "first": 41,
+        "first": 42,
         "count": 1,
         "words": 1287,
-        "start": 28476,
-        "end": 29763,
+        "start": 29599,
+        "end": 30886,
         "init": 0
       },
       {
         "name": "lila-dict",
-        "first": 42,
+        "first": 43,
         "count": 16,
         "words": 32101,
         "start": 25169,
@@ -259,7 +259,7 @@
       }
     ],
     "libheap": {
-      "first": 154,
+      "first": 158,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",
