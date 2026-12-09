@@ -1,8 +1,8 @@
 {
-  "build_id": "261208-1736 3fa74519",
+  "build_id": "261208-1736 28ebcc09",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 160,
+  "slices": 166,
   "objects": {
     "start": {
       "first": 1,
@@ -107,29 +107,49 @@
       "samples": 22311,
       "rate": 2
     },
-    "lila": {
+    "snake-simple": {
       "first": 81,
+      "count": 3,
+      "chars": 4896
+    },
+    "snake-pretty": {
+      "first": 84,
+      "count": 1,
+      "chars": 185
+    },
+    "snake-full": {
+      "first": 85,
+      "count": 1,
+      "chars": 174
+    },
+    "snake-art": {
+      "first": 86,
+      "count": 1,
+      "chars": 157
+    },
+    "lila": {
+      "first": 87,
       "count": 59,
       "chars": 118739
     },
     "lila-lib": {
-      "first": 140,
+      "first": 146,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 143,
+      "first": 149,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 146,
+      "first": 152,
       "count": 2,
       "words": 2851,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 148,
+      "first": 154,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -150,8 +170,8 @@
       "end": 25169,
       "build": -82736861,
       "check": [
-        53719,
-        12797
+        53811,
+        118
       ]
     },
     {
@@ -207,7 +227,7 @@
     "count": 2,
     "limit": 61312,
     "free_after": 36143,
-    "source_steps": 14513176,
+    "source_steps": 14513119,
     "snapshot_steps": 9056423,
     "deltas": [
       {
@@ -239,7 +259,7 @@
       }
     ],
     "libheap": {
-      "first": 148,
+      "first": 154,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

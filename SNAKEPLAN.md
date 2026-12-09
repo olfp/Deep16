@@ -1,0 +1,69 @@
+# Snake plan (Deep16 Forth)
+
+## Goal
+
+Deliver a Forth snake game as phased slice-sets, one per phase, plus a snake art/sprite slice:
+
+- `snake-simple` — Phase 0 (POC)
+- `snake-pretty` — Phase 1
+- `snake-full` — Phase 3 (name as requested; Phase 2 not specified)
+- `snake-art` — art tiles / sprites used by the visual phases
+
+All three game variants are run with the same word after loading their slice:
+
+- `s" snake-simple" need` then `snake`
+- `s" snake-pretty" need` then `snake`
+- `s" snake-full" need` then `snake`
+
+(`snake-pretty` / `snake-full` currently load the POC so the phase slice-sets exist and all run as `snake`; they will be replaced by their own implementations.)
+
+## Display / coordinate model
+
+- Visible screen: 80×24 character cells, 8×15 px each (640×360).
+- Tilemap: 82×26 stride; screen cell offset = `row * 82 + col + 0x1000` (ES segment), written with `scr!`.
+- **Double tile** (the snake/food unit): 2 horizontal cells = **16×15 px**.
+- Full play area in double tiles: 40×24.
+- **1-double-tile border** on all sides => playable field **38×22 double tiles**.
+- Art cells use raw tile indices (bit 15 clear); text cells have bit 15 set.
+
+## Phase 0 / POC — `snake-simple` (implemented)
+
+Scope:
+- 38×22 bordered playfield drawn with solid double tiles.
+- Snake body segments are solid double tiles; food is a double tile.
+- Fixed ring-buffer snake state (coords/length/head/tail/dir/grow/score/alive).
+- Non-blocking input + frame-tick pacing (`es@` frame toggle); incremental render (draw new head, erase tail unless growing).
+- Controls: WASD and Ctrl-B/F/P/N (arrow-equivalent control chars) to steer, `Q` to quit. 180° reversal blocked.
+- Rules: food spawns on an empty double-tile cell; eating grows the snake and increments score; wall or self collision ends the game; game-over message, key to exit, screen/scroll restored on exit.
+
+Implementation notes:
+- Source: `screens/flash/snake-simple.fth` (Forth source slice, loaded via `need`).
+- Uses runtime-generated solid 4bpp tiles + art palette entries (no external art pack required for POC).
+- Registered in `scripts/make_slices.mjs`; slice image rebuilt (`artifacts/image/slices.bin` / manifest).
+
+Known POC simplifications / follow-ups:
+- Self-collision currently checks the current tail cell (moving into the tail is treated as a hit unless the snake is growing); easy to relax to “tail vacates unless growing”.
+- Growth/score tuning is provisional (+2 segments per food).
+- Confirm on real hardware/sim: key codes for arrow/control variants and frame pacing feel; adjust speed constant as needed.
+- Art tiles are runtime-solid fills; Phase 1 moves to a proper baked art set.
+
+## Phase 1 — `snake-pretty`
+
+- Nicer art tiles (connected head/body/corner/tail/border/ground) shipped via `snake-art` (pre-baked tile pack).
+- Food items as different fruit (distinct 16×15 double-tile fruit art; random selection; per-fruit score optional).
+- Sound effects for eating and crashing (existing Forth SFX path / `sfx!` + `sfx-ctl!`), non-blocking; mute on exit.
+- Small UX: score/HUD line, restart/pause, optional speed ramp.
+
+## Phase 3 — `snake-full`
+
+- Smooth movement via multiple pre-rendered tile phases that simulate single-pixel/sub-cell movement of the snake (logical grid remains 38×22 for collision/food; render advances in sub-steps across the 16 px double tile).
+- Direction changes committed on logical-step boundaries; input sampled every substep.
+- Fruit rendered as sprite (optional upgrade): 32×32 OAM sprite for 16×15 fruit, grid-anchored collision, pixel-placed/animated; tile fruit kept as fallback. Sprites cleared on exit.
+- Shifted/phase tiles precomputed offline (script-generated into `snake-art`) to keep per-frame cost bounded.
+
+## Packaging / build
+
+- Forth sources live in `screens/flash/` (`snake-simple.fth`, `snake-pretty.fth`, `snake-full.fth`, `snake-art.fth`).
+- Slice-set registration/build: `scripts/make_slices.mjs` (directory entries + slice packing + manifest).
+- Rebuild slice image: `node scripts/make_slices.mjs --out=artifacts/image/slices.bin` (source-only rebuild) or `npm run build:slices` for the normal full dict+slice build.
+- Local sim serves the repo no-cache (`node scripts/serve.mjs --port=8000`); reload/reset the sim after rebuilding slices so it picks up the new `artifacts/image/slices.bin`.

@@ -464,7 +464,19 @@ export function buildSlices(options = {}) {
   const swoosh = samples.swoosh;
   const swooshFirst = pingFirst + pingSlices.length;
   const swooshSlices = sampleSlices(swoosh.bytes, swooshFirst, swoosh.name, swoosh.rate);
-  const lilaFirst = swooshFirst + swooshSlices.length;
+  const snakeSimpleFirst = swooshFirst + swooshSlices.length;
+  const snakeSimple = read('screens/flash/snake-simple.fth');
+  const snakeSimpleSlices = sourceSlices(snakeSimple, snakeSimpleFirst, 'snake-simple');
+  const snakePrettyFirst = snakeSimpleFirst + snakeSimpleSlices.length;
+  const snakePretty = read('screens/flash/snake-pretty.fth');
+  const snakePrettySlices = sourceSlices(snakePretty, snakePrettyFirst, 'snake-pretty');
+  const snakeFullFirst = snakePrettyFirst + snakePrettySlices.length;
+  const snakeFull = read('screens/flash/snake-full.fth');
+  const snakeFullSlices = sourceSlices(snakeFull, snakeFullFirst, 'snake-full');
+  const snakeArtFirst = snakeFullFirst + snakeFullSlices.length;
+  const snakeArt = read('screens/flash/snake-art.fth');
+  const snakeArtSlices = sourceSlices(snakeArt, snakeArtFirst, 'snake-art');
+  const lilaFirst = snakeArtFirst + snakeArtSlices.length;
   const lilaSlices = sourceSlices(lila, lilaFirst, 'lila');
   // The on-board Pole timing harness, then the LILA prelude and the loadable
   // assembler, stay at the end of the optional group.
@@ -518,6 +530,10 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
+    entry({ type: TYPES.TEXT, first: snakeSimpleFirst, name: 'snake-simple' }),
+    entry({ type: TYPES.TEXT, first: snakePrettyFirst, name: 'snake-pretty' }),
+    entry({ type: TYPES.TEXT, first: snakeFullFirst, name: 'snake-full' }),
+    entry({ type: TYPES.TEXT, first: snakeArtFirst, name: 'snake-art' }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
@@ -529,6 +545,7 @@ export function buildSlices(options = {}) {
      ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...bxSlices, ...gfxSlices,
      ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
+     ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
@@ -572,6 +589,10 @@ export function buildSlices(options = {}) {
               rate: ping.rate },
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
+      'snake-simple': { first: snakeSimpleFirst, count: snakeSimpleSlices.length, chars: snakeSimple.length },
+      'snake-pretty': { first: snakePrettyFirst, count: snakePrettySlices.length, chars: snakePretty.length },
+      'snake-full': { first: snakeFullFirst, count: snakeFullSlices.length, chars: snakeFull.length },
+      'snake-art': { first: snakeArtFirst, count: snakeArtSlices.length, chars: snakeArt.length },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
       'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
                     chars: lilaLib.length },
