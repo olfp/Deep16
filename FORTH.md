@@ -924,7 +924,7 @@ entry used by `rename`.
 | `sd-on ( -- )` | mount the card once and report a failure (expansion) |
 | `dir BF:` / `dir SD:` | list the config flash or the FAT root; a trailing `*` filters, a bare name matches exactly |
 | `run` / `load` / `list` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
-| `ted ( "name" -- )` | open/create a BF text slice in the type-4 editor; no name starts an unnamed buffer |
+| `ted ( "name" -- )` | edit a BF text chain (`ted`/`ted BF:`) or a FAT file (`ted SD:`); no name starts an unnamed BF buffer |
 | `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
 | `delete ( "name" -- )` | SD: remove a FAT file |
 | `rename ( "old new" -- )` | SD: rename a short 8.3 entry in place (BDOS 9) |
@@ -935,11 +935,11 @@ so the data never moves. `copy` uses both handles for SD: to SD:; with one
 `BF:` side a slice exports its text payload to a FAT file, or a FAT file up
 to 2040 bytes imports as a new TEXT slice.
 
-`ted` without a name starts an unnamed buffer. `ted foo` pre-loads the BF text
-slice `foo`; if it does not exist, the editor starts a named new buffer and the
-first save creates it. The launcher writes a small startup block at the app's
-`DS:0x2F00` (magic, device, flags, length, name); `ted SD:...` is reserved for
-the SD phase.
+`ted` without a name starts an unnamed BF buffer. `ted foo` pre-loads the BF
+text slice `foo`; if it does not exist, the editor starts a named new buffer and
+the first save creates it. `ted SD:NAME.TXT` edits a FAT text file and creates
+it on the first save when missing. The launcher writes a small startup block at
+the app's `DS:0x2F00` (magic, device, flags, length, name).
 
 Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
 FAT layer normalises them to 8.3 (uppercase, space padded). The record filled

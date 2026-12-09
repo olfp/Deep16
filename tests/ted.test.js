@@ -9,6 +9,7 @@ import { assemble, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildTed } from '../scripts/make_showcase.mjs';
 import { layoutWords, makeEvent, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
+import { buildVolume, DATA } from './fat-fixture.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -30,7 +31,7 @@ const BIOS_SEG = 0x3000;
 const STATUS_ROW = 23;
 const RETURN_OFF = 0x0F00;     // free tail word of ted's slice: the exit halt
 
-function boot() {
+function boot(sectors = null) {
   const mem = buildMemory(kernel);
   // The board's loader copies the DS cells and the BIOS block into their
   // runtime segments and overlays the PS/2 layout tables into the BIOS tail,
@@ -50,6 +51,7 @@ function boot() {
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  if (sectors) sim.sdCard.sectors = sectors;
   Object.assign(sim.segmentRegisters, { CS: TED_SEG, DS: DATA_SEG, SS: DATA_SEG, ES: 0 });
   sim.registers[13] = 0xD000;
   sim.registers[10] = TED_SEG;
@@ -317,9 +319,9 @@ test('ted draws and saves a German character and scrolls to the cursor', () => {
 
 const START = (DATA_SEG << 4) + 0x2F00;
 
-function setStart(sim, name) {
+function setStart(sim, name, device = 0) {
   sim.memory[START] = 0x2ED7;
-  sim.memory[START + 1] = 0;             // BF
+  sim.memory[START + 1] = device;         // 0 = BF, 1 = SD
   sim.memory[START + 2] = 0;
   sim.memory[START + 3] = name.length;
   for (let i = 0; i < name.length; i++) sim.memory[START + 4 + i] = name.charCodeAt(i);
@@ -428,4 +430,53 @@ test('ted saves and reloads a multi-slice BF chain', () => {
 
   sim.kbdBuffer.push(0x11);
   runUntil(sim, () => !sim.running);
+});
+
+test('ted opens and saves an SD file', () => {
+  const sectors = buildVolume();
+  const sim = boot(sectors);
+  setStart(sim, 'HELLO.TXT', 1);
+  runUntil(sim, (s) => s.segmentRegisters.CS === TED_SEG
+                    && s.registers[15] === ted.symbols.td_wait);
+  assert.match(rowText(sim, 0, 20), /^HELLO/, 'the FAT file was loaded');
+  assert.match(rowText(sim, STATUS_ROW, 80), /^ted HELLO\.TXT/);
+
+  sim.kbdBuffer.push('X'.charCodeAt(0), 0x13);   // insert, then ^S
+  runUntil(sim, (s) => /saved|save failed|create failed/.test(rowText(s, STATUS_ROW, 80)));
+  assert.match(rowText(sim, STATUS_ROW, 80), /saved/);
+
+  const root = sim.sdCard.sectors.get(DATA);
+  const cluster = root[26] | (root[27] << 8);
+  const data = sim.sdCard.sectors.get(DATA + cluster - 2);
+  assert.equal(String.fromCharCode(...data.slice(0, 6)), 'XHELLO',
+               'the FAT file was rewritten');
+});
+
+test('ted creates a missing SD file on save', () => {
+  const sectors = buildVolume();
+  const sim = boot(sectors);
+  setStart(sim, 'NOTES.TXT', 1);
+  runUntil(sim, (s) => s.segmentRegisters.CS === TED_SEG
+                    && s.registers[15] === ted.symbols.td_wait);
+  assert.match(rowText(sim, STATUS_ROW, 80), /new file/);
+  typeKeys(sim, 'abc');
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('L0001:0004'));
+
+  sim.kbdBuffer.push(0x13);                       // ^S
+  runUntil(sim, (s) => /saved|save failed|create failed/.test(rowText(s, STATUS_ROW, 80)));
+  assert.match(rowText(sim, STATUS_ROW, 80), /saved/);
+
+  const root = sim.sdCard.sectors.get(DATA);
+  let entry = -1;
+  for (let i = 0; i < 16; i++) {
+    const at = i * 32;
+    const name = String.fromCharCode(...root.slice(at, at + 11));
+    if (name === 'NOTES   TXT') { entry = at; break; }
+  }
+  assert.ok(entry >= 0, 'the save added a directory entry');
+  const cluster = root[entry + 26] | (root[entry + 27] << 8);
+  const size = root[entry + 28] | (root[entry + 29] << 8);
+  assert.equal(size, 3);
+  const data = sim.sdCard.sectors.get(DATA + cluster - 2);
+  assert.equal(String.fromCharCode(...data.slice(0, 3)), 'abc');
 });

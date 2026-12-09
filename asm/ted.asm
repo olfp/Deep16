@@ -129,7 +129,12 @@
 .equ td_off,     0x3C42        ; copy/chain offset in 2040-char chunks
 .equ td_nxt,     0x3C43        ; next slice while walking a chain
 .equ td_newprev, 0x3C44        ; last slice written during save
+.equ td_device,  0x3C45        ; 0 = BF chain, 1 = SD: FAT file
+.equ td_handle,  0x3C46        ; open SD handle
+.equ td_lr_mount, 0x3C47       ; return link while the SD mount runs
 .equ td_req,     0x3C80        ; four-cell BDOS 8 request
+.equ td_io,      0x3C90        ; three-cell FAT read/write request
+.equ td_findout, 0x3CA0        ; 16-cell sfind record
 
 .org 0
 td_start:
@@ -178,6 +183,10 @@ td_start:
         MOV R2, R0
         ST R3, R2, 0
         LDI td_dirty
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_device
         MOV R2, R0
         ST R3, R2, 0
         LDI td_namelen
@@ -234,6 +243,12 @@ td_start_len:
         LDI td_namelen
         MOV R2, R0
         ST R4, R2, 0
+        LDI 0x2F01
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_device
+        MOV R2, R0
+        ST R3, R2, 0
         LSI R5, 0
         LDI 0x2F04
         MOV R1, R0
@@ -2900,6 +2915,16 @@ td_load:
         LDI td_lr_load
         MOV R2, R0
         ST LR, R2, 0
+        LDI td_device
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_ld_bf
+        NOP
+        LDI td_load_sd
+        MOV PC, R0
+        NOP
+td_ld_bf:
         LSI R7, 2
         LDI NAME_BUF
         MOV R1, R0
@@ -3248,6 +3273,285 @@ td_load_bad:
         NOP
 
 ; ---------------------------------------------------------------------
+; td_sd_mount: BDOS 40 first; on a remount/absence run sd-init and mount.
+; Returns R0 = 0 ready, -1 failed. Preserves the caller's LR.
+; ---------------------------------------------------------------------
+td_sd_mount:
+        LDI td_lr_mount
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI 40
+        MOV R7, R0
+        LSI R1, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JZ td_sd_mount_ok
+        LDI 30
+        MOV R7, R0
+        LSI R1, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_sd_mount_fail
+        LDI 33
+        MOV R7, R0
+        LSI R1, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_sd_mount_fail
+td_sd_mount_ok:
+        LDI td_lr_mount
+        MOV R2, R0
+        LD LR, R2, 0
+        LSI R0, 0
+        JMP LR
+        NOP
+td_sd_mount_fail:
+        LDI td_lr_mount
+        MOV R2, R0
+        LD LR, R2, 0
+        LSI R0, -1
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_load_sd: find the FAT file, size it, open it for read and copy up to
+; 32 KB into the gap. A missing name starts a named new buffer.
+; ---------------------------------------------------------------------
+td_load_sd:
+        LDI td_sd_mount
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        AND R0, R0
+        JNZ td_load_bad
+        ; find { nameZ, out }
+        LDI NAME_BUF
+        MOV R3, R0
+        LDI td_io
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_findout
+        MOV R3, R0
+        LDI td_io + 1
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 39
+        MOV R7, R0
+        LDI td_io
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_load_new
+        ; size: high cell must be zero and low <= 0x8000
+        LDI td_findout
+        MOV R2, R0
+        ADD R2, 15
+        LD R3, R2, 0
+        AND R3, R3
+        JNZ td_load_bad
+        LDI td_findout
+        MOV R2, R0
+        ADD R2, 14
+        LD R5, R2, 0
+        LDI 1
+        SL R0, 15
+        ADD R0, 1
+        CMP R5, R0
+        JC td_sd_size_ok
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_sd_size_ok:
+        LDI td_total
+        MOV R2, R0
+        ST R5, R2, 0
+        LDI 34
+        MOV R7, R0
+        LDI NAME_BUF
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JNZ td_sd_open_ok
+        NOP
+        LDI 5
+        MOV R2, R0
+        CMP R1, R2
+        JZ td_load_new
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_sd_open_ok:
+        LDI td_handle
+        MOV R2, R0
+        ST R6, R2, 0
+        LDI td_total
+        MOV R2, R0
+        LD R5, R2, 0
+        LDI td_len
+        MOV R2, R0
+        ST R5, R2, 0
+        LDI 0x4000
+        MOV R3, R0
+        SUB R3, R5
+        LDI td_post
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_cur
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_top
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 1
+        SL R0, 14
+        MOV R3, R0
+        LDI td_pre
+        MOV R2, R0
+        ST R3, R2, 0
+td_sd_read_loop:
+        LDI td_total
+        MOV R2, R0
+        LD R5, R2, 0
+        AND R5, R5
+        JZ td_sd_read_done
+        LDI 512
+        MOV R3, R0
+        CMP R5, R3
+        JC td_sd_read_n
+        NOP
+        MOV R5, R3
+td_sd_read_n:
+        LDI td_handle
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_io
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_post
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_off
+        MOV R2, R0
+        LD R6, R2, 0
+        ADD R3, R6
+        LDI td_io + 1
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_io + 2
+        MOV R2, R0
+        ST R5, R2, 0
+        LDI 35
+        MOV R7, R0
+        LDI td_io
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_sd_read_bad
+        NOP
+        AND R6, R6
+        JZ td_sd_read_bad
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        ADD R3, R6
+        ST R3, R2, 0
+        LDI td_total
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R3, R6
+        ST R3, R2, 0
+        LDI td_sd_read_loop
+        MOV PC, R0
+        NOP
+td_sd_read_done:
+        LDI 37
+        MOV R7, R0
+        LDI td_handle
+        MOV R2, R0
+        LD R1, R2, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_msg_empty
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_load
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_sd_read_bad:
+        LDI 37
+        MOV R7, R0
+        LDI td_handle
+        MOV R2, R0
+        LD R1, R2, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+
+; ---------------------------------------------------------------------
 ; td_fill_chunk: R6 = logical start; fill RAW_BUF+8..+2047 with 2040
 ; characters (LF past td_len). The gap is split at td_cur, so a character
 ; comes from 0x4000+off before the cursor and from td_post+off-cur after.
@@ -3346,6 +3650,16 @@ td_save:
         MOV PC, R0
         NOP
 td_save_ready:
+        LDI td_device
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_save_bf
+        NOP
+        LDI td_save_sd
+        MOV PC, R0
+        NOP
+td_save_bf:
         LDI td_slice
         MOV R2, R0
         LD R6, R2, 0
@@ -3391,7 +3705,12 @@ td_save_have:
         JMP R5
         NOP
         AND R0, R0
-        JNZ td_save_io_fail
+        JZ td_sv_io_ok0
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_io_ok0:
         LDI RAW_BUF
         MOV R2, R0
         ADD R2, 1
@@ -3428,7 +3747,12 @@ td_sv_free_range:
         JMP R5
         NOP
         AND R0, R0
-        JNZ td_save_io_fail
+        JZ td_sv_io_ok1
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_io_ok1:
         LDI RAW_BUF
         MOV R2, R0
         ADD R2, 1
@@ -3496,7 +3820,12 @@ td_sv_freed:
         JMP R5
         NOP
         AND R0, R0
-        JNZ td_save_io_fail
+        JZ td_sv_io_ok2
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_io_ok2:
         LDI RAW_BUF
         MOV R2, R0
         ADD R2, 1
@@ -3636,6 +3965,239 @@ td_sv_chain_done:
         LDI td_lr_save
         MOV R2, R0
         LD LR, R2, 0
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_save_sd: create/truncate the FAT file and write the gap text in
+; 2040-byte spans. No BF slices and no LF padding.
+; ---------------------------------------------------------------------
+td_save_sd:
+        LDI td_sd_mount
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        AND R0, R0
+        JNZ td_save_fail
+        LDI 34
+        MOV R7, R0
+        LDI NAME_BUF
+        MOV R1, R0
+        LSI R4, 1
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JNZ td_sd_save_open_ok
+        NOP
+        LDI td_save_create_fail
+        MOV PC, R0
+        NOP
+td_sd_save_open_ok:
+        LDI td_handle
+        MOV R2, R0
+        ST R6, R2, 0
+        LSI R3, 0
+        LDI td_off
+        MOV R2, R0
+        ST R3, R2, 0
+td_sd_write_loop:
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R4, R2, 0
+        CMP R3, R4
+        JC td_sd_write_more
+        NOP
+        LDI td_sd_write_done
+        MOV PC, R0
+        NOP
+td_sd_write_more:
+        MOV R5, R4
+        SUB R5, R3
+        LDI 2040
+        MOV R4, R0
+        CMP R5, R4
+        JC td_sd_write_n
+        NOP
+        MOV R5, R4
+td_sd_write_n:
+        LDI td_total
+        MOV R2, R0
+        ST R5, R2, 0
+        MOV R6, R3
+        LDI td_fill_span
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_handle
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_io
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI RAW_BUF
+        MOV R3, R0
+        LDI td_io + 1
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_total
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_io + 2
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 36
+        MOV R7, R0
+        LDI td_io
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R6, R0
+        LDI -1
+        MOV R2, R0
+        CMP R6, R2
+        JZ td_sd_write_bad
+        NOP
+        LDI td_total
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R6, R3
+        JNZ td_sd_write_bad
+        NOP
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        ADD R3, R6
+        ST R3, R2, 0
+        LDI td_sd_write_loop
+        MOV PC, R0
+        NOP
+td_sd_write_done:
+        LDI 37
+        MOV R7, R0
+        LDI td_handle
+        MOV R2, R0
+        LD R1, R2, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R4, R0
+        LDI -1
+        MOV R2, R0
+        CMP R4, R2
+        JZ td_save_fail
+        NOP
+        LDI td_dirty
+        MOV R2, R0
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI td_quit
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_msg_saved
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_save
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+td_sd_write_bad:
+        LDI 37
+        MOV R7, R0
+        LDI td_handle
+        MOV R2, R0
+        LD R1, R2, 0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+
+; ---------------------------------------------------------------------
+; td_fill_span: R6 = logical start, td_total = count. Fill RAW_BUF from
+; cell 0 with exactly that many text characters (no padding).
+; ---------------------------------------------------------------------
+td_fill_span:
+        LDI RAW_BUF
+        MOV R1, R0
+        LSI R5, 0
+td_span_loop:
+        LDI td_total
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R5, R3
+        JZ td_span_done
+        NOP
+        MOV R7, R6
+        ADD R7, R5
+        LDI td_len
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R7, R3
+        JC td_span_have
+        NOP
+        LDI 10
+        MOV R3, R0
+        LDI td_span_store
+        MOV PC, R0
+        NOP
+td_span_have:
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R7, R3
+        JC td_span_pre
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R8, R2, 0
+        MOV R2, R7
+        SUB R2, R3
+        ADD R8, R2
+        LD R3, R8, 0
+        LDI td_span_store
+        MOV PC, R0
+        NOP
+td_span_pre:
+        LDI 1
+        SL R0, 14
+        MOV R8, R0
+        ADD R8, R7
+        LD R3, R8, 0
+td_span_store:
+        ST R3, R1, 0
+        ADD R1, 1
+        ADD R5, 1
+        LDI td_span_loop
+        MOV PC, R0
+        NOP
+td_span_done:
         JMP LR
         NOP
 

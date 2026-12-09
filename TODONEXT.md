@@ -7,7 +7,7 @@ The open backlog, as recorded in the project todos (2026-12-09).
 - [ ] Research if DEFER/IS should be implemented in forth for the benefit of the file tools
 - [x] Phase A: ted optional BF target (`ted foo`) via the startup block; a missing name becomes a named buffer and is created on first save.
 - [x] Phase B: multi-slice BF files in ted (load/save chains via falloc/ffree).
-- [ ] Phase C: SD files in ted.
+- [x] Phase C: SD files in ted (`ted SD:name` loads and saves a FAT text file).
 - [ ] Phase D1/D2: Lila BF/SD file specifiers for `!edit`/`!load`/`!save`.
 - [ ] BF↔SD `copy` and Forth `save` still stop at the first BF slice; follow the continuation chain now that BF text files can span slices.
 - [ ] Flappy, Pacman and Frogger seem all to be using different core addresses - a legacy from beeing baked into the image? Make them all load at a common address where all apps/games run (including ted, ...)
@@ -19,3 +19,4 @@ The open backlog, as recorded in the project todos (2026-12-09).
 - [ ] Move the start mode from boot-menu to a persitent selection in the start slice (user editable via "startup! ( n -- )" with "startup" printing the list, current value and howto), defaulting to starting Lila
 - [x] Forth: rename SD: (BDOS 9), copy SD:->SD: (two handles) and BF:<->SD: are in; Lila wrappers are still open.
 - [ ] Lila file wrappers: !frename/!fcopy for SD files.
+- [ ] explore having only minimal slices (BDOS, ..?) in slices in the lower flash-half, dedicatin the upper half to a FAT fs

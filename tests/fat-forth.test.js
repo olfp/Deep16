@@ -111,6 +111,36 @@ function bootWithSd(sectors) {
   return h;
 }
 
+function tileRow(sim, row, count = 80) {
+  let out = '';
+  for (let c = 0; c < count; c++) {
+    const w = sim.memory[0xF1000 + row * 82 + c] & 0xFFFF;
+    out += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1FF)) : ' ';
+  }
+  return out;
+}
+
+test('ted SD: loads and saves a FAT text file', () => {
+  const sectors = volume();
+  const h = bootWithSd(sectors);
+  const sim = h.sim;
+  for (const ch of 'ted SD:HELLO.TXT\n') {
+    sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  }
+  h.pump(20_000_000, () => tileRow(sim, 23, 60).includes('ted HELLO.TXT'));
+  assert.match(tileRow(sim, 0, 20), /^hello/);
+
+  sim.kbdBuffer.push('X'.charCodeAt(0), 0x13);    // insert and save
+  h.pump(20_000_000, () => tileRow(sim, 23, 80).includes('saved'));
+  sim.kbdBuffer.push(0x11);                        // ^Q
+  h.pump(20_000_000, () => h.out().endsWith('\r\n> '));
+
+  const root = sim.sdCard.sectors.get(DATA);
+  const cluster = root[26] | (root[27] << 8);
+  const data = sim.sdCard.sectors.get(DATA + cluster - 2);
+  assert.equal(String.fromCharCode(...data.slice(0, 6)), 'Xhello');
+});
+
 test('sd-dir lists the 8.3 names and returns to the prompt', () => {
   const h = bootWithSd(volume());
   assert.equal(h.number('fat-mount . cr'), 0, 'the volume mounts');
@@ -199,9 +229,10 @@ test('rename SD: moves the name and keeps the body', () => {
 
 test('ted-start writes the app startup block', () => {
   const h = bootConsole(shipped);
-  h.type('s" hello" ted-start');
+  h.type('s" hello" 0 ted-start');
   const at = (0x9000 << 4) + 0x2F00;
   assert.equal(h.sim.memory[at], 0x2ED7, 'startup magic');
+  assert.equal(h.sim.memory[at + 1], 0, 'BF device');
   assert.equal(h.sim.memory[at + 3], 5, 'name length');
   let name = '';
   for (let i = 0; i < 5; i++) name += String.fromCharCode(h.sim.memory[at + 4 + i]);

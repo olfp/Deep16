@@ -236,17 +236,17 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   dup 0= if ." list: missing name" cr 2drop exit then
   sd-list-xt @ execute ;
 
-\ ted: optional BF target. The app reads the startup block at DS:0x2F00
+\ ted: optional BF or SD target. The app reads the startup block at DS:0x2F00
 \ before it runs; Lila writes the same block from its own code later.
 : ted-clear ( -- )
   0x9000 seg-base!
   0 0x2F00 es!
   0xF000 seg-base! ;
 
-: ted-start ( a u -- )
+: ted-start ( a u dev -- )
   0x9000 seg-base!
   0x2ED7 0x2F00 es!
-  0 0x2F01 es!
+  0x2F01 es!
   0 0x2F02 es!
   dup 0x2F03 es!
   dup 0 ?do
@@ -256,25 +256,17 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 
 : ted ( "name" -- )
   parse-target
-  dup 0< if
-    drop
+  dup 0< if drop 0 then       \ a bare name is a BF target
+  over 0= if
     dup 0= if
-      2drop ted-clear s" ted" slice-run exit
+      2drop drop ted-clear s" ted" slice-run exit
     then
-    dup 12 > if
-      ." ted: name too long" cr 2drop exit
-    then
-    2dup ted-start 2drop
-    s" ted" slice-run exit
+    ." ted: missing SD file name" cr 2drop drop exit
   then
-  dup 1 = if
-    ." ted: SD: is phase C" cr drop 2drop exit
+  over 12 > if
+    ." ted: name too long" cr 2drop drop exit
   then
-  drop
-  dup 12 > if
-    ." ted: name too long" cr 2drop exit
-  then
-  2dup ted-start 2drop
+  ted-start
   s" ted" slice-run ;
 
 \ ---- copy and rename ------------------------------------------------------
