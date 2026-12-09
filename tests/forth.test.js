@@ -2477,6 +2477,7 @@ test('hex literals are numbers, in all three spellings', () => {
   for (const [src, want] of [
     ['0x10 .', '16'], ['0X10 .', '16'], ['$10 .', '16'],
     ['0x0 .', '0'], ['$0 .', '0'], ['0x7FFF .', '32767'],
+    ['0x0FD1 .', '4049'], ['0X0FD1 .', '4049'], ['$0FD1 .', '4049'],
     ['0xff .', '255'], ['$FF .', '255'], ['$ff .', '255'],
     ['0x8000 .', '-32768'],            // 16 bits, so this wraps negative
     ['0xdeadbeef .', '-16657'],        // and so does this
