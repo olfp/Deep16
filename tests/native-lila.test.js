@@ -1414,8 +1414,16 @@ test('!renumber steps the lines by ten', () => {
                'renumbered\n   10  a = 1\n   20  c = 3\n   30  b = 2');
 });
 
-test('!edit says that the editor is being reworked', () => {
-  assert.match(env(['!edit hello']), /being reworked/);
+test('!load and !save accept an explicit BF: prefix', () => {
+  const out = env(['10 x = 5', '!save BF:t10', '!new', '!load BF:t10', '!run', 'print(x)']);
+  assert.match(out, /saved t10/);
+  assert.equal(out.slice(-1), '5');
+});
+
+test('!edit refuses SD: until lilasd is loaded', () => {
+  assert.match(env(['!edit SD:hello']), /SD: needs lilasd/);
+  assert.match(env(['!load SD:hello']), /SD: needs lilasd/);
+  assert.match(env(['!save SD:hello']), /SD: needs lilasd/);
 });
 
 test('the save commands report a bad name', () => {
@@ -1431,4 +1439,25 @@ test('the save commands report a bad name', () => {
 test('the save commands leave the data stack at depth 0', () => {
   env(['10 x = 1', '!save t8', '!rename t8 t9', '!renumber', '!load t9', '!run', '!new']);
   assert.equal(h.depth(), 0);
+});
+
+test('!edit launches ted on the BF program and returns', { timeout: 120_000 }, () => {
+  const sim = h.sim;
+  const tileRow = (row, count = 80) => {
+    let s = '';
+    for (let c = 0; c < count; c++) {
+      const w = sim.memory[0xF1000 + row * 82 + c] & 0xFFFF;
+      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1FF)) : ' ';
+    }
+    return s;
+  };
+  h.startSession();
+  const from = h.out.length;
+  for (const ch of '!edit hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  h.pump(40_000_000, () => tileRow(23, 60).includes('ted hello'));
+  assert.match(tileRow(0, 40), /hello\.fth/);
+  sim.kbdBuffer.push(0x11);                       // ^Q
+  h.pump(40_000_000, () => h.out.slice(from).endsWith('\nL> '));
+  assert.ok(h.sim.running);
+  h.type('!quit', 20_000_000, true);
 });

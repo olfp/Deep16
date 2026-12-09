@@ -605,6 +605,7 @@ variable l-cva drop      \ the verb of a command
 variable l-vn drop       \ its length
 variable l-aa drop       \ the argument of a command
 variable l-an drop       \ its length
+variable l-dev drop      \ 0 = BF slice, 1 = SD: FAT file
 variable l-ta drop       \ the address while a line is trimmed
 variable l-tn drop       \ its length while it is trimmed
 variable l-ctb drop      \ the slot of the table of a constructor
@@ -4537,6 +4538,20 @@ create l-ops
     1-
   repeat ;
 
+: l-parse-text ( a n -- )
+  l-plen ! l-pa !
+  0 l-pi !
+  begin l-pi @ l-plen @ < while
+    0 l-pj !
+    begin
+      l-pi @ l-pj @ + l-plen @ <
+      l-pa @ l-pi @ + l-pj @ + c@ 10 <> and
+    while 1 l-pj +! repeat
+    l-pline @ 10 * l-pa @ l-pi @ + l-pj @ pg-put
+    1 l-pline +!
+    l-pi @ l-pj @ + 1+ l-pi !
+  repeat ;
+
 : l-load ( n -- )
   pg-clear
   1 l-pline !
@@ -4545,19 +4560,7 @@ create l-ops
     l-pgcur @ 0xffff <>
   while
     l-pgcur @ slice drop
-    slice-buf 8 cells + l-text-len
-    l-plen ! l-pa !
-    0 l-pi !
-    begin l-pi @ l-plen @ < while
-      0 l-pj !
-      begin
-        l-pi @ l-pj @ + l-plen @ <
-        l-pa @ l-pi @ + l-pj @ + c@ 10 <> and
-      while 1 l-pj +! repeat
-      l-pline @ 10 * l-pa @ l-pi @ + l-pj @ pg-put
-      1 l-pline +!
-      l-pi @ l-pj @ + 1+ l-pi !
-    repeat
+    slice-buf 8 cells + l-text-len l-parse-text
     slice-buf slice-link l-pgcur !
   repeat ;
 
@@ -4687,6 +4690,34 @@ create l-ops
   l-save-text
   slice-flush ;
 
+\ --- device prefix and the ted launcher ---
+\ BF: and SD: are accepted case-insensitively. A bare name keeps the old
+\ behavior: BF. -1 means no prefix, 0 BF:, 1 SD:.
+: l-dev-prefix ( a n -- a' n' dev )
+  dup 3 < if -1 exit then
+  over c@ 0x20 or 0x62 =
+  2 pick 1+ c@ 0x20 or 0x66 = and
+  2 pick 2 + c@ 0x3a = and
+  if >r 3 + r> 3 - 0 exit then
+  over c@ 0x20 or 0x73 =
+  2 pick 1+ c@ 0x20 or 0x64 = and
+  2 pick 2 + c@ 0x3a = and
+  if >r 3 + r> 3 - 1 exit then
+  -1 ;
+
+\ Write the app startup block and run ted. The device is 0 for BF, 1 for SD.
+: l-ted-start ( a n dev -- )
+  0x9000 seg-base!
+  0x2ED7 0x2F00 es!
+  0x2F01 es!
+  0 0x2F02 es!
+  dup 0x2F03 es!
+  dup 0 ?do
+    over i + c@ 0x2F04 i + es!
+  loop 2drop
+  0xF000 seg-base!
+  s" ted" slice-run ;
+
 \ --- the commands ---
 : l-trim ( a n -- a n )
   l-tn ! l-ta !
@@ -4743,14 +4774,26 @@ create l-ops
   then ;
 
 : l-cmd-load ( -- )
-  l-an @ 0= if ." ? a name: !load name" cr exit then
+  l-aa @ l-an @ l-dev-prefix
+  dup 1 = if drop 2drop ." ? SD: needs lilasd" cr exit then
+  drop
+  0 l-dev !
+  dup 0= if ." ? a name: !load name" cr 2drop exit then
+  l-an ! l-aa !
   l-aa @ l-an @ l-set-name
   l-pgname l-pgnl @ find dup 0xffff = if
     drop ." no such slice: " l-pgname l-pgnl @ type cr exit
   then
   l-load ;
 
+create load-cmd ' l-cmd-load ,
+
 : l-cmd-save ( -- )
+  l-aa @ l-an @ l-dev-prefix
+  dup 1 = if drop 2drop ." ? SD: needs lilasd" cr exit then
+  drop
+  l-an ! l-aa !
+  0 l-dev !
   l-an @ 12 > if ." ? a slice name is at most 12 characters" cr exit then
   l-an @ 0> if l-aa @ l-an @ l-set-name then
   l-pgnl @ 0= if ." ? a name: !save name" cr exit then
@@ -4785,7 +4828,27 @@ create save-cmd ' l-cmd-save ,
   ." renamed" cr ;
 
 : l-cmd-edit ( -- )
-  ." !edit: the text editor is being reworked, use !load and the lines" cr ;
+  l-aa @ l-an @ l-dev-prefix
+  dup 1 = if drop 2drop ." ? SD: needs lilasd" cr exit then
+  drop
+  0 l-dev !
+  dup 0= if
+    2drop
+    l-pgnl @ 0= if
+      0 0 0 l-ted-start exit
+    then
+    l-pgname l-pgnl @
+    over l-aa ! dup l-an !
+    0 l-ted-start
+    l-aa @ l-an @ l-cmd-load
+    exit
+  then
+  dup 12 > if ." ? a slice name is at most 12 characters" cr 2drop exit then
+  over l-aa ! dup l-an !
+  0 l-ted-start
+  l-aa @ l-an @ l-cmd-load ;
+
+create edit-cmd ' l-cmd-edit ,
 
 : l-cmd-renumber ( -- )
   10 l-pgnum !
@@ -4813,10 +4876,10 @@ create save-cmd ' l-cmd-save ,
   l-vn @ 0= if l-help exit then
   l-cva @ l-vn @ s-run 3 compare 0= if l-cmd-run exit then
   l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
-  l-cva @ l-vn @ s-load 4 compare 0= if l-cmd-load exit then
+  l-cva @ l-vn @ s-load 4 compare 0= if load-cmd @ execute exit then
   l-cva @ l-vn @ s-save 4 compare 0= if save-cmd @ execute exit then
   l-cva @ l-vn @ s-rename 6 compare 0= if l-cmd-rename exit then
-  l-cva @ l-vn @ s-edit 4 compare 0= if l-cmd-edit exit then
+  l-cva @ l-vn @ s-edit 4 compare 0= if edit-cmd @ execute exit then
   l-cva @ l-vn @ s-renum 8 compare 0= if l-cmd-renumber exit then
   l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then
   l-cva @ l-vn @ s-help 4 compare 0= if l-help exit then

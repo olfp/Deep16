@@ -224,5 +224,6 @@ export function bootNative() {
     depth,
     here,
     limit,
+    pump,
   };
 }
