@@ -1384,7 +1384,9 @@ const after = (text, marker) => {
 
 test('!save writes a slice and !list reads it back', () => {
   const out = env(['10 x = 1', '20 x = x + 2', '!save t1', '!new', '!list t1']);
-  assert.equal(after(out, 'saved t1\n'), '   10  x = 1\n   20  x = x + 2');
+  // The intermediate !new prompt/echo is part of the captured console text.
+  const body = after(out, 'saved t1\n').replace(/^L> [^\n]*\n/, '');
+  assert.equal(body, '   10  x = 1\n   20  x = x + 2');
 });
 
 test('!load brings a saved program back and !run runs it', () => {
