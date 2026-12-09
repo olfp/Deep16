@@ -253,7 +253,7 @@ variable gentry drop
   0 slice drop slice-force 255 0 do
     slice-buf 8 cells + i 8 * cells +  ( n e )
     dup 1 cells + @ 2 pick = if
-      dup 8 cells 0 fill 2drop slice-flush unloop exit
+      dup 8 cells -1 fill 2drop slice-flush unloop exit
     then drop
   loop drop ;
 : slice-alloc ( -- n )

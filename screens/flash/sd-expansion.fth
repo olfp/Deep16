@@ -162,6 +162,9 @@ variable cp-n drop
 variable cp-ok drop
 variable cp-a drop
 variable cp-len drop
+variable cp-first drop
+variable cp-prev drop
+variable cp-cur drop
 variable cmp-a drop
 variable cmp-u drop
 variable cmp-b drop
@@ -238,14 +241,27 @@ variable rn-u drop
   cp-src-a @ cp-src-u @ find dup 0xffff = if
     drop ." copy: slice not found" cr exit
   then
-  slice dup cp-a ! slice-len cp-len !
+  cp-first !
   cp-dst-a @ cp-dst-u @ 1 sopen dup 0< if
     drop ." copy: create failed" cr exit
   then cp-dh !
-  cp-dh @ cp-a @ 8 cells + cp-len @ swrite cp-len @ <> if
-    ." copy: write failed" cr cp-dh @ sclose drop
-    cp-dst-a @ cp-dst-u @ sdel drop exit
-  then
+  cp-first @ cp-cur !
+  begin
+    cp-cur @ no-link <>
+  while
+    cp-cur @ slice drop
+    slice-buf 1 cells + @ cp-n !
+    cp-n @ no-link = if
+      slice-buf text-slice-len
+    else
+      2040
+    then cp-len !
+    cp-dh @ slice-buf 8 cells + cp-len @ swrite cp-len @ <> if
+      ." copy: write failed" cr cp-dh @ sclose drop
+      cp-dst-a @ cp-dst-u @ sdel drop exit
+    then
+    cp-n @ cp-cur !
+  repeat
   cp-dh @ sclose drop
   1 cp-ok ! ;
 
@@ -254,24 +270,43 @@ variable rn-u drop
   cp-src-a @ cp-src-u @ find-out sfind 0<> if
     ." copy: file not found" cr exit
   then
-  find-out 15 + @ 0<> find-out 14 + @ 2040 > or if
-    ." copy: file is larger than 2040 bytes" cr exit
+  cp-dst-a @ cp-dst-u @ find dup no-link = if
+    drop
+  else
+    bf-remove
   then
-  find-out 14 + @ cp-len !
-  slice-alloc dup 0= if
-    drop ." copy: no free slice" cr exit
-  then
-  dup 3 slice-create
-  cp-dst-a @ cp-dst-u @ slice-name!
+  cp-dst-a @ cp-dst-u @ bf-create dup no-link = if
+    drop ." copy: create failed" cr exit
+  then cp-first !
+  cp-first @ slice drop
+  0xFFFF slice-buf 1 cells + !
   cp-src-a @ cp-src-u @ 0 sopen dup 0< if
-    drop ." copy: open failed" cr exit
+    drop cp-first @ bf-remove ." copy: open failed" cr exit
   then cp-sh !
-  cp-sh @ slice-buf 8 cells + cp-len @ sread cp-len @ <> if
-    ." copy: read failed" cr cp-sh @ sclose drop exit
+  cp-sh @ slice-buf 8 cells + 2040 sread dup cp-n !
+  0< if
+    ." copy: read failed" cr cp-sh @ sclose drop
+    cp-first @ bf-remove exit
+  then
+  slice-buf 8 cells + cp-n @ + 2040 cp-n @ - 10 fill
+  slice-flush
+  cp-first @ cp-prev !
+  begin
+    cp-sh @ slice-buf 8 cells + 2040 sread dup cp-n ! 0>
+  while
+    slice-buf 8 cells + cp-n @ + 2040 cp-n @ - 10 fill
+    cp-dst-a @ cp-dst-u @ cp-prev @ bf-alloc
+    dup no-link = if
+      drop ." copy: chain full" cr cp-sh @ sclose drop
+      cp-first @ bf-remove exit
+    then
+    cp-prev !
+  repeat
+  cp-n @ 0< if
+    ." copy: read failed" cr cp-sh @ sclose drop
+    cp-first @ bf-remove exit
   then
   cp-sh @ sclose drop
-  slice-flush
-  dir-add
   1 cp-ok ! ;
 
 : sd-copy-word ( a u srcdev a u dstdev -- )

@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
 import { bdosBlockImage } from './helpers.js';
+import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 
 const RESERVED = 32, NUMFATS = 2, FATSZ = 520, TOTSEC = 70000;
 const DATA = RESERVED + NUMFATS * FATSZ;
@@ -111,6 +112,65 @@ function bootWithSd(sectors) {
   return h;
 }
 
+function flashWord(sim, slice, cell) {
+  const off = SCREEN_BASE + slice * SLICE_BYTES + cell * 2;
+  return sim.spiFlash.mem[off] | (sim.spiFlash.mem[off + 1] << 8);
+}
+
+function bfEntry(sim, name) {
+  for (let i = 0; i < 255; i++) {
+    const at = SCREEN_BASE + 16 + i * 16;
+    let n = '';
+    for (let k = 0; k < 12; k++) {
+      const c = sim.spiFlash.mem[at + 4 + k];
+      if (!c) break;
+      n += String.fromCharCode(c);
+    }
+    if (n === name) {
+      return { type: sim.spiFlash.mem[at] & 0xff,
+               first: sim.spiFlash.mem[at + 2] | (sim.spiFlash.mem[at + 3] << 8) };
+    }
+  }
+  return null;
+}
+
+function bfChain(sim, first) {
+  const out = [];
+  let n = first;
+  while (n !== 0xFFFF) {
+    const words = [];
+    for (let i = 0; i < 2048; i++) words.push(flashWord(sim, n, i));
+    out.push({ slice: n, words });
+    n = words[1];
+    if (out.length > 64) throw new Error('BF chain does not terminate');
+  }
+  return out;
+}
+
+function fatEntry(sectors, name) {
+  const root = sectors.get(DATA);
+  for (let i = 0; i < 16; i++) {
+    const at = i * 32;
+    let n = '';
+    for (let k = 0; k < 11; k++) n += String.fromCharCode(root[at + k]);
+    if (n === name) {
+      const cluster = root[at + 26] | (root[at + 27] << 8);
+      const size = root[at + 28] | (root[at + 29] << 8);
+      return { cluster, size };
+    }
+  }
+  return null;
+}
+
+function fatBytes(sectors, entry) {
+  const out = [];
+  for (let off = 0; off < entry.size; off += 512) {
+    const s = sectors.get(DATA + entry.cluster - 2 + (off >> 9));
+    for (let i = 0; i < 512 && out.length < entry.size; i++) out.push(s[i]);
+  }
+  return out;
+}
+
 function tileRow(sim, row, count = 80) {
   let out = '';
   for (let c = 0; c < count; c++) {
@@ -214,6 +274,67 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.match(h.type('copy SD:HELLO.TXT BF:hello2'), /copied/);
   assert.match(h.type('dir BF:hello2'), /hello2\/TXT/);
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
+});
+
+test('Forth save and copy follow multi-slice BF chains', () => {
+  const h = bootWithSd(volume());
+  h.type('create big 5000 allot');
+  h.type('big 5000 65 fill');
+  h.type('big 5000 save BF:BIGSAVE');
+
+  const entry = bfEntry(h.sim, 'BIGSAVE');
+  assert.ok(entry, 'save created the BF directory entry');
+  const chain = bfChain(h.sim, entry.first);
+  assert.equal(chain.length, 3, '5000 characters need three BF slices');
+  assert.equal(chain[0].words[0] & 0xff, 3, 'the first slice is TEXT');
+  const name = chain[0].words.slice(2, 8);
+  for (let i = 1; i < chain.length; i++) {
+    assert.equal(chain[i].words[0] & 0xFF, 0x83, `continuation ${i} type`);
+    assert.deepEqual(chain[i].words.slice(2, 8), name, `continuation ${i} name`);
+  }
+  const bfText = [];
+  for (const c of chain) for (let j = 0; j < 2040; j++) bfText.push(c.words[8 + j]);
+  for (let i = 0; i < 5000; i++) assert.equal(bfText[i], 65, `BF byte ${i}`);
+
+  h.type('delete BF:BIGSAVE');
+  assert.equal(bfEntry(h.sim, 'BIGSAVE'), null, 'delete removes the entry');
+  for (const c of chain) {
+    assert.equal(flashWord(h.sim, c.slice, 0), 0xFFFF, `slice ${c.slice} is free`);
+  }
+
+  h.type('big 5000 save SD:BIG.TXT');
+  let fat = fatEntry(h.sim.sdCard.sectors, 'BIG     TXT');
+  assert.ok(fat, 'SD save created the file');
+  assert.equal(fat.size, 5000);
+  assert.deepEqual(fatBytes(h.sim.sdCard.sectors, fat).slice(0, 8), Array(8).fill(65));
+
+  h.type('copy SD:BIG.TXT BF:BIGBF');
+  const copied = bfEntry(h.sim, 'BIGBF');
+  assert.ok(copied, 'SD to BF copy created the slice');
+  const copyChain = bfChain(h.sim, copied.first);
+  assert.equal(copyChain.length, 3);
+  const copiedText = [];
+  for (const c of copyChain) for (let j = 0; j < 2040; j++) copiedText.push(c.words[8 + j]);
+  for (let i = 0; i < 5000; i++) assert.equal(copiedText[i], 65, `copied byte ${i}`);
+
+  h.type('copy BF:BIGBF SD:BIG2.TXT');
+  fat = fatEntry(h.sim.sdCard.sectors, 'BIG2    TXT');
+  assert.ok(fat, 'BF to SD copy created the file');
+  assert.equal(fat.size, 5000);
+  assert.deepEqual(fatBytes(h.sim.sdCard.sectors, fat).slice(4990), Array(10).fill(65));
+
+  h.type('copy SD:BIG.TXT BF:BIGBF');
+  let duplicates = 0;
+  for (let i = 0; i < 255; i++) {
+    const at = SCREEN_BASE + 16 + i * 16;
+    let n = '';
+    for (let k = 0; k < 12 && h.sim.spiFlash.mem[at + 4 + k]; k++) {
+      n += String.fromCharCode(h.sim.spiFlash.mem[at + 4 + k]);
+    }
+    if (n === 'BIGBF') duplicates++;
+  }
+  assert.equal(duplicates, 1, 'overwriting a BF name leaves one entry');
+  assert.equal(h.number('depth . cr'), 0, 'the file tools leave the stack clean');
 });
 
 test('rename SD: moves the name and keeps the body', () => {

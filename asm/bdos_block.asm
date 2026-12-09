@@ -11312,6 +11312,9 @@ bdos_falloc:
     MOV R7, R1                  ; request
     MVS ES, R2                  ; ES = caller DS
     LDS R3, ES, R7
+    LDI bd_type
+    MOV R2, R0
+    STS R3, CS, R2              ; op: 1 continuation, 2 any slice
     AND R3, R3
     JZ fsa_alloc
     LDI ffa_free
@@ -11642,12 +11645,22 @@ ffa_read_ret:
     LDI 0x4000
     SL R0, 1
     MVS DS, R0
+    LDI bd_type
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 2
+    MOV R4, R0
+    CMP R3, R4
+    JZ ffa_clear
+    NOP
     LSI R2, 0
     LDS R3, DS, R2
     LDI 0x0080
     MOV R4, R0
     AND R3, R4
     JZ ffa_type
+    NOP
+ffa_clear:
     LSI R2, 0
     LSI R3, -1
     STS R3, DS, R2

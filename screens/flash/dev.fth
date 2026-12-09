@@ -318,17 +318,96 @@ create cp-src-buf 32 cells allot
 
 variable sv-a drop
 variable sv-u drop
+variable sv-ra drop
+variable sv-ru drop
+create bf-req 4 cells allot
+variable bf-prev drop
+variable bf-next drop
+variable bf-cur drop
+variable bf-first drop
+variable bf-off drop
+variable bf-n drop
+
+\ BDOS 8: append a continuation after prev, using slice-buf as the image.
+: bf-alloc ( namea namelen prev -- new )
+  bf-prev !
+  0 bf-req !
+  >z bf-req 1 cells + !
+  bf-prev @ bf-req 2 cells + !
+  slice-buf bf-req 3 cells + !
+  bf-req 0 8 bdos ;
+
+: bffree ( slice -- r0 )
+  1 bf-req !
+  0 bf-req 1 cells + !
+  bf-req 2 cells + !
+  0 bf-req 3 cells + !
+  bf-req 0 8 bdos ;
+
+\ Free any slice, including a file's first slice (BDOS 8 op 2).
+: bffree-any ( slice -- r0 )
+  2 bf-req !
+  0 bf-req 1 cells + !
+  bf-req 2 cells + !
+  0 bf-req 3 cells + !
+  bf-req 0 8 bdos ;
+
+\ Free a whole chain: the continuations through BDOS 8, then the first
+\ slice's own header. dir-remove drops the directory entry.
+: bf-free-chain ( first -- )
+  dup bf-first !
+  slice drop
+  slice-buf 1 cells + @ bf-next !
+  begin
+    bf-next @ no-link <>
+  while
+    bf-next @ slice drop
+    slice-buf 1 cells + @ bf-cur !
+    bf-next @ bffree drop
+    bf-cur @ bf-next !
+  repeat
+  bf-first @ bffree-any drop ;
+
+: bf-remove ( first -- )
+  dup bf-free-chain
+  dir-remove ;
+
+\ fcreate with a TEXT type; returns the new first slice or 0xFFFF.
+: bf-create ( namea namelen -- slice )
+  >z 3 27 bdos ;
+
+\ Fill slice-buf's payload from bf-off and return the count written.
+: bf-chunk ( off -- n )
+  bf-off !
+  sv-u @ bf-off @ - 2040 min
+  dup bf-n !
+  sv-a @ bf-off @ +  slice-buf 8 cells +  bf-n @ move
+  slice-buf 8 cells + bf-n @ +  2040 bf-n @ -  10 fill ;
+
 : bf-save ( a u na nu -- )
-  2swap
-  sv-u ! sv-a !
-  find dup no-link = if drop ." save: not found" cr exit then
-  >r
-  r@ slice 8 cells +
-  sv-a @
-  sv-u @ 2040 min
-  >r swap r> move
-  r> drop
-  slice-flush ;
+  2swap                       \ na nu a u
+  sv-u ! sv-a !               \ na nu
+  over sv-ra !                \ keep the name across the old-file scan
+  dup sv-ru !
+  find dup no-link = if drop else bf-remove then
+  sv-ra @ sv-ru @ bf-create
+  dup no-link = if drop ." save: create failed" cr exit then
+  dup bf-first !
+  slice drop
+  0xFFFF slice-buf 1 cells + !
+  0 bf-chunk drop
+  slice-flush
+  bf-first @ bf-prev !
+  2040 bf-off !
+  begin
+    bf-off @ sv-u @ <
+  while
+    bf-off @ bf-chunk drop
+    sv-ra @ sv-ru @ bf-prev @ bf-alloc
+    dup no-link = if drop ." save: chain full" cr exit then
+    bf-prev !
+    bf-off @ 2040 + bf-off !
+  repeat ;
 : save ( a u "name" -- )
   parse-target
   dup 0< if drop bf-save exit then
@@ -339,7 +418,7 @@ variable sv-u drop
 
 : bf-delete ( na nu -- )
   find dup no-link = if drop ." delete: not found" cr exit then
-  dir-remove ;
+  bf-remove ;
 : delete ( "name" -- )
   parse-target
   dup 0< if drop bf-delete exit then
