@@ -911,7 +911,7 @@ entry used by `rename`.
 | `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
 | `sd-dir ( -- )` | blank line, then the root directory in three columns: 8.3 name and size (expansion) |
 | `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
-| `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle or `-1` |
+| `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle `0`/`1`, or `-1` |
 | `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
 | `swrite ( h src len -- n )` | write `len` bytes; bytes written or `-1` |
 | `sclose ( h -- n )` | flush the directory entry; `0` or `-1` |
@@ -927,20 +927,21 @@ entry used by `rename`.
 | `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
 | `delete ( "name" -- )` | SD: remove a FAT file |
 | `rename ( "old new" -- )` | SD: rename a short 8.3 entry in place (BDOS 9) |
-| `copy ( "src dst" -- )` | copy between BF: and SD:; SD: to SD: is refused for now |
+| `copy ( "src dst" -- )` | copy SD: to SD: (two handles) or between BF: and SD: |
 
 `rename` takes `SD:old SD:new` and rewrites the 8.3 directory entry in place,
-so the data never moves. `copy` takes one `BF:` and one `SD:` side: a slice
-exports its text payload to a FAT file, and a FAT file up to 2040 bytes
-imports as a new TEXT slice. SD: to SD: is refused for now because the BDOS
-has one open-file handle.
+so the data never moves. `copy` uses both handles for SD: to SD:; with one
+`BF:` side a slice exports its text payload to a FAT file, or a FAT file up
+to 2040 bytes imports as a new TEXT slice.
 
 Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
 FAT layer normalises them to 8.3 (uppercase, space padded). The record filled
 by `sfind` (and printed by `sd-dir`) is 16 cells: an 11-byte name, the
-attribute, cluster low/high and size low/high. v1 has one handle (`0`) and a
-root-only, short-name filesystem; writes create, overwrite/truncate, extend
-and delete, but never format.
+attribute, cluster low/high and size low/high. v1 has two handles (`0` and
+`1`); the active handle lives in the BDOS `f_h_*` block and the other is
+saved in a 20-cell block, switched on demand. The filesystem is root-only and
+short-name; writes create, overwrite/truncate, extend and delete, but never
+format.
 
 The card and volume come up on first use: `sd-dir`, `sfind`, `sopen` and the
 other FAT words call `sd-ensure`, which runs the BDOS media check, `sd-init`
@@ -964,8 +965,8 @@ alias macOS creates for its AppleDouble metadata (`._NAME` appears as
 ```text
 sd                           \ SD card ready
 sd-dir                       \ (blank line) HELLO.TXT        5 ...
-s" HELLO.TXT" 0 sopen . cr    \ 0 (the handle)
-s" HELLO.TXT" 1 sopen . cr    \ truncate/create
+s" HELLO.TXT" 0 sopen . cr    \ 0 (the first handle)
+s" HELLO.TXT" 1 sopen . cr    \ 1 (truncate/create; close both)
 ```
 
 `sd-init` returns `0` when ready, otherwise the stage that failed: `1` CMD0,

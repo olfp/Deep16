@@ -8418,6 +8418,236 @@ fha_full:
     MOV PC, R5
     NOP
 
+; ---- two-handle helpers ------------------------------------
+; The active handle lives in f_h_valid..f_h_err. The other handle's 20 cells
+; are kept in f_h0/f_h1; a switch copies 20 cells, cheap compared with card
+; I/O. Handles are 0 and 1.
+fat_h_save:                 ; R1 = handle, copy active -> f_h0/f_h1
+    AND R1, R1
+    JNZ fhs_one
+    NOP
+    LDI f_h0
+    MOV R3, R0
+    LDI fhs_go
+    MOV PC, R0
+    NOP
+fhs_one:
+    LDI f_h1
+    MOV R3, R0
+fhs_go:
+    LDI f_h_valid
+    MOV R7, R0
+    LSI R8, 0
+fhs_loop:
+    LDS R4, CS, R7
+    STS R4, CS, R3
+    ADD R7, 1
+    ADD R3, 1
+    ADD R8, 1
+    LDI 20
+    MOV R4, R0
+    CMP R8, R4
+    JC fhs_loop
+    NOP
+    JMP LR
+    NOP
+
+fat_h_load:                 ; R1 = handle, copy f_h0/f_h1 -> active
+    AND R1, R1
+    JNZ fhl_one
+    NOP
+    LDI f_h0
+    MOV R7, R0
+    LDI fhl_go
+    MOV PC, R0
+    NOP
+fhl_one:
+    LDI f_h1
+    MOV R7, R0
+fhl_go:
+    LDI f_h_valid
+    MOV R3, R0
+    LSI R8, 0
+fhl_loop:
+    LDS R4, CS, R7
+    STS R4, CS, R3
+    ADD R7, 1
+    ADD R3, 1
+    ADD R8, 1
+    LDI 20
+    MOV R4, R0
+    CMP R8, R4
+    JC fhl_loop
+    NOP
+    JMP LR
+    NOP
+
+; R1 = handle. R0 = 0 when it is open, else FAT_ESTATE.
+fat_h_select:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_sel_h
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JC fsel_range
+    NOP
+    LSI R10, FAT_ESTATE
+    LDI fsel_done
+    MOV PC, R0
+    NOP
+fsel_range:
+    LDI f_h_active
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ fsel_switch
+    NOP
+    LDI f_h_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fsel_bad
+    NOP
+    LSI R10, 0
+    LDI fsel_done
+    MOV PC, R0
+    NOP
+fsel_switch:
+    LDI f_h_active
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_save
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_sel_h
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_load
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_sel_h
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_active
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_h_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fsel_bad
+    NOP
+    LSI R10, 0
+    LDI fsel_done
+    MOV PC, R0
+    NOP
+fsel_bad:
+    LSI R10, FAT_ESTATE
+fsel_done:
+    MOV R0, R10
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    LINK
+    JMP R5
+    NOP
+
+; R0 = a free handle 0/1, or -1 when both are open.
+fat_h_pick:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_h_active
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_save
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_h0
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fpick_zero
+    NOP
+    LDI f_h1
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fpick_one
+    NOP
+    LSI R10, -1
+    LDI fpick_done
+    MOV PC, R0
+    NOP
+fpick_zero:
+    LSI R1, 0
+    LSI R10, 0
+    LDI fpick_go
+    MOV PC, R0
+    NOP
+fpick_one:
+    LSI R1, 1
+    LSI R10, 1
+    LDI fpick_go
+    MOV PC, R0
+    NOP
+fpick_go:
+    LDI f_sel_h
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_load
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_sel_h
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_active
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_sel_h
+    MOV R2, R0
+    LDS R10, CS, R2
+fpick_done:
+    MOV R0, R10
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    LINK
+    JMP R5
+    NOP
+
 ; ---- open -------------------------------------------------
 ; R1 = NUL-terminated name in caller DS; R4 = 0 read, 1 write/truncate.
 fat_open:
@@ -8430,7 +8660,7 @@ fat_open:
     LDI f_y
     MOV R2, R0
     STS R1, CS, R2
-    LDI f_h_mode
+    LDI f_pick_mode
     MOV R2, R0
     STS R4, CS, R2
     LDI f_mounted
@@ -8447,6 +8677,32 @@ fat_open:
     MOV PC, R5
     NOP
 fopen_go:
+    MOV R12, R0
+    LDI fat_h_pick
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R4, R0
+    LSI R3, -1
+    CMP R4, R3
+    JNZ fopen_have
+    NOP
+    LSI R0, FAT_EFULL
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fopen_have:
+    LDI f_pick_mode
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_h_mode
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_y
     MOV R2, R0
     LDS R7, CS, R2
@@ -8747,6 +9003,27 @@ fat_close:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    LDI f_close_h
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_select
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fclose_selected
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fclose_selected:
     LDI f_h_valid
     MOV R2, R0
     LDS R1, CS, R2
@@ -8915,6 +9192,23 @@ fread_mounted:
     LDI 0x0FFF
     INV R0
     MVS ES, R0
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_select
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fsel_read_ok
+    NOP
+    LDI fread_notopen
+    MOV PC, R0
+    NOP
+fsel_read_ok:
     LDI f_h_valid
     MOV R2, R0
     LDS R1, CS, R2
@@ -8941,18 +9235,6 @@ fread_valid:
     MOV PC, R5
     NOP
 fread_mode_ok:
-    LDI f_x
-    MOV R2, R0
-    LDS R1, CS, R2
-    AND R1, R1
-    JZ fread_h_ok
-    NOP
-    MOV R10, R0
-    LDI fread_notopen
-    MOV R5, R0
-    MOV R0, R10
-    MOV PC, R5
-    NOP
 fread_h_ok:
     LSI R1, 0
     LDI f_rk
@@ -9312,6 +9594,23 @@ fwrite_mounted:
     LDI 0x0FFF
     INV R0
     MVS ES, R0
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    MOV R12, R0
+    LDI fat_h_select
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fsel_write_ok
+    NOP
+    LDI fwrite_notopen
+    MOV PC, R0
+    NOP
+fsel_write_ok:
     LDI f_h_valid
     MOV R2, R0
     LDS R1, CS, R2
@@ -9338,18 +9637,6 @@ fwrite_valid:
     MOV PC, R5
     NOP
 fwrite_mode_ok:
-    LDI f_x
-    MOV R2, R0
-    LDS R1, CS, R2
-    AND R1, R1
-    JZ fwrite_h_ok
-    NOP
-    MOV R10, R0
-    LDI fwrite_notopen
-    MOV R5, R0
-    MOV R0, R10
-    MOV PC, R5
-    NOP
 fwrite_h_ok:
     LSI R1, 0
     LDI f_rk
@@ -10752,8 +11039,23 @@ bdos_fat_open:
     LINK
     JMP R5
     NOP
+    AND R0, R0
+    JNZ bdopen_err
+    NOP
+    LDI f_h_active
+    MOV R2, R0
+    LDS R0, CS, R2
     MOV R10, R0
-    LDI fat_code_result
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+bdopen_err:
+    MOV R1, R0
+    LSI R0, -1
+    MOV R10, R0
+    LDI fat_done
     MOV R5, R0
     MOV R0, R10
     MOV PC, R5
@@ -10836,6 +11138,9 @@ bdos_fat_write_err:
     NOP
 
 bdos_fat_close:
+    LDI f_close_h
+    MOV R2, R0
+    STS R1, CS, R2
     MOV R12, R0
     LDI fat_enter
     MOV R5, R0
@@ -10966,3 +11271,58 @@ bdos_media_check:
     MOV R0, R10
     MOV PC, R5
     NOP
+
+; ---- two-handle state ----------------------------------------------------
+; The active handle stays in f_h_*; the other handle's 20 cells live in
+; f_h0/f_h1. The chapter's sixth slice has room above the FAT code.
+.org 0x2C00
+f_h_active:
+    .word 0
+f_pick_mode:
+    .word 0
+f_close_h:
+    .word 0
+f_sel_h:
+    .word 0
+f_h0:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+f_h1:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+    .word 0

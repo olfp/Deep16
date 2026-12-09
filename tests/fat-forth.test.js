@@ -86,6 +86,11 @@ function volume({ serial = 0x12345678, rows } = {}) {
   const hello = blank();
   putName(hello, 0, 'hello');
   sectors.set(DATA + 1, hello);          // cluster 3: HELLO.TXT
+  for (let c = 4; c <= 6; c++) {
+    const data = blank();
+    for (let i = 0; i < data.length; i++) data[i] = (c * 31 + i) & 0xff;
+    sectors.set(DATA + (c - 2), data);   // clusters 4..6: BIG.BIN
+  }
   return sectors;
 }
 
@@ -167,10 +172,13 @@ test('dir SD: filters a trailing * and accepts an exact name', () => {
   assert.equal(h.number('depth . cr'), 0, 'dir leaves the stack clean');
 });
 
-test('copy crosses BF and SD, and refuses SD to SD for now', () => {
+test('copy handles SD to SD, BF to SD and SD to BF', () => {
   const h = bootWithSd(volume());
-  assert.match(h.type('copy SD:HELLO.TXT SD:COPY.TXT'),
-               /SD to SD is not supported/);
+  assert.match(h.type('copy SD:HELLO.TXT SD:COPY.TXT'), /copied/);
+  assert.match(h.type('dir SD:'), /COPY\.TXT\s+5/);
+  assert.match(h.type('list SD:COPY.TXT'), /hello ok/);
+  assert.match(h.type('copy SD:BIG.BIN SD:BIG2.BIN'), /copied/);
+  assert.match(h.type('dir SD:'), /BIG2\.BIN\s+1500/);
   assert.match(h.type('copy BF:hello SD:HELLO.TXT'), /copied/);
   assert.match(h.type('list SD:HELLO.TXT'), /hello from the user flash/);
   assert.match(h.type('copy SD:HELLO.TXT BF:hello2'), /copied/);
@@ -187,6 +195,18 @@ test('rename SD: moves the name and keeps the body', () => {
   assert.match(h.type('dir SD:'), /HI\.TXT\s+5/);
   assert.match(h.type('rename SD:HI.TXT SD:HI.TXT'), /same name/);
   assert.equal(h.number('depth . cr'), 0, 'rename leaves the stack clean');
+});
+
+test('two handles stay independent and a third open fails', () => {
+  const h = bootWithSd(volume());
+  const out = h.type('s" HELLO.TXT" 0 sopen s" BIG.BIN" 0 sopen ' +
+                     's" HELLO.TXT" 0 sopen . cr swap sclose drop sclose drop');
+  assert.match(out, /-1\s+ok/, 'the third open reports -1');
+  assert.equal(h.number('depth . cr'), 0, 'both closes leave the stack clean');
+
+  const again = h.type('s" HELLO.TXT" 0 sopen dup . cr sclose drop');
+  assert.match(again, /[01]\s+ok/, 'closing frees a slot for the next open');
+  assert.equal(h.number('depth . cr'), 0);
 });
 
 test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {

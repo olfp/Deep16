@@ -3,6 +3,14 @@
 > Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-09.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
 >
+> **2026-12-09:** **Zwei Datei-Handles und SD→SD-Copy.** Die BDOS-FAT-Schicht
+> hält jetzt zwei Handles (0/1): der aktive 20-Zellen-Block `f_h_*`, der
+> inaktive in `f_h0`/`f_h1`; `sopen` liefert 0/1, `sread`/`swrite`/`sclose`
+> wählen den Handle. `copy SD:a SD:b` streamt mit 512-Byte-Chunks über beide
+> Handles; BF↔SD bleibt wie zuvor. Das Bild bleibt 197 Scheiben /
+> 806.912 Bytes (util-dict 6.549/4, BDOS weiter 6); die Suite ist mit 1.189
+> Tests grün.
+>
 > **2026-12-09:** **Dateitools.** `rename SD:alt neu` schreibt den
 > 8.3-Verzeichniseintrag an Ort und Stelle um (BDOS 9, der freigewordene
 > PS/2-Platz) und entfernt die LFN-Einträge; die Daten bleiben liegen.

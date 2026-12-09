@@ -7,7 +7,7 @@ build writes `util-dict`, `asm-dict` and `lila-dict` as deltas above the boot
 base; `dict-copy` streams a continuation slice straight into the dictionary,
 and `load-dict` stages the first slice in `slice-buf` so a delta can start above
 `snapshot-base`. `save-dict` captures the running dictionary as a new profile
-chain. The simulator boots the shipped image in ~9.1 M steps against ~14.5 M
+chain. The simulator boots the shipped image in ~9.5 M steps against ~15.0 M
 from source. Graphics and SD deltas remain deferred. Measurements below are
 from the plan; see §12 for the implemented numbers and the corrections to this
 design.
@@ -716,15 +716,15 @@ and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 Measured on the shipping image, the baseline `boot-dict` is 4,057 dictionary
 words in 2 DICT slices (`0x5278..0x6251`). The Forth boot then loads the
 `bx` helper (`build:slices` puts it right after `utilities`) and the
-`util-dict` delta: 6,348 words in 4 slices (`0x62f7..0x7bc3`). `asm-dict` is
-a further delta on top of util: 1,287 words in 1 slice (`0x7bc3..0x80ca`).
+`util-dict` delta: 6,549 words in 4 slices (`0x62f7..0x7c8c`). `asm-dict` is
+a further delta on top of util: 1,287 words in 1 slice (`0x7c8c..0x8193`).
 `lila-dict` is still a delta on the base: 32,101 words in 16 slices
 (`0x6251..0xdfb6`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 14,658,731 |
-| Shipped `boot-dict` snapshot | **9,201,732** |
+| Source slices (`build:slices:source`) | 15,000,439 |
+| Shipped `boot-dict` snapshot | **9,543,713** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
 `[snapshot-base, here)` matches the source boot. A wrong build id in the

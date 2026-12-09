@@ -158,6 +158,7 @@ variable sd-col drop
 \ must fit the 2040-cell payload.
 variable cp-sh drop
 variable cp-dh drop
+variable cp-n drop
 variable cp-ok drop
 variable cp-a drop
 variable cp-len drop
@@ -203,6 +204,34 @@ variable rn-u drop
   rn-a @ rn-u @ >z2 rename-req 1 cells + !
   sd-ensure ?dup if -1 exit then
   rename-req 0 9 bdos ;
+
+: sd-sd-copy ( -- )
+  0 cp-ok !
+  cp-src-a @ cp-src-u @ cp-dst-a @ cp-dst-u @ same-name?
+  if ." copy: same file" cr exit then
+  cp-src-a @ cp-src-u @ 0 sopen dup 0< if
+    drop ." copy: open failed" cr exit
+  then cp-sh !
+  cp-dst-a @ cp-dst-u @ 1 sopen dup 0< if
+    drop ." copy: create failed" cr cp-sh @ sclose drop exit
+  then cp-dh !
+  begin
+    cp-sh @ sd-buf 512 sread dup cp-n ! 0>
+  while
+    cp-dh @ sd-buf cp-n @ swrite cp-n @ <> if
+      ." copy: write failed" cr
+      cp-sh @ sclose drop cp-dh @ sclose drop
+      cp-dst-a @ cp-dst-u @ sdel drop exit
+    then
+  repeat
+  cp-n @ 0< if
+    ." copy: read failed" cr
+    cp-sh @ sclose drop cp-dh @ sclose drop
+    cp-dst-a @ cp-dst-u @ sdel drop exit
+  then
+  cp-sh @ sclose drop
+  cp-dh @ sclose drop
+  1 cp-ok ! ;
 
 : bf-sd-copy ( -- )
   0 cp-ok !
@@ -254,11 +283,7 @@ variable rn-u drop
       ." copy: BF to BF is not supported" cr
     else bf-sd-copy then
   else
-    cp-dst-d @ 0= if
-      sd-bf-copy
-    else
-      ." copy: SD to SD is not supported; use BF: on one side" cr
-    then
+    cp-dst-d @ 0= if sd-bf-copy else sd-sd-copy then
   then
   cp-ok @ if ." copied" cr then ;
 
