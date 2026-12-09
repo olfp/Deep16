@@ -76,20 +76,20 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 172 slices / 704,512 bytes, grouped boot-first:
+The current image is 195 slices / 798,720 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
 snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
 12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
 `games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
-modules are 39–171: `util-dict` 39–41, `asm-dict` 42, `lila-dict` 43–58,
+modules are 39–194: `util-dict` 39–41, `asm-dict` 42, `lila-dict` 43–58,
 `utilities` 59, the `bx` boot helper 60, graphics 61–62, audio 63–64,
 `sd-base` 65–66, `sd-expansion` 67–72, `sd-inc` 73, dev 74–77, lilasd 78,
 hello 79, the demo `ping` sample 80 and the 2-second `swoosh` sample 81–86,
-the Snake phase-0 set 87–92 (`snake-simple` 87–89, `snake-pretty` 90,
-`snake-full` 91, `snake-art` 92), the on-device LILA compiler 93–151,
-`lila-lib` 152–154, `asm` 155–157, `ted` 158–159 and the precompiled library
-heap `lila-heap` 160–171. The native `editor` slice is parked; its replacement
-is `ted`, the type-4 app slice at 158–159, launched from Forth with `ted` (it
+the Snake set 87–115 (`snake-simple` 87–89, `snake-pretty` 90–103,
+`snake-full` 104, `snake-art` 105–115), the on-device LILA compiler
+116–174, `lila-lib` 175–177, `asm` 178–180, `ted` 181–182 and the
+precompiled library heap `lila-heap` 183–194. The native `editor` slice is parked; its replacement
+is `ted`, the type-4 app slice at 181–182, launched from Forth with `ted` (it
 prompts for the text slice). The old `edit`/`devedit` source is retired;
 `utilities` keeps only `type-slice` and `list`. The Pole harness is only in
 the `--with-pole` image, which the default build leaves out.

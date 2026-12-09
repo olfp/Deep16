@@ -752,14 +752,14 @@ Corrections to the plan as written:
   asm-dict (42), lila-dict (43–58), utilities (59), bx (60), graphics (61–62),
   audio (63–64), sd-base (65–66), sd-expansion (67–72), sd-inc (73), dev
   (74–77), lilasd (78), hello (79), ping (80), swoosh (81–86), snake-simple
-  (87–89), snake-pretty (90), snake-full (91), snake-art (92), lila (93–151),
-  lila-lib (152–154), asm (155–157), ted (158–159) and lila-heap (160–171).
-  The image is 172 slices / 704,512 bytes. The native `editor` binary is
-  parked (broken, deferred); its block is still built for
-  `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app slice at
-  158–159; `ted` in Forth loads it and prompts for the text slice. The old
-  `edit`/`devedit` source is retired; `utilities` keeps `type-slice` and
-  `list`.
+  (87–89), snake-pretty (90–103), snake-full (104), snake-art (105–115),
+  lila (116–174), lila-lib (175–177), asm (178–180), ted (181–182) and
+  lila-heap (183–194). The image is 195 slices / 798,720 bytes.
+  The native `editor` binary is parked (broken, deferred); its block is still
+  built for `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app
+  slice at 181–182; `ted` in Forth loads it and prompts for the text slice.
+  The old `edit`/`devedit` source is retired; `utilities` keeps `type-slice`
+  and `list`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
   non-blocking state machine in `asm/forth_nano.asm`: BIOS function 8 arms it
   and the console poll points (functions 4, 5, 12 and 16) advance one bounded
