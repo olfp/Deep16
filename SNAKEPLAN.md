@@ -15,8 +15,6 @@ All three game variants are run with the same word after loading their slice:
 - `s" snake-pretty" need` then `snake`
 - `s" snake-full" need` then `snake`
 
-(`snake-full` still loads the POC so the phase slice-set exists and runs as `snake`; it will be replaced by its own implementation.)
-
 ## Display / coordinate model
 
 - Visible screen: 80×24 character cells, 8×15 px each (640×360).
@@ -62,16 +60,31 @@ Known POC simplifications / follow-ups:
   `sfx-ctl!`), non-blocking; mute on exit.
 - Small UX: score/HUD line, restart/pause, optional speed ramp.
 
-## Phase 3 — `snake-full`
+## Phase 3 — `snake-full` (implemented)
 
-- Smooth movement via multiple pre-rendered tile phases that simulate single-pixel/sub-cell movement of the snake (logical grid remains 38×22 for collision/food; render advances in sub-steps across the 16 px double tile).
-- Direction changes committed on logical-step boundaries; input sampled every substep.
-- Fruit rendered as sprite (optional upgrade): 32×32 OAM sprite for 16×15 fruit, grid-anchored collision, pixel-placed/animated; tile fruit kept as fallback. Sprites cleared on exit.
-- Shifted/phase tiles precomputed offline (script-generated into `snake-art`) to keep per-frame cost bounded.
+- Smooth movement: the head and tail are 32x32 OAM sprites placed with
+  pixel coordinates, gliding 16 px from the old to the new cell over six
+  frames; the logical grid stays 38x22 for collision and food. The body
+  tiles are redrawn on logical steps only, which is invisible because the
+  skin repeats every double tile; only the head and tail ends move
+  continuously.
+- The head sprite art (right/up) and tail sprite art (right/up) are baked
+  into OAM groups 0..3; left/down use the OAM hflip/vflip bits. Slot 0 is
+  the head, slot 1 the tail; both are disabled (and the head/tail tiles
+  settled) at game over so the dead snake is complete and nothing is left
+  on the console.
+- Direction changes are committed on logical-step boundaries; the head
+  uses the new direction for the glide. The cell behind the head is a
+  normal neck tile.
+- Fruit stays a tile for now (the OAM groups are used for the snake);
+  adding fruit sprites later is only a matter of baking more groups.
 
 ## Packaging / build
 
 - Forth sources live in `screens/flash/` (`snake-simple.fth`, `snake-pretty.fth`, `snake-full.fth`, `snake-art.fth`).
+- `snake-full` also carries the OAM art: head/tail sprites in groups 0..3,
+  sprite palette at `0x60A0`. Loading it overwrites those bird-sprite groups;
+  the other groups are untouched.
 - `snake-pretty` carries the art loader inline: a slice cannot `need` another
   slice while it is still being evaluated, so the `snake-art` code is baked
   into both files (regenerate with the art script, which writes both).
