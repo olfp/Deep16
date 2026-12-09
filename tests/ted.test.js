@@ -302,3 +302,63 @@ test('ted draws and saves a German character and scrolls to the cursor', () => {
   assert.ok(words.slice(8, 2040).includes(0xE4),
             'the saved slice carries the Latin-1 byte 0xE4');
 });
+
+const START = (DATA_SEG << 4) + 0x2F00;
+
+function setStart(sim, name) {
+  sim.memory[START] = 0x2ED7;
+  sim.memory[START + 1] = 0;             // BF
+  sim.memory[START + 2] = 0;
+  sim.memory[START + 3] = name.length;
+  for (let i = 0; i < name.length; i++) sim.memory[START + 4 + i] = name.charCodeAt(i);
+}
+
+function findEntry(sim, name) {
+  for (let i = 0; i < 255; i++) {
+    const at = SCREEN_BASE + 16 + i * 16;
+    let n = '';
+    for (let k = 0; k < 12; k++) {
+      const c = sim.spiFlash.mem[at + 4 + k];
+      if (!c) break;
+      n += String.fromCharCode(c);
+    }
+    if (n === name) return { first: sim.spiFlash.mem[at + 2] | (sim.spiFlash.mem[at + 3] << 8) };
+  }
+  return null;
+}
+
+test('a startup target loads the named slice', () => {
+  const sim = boot();
+  setStart(sim, 'hello');
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('ted hello'));
+  assert.match(rowText(sim, 0, 40), /^\\ screens\/flash\/hello\.fth/);
+  assert.match(rowText(sim, STATUS_ROW, 80), /^ted hello/);
+  assert.equal(sim.memory[START], 0, 'the startup magic is consumed');
+
+  sim.kbdBuffer.push(0x11);
+  runUntil(sim, () => !sim.running);
+});
+
+test('a missing startup target becomes a named new buffer', () => {
+  const sim = boot();
+  setStart(sim, 'notes');
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('ted notes'));
+  assert.match(rowText(sim, STATUS_ROW, 80), /^ted notes/);
+  assert.equal(sim.memory[START], 0, 'the startup magic is consumed');
+
+  typeKeys(sim, 'abc');
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('L0001:0004'));
+  sim.kbdBuffer.push(0x13);             // ^S: the name is already known
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('saved'));
+  assert.match(rowText(sim, STATUS_ROW, 80), /^ted notes/);
+
+  const entry = findEntry(sim, 'notes');
+  assert.ok(entry, 'the save creates the notes slice');
+  const words = savedWords(sim, entry.first);
+  assert.equal(words[0], 0x5003, 'notes is a text slice');
+  assert.equal(words[1], 0xFFFF, 'single-slice file');
+  assert.equal(words[8], 'a'.charCodeAt(0), 'the buffer was written');
+
+  sim.kbdBuffer.push(0x11);
+  runUntil(sim, () => !sim.running);
+});

@@ -122,6 +122,7 @@
 .equ td_lr_line3, 0x3C3C
 .equ td_lr_all, 0x3C3D
 .equ td_lr_from3, 0x3C3E
+.equ td_startup, 0x3C3F        ; a launcher supplied a target name
 
 .org 0
 td_start:
@@ -175,6 +176,9 @@ td_start:
         LDI td_namelen
         MOV R2, R0
         ST R3, R2, 0
+        LDI td_startup
+        MOV R2, R0
+        ST R3, R2, 0
         LDI td_mode
         MOV R2, R0
         ST R3, R2, 0
@@ -196,12 +200,83 @@ td_start:
         MOV R2, R0
         ST R3, R2, 0
 
-        ; Start in a fresh unnamed buffer. The name is requested only when it
-        ; is first saved, or when quitting a dirty unnamed buffer.
+        ; Optional startup target from the Forth/Lila launcher at DS:0x2F00:
+        ; { magic, device, flags, len, 12 name cells }. The launcher writes it
+        ; before slice-run; the app clears the magic after reading it.
+        LDI 0x2F00
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 0x2ED7
+        MOV R4, R0
+        CMP R3, R4
+        JNZ td_start_none
+        NOP
+        LDI 0x2F03
+        MOV R2, R0
+        LD R4, R2, 0
+        AND R4, R4
+        JZ td_start_none
+        NOP
+        LDI 12
+        MOV R3, R0
+        CMP R4, R3
+        JC td_start_len
+        NOP
+        MOV R4, R3
+td_start_len:
+        LDI td_namelen
+        MOV R2, R0
+        ST R4, R2, 0
+        LSI R5, 0
+        LDI 0x2F04
+        MOV R1, R0
+        LDI NAME_BUF
+        MOV R2, R0
+td_start_copy:
+        CMP R4, R5
+        JZ td_start_copied
+        NOP
+        LD R3, R1, 0
+        ST R3, R2, 0
+        ADD R1, 1
+        ADD R2, 1
+        ADD R5, 1
+        LDI td_start_copy
+        MOV PC, R0
+        NOP
+td_start_copied:
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI 1
+        MOV R3, R0
+        LDI td_startup
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI 0x2F00
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_start_clear
+        MOV PC, R0
+        NOP
+td_start_none:
+        LDI td_start_clear
+        MOV PC, R0
+        NOP
+td_start_clear:
+        ; A startup name is already in NAME_BUF; otherwise start unnamed.
+        LDI td_startup
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JNZ td_start_keep_name
+        NOP
         LSI R3, 0
         LDI NAME_BUF
         MOV R2, R0
         ST R3, R2, 0
+td_start_keep_name:
+        LSI R3, 0
         LDI MSG_BUF
         MOV R2, R0
         ST R3, R2, 0
@@ -216,6 +291,19 @@ td_start:
         JMP R4
         NOP
         LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_startup
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
+        JZ td_loop
+        NOP
+        LSI R3, 0
+        ST R3, R2, 0
+        LDI td_load
         MOV R4, R0
         LINK
         JMP R4
@@ -2387,6 +2475,12 @@ td_stat_app:
         LDI -1
         MOV R2, R0
         CMP R3, R2
+        JNZ td_stat_name
+        NOP
+        LDI td_namelen
+        MOV R2, R0
+        LD R3, R2, 0
+        AND R3, R3
         JNZ td_stat_name
         NOP
         LDI 23

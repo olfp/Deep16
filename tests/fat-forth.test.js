@@ -197,6 +197,20 @@ test('rename SD: moves the name and keeps the body', () => {
   assert.equal(h.number('depth . cr'), 0, 'rename leaves the stack clean');
 });
 
+test('ted-start writes the app startup block', () => {
+  const h = bootConsole(shipped);
+  h.type('s" hello" ted-start');
+  const at = (0x9000 << 4) + 0x2F00;
+  assert.equal(h.sim.memory[at], 0x2ED7, 'startup magic');
+  assert.equal(h.sim.memory[at + 3], 5, 'name length');
+  let name = '';
+  for (let i = 0; i < 5; i++) name += String.fromCharCode(h.sim.memory[at + 4 + i]);
+  assert.equal(name, 'hello');
+  h.type('ted-clear');
+  assert.equal(h.sim.memory[at], 0, 'ted-clear removes the target');
+  assert.equal(h.number('depth . cr'), 0);
+});
+
 test('a hex literal parses through load SD:', () => {
   const h = bootWithSd(volume());
   h.type('s" : hx 0x0FD1 ;" save SD:HEX.FTH');

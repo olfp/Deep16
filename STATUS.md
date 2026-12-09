@@ -3,6 +3,12 @@
 > Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-09.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
 >
+> **2026-12-09:** **ted Phase A.** `ted foo` lädt die BF-Textscheibe `foo`
+> über einen Startblock bei `DS:0x2F00`; fehlt sie, beginnt ein benannter
+> Puffer und der erste Save legt sie an. `ted` ohne Namen bleibt der bisherige
+> unbenannte Puffer; `ted SD:...` folgt in Phase C. Der Boot-Dict bleibt bei
+> 2 Scheiben, util-dict wächst auf 6.778/4; Suite 1.193.
+>
 > **2026-12-09:** **Zwei Datei-Handles und SD→SD-Copy.** Die BDOS-FAT-Schicht
 > hält jetzt zwei Handles (0/1): der aktive 20-Zellen-Block `f_h_*`, der
 > inaktive in `f_h0`/`f_h1`; `sopen` liefert 0/1, `sread`/`swrite`/`sclose`
