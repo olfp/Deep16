@@ -166,7 +166,7 @@ test('copy crosses BF and SD, and refuses SD to SD for now', () => {
   assert.match(h.type('copy BF:hello SD:HELLO.TXT'), /copied/);
   assert.match(h.type('list SD:HELLO.TXT'), /hello from the user flash/);
   assert.match(h.type('copy SD:HELLO.TXT BF:hello2'), /copied/);
-  assert.match(h.type('dir BF:hello2'), /hello2\s+\/TXT/);
+  assert.match(h.type('dir BF:hello2'), /hello2\/TXT/);
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 

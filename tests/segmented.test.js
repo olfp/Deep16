@@ -677,18 +677,18 @@ test('dir BF: filters names and shows the start slice', () => {
   const lilaFirst = slices.manifest.objects.lila.first;
 
   assert.match(line('dir BF:'),
-               new RegExp(`pacman\\s+/BIN\\s+${pacFirst}\\b`));
+               new RegExp(`pacman/BIN\\s+${pacFirst}\\b`));
   assert.match(line('dir BF:'),
-               new RegExp(`lila\\s+/TXT\\s+${lilaFirst}\\b`));
+               new RegExp(`lila/TXT\\s+${lilaFirst}\\b`));
 
   const pac = line('dir BF:pac*');
-  assert.match(pac, new RegExp(`pacman\\s+/BIN\\s+${pacFirst}\\b`));
+  assert.match(pac, new RegExp(`pacman/BIN\\s+${pacFirst}\\b`));
   assert.doesNotMatch(pac, /lila/);
-  assert.match(line('dir pac*'), /pacman\s+\/BIN/,
+  assert.match(line('dir pac*'), /pacman\/BIN/,
                'a bare pattern defaults to BF');
 
   assert.match(line('dir BF:lila'),
-               new RegExp(`lila\\s+/TXT\\s+${lilaFirst}\\b`));
+               new RegExp(`lila/TXT\\s+${lilaFirst}\\b`));
   assert.doesNotMatch(line('dir BF:zzz*'), /\/TXT/);
   assert.match(line('dir BF:pa*c'), /dir: one trailing \* only/);
   clean('dir BF:lila');

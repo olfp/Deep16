@@ -100,11 +100,9 @@ variable dir-col drop
   then ;
 
 : dir-name ( a -- )
-  dup dir-name-len 12 swap - 0 max >r
   dup dir-name-len 0 ?do
     dup i dir-name-char emit
-  loop drop
-  r> 0 ?do 0x20 emit loop ;
+  loop drop ;
 
 : dir-type3 ( t -- )
   case
@@ -130,9 +128,9 @@ variable dir-col drop
 : dir-cell ( a -- )
   dup dir-name
   ." /" dup @ 0xff and dir-type3
-  0x20 emit
+  dup dir-name-len 4 + 18 swap - 0 max 0 ?do 0x20 emit loop
   dup 1 cells + @ 3 u.r
-  6 0 do 0x20 emit loop
+  5 0 do 0x20 emit loop
   drop ;
 
 : dir-row ( a -- )
