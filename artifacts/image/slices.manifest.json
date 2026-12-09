@@ -115,7 +115,7 @@
     "snake-pretty": {
       "first": 90,
       "count": 14,
-      "chars": 28046
+      "chars": 28126
     },
     "snake-full": {
       "first": 104,
@@ -125,7 +125,7 @@
     "snake-art": {
       "first": 105,
       "count": 11,
-      "chars": 21057
+      "chars": 21137
     },
     "lila": {
       "first": 116,
