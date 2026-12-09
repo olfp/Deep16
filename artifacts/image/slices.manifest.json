@@ -1,5 +1,5 @@
 {
-  "build_id": "261209-1111 15072d6b",
+  "build_id": "261209-1157 c0aa92e2",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 197,
@@ -12,7 +12,7 @@
     "bdos": {
       "first": 2,
       "count": 6,
-      "words": 10529,
+      "words": 11308,
       "segment": "0x4000"
     },
     "dict": {
@@ -58,7 +58,7 @@
     "sd-expansion": {
       "first": 68,
       "count": 6,
-      "chars": 10777
+      "chars": 11507
     },
     "sd-inc": {
       "first": 74,
@@ -170,21 +170,21 @@
       "end": 25169,
       "build": -82736861,
       "check": [
-        54360,
-        13808
+        56020,
+        28878
       ]
     },
     {
       "name": "util-dict",
       "first": 39,
       "count": 4,
-      "words": 6348,
+      "words": 6549,
       "start": 25335,
-      "end": 31683,
+      "end": 31884,
       "build": -82736861,
       "check": [
-        20936,
-        23602
+        50938,
+        61147
       ]
     },
     {
@@ -192,12 +192,12 @@
       "first": 43,
       "count": 1,
       "words": 1287,
-      "start": 31683,
-      "end": 32970,
+      "start": 31884,
+      "end": 33171,
       "build": -82736861,
       "check": [
-        24781,
-        62748
+        55735,
+        58721
       ]
     },
     {
@@ -227,16 +227,16 @@
     "count": 2,
     "limit": 61312,
     "free_after": 36143,
-    "source_steps": 14658731,
-    "snapshot_steps": 9201732,
+    "source_steps": 15000439,
+    "snapshot_steps": 9543713,
     "deltas": [
       {
         "name": "util-dict",
         "first": 39,
         "count": 4,
-        "words": 6348,
+        "words": 6549,
         "start": 25335,
-        "end": 31683,
+        "end": 31884,
         "init": 0
       },
       {
@@ -244,8 +244,8 @@
         "first": 43,
         "count": 1,
         "words": 1287,
-        "start": 31683,
-        "end": 32970,
+        "start": 31884,
+        "end": 33171,
         "init": 0
       },
       {
