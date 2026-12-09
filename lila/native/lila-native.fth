@@ -718,6 +718,8 @@ create s-load   108 c, 111 c, 97 c, 100 c,
 create s-save   115 c, 97 c, 118 c, 101 c,
 create s-rename 114 c, 101 c, 110 c, 97 c, 109 c, 101 c,
 create s-edit   101 c, 100 c, 105 c, 116 c,
+create s-copy   99 c, 111 c, 112 c, 121 c,
+create s-delete 100 c, 101 c, 108 c, 101 c, 116 c, 101 c,
 create s-renum  114 c, 101 c, 110 c, 117 c, 109 c, 98 c, 101 c, 114 c,
 create s-lib    108 c, 105 c, 108 c, 97 c, 45 c, 108 c, 105 c, 98 c,
 create s-libheap 108 c, 105 c, 108 c, 97 c, 45 c, 104 c, 101 c, 97 c, 112 c,
@@ -4742,7 +4744,7 @@ create l-ops
 
 : l-help ( -- )
   cr
-  ." !run !list !load !save !rename !edit !renumber" cr
+  ." !run !list !load !save !copy !delete !rename !edit !renumber" cr
   ." !dir !new !lib !cancel !quit !help" cr
   ." a line with a number is a program line: 10 x = 1" cr ;
 
@@ -4814,7 +4816,7 @@ create save-cmd ' l-cmd-save ,
   l-vn @ 0= if ." ? !rename from to" cr exit then
   l-an @ 0= if ." ? !rename from to" cr exit then
   l-an @ 12 > if ." ? a slice name is at most 12 characters" cr exit then
-  l-cva @ l-vn @ find dup 0xffff = if
+  l-cva @ l-vn @ find dup no-link = if
     drop ." no such slice: " l-cva @ l-vn @ type cr exit
   then
   dup slice drop
@@ -4826,6 +4828,14 @@ create save-cmd ' l-cmd-save ,
     l-aa @ l-an @ l-set-name
   then
   ." renamed" cr ;
+
+create rename-cmd ' l-cmd-rename ,
+
+: l-cmd-copy ( -- ) ." ? copy: load lilasd" cr ;
+create copy-cmd ' l-cmd-copy ,
+
+: l-cmd-delete ( -- ) ." ? delete: load lilasd" cr ;
+create delete-cmd ' l-cmd-delete ,
 
 : l-cmd-edit ( -- )
   l-aa @ l-an @ l-dev-prefix
@@ -4840,13 +4850,13 @@ create save-cmd ' l-cmd-save ,
     l-pgname l-pgnl @
     over l-aa ! dup l-an !
     0 l-ted-start
-    l-aa @ l-an @ l-cmd-load
+    l-cmd-load
     exit
   then
   dup 12 > if ." ? a slice name is at most 12 characters" cr 2drop exit then
   over l-aa ! dup l-an !
   0 l-ted-start
-  l-aa @ l-an @ l-cmd-load ;
+  l-cmd-load ;
 
 create edit-cmd ' l-cmd-edit ,
 
@@ -4878,7 +4888,9 @@ create edit-cmd ' l-cmd-edit ,
   l-cva @ l-vn @ s-list 4 compare 0= if l-cmd-list exit then
   l-cva @ l-vn @ s-load 4 compare 0= if load-cmd @ execute exit then
   l-cva @ l-vn @ s-save 4 compare 0= if save-cmd @ execute exit then
-  l-cva @ l-vn @ s-rename 6 compare 0= if l-cmd-rename exit then
+  l-cva @ l-vn @ s-copy 4 compare 0= if copy-cmd @ execute exit then
+  l-cva @ l-vn @ s-delete 6 compare 0= if delete-cmd @ execute exit then
+  l-cva @ l-vn @ s-rename 6 compare 0= if rename-cmd @ execute exit then
   l-cva @ l-vn @ s-edit 4 compare 0= if edit-cmd @ execute exit then
   l-cva @ l-vn @ s-renum 8 compare 0= if l-cmd-renumber exit then
   l-cva @ l-vn @ s-dir 3 compare 0= if dir exit then

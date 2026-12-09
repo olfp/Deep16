@@ -88,7 +88,9 @@ are:
 | `!load [BF:|SD:]name` | read a BF slice chain or a FAT text file into the buffer |
 | `!save` | write the buffer back to its current file |
 | `!save [BF:|SD:]name` | write the buffer to that slice or FAT file |
-| `!rename from to` | rename a slice (at most 12 characters) |
+| `!copy [BF:|SD:]src [BF:|SD:]dst` | copy between BF chains and FAT files |
+| `!delete [BF:|SD:]name` | remove a BF chain or a FAT file |
+| `!rename [BF:|SD:]from [BF:|SD:]to` | rename a BF slice or an SD file |
 | `!edit [BF:|SD:]name` | open the file in ted, then load it back |
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
@@ -107,7 +109,9 @@ again. After a load or a save the session remembers the name, so `!save` alone
 writes back to it. A bare name is a BF slice; `BF:name` makes that explicit.
 `!load SD:name`, `!save SD:name` and `!edit SD:name` use a FAT text file after
 `s" lilasd" need`; `!edit name` opens the file in ted and reloads it when the
-editor returns.
+editor returns. `!copy`, `!delete` and the BF-chain/SD `!rename` live in
+`s" lilasd" need`; they take `BF:`/`SD:` names, copy follows BF chains, and
+delete frees the chain or the FAT file.
 
 ## 2. Values and types
 

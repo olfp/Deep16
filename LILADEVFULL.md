@@ -1049,7 +1049,9 @@ still a global.
 | `!list [name]` | list the buffer, or the slice (loaded first), with numbers |
 | `!load [BF:|SD:]name` | read a BF slice chain or a FAT text file into the buffer |
 | `!save [BF:|SD:][name]` | write the buffer to that file, or back to its own |
-| `!rename from to` | rename a slice (its header and its directory entry) |
+| `!copy [BF:|SD:]src [BF:|SD:]dst` | copy between BF chains and FAT files |
+| `!delete [BF:|SD:]name` | remove a BF chain or a FAT file |
+| `!rename [BF:|SD:]from [BF:|SD:]to` | rename a BF slice or an SD file |
 | `!edit [BF:|SD:]name` | open the file in ted and load it back afterwards |
 | `!renumber` | step the buffer's numbers by 10 again |
 | `!dir` | the slice catalog |
@@ -1070,8 +1072,11 @@ writes back to the file it was loaded from or saved to. `!rename` rewrites the
 name in the slice's header and removes and re-adds its directory entry.
 `!edit` writes the same startup block ted reads and runs the `ted` app, then
 loads the edited file back. A bare name is a BF slice; `BF:name` is explicit.
-After `s" lilasd" need`, `SD:name` routes `!load`, `!save` and `!edit` through
-the FAT layer instead.
+After `s" lilasd" need`, `SD:name` routes `!load`, `!save`, `!copy`, `!delete`,
+`!rename` and `!edit` through the FAT layer instead. `!copy`, `!delete` and the
+BF-chain/SD `!rename` are defined in that module: copy follows BF continuation
+chains, delete frees a BF chain (including its slices) or removes a FAT file,
+and rename handles both BF slices and FAT names.
 
 **A slice as a program.** A text slice is read with `slice`, followed with
 `slice-link`, and loaded into the buffer by `l-load`, which trims the LF padding
@@ -1101,9 +1106,9 @@ V1.
 listed in number order; insert, replace and delete; `!run`; `!new`; the line
 number of a `-23` and of a `-9`; a missing slice; an unknown command; a slice
 listed and run; `!save` and the read back; `!load` and `!run`; `!save` with no
-name; `!rename` and the old name gone; `!renumber`; `!edit` opening ted and
-returning to a reloaded program; plain LILA still immediate; the data stack at
-depth 0.
+name; `!rename` and the old name gone; `!renumber`; `!copy`, `!delete` and the
+SD variants; `!edit` opening ted and returning to a reloaded program; plain
+LILA still immediate; the data stack at depth 0.
 
 **Done when.** A program can be typed with numbers, listed, saved, loaded,
 renamed, renumbered and run from the REPL, and a text slice can be listed, run

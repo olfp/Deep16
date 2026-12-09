@@ -1461,3 +1461,11 @@ test('!edit launches ted on the BF program and returns', { timeout: 120_000 }, (
   assert.ok(h.sim.running);
   h.type('!quit', 20_000_000, true);
 });
+
+test('!delete frees a BF file and removes its entry', { timeout: 120_000 }, () => {
+  h.line('s" lilasd" need');
+  const out = env(['10 x = 1', '!save tdel', '!delete tdel', '!load tdel']);
+  assert.match(out, /deleted tdel/);
+  assert.match(out, /no such slice: tdel/);
+  assert.equal(h.depth(), 0);
+});

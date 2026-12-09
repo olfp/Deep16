@@ -925,15 +925,15 @@ entry used by `rename`.
 | `dir BF:` / `dir SD:` | list the config flash or the FAT root; a trailing `*` filters, a bare name matches exactly |
 | `run` / `load` / `list` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
 | `ted ( "name" -- )` | edit a BF text chain (`ted`/`ted BF:`) or a FAT file (`ted SD:`); no name starts an unnamed BF buffer |
-| `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
-| `delete ( "name" -- )` | SD: remove a FAT file |
+| `save ( addr len "name" -- )` | write the buffer as a BF TEXT chain, or to a FAT file with `SD:` |
+| `delete ( "name" -- )` | remove a BF chain (entry and slices) or a FAT file |
 | `rename ( "old new" -- )` | SD: rename a short 8.3 entry in place (BDOS 9) |
-| `copy ( "src dst" -- )` | copy SD: to SD: (two handles) or between BF: and SD: |
+| `copy ( "src dst" -- )` | copy SD: to SD: (two handles) or between BF: chains and SD: |
 
 `rename` takes `SD:old SD:new` and rewrites the 8.3 directory entry in place,
 so the data never moves. `copy` uses both handles for SD: to SD:; with one
-`BF:` side a slice exports its text payload to a FAT file, or a FAT file up
-to 2040 bytes imports as a new TEXT slice.
+`BF:` side it follows the BF continuation chain, so a text file of any size
+that fits the free slices moves in either direction.
 
 `ted` without a name starts an unnamed BF buffer. `ted foo` pre-loads the BF
 text slice `foo`; if it does not exist, the editor starts a named new buffer and
