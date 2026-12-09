@@ -2,7 +2,7 @@
   "build_id": "261209-1016 d6cc8189",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 172,
+  "slices": 195,
   "objects": {
     "start": {
       "first": 1,
@@ -110,46 +110,46 @@
     "snake-simple": {
       "first": 87,
       "count": 3,
-      "chars": 4896
+      "chars": 5093
     },
     "snake-pretty": {
       "first": 90,
-      "count": 1,
-      "chars": 185
+      "count": 14,
+      "chars": 28046
     },
     "snake-full": {
-      "first": 91,
+      "first": 104,
       "count": 1,
       "chars": 174
     },
     "snake-art": {
-      "first": 92,
-      "count": 1,
-      "chars": 157
+      "first": 105,
+      "count": 11,
+      "chars": 21057
     },
     "lila": {
-      "first": 93,
+      "first": 116,
       "count": 59,
       "chars": 118739
     },
     "lila-lib": {
-      "first": 152,
+      "first": 175,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 155,
+      "first": 178,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 158,
+      "first": 181,
       "count": 2,
       "words": 2851,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 160,
+      "first": 183,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -259,7 +259,7 @@
       }
     ],
     "libheap": {
-      "first": 160,
+      "first": 183,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

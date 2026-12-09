@@ -15,7 +15,7 @@ All three game variants are run with the same word after loading their slice:
 - `s" snake-pretty" need` then `snake`
 - `s" snake-full" need` then `snake`
 
-(`snake-pretty` / `snake-full` currently load the POC so the phase slice-sets exist and all run as `snake`; they will be replaced by their own implementations.)
+(`snake-full` still loads the POC so the phase slice-set exists and runs as `snake`; it will be replaced by its own implementation.)
 
 ## Display / coordinate model
 
@@ -47,11 +47,20 @@ Known POC simplifications / follow-ups:
 - Confirm on real hardware/sim: key codes for arrow/control variants and frame pacing feel; adjust speed constant as needed.
 - Art tiles are runtime-solid fills; Phase 1 moves to a proper baked art set.
 
-## Phase 1 — `snake-pretty`
+## Phase 1 — `snake-pretty` (implemented)
 
-- Nicer art tiles (connected head/body/corner/tail/border/ground) shipped via `snake-art` (pre-baked tile pack).
-- Food items as different fruit (distinct 16×15 double-tile fruit art; random selection; per-fruit score optional).
-- Sound effects for eating and crashing (existing Forth SFX path / `sfx!` + `sfx-ctl!`), non-blocking; mute on exit.
+- Nicer art tiles (connected head/neck/body/tail + fruits + game frame) shipped
+  via `snake-art` (pre-baked tile pack, tiles 96..155; 156/157 are the blank
+  pair). The colour scheme follows Anya Biryukova's CC BY-NC 4.0 snake sprites;
+  the 16x15 tiles are drawn for this screen rather than downscaled.
+- Food items as different fruit (apple, cherry, orange, grape; random
+  selection; per-fruit score optional).
+- 4 px rounded frame around the 38x22 field with a "SCORE nnn" notch in the top
+  border; the playfield starts one double tile inside the frame.
+- First body cell behind the head is a rounded "neck" tile (turns in the
+  direction the head is facing); the tail points away from the body.
+- Sound effects for eating and crashing (existing Forth SFX path / `sfx!` +
+  `sfx-ctl!`), non-blocking; mute on exit.
 - Small UX: score/HUD line, restart/pause, optional speed ramp.
 
 ## Phase 3 — `snake-full`
@@ -64,6 +73,9 @@ Known POC simplifications / follow-ups:
 ## Packaging / build
 
 - Forth sources live in `screens/flash/` (`snake-simple.fth`, `snake-pretty.fth`, `snake-full.fth`, `snake-art.fth`).
+- `snake-pretty` carries the art loader inline: a slice cannot `need` another
+  slice while it is still being evaluated, so the `snake-art` code is baked
+  into both files (regenerate with the art script, which writes both).
 - Slice-set registration/build: `scripts/make_slices.mjs` (directory entries + slice packing + manifest).
 - Rebuild slice image: `node scripts/make_slices.mjs --out=artifacts/image/slices.bin` (source-only rebuild) or `npm run build:slices` for the normal full dict+slice build.
 - Local sim serves the repo no-cache (`node scripts/serve.mjs --port=8000`); reload/reset the sim after rebuilding slices so it picks up the new `artifacts/image/slices.bin`.

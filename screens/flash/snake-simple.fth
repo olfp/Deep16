@@ -7,8 +7,8 @@
 
 82 constant stride
 4096 constant map-base
-2 constant ox
 1 constant oy
+2 constant ox
 38 constant pw
 22 constant ph
 
@@ -53,9 +53,15 @@ create sy 840 cells allot
   dtt @ dty @ dtx @ cell!
   dtt @ dty @ dtx @ 1+ cell! ;
 
+\ raw cell coordinates, for the border (it must not follow the playfield offset)
+: bt! ( tile px py -- )
+  dty !  2* dtx !  dtt !
+  dtt @ dty @ dtx @ cell!
+  dtt @ dty @ dtx @ 1+ cell! ;
+
 : tword! ( val off -- ) 0x3000 + gfx! ;
 : fill-tile ( color idx -- )
-  5 lshift tbase !
+  dup 5 lshift tbase ! drop
   dup 4 lshift or dup 8 lshift or dup 12 lshift or
   30 0 do dup tbase @ i + tword! loop
   drop 0 tbase @ 30 + tword!  0 tbase @ 31 + tword! ;
@@ -77,8 +83,8 @@ create sy 840 cells allot
   0x00F4 0x6096 gfx! ;
 
 : draw-border ( -- )
-  pw 2 + 0 do  t-border i 0 dt!  t-border i ph 1+ dt!  loop
-  ph 0 do  t-border 0 i 1+ dt!  t-border pw 1+ i 1+ dt!  loop ;
+  pw 2 + 0 do  t-border i 0 bt!  t-border i ph 1+ bt!  loop
+  ph 0 do  t-border 0 i 1+ bt!  t-border pw 1+ i 1+ bt!  loop ;
 
 : clear-field ( -- )
   ph 0 do
