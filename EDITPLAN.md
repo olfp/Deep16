@@ -169,6 +169,14 @@ slices, as BDOS function 3 already does for loads) or expose a flat
 multi-slice object. The editor's gap buffer is the in-memory view; the
 slice chain is the on-disk view.
 
+**Status 2026-12-09.** Multi-slice BF text is implemented. BDOS function 8
+(`falloc`/`ffree`) allocates and releases continuation slices; continuations
+carry `type | 0x80`, the same name and a linked header, and are not directory
+entries. `ted` reads the chain into its 32 KB gap buffer and, on save, frees
+the old continuations and rebuilds the chain with one slice per 2040
+characters. In-place save is not atomic: a failed save can leave the chain
+partially rebuilt (no BF rename yet).
+
 ---
 
 ## 6. Editor operations (mxedit-derived, simplified)

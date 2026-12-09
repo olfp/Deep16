@@ -2,8 +2,9 @@
 ; asm/ted.asm - ted, the Deep16 text editor app-slice (phase 1).
 ;
 ; `ted` is the assembler re-implementation of the Forth `text-edit` word:
-; it edits one type-3 text slice (2040 characters), draws through the tile
-; map directly, and keeps line 24 as the status line.
+; it edits a BF text file, following linked TEXT|0x80 continuation slices
+; into a 32 KB gap buffer, draws through the tile map directly, and keeps
+; line 24 as the status line.
 ;
 ; Loaded as a type-4 app slice into segment 0x0800 and entered at offset 0.
 ; The block owns DS=SS=0x9000 while it runs; call-far gives it R10:R11 as the
@@ -123,6 +124,12 @@
 .equ td_lr_all, 0x3C3D
 .equ td_lr_from3, 0x3C3E
 .equ td_startup, 0x3C3F        ; a launcher supplied a target name
+.equ td_count,   0x3C40        ; slices in the chain being loaded
+.equ td_total,   0x3C41        ; text length of the whole chain
+.equ td_off,     0x3C42        ; copy/chain offset in 2040-char chunks
+.equ td_nxt,     0x3C43        ; next slice while walking a chain
+.equ td_newprev, 0x3C44        ; last slice written during save
+.equ td_req,     0x3C80        ; four-cell BDOS 8 request
 
 .org 0
 td_start:
@@ -2885,7 +2892,9 @@ td_ask_done:
         NOP
 
 ; ---------------------------------------------------------------------
-; td_load: look the name up, read one text slice into the gap.
+; td_load: follow the BF slice chain into the gap buffer. The chain is
+; read twice: once to count slices and trim the last one's LF padding,
+; then once to copy 2040 cells per slice to the end of the gap.
 ; ---------------------------------------------------------------------
 td_load:
         LDI td_lr_load
@@ -2901,20 +2910,43 @@ td_load:
         JMP R5
         NOP
         MOV R6, R0
-        MOV R3, R0
         LDI td_slice
         MOV R2, R0
-        ST R3, R2, 0
+        ST R6, R2, 0
         LDI -1
-        MOV R2, R0
-        CMP R6, R2
+        MOV R3, R0
+        CMP R6, R3
         JZ td_load_new
         NOP
-        ; read the raw slice
-        LSI R7, 11
-        LDI td_slice
+
+        ; ---- count the chain and validate every header -----------------
+        LSI R3, 0
+        LDI td_count
         MOV R2, R0
-        LD R1, R2, 0
+        ST R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        ST R6, R2, 0
+td_ld_count:
+        LDI td_nxt
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI -1
+        MOV R3, R0
+        CMP R6, R3
+        JZ td_ld_count_done
+        NOP
+        LDI 512
+        MOV R3, R0
+        CMP R6, R3
+        JC td_ld_range_ok
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_ld_range_ok:
+        LSI R7, 11
+        MOV R1, R6
         LDI RAW_BUF
         MOV R4, R0
         LDI td_bdos
@@ -2922,86 +2954,209 @@ td_load:
         LINK
         JMP R5
         NOP
-        ; type must be 3 (text)
+        AND R0, R0
+        JZ td_ld_read_ok
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_ld_read_ok:
         LDI RAW_BUF
         MOV R2, R0
         LD R3, R2, 0
-        LDI 0x00FF
-        MOV R2, R0
-        AND R3, R2
+        LDI 0x007F
+        MOV R4, R0
+        AND R3, R4
         LDI 3
-        MOV R2, R0
-        CMP R3, R2
-        JNZ td_load_bad
+        MOV R4, R0
+        CMP R3, R4
+        JZ td_ld_type_ok
         NOP
-        ; size
-        LDI 29
-        MOV R7, R0
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_ld_type_ok:
+        LDI td_count
+        MOV R2, R0
+        LD R3, R2, 0
+        ADD R3, 1
+        ST R3, R2, 0
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 1
+        LD R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_ld_count
+        MOV PC, R0
+        NOP
+td_ld_count_done:
+        LDI td_count
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 18
+        MOV R4, R0
+        CMP R3, R4
+        JC td_ld_count_ok
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_ld_count_ok:
+        ; the last slice is still in RAW_BUF; trim its LF padding
+        LDI 2039
+        MOV R6, R0
+        LDI RAW_BUF
+        MOV R1, R0
+        ADD R1, 8
+td_ld_trim:
+        MOV R2, R1
+        ADD R2, R6
+        LD R3, R2, 0
+        LDI 10
+        MOV R4, R0
+        CMP R3, R4
+        JNZ td_ld_trim_done
+        NOP
+        AND R6, R6
+        JZ td_ld_trim_zero
+        NOP
+        SUB R6, 1
+        LDI td_ld_trim
+        MOV PC, R0
+        NOP
+td_ld_trim_done:
+        ADD R6, 1
+        LDI td_ld_trim_store
+        MOV PC, R0
+        NOP
+td_ld_trim_zero:
+        LSI R6, 0
+td_ld_trim_store:
+        LDI td_count
+        MOV R2, R0
+        LD R3, R2, 0
+        SUB R3, 1
+        MOV R4, R3
+        MOV R5, R4
+        SL R5, 11                   ; (count-1) * 2048
+        SL R4, 3                    ; (count-1) * 8
+        SUB R5, R4                  ; (count-1) * 2040
+        ADD R5, R6                  ; plus the last slice's length
+        LDI 1
+        SL R0, 15                   ; 0x8000: the gap buffer's size
+        ADD R0, 1                   ; 0x8001: total may be exactly 0x8000
+        CMP R5, R0
+        JC td_ld_fits
+        NOP
+        LDI td_load_bad
+        MOV PC, R0
+        NOP
+td_ld_fits:
+        LDI td_total
+        MOV R2, R0
+        ST R5, R2, 0
+        LDI 0x4000                  ; sign-extends to 0xC000
+        MOV R3, R0
+        SUB R3, R5
+        LDI td_post
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_len
+        MOV R2, R0
+        ST R5, R2, 0
+        LSI R3, 0
+        LDI td_cur
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_off
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 1
+        SL R0, 14                   ; 0x4000: the text starts here
+        MOV R3, R0
+        LDI td_pre
+        MOV R2, R0
+        ST R3, R2, 0
+
+        ; ---- copy the payloads -----------------------------------------
         LDI td_slice
         MOV R2, R0
-        LD R1, R2, 0
-        LSI R4, 0
+        LD R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        ST R3, R2, 0
+td_ld_copy:
+        LDI td_nxt
+        MOV R2, R0
+        LD R6, R2, 0
+        LDI -1
+        MOV R3, R0
+        CMP R6, R3
+        JZ td_ld_copy_done
+        NOP
+        LSI R7, 11
+        MOV R1, R6
+        LDI RAW_BUF
+        MOV R4, R0
         LDI td_bdos
         MOV R5, R0
         LINK
         JMP R5
         NOP
-        MOV R6, R0              ; fsize result
-        LDI 2040
-        MOV R2, R0
-        CMP R6, R2
-        JC td_load_size
+        AND R0, R0
+        JZ td_ld_copy_read_ok
         NOP
-        MOV R6, R2
-td_load_size:
-        MOV R3, R6
-        LDI td_len
-        MOV R2, R0
-        ST R3, R2, 0
-        ; post = 0xC000 - len
-        LDI 0x4000
-        MOV R3, R0
-        SUB R3, R6
-        LDI td_post
-        MOV R2, R0
-        ST R3, R2, 0
-        ; copy len chars from RAW_BUF+8 to post
-        LDI RAW_BUF
-        MOV R1, R0
-        ADD R1, 8
-        LDI td_post
-        MOV R2, R0
-        LD R2, R2, 0
-        LDI td_len
-        MOV R3, R0
-        LD R3, R3, 0
-td_load_copy:
-        AND R3, R3
-        JZ td_load_copied
-        NOP
-        LD R0, R1, 0
-        ST R0, R2, 0
-        ADD R1, 1
-        ADD R2, 1
-        SUB R3, 1
-        LDI td_load_copy
+        LDI td_load_bad
         MOV PC, R0
         NOP
-td_load_copied:
-        LDI 1
-        SL R0, 14
-        MOV R3, R0
-        LDI td_pre
+td_ld_copy_read_ok:
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 1
+        LD R3, R2, 0
+        LDI td_nxt
         MOV R2, R0
         ST R3, R2, 0
+        LDI td_post
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        ADD R1, R3
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 8
+        LSI R5, 0
+td_ld_copy_char:
+        LD R3, R2, 0
+        ST R3, R1, 0
+        ADD R1, 1
+        ADD R2, 1
+        ADD R5, 1
+        LDI 2040
+        MOV R3, R0
+        CMP R5, R3
+        JNZ td_ld_copy_char
+        NOP
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 2040
+        MOV R4, R0
+        ADD R3, R4
+        ST R3, R2, 0
+        LDI td_ld_copy
+        MOV PC, R0
+        NOP
+td_ld_copy_done:
         LSI R3, 0
-        LDI td_cur
+        LDI td_dirty
         MOV R2, R0
         ST R3, R2, 0
         LDI td_top
-        MOV R2, R0
-        ST R3, R2, 0
-        LDI td_dirty
         MOV R2, R0
         ST R3, R2, 0
         LDI td_reset_view
@@ -3021,6 +3176,7 @@ td_load_copied:
         LD LR, R2, 0
         JMP LR
         NOP
+
 td_load_new:
         LDI -1
         MOV R3, R0
@@ -3069,6 +3225,7 @@ td_load_new:
         LD LR, R2, 0
         JMP LR
         NOP
+
 td_load_bad:
         ; The name prompt overwrote the status row; repaint the old buffer
         ; under the error message.
@@ -3091,7 +3248,69 @@ td_load_bad:
         NOP
 
 ; ---------------------------------------------------------------------
-; td_save: write the text as one type-3 slice (create when new).
+; td_fill_chunk: R6 = logical start; fill RAW_BUF+8..+2047 with 2040
+; characters (LF past td_len). The gap is split at td_cur, so a character
+; comes from 0x4000+off before the cursor and from td_post+off-cur after.
+; ---------------------------------------------------------------------
+td_fill_chunk:
+        LDI RAW_BUF
+        MOV R1, R0
+        ADD R1, 8
+        LSI R5, 0
+td_fill_loop:
+        MOV R7, R6
+        ADD R7, R5
+        LDI td_len
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R7, R3
+        JC td_fill_have
+        NOP
+        LDI 10
+        MOV R3, R0
+        LDI td_fill_store
+        MOV PC, R0
+        NOP
+td_fill_have:
+        LDI td_cur
+        MOV R2, R0
+        LD R3, R2, 0
+        CMP R7, R3
+        JC td_fill_pre
+        NOP
+        LDI td_post
+        MOV R2, R0
+        LD R4, R2, 0
+        MOV R2, R7
+        SUB R2, R3
+        ADD R4, R2
+        LD R3, R4, 0
+        LDI td_fill_store
+        MOV PC, R0
+        NOP
+td_fill_pre:
+        LDI 1
+        SL R0, 14                   ; 0x4000
+        MOV R4, R0
+        ADD R4, R7
+        LD R3, R4, 0
+td_fill_store:
+        ST R3, R1, 0
+        ADD R1, 1
+        ADD R5, 1
+        LDI 2040
+        MOV R3, R0
+        CMP R5, R3
+        JNZ td_fill_loop
+        NOP
+        JMP LR
+        NOP
+
+; ---------------------------------------------------------------------
+; td_save: free the old chain, write the first slice and append as many
+; continuation slices as the text needs. The first slice keeps its header
+; (and directory entry); every continuation gets type TEXT|0x80 and the
+; same name through falloc.
 ; ---------------------------------------------------------------------
 td_save:
         LDI td_lr_save
@@ -3111,6 +3330,7 @@ td_save:
         LD R3, R2, 0
         AND R3, R3
         JNZ td_save_ready
+        NOP
         LDI td_ask_name
         MOV R4, R0
         LINK
@@ -3120,7 +3340,11 @@ td_save:
         MOV R2, R0
         LD R3, R2, 0
         AND R3, R3
-        JZ td_save_no_name
+        JNZ td_save_ready
+        NOP
+        LDI td_save_no_name
+        MOV PC, R0
+        NOP
 td_save_ready:
         LDI td_slice
         MOV R2, R0
@@ -3144,13 +3368,17 @@ td_save_ready:
         LDI -1
         MOV R2, R0
         CMP R6, R2
-        JZ td_save_create_fail
+        JNZ td_save_created
         NOP
+        LDI td_save_create_fail
+        MOV PC, R0
+        NOP
+td_save_created:
         LDI td_slice
         MOV R2, R0
         ST R6, R2, 0
 td_save_have:
-        ; read the slice header/payload into RAW_BUF
+        ; ---- free every old continuation -------------------------------
         LSI R7, 11
         LDI td_slice
         MOV R2, R0
@@ -3162,79 +3390,124 @@ td_save_have:
         LINK
         JMP R5
         NOP
-        ; one slice only
+        AND R0, R0
+        JNZ td_save_io_fail
         LDI RAW_BUF
         MOV R2, R0
         ADD R2, 1
+        LD R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        ST R3, R2, 0
+td_sv_free:
+        LDI td_nxt
+        MOV R2, R0
+        LD R6, R2, 0
         LDI -1
         MOV R3, R0
-        ST R3, R2, 0
-        ; copy the pre-gap text
-        LDI 1
-        SL R0, 14
-        MOV R1, R0
+        CMP R6, R3
+        JZ td_sv_freed
+        NOP
+        LDI 512
+        MOV R3, R0
+        CMP R6, R3
+        JC td_sv_free_range
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_free_range:
+        ; read the continuation to learn its link, then free it
+        LSI R7, 11
+        MOV R1, R6
+        LDI RAW_BUF
+        MOV R4, R0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_save_io_fail
         LDI RAW_BUF
         MOV R2, R0
-        ADD R2, 8
-        LDI td_cur
-        MOV R3, R0
-        LD R3, R3, 0
-td_save_pre:
-        AND R3, R3
-        JZ td_save_post
-        NOP
-        LD R0, R1, 0
-        ST R0, R2, 0
-        ADD R1, 1
         ADD R2, 1
-        SUB R3, 1
-        LDI td_save_pre
-        MOV PC, R0
-        NOP
-td_save_post:
-        LDI td_post
-        MOV R1, R0
-        LD R1, R1, 0
-        LDI td_len
-        MOV R3, R0
-        LD R3, R3, 0
-        LDI td_cur
-        LD R0, R0, 0
-        SUB R3, R0
-td_save_post_loop:
-        AND R3, R3
-        JZ td_save_pad
-        NOP
-        LD R0, R1, 0
-        ST R0, R2, 0
-        ADD R1, 1
-        ADD R2, 1
-        SUB R3, 1
-        LDI td_save_post_loop
-        MOV PC, R0
-        NOP
-td_save_pad:
-        ; fill the remaining payload with LF
-        LDI td_len
-        MOV R5, R0
-        LD R5, R5, 0
-        LDI 2040
-        MOV R4, R0
-        SUB R4, R5
-td_save_pad_loop:
-        AND R4, R4
-        JZ td_save_write
-        NOP
-        LDI 10
-        MOV R3, R0
+        LD R3, R2, 0
+        LDI td_off
+        MOV R2, R0
         ST R3, R2, 0
-        ADD R2, 1
-        SUB R4, 1
-        LDI td_save_pad_loop
+        LSI R3, 1
+        LDI td_req
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_req + 1
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_req + 2
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R3, 0
+        LDI td_req + 3
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R7, 8
+        LDI td_req
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R4, R0
+        LDI -1
+        MOV R2, R0
+        CMP R4, R2
+        JNZ td_sv_free_ok
+        NOP
+        LDI td_save_fail
         MOV PC, R0
         NOP
-td_save_write:
-        ; bd_count = 2048 in the caller's DS
+td_sv_free_ok:
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_nxt
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_sv_free
+        MOV PC, R0
+        NOP
+td_sv_freed:
+        ; ---- write the first slice ------------------------------------
+        LSI R7, 11
+        LDI td_slice
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI RAW_BUF
+        MOV R4, R0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_save_io_fail
+        LDI RAW_BUF
+        MOV R2, R0
+        ADD R2, 1
+        LSI R3, -1
+        ST R3, R2, 0
+        LSI R6, 0
+        LDI td_fill_chunk
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
         LDI 0x2FB8
         MOV R2, R0
         LDI 2048
@@ -3251,12 +3524,101 @@ td_save_write:
         LINK
         JMP R5
         NOP
-        MOV R6, R0
+        MOV R4, R0
         LDI 0x0800
         MOV R2, R0
-        CMP R6, R2
-        JNZ td_save_fail
+        CMP R4, R2
+        JZ td_sv_first_ok
         NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_first_ok:
+        ; ---- append the remaining 2040-character chunks ---------------
+        LDI td_slice
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_newprev
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI 2040
+        MOV R3, R0
+        LDI td_off
+        MOV R2, R0
+        ST R3, R2, 0
+td_sv_chain:
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_len
+        MOV R2, R0
+        LD R4, R2, 0
+        CMP R3, R4
+        JC td_sv_chain_more
+        NOP
+        LDI td_sv_chain_done
+        MOV PC, R0
+        NOP
+td_sv_chain_more:
+        MOV R6, R3
+        LDI td_fill_chunk
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LSI R3, 0
+        LDI td_req
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI NAME_BUF
+        MOV R3, R0
+        LDI td_req + 1
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI td_newprev
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI td_req + 2
+        MOV R2, R0
+        ST R3, R2, 0
+        LDI RAW_BUF
+        MOV R3, R0
+        LDI td_req + 3
+        MOV R2, R0
+        ST R3, R2, 0
+        LSI R7, 8
+        LDI td_req
+        MOV R1, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        MOV R4, R0
+        LDI -1
+        MOV R2, R0
+        CMP R4, R2
+        JNZ td_sv_chain_ok
+        NOP
+        LDI td_save_fail
+        MOV PC, R0
+        NOP
+td_sv_chain_ok:
+        LDI td_newprev
+        MOV R2, R0
+        ST R4, R2, 0
+        LDI td_off
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 2040
+        MOV R4, R0
+        ADD R3, R4
+        ST R3, R2, 0
+        LDI td_sv_chain
+        MOV PC, R0
+        NOP
+td_sv_chain_done:
         LDI td_dirty
         MOV R2, R0
         LSI R3, 0
@@ -3275,6 +3637,11 @@ td_save_write:
         MOV R2, R0
         LD LR, R2, 0
         JMP LR
+        NOP
+
+td_save_io_fail:
+        LDI td_save_fail
+        MOV PC, R0
         NOP
 td_save_no_name:
         LDI td_msg_noname

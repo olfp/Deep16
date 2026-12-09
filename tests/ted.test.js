@@ -95,6 +95,18 @@ function savedWords(sim, first) {
   return words;
 }
 
+function chainOf(sim, first) {
+  const links = [];
+  let n = first;
+  while (n !== 0xFFFF) {
+    const words = savedWords(sim, n);
+    links.push({ slice: n, words });
+    n = words[1];
+    assert.ok(links.length <= 32, 'the BF chain terminates');
+  }
+  return links;
+}
+
 function openFile(sim, name = 'hello') {
   sim.kbdBuffer.push(0x0F);             // ^O
   typeKeys(sim, `${name}\n`);
@@ -358,6 +370,61 @@ test('a missing startup target becomes a named new buffer', () => {
   assert.equal(words[0], 0x5003, 'notes is a text slice');
   assert.equal(words[1], 0xFFFF, 'single-slice file');
   assert.equal(words[8], 'a'.charCodeAt(0), 'the buffer was written');
+
+  sim.kbdBuffer.push(0x11);
+  runUntil(sim, () => !sim.running);
+});
+
+test('ted saves and reloads a multi-slice BF chain', () => {
+  const sim = boot();
+  const base = DATA_SEG << 4;
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('ted (new buffer)'));
+  openFile(sim, 'hello');
+
+  // Install a 5000-character buffer directly: the editor's gap state is
+  // cur=0, pre=0x4000, post=0xC000-len, exactly what td_load builds.
+  const len = 5000;
+  const post = 0xC000 - len;
+  const text = Array.from({ length: len }, (_, i) => 'abcdefghij'.charCodeAt(i % 10));
+  sim.memory[base + 0x3C07] = len;       // td_len
+  sim.memory[base + 0x3C06] = 0;         // td_cur
+  sim.memory[base + 0x3C05] = post;      // td_post
+  sim.memory[base + 0x3C04] = 0x4000;    // td_pre
+  for (let i = 0; i < len; i++) sim.memory[base + post + i] = text[i];
+
+  sim.kbdBuffer.push(0x13);              // ^S
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('saved'));
+  assert.match(rowText(sim, STATUS_ROW, 80), /saved/, 'the chain save reports success');
+
+  const chain = chainOf(sim, hello.first);
+  assert.equal(chain.length, 3, '5000 characters need three slices');
+  assert.equal(chain[0].words[0] & 0xff, 3, 'the first slice stays TEXT');
+  const firstName = chain[0].words.slice(2, 8);
+  for (let i = 1; i < chain.length; i++) {
+    assert.equal(chain[i].words[0] & 0xFF, 0x83,
+                 `continuation ${i} is TEXT | 0x80`);
+    assert.equal(chain[i].words[0] >> 12, 5, 'the continuation keeps magic 5');
+    assert.deepEqual(chain[i].words.slice(2, 8), firstName,
+                     `continuation ${i} carries the same name`);
+  }
+
+  const stored = [];
+  for (const c of chain) {
+    for (let j = 0; j < 2040; j++) stored.push(c.words[8 + j]);
+  }
+  for (let i = 0; i < len; i++) {
+    assert.equal(stored[i], text[i], `saved character ${i}`);
+  }
+
+  // Reload the chain and compare the buffer it rebuilt.
+  openFile(sim, 'hello');
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('ted hello'));
+  assert.equal(sim.memory[base + 0x3C07], len, 'the whole chain was loaded');
+  const loadedPost = sim.memory[base + 0x3C05];
+  for (let i = 0; i < len; i++) {
+    assert.equal(sim.memory[base + loadedPost + i], text[i],
+                 `loaded character ${i}`);
+  }
 
   sim.kbdBuffer.push(0x11);
   runUntil(sim, () => !sim.running);
