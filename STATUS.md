@@ -3,6 +3,15 @@
 > Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-09.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
 >
+> **2026-12-09:** **Dateitools.** `rename SD:alt neu` schreibt den
+> 8.3-Verzeichniseintrag an Ort und Stelle um (BDOS 9, der freigewordene
+> PS/2-Platz) und entfernt die LFN-Einträge; die Daten bleiben liegen.
+> `copy BF:<->SD:` exportiert eine Scheibe als Textdatei bzw. importiert eine
+> Datei bis 2040 Bytes als neue TEXT-Scheibe. SD→SD ist wegen des einen
+> BDOS-Handles noch gesperrt. Das Bild ist **172 Scheiben / 704.512 Bytes**
+> (bdos 6, util-dict 5.890/3, sd-expansion 6, dev 4); die Suite ist mit 1.188
+> Tests grün.
+>
 > **2026-12-09:** **`dir` mit Wildcard und Spalten.** `dir` listet BF und SD in
 > drei 26-Zeichen-Spalten. BF zeigt `NAME/TYP START` (Typ als dreibuchstabiger
 > Code, START die erste Scheibe), FAT `NAME SIZE`. Ein einzelner `*` am Ende

@@ -901,7 +901,8 @@ byte 67 after a one-second quiet period and compares it with the serial
 recorded at mount. `sd-base` calls it before a file operation; a changed or
 absent card drops the cached mount and re-runs the normal mount, so Forth and
 Lila share the same swap behaviour. A successful open is retried once after a
-failed one.
+failed one. BDOS function 9 (the retired PS/2 slot) is the short-name rename
+entry used by `rename`.
 
 | word | stack effect | meaning |
 |---|---|---|
@@ -925,6 +926,14 @@ failed one.
 | `run` / `load` / `list` / `edit` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
 | `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
 | `delete ( "name" -- )` | SD: remove a FAT file |
+| `rename ( "old new" -- )` | SD: rename a short 8.3 entry in place (BDOS 9) |
+| `copy ( "src dst" -- )` | copy between BF: and SD:; SD: to SD: is refused for now |
+
+`rename` takes `SD:old SD:new` and rewrites the 8.3 directory entry in place,
+so the data never moves. `copy` takes one `BF:` and one `SD:` side: a slice
+exports its text payload to a FAT file, and a FAT file up to 2040 bytes
+imports as a new TEXT slice. SD: to SD: is refused for now because the BDOS
+has one open-file handle.
 
 Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
 FAT layer normalises them to 8.3 (uppercase, space padded). The record filled

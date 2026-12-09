@@ -3,7 +3,7 @@
 Status: **measured 2026-12-07** on the development board (PUYA P25Q32H,
 32 Mbit = 4 MiB), with the D16D tile build of 2026-12-02 and the slice image
 of 2026-12-08. The bitstream occupies the first 434 KiB, the boot image sits
-at 1 MiB, and the slice pool uses 170 of its 512 slots.
+at 1 MiB, and the slice pool uses 172 of its 512 slots.
 
 ## Lower 2 MiB — bitstream and boot image
 
@@ -28,14 +28,14 @@ lines); its parsed binary is 444,430 bytes.
 ## Upper 2 MiB — slice pool
 
 The slice area is `0x200000`–`0x3FFFFF`: 512 slots of 4 KiB. The current
-image uses 170 slots (slices 0–169) and leaves 342 slots free.
+image uses 172 slots (slices 0–171) and leaves 340 slots free.
 
 | Region | Byte range | Size | Notes |
 |---|---|---:|---|
-| slice image | `0x200000`–`0x2A9FFF` | 696,320 B (680 KiB) | `0xAA000`, 170 slices |
-| free | `0x2AA000`–`0x3FFFFF` | 1,400,832 B (1.34 MiB) | `0x156000`, 342 slots |
+| slice image | `0x200000`–`0x2ABFFF` | 704,512 B (688 KiB) | `0xAC000`, 172 slices |
+| free | `0x2AC000`–`0x3FFFFF` | 1,392,640 B (1.33 MiB) | `0x154000`, 340 slots |
 
-Slice 0 is the directory; the other 169 slices are the objects below.
+Slice 0 is the directory; the other 171 slices are the objects below.
 
 | Slice | Object | Slices | KiB |
 |---:|---|---:|---:|
@@ -58,34 +58,34 @@ Slice 0 is the directory; the other 169 slices are the objects below.
 | 61 | graphics | 2 | 8 |
 | 63 | audio | 2 | 8 |
 | 65 | sd-base | 2 | 8 |
-| 67 | sd-expansion | 4 | 16 |
-| 71 | sd-inc | 1 | 4 |
-| 72 | dev | 4 | 16 |
-| 76 | lilasd | 1 | 4 |
-| 77 | hello | 1 | 4 |
-| 78 | ping | 1 | 4 |
-| 79 | swoosh | 6 | 24 |
-| 85 | snake-simple | 3 | 12 |
-| 88 | snake-pretty | 1 | 4 |
-| 89 | snake-full | 1 | 4 |
-| 90 | snake-art | 1 | 4 |
-| 91 | lila (compiler) | 59 | 236 |
-| 150 | lila-lib | 3 | 12 |
-| 153 | asm (Forth assembler) | 3 | 12 |
-| 156 | ted | 2 | 8 |
-| 158 | lila-heap (HEAP) | 12 | 48 |
-| | **total** | **170** | **680** |
+| 67 | sd-expansion | 6 | 24 |
+| 73 | sd-inc | 1 | 4 |
+| 74 | dev | 4 | 16 |
+| 78 | lilasd | 1 | 4 |
+| 79 | hello | 1 | 4 |
+| 80 | ping | 1 | 4 |
+| 81 | swoosh | 6 | 24 |
+| 87 | snake-simple | 3 | 12 |
+| 90 | snake-pretty | 1 | 4 |
+| 91 | snake-full | 1 | 4 |
+| 92 | snake-art | 1 | 4 |
+| 93 | lila (compiler) | 59 | 236 |
+| 152 | lila-lib | 3 | 12 |
+| 155 | asm (Forth assembler) | 3 | 12 |
+| 158 | ted | 2 | 8 |
+| 160 | lila-heap (HEAP) | 12 | 48 |
+| | **total** | **172** | **688** |
 
 LILA is the largest consumer: 62 slices including its library and, with the
-12-slice precompiled heap, 74 slices or 43.5% of the image. The editor is 8
+12-slice precompiled heap, 74 slices or 43.0% of the image. The editor is 8
 slices; `ted` is a separate 2-slice app.
 
 ## Whole chip
 
 | Measure | Bytes | Share of 4 MiB |
 |---|---:|---:|
-| used (reserved lower + slice image) | 1,218,574 | **29.05%** |
-| free | 2,975,730 (2.84 MiB) | 70.95% |
+| used (reserved lower + slice image) | 1,226,766 | **29.25%** |
+| free | 2,967,538 (2.83 MiB) | 70.75% |
 
 ## Build and protection
 

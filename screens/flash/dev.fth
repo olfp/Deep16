@@ -190,6 +190,53 @@ variable dir-col drop
   dup 0= if ." list: missing name" cr 2drop exit then
   sd-list-xt @ execute ;
 
+\ ---- copy and rename ------------------------------------------------------
+\ The file tools take two targets. `copy` accepts BF:/SD: on both sides;
+\ `rename` is SD-to-SD for now and is implemented as copy + delete.
+variable cp-src-a drop
+variable cp-src-u drop
+variable cp-src-d drop
+variable cp-dst-a drop
+variable cp-dst-u drop
+variable cp-dst-d drop
+variable cp-xt drop
+variable rn-xt drop
+variable tgt-a drop
+variable tgt-u drop
+variable tgt-d drop
+create cp-src-buf 32 cells allot
+
+: sd-unloaded6 ( a u d a u d -- ) 2drop 2drop 2drop sd-unloaded ;
+' sd-unloaded6 cp-xt !
+' sd-unloaded4 rn-xt !
+
+: parse-one ( -- f )
+  parse-target
+  dup 0< if 2drop 0 exit then
+  tgt-d ! tgt-u ! tgt-a ! 1 ;
+
+: cp-save-src ( -- )
+  tgt-d @ cp-src-d !
+  tgt-u @ 31 min cp-src-u !
+  tgt-a @ cp-src-buf tgt-u @ 31 min move
+  cp-src-buf cp-src-a ! ;
+
+: copy ( "src dst" -- )
+  parse-one 0= if ." copy: use BF: or SD:" cr exit then
+  cp-save-src
+  parse-one 0= if ." copy: missing destination" cr exit then
+  cp-src-a @ cp-src-u @ cp-src-d @
+  tgt-a @ tgt-u @ tgt-d @
+  cp-xt @ execute ;
+
+: rename ( "old new" -- )
+  parse-one 0= if ." rename: use BF: or SD:" cr exit then
+  tgt-d @ 0= if ." rename: BF: not supported" cr exit then
+  cp-save-src
+  parse-one 0= if ." rename: missing new name" cr exit then
+  tgt-d @ 0= if ." rename: BF: not supported" cr exit then
+  cp-src-a @ cp-src-u @ tgt-a @ tgt-u @ rn-xt @ execute ;
+
 variable sv-a drop
 variable sv-u drop
 : bf-save ( a u na nu -- )

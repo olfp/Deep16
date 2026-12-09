@@ -83,6 +83,9 @@ function volume({ serial = 0x12345678, rows } = {}) {
   ];
   list.forEach(([name, clus, size], slot) => entry(root, slot, name, clus, size));
   sectors.set(DATA, root);
+  const hello = blank();
+  putName(hello, 0, 'hello');
+  sectors.set(DATA + 1, hello);          // cluster 3: HELLO.TXT
   return sectors;
 }
 
@@ -154,6 +157,28 @@ test('dir SD: filters a trailing * and accepts an exact name', () => {
   assert.doesNotMatch(none, /HELLO|BIG|README/);
   assert.match(h.type('dir SD:HEL*X'), /dir: one trailing \* only/);
   assert.equal(h.number('depth . cr'), 0, 'dir leaves the stack clean');
+});
+
+test('copy crosses BF and SD, and refuses SD to SD for now', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('copy SD:HELLO.TXT SD:COPY.TXT'),
+               /SD to SD is not supported/);
+  assert.match(h.type('copy BF:hello SD:HELLO.TXT'), /copied/);
+  assert.match(h.type('list SD:HELLO.TXT'), /hello from the user flash/);
+  assert.match(h.type('copy SD:HELLO.TXT BF:hello2'), /copied/);
+  assert.match(h.type('dir BF:hello2'), /hello2\s+\/TXT/);
+  assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
+});
+
+test('rename SD: moves the name and keeps the body', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('rename SD:HELLO.TXT SD:HI.TXT'), /renamed/);
+  assert.match(h.type('dir SD:'), /HI\.TXT\s+5/);
+  assert.doesNotMatch(h.type('dir SD:'), /HELLO\.TXT/);
+  assert.match(h.type('rename SD:HI.TXT SD:BIG.BIN'), /destination exists/);
+  assert.match(h.type('dir SD:'), /HI\.TXT\s+5/);
+  assert.match(h.type('rename SD:HI.TXT SD:HI.TXT'), /same name/);
+  assert.equal(h.number('depth . cr'), 0, 'rename leaves the stack clean');
 });
 
 test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {

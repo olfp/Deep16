@@ -149,6 +149,132 @@ variable sd-col drop
 
 : sd-dir ( -- ) s" *" sd-dir-pattern ;
 
+\ ---- copy and rename ------------------------------------------------------
+\ `rename` is copy + delete for now. `copy` handles SD->SD, BF->SD and
+\ SD->BF; BF->BF would overwrite both buffers, so it is refused. A BF source
+\ is exported up to its text payload; a BF destination is a new TEXT slice and
+\ must fit the 2040-cell payload.
+variable cp-sh drop
+variable cp-dh drop
+variable cp-ok drop
+variable cp-a drop
+variable cp-len drop
+variable cmp-a drop
+variable cmp-u drop
+variable cmp-b drop
+variable cmp-v drop
+
+: same-name? ( a u b v -- f )
+  cmp-v ! cmp-b ! cmp-u ! cmp-a !
+  cmp-u @ cmp-v @ <> if 0 exit then
+  cmp-u @ 0 ?do
+    cmp-a @ i + c@ upc
+    cmp-b @ i + c@ upc <> if 0 unloop exit then
+  loop 1 ;
+
+: text-slice-len ( a -- n )
+  2040
+  begin dup 0> while
+    2dup 1- 8 cells + + c@
+    dup 10 = swap 0= or if 1- else nip exit then
+  repeat nip ;
+
+: slice-len ( a -- n )
+  dup @ 0xff and 3 = if text-slice-len else drop 2040 then ;
+
+\ Rename needs a second NUL-terminated name buffer; the base core keeps only
+\ one so the boot dictionary stays at two slices.
+create zbuf2 32 cells allot
+create rename-req 2 cells allot
+variable rn-a drop
+variable rn-u drop
+: >z2 ( addr len -- addrZ )
+  dup 31 > if drop 31 then
+  dup >r
+  zbuf2 swap move
+  r@ zbuf2 + 0 swap c!
+  r> drop
+  zbuf2 ;
+: srename ( olda oldu newa newu -- r0 )
+  rn-u ! rn-a !
+  >z rename-req !
+  rn-a @ rn-u @ >z2 rename-req 1 cells + !
+  sd-ensure ?dup if -1 exit then
+  rename-req 0 9 bdos ;
+
+: bf-sd-copy ( -- )
+  0 cp-ok !
+  cp-src-a @ cp-src-u @ find dup 0xffff = if
+    drop ." copy: slice not found" cr exit
+  then
+  slice dup cp-a ! slice-len cp-len !
+  cp-dst-a @ cp-dst-u @ 1 sopen dup 0< if
+    drop ." copy: create failed" cr exit
+  then cp-dh !
+  cp-dh @ cp-a @ 8 cells + cp-len @ swrite cp-len @ <> if
+    ." copy: write failed" cr cp-dh @ sclose drop
+    cp-dst-a @ cp-dst-u @ sdel drop exit
+  then
+  cp-dh @ sclose drop
+  1 cp-ok ! ;
+
+: sd-bf-copy ( -- )
+  0 cp-ok !
+  cp-src-a @ cp-src-u @ find-out sfind 0<> if
+    ." copy: file not found" cr exit
+  then
+  find-out 15 + @ 0<> find-out 14 + @ 2040 > or if
+    ." copy: file is larger than 2040 bytes" cr exit
+  then
+  find-out 14 + @ cp-len !
+  slice-alloc dup 0= if
+    drop ." copy: no free slice" cr exit
+  then
+  dup 3 slice-create
+  cp-dst-a @ cp-dst-u @ slice-name!
+  cp-src-a @ cp-src-u @ 0 sopen dup 0< if
+    drop ." copy: open failed" cr exit
+  then cp-sh !
+  cp-sh @ slice-buf 8 cells + cp-len @ sread cp-len @ <> if
+    ." copy: read failed" cr cp-sh @ sclose drop exit
+  then
+  cp-sh @ sclose drop
+  slice-flush
+  dir-add
+  1 cp-ok ! ;
+
+: sd-copy-word ( a u srcdev a u dstdev -- )
+  0 cp-ok !
+  cp-dst-d ! cp-dst-u ! cp-dst-a !
+  cp-src-d ! cp-src-u ! cp-src-a !
+  cp-src-d @ 0= if
+    cp-dst-d @ 0= if
+      ." copy: BF to BF is not supported" cr
+    else bf-sd-copy then
+  else
+    cp-dst-d @ 0= if
+      sd-bf-copy
+    else
+      ." copy: SD to SD is not supported; use BF: on one side" cr
+    then
+  then
+  cp-ok @ if ." copied" cr then ;
+
+: sd-rename-word ( olda oldu newa newu -- )
+  cp-dst-u ! cp-dst-a ! cp-src-u ! cp-src-a !
+  cp-src-a @ cp-src-u @ cp-dst-a @ cp-dst-u @ same-name?
+  if ." rename: same name" cr exit then
+  cp-src-a @ cp-src-u @ cp-dst-a @ cp-dst-u @ srename
+  dup 0= if
+    drop ." renamed" cr
+  else
+    dup 10 = if
+      drop ." rename: destination exists" cr
+    else
+      ." rename failed: " . cr
+    then
+  then ;
+
 \ ---- status words -------------------------------------------------------
 : sd-on ( -- )
   sd-ensure 0<> if ." SD: card not ready" cr then ;
@@ -263,3 +389,5 @@ variable sd-rchunk drop
 ' sd-load-word sd-load-xt !
 ' sd-save-word sds !
 ' sd-delete-word sd-delete-xt !
+' sd-copy-word cp-xt !
+' sd-rename-word rn-xt !

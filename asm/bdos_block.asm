@@ -56,7 +56,7 @@ BDOS_JTABLE:
     .word bdos_load
     .word bdos_fwrite
     .word bdos_unknown
-    .word bdos_unknown          ; 9: retired; the BIOS owns the PS/2 init
+    .word bdos_fat_rename       ; 9: renamed from the retired PS/2 entry
     .word bdos_serial_read
     .word bdos_read_slice
     .word bdos_spi_ctrl
@@ -2331,6 +2331,12 @@ f_ent_lba_lo:
 f_ent_lba_hi:
     .word 0
 f_ent_off:
+    .word 0
+f_ren_lba_lo:
+    .word 0
+f_ren_lba_hi:
+    .word 0
+f_ren_off:
     .word 0
 f_dir_clus_lo:
     .word 0
@@ -8053,6 +8059,7 @@ fat_mark_err:
 .equ FAT_EFULL, 7
 .equ FAT_EIO, 8
 .equ FAT_ERO, 9
+.equ FAT_EEXIST, 10
 
 ; ---- pair copies for the handle ---------------------------
 fat_val2h:
@@ -9935,6 +9942,336 @@ fdel_notfound:
     MOV PC, R5
     NOP
 
+; ---- rename -------------------------------------------------
+; R1 = req { oldZ, newZ }. R0 = 0 ok, else FAT_E*.
+fat_rename:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_y
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fren_go
+    NOP
+    LSI R0, FAT_EMOUNT
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_go:
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_y
+    MOV R2, R0
+    LDS R2, CS, R2
+    LDS R7, ES, R2
+    MOV R12, R0
+    LDI fat_norm_name
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fren_old_ok
+    NOP
+    LSI R0, FAT_ENAME
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_old_ok:
+    MOV R12, R0
+    LDI fat_lookup
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fren_old_fail
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x10
+    MOV R3, R0
+    AND R1, R3
+    JZ fren_old_file
+    NOP
+    LSI R0, FAT_ESTATE
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_old_file:
+    LDI f_ent_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ren_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ren_off
+    MOV R2, R0
+    STS R1, CS, R2
+    ; the new name
+    LDI f_caller_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI f_y
+    MOV R2, R0
+    LDS R2, CS, R2
+    ADD R2, 1
+    LDS R7, ES, R2
+    MOV R12, R0
+    LDI fat_norm_name
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R4, R4
+    JZ fren_new_ok
+    NOP
+    LSI R0, FAT_ENAME
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_new_ok:
+    MOV R12, R0
+    LDI fat_lookup
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fren_new_found
+    NOP
+    MOV R4, R0
+    LDI 1
+    MOV R3, R0
+    CMP R4, R3
+    JZ fren_write
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_new_found:
+    LDI f_ent_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ren_lba_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ fren_exists
+    NOP
+    LDI f_ent_lba_hi
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ren_lba_hi
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ fren_exists
+    NOP
+    LDI f_ent_off
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ren_off
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ fren_exists
+    NOP
+    LDI fren_write
+    MOV PC, R0
+    NOP
+fren_exists:
+    LSI R0, FAT_EEXIST
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_write:
+    LDI f_ren_lba_lo
+    MOV R6, R0
+    LDI fat_ld_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    LDI f_lba_lo
+    MOV R6, R0
+    LDI fat_st_a
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_read_b
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fren_copy_name
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_copy_name:
+    LDI f_ren_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    LSI R8, 0
+fren_copy_loop:
+    LDI f_name
+    MOV R2, R0
+    ADD R2, R8
+    LDS R1, CS, R2
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    ADD R3, R8
+    STS R1, DS, R3
+    ADD R8, 1
+    LDI 11
+    MOV R3, R0
+    CMP R8, R3
+    JC fren_copy_loop
+    NOP
+fren_lfn:
+    LDI 32
+    MOV R3, R0
+    CMP R7, R3
+    JC fren_flush
+    NOP
+    MOV R1, R7
+    LDI 32
+    MOV R3, R0
+    SUB R1, R3
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    ADD R3, 11
+    LDS R2, DS, R3
+    LDI 0x0F
+    MOV R3, R0
+    CMP R2, R3
+    JNZ fren_flush
+    NOP
+    MOV R1, R7
+    LDI 32
+    MOV R3, R0
+    SUB R1, R3
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R1
+    LDI 0xE5
+    MOV R1, R0
+    STS R1, DS, R3
+    LDI 32
+    MOV R3, R0
+    SUB R7, R3
+    LDI fren_lfn
+    MOV PC, R0
+    NOP
+fren_flush:
+    MOV R12, R0
+    LDI fat_write_b
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fren_ok
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_ok:
+    LSI R0, 0
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_old_fail:
+    MOV R4, R0
+    LDI 2
+    MOV R3, R0
+    CMP R4, R3
+    JNZ fren_notfound
+    NOP
+    LSI R0, FAT_EIO
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+fren_notfound:
+    LSI R0, FAT_ENOTFOUND
+    MOV R10, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
 ; ---- find -------------------------------------------------
 ; R1 = req { nameZ | 0, out }.  R0 = 0 entry, 1 end, else error code.
 fat_find:
@@ -10574,6 +10911,30 @@ bdos_fat_find:
 bdos_fat_find_ok:
     MOV R0, R4
     LSI R1, 0
+    MOV R10, R0
+    LDI fat_done
+    MOV R5, R0
+    MOV R0, R10
+    MOV PC, R5
+    NOP
+
+; 41: rename a short 8.3 entry. R1 = request { oldZ, newZ }.
+; R0 = 0 ok, else FAT_E*.
+bdos_fat_rename:
+    MOV R12, R0
+    LDI fat_enter
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
+    MOV R12, R0
+    LDI fat_rename
+    MOV R5, R0
+    MOV R0, R12
+    LINK
+    JMP R5
+    NOP
     MOV R10, R0
     LDI fat_done
     MOV R5, R0

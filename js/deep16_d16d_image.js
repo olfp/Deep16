@@ -22,7 +22,7 @@ const SYS_STAGE_BASE = 0x4A00;
 // The boot image carries only the BDOS read-slice core. These free flat-image
 // runs carry its words to the board: the RTL windows in flash_boot.sv use the
 // same four (source, destination, length) triples.
-const BDOS_IMAGE_WORDS = 0x2800;
+const BDOS_IMAGE_WORDS = 0x3000;   // the six-slice chapter capacity
 // Boot-only BDOS subset: entry/table/spi/slice_read, bdos_abort and its
 // cells, bdos_read_slice, and bd_src_ds/es/dest. The full chapter is loaded
 // from the `bdos` config slice after start.fth, so these four windows are all
