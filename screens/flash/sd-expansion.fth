@@ -47,6 +47,52 @@ create sec-req 3 cells allot       \ { lba_lo, lba_hi, dst|src }
 
 \ ---- directory listing --------------------------------------------------
 variable fat-ext drop
+variable sd-col drop
+
+\ Bring the card up once and report the same message the dispatcher uses.
+: sd-need ( -- f )
+  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
+
+\ The displayed 8.3 name is base (up to 8), a dot when there is an extension,
+\ then the extension (up to 3). Matching walks that display form, so `pac*`
+\ reaches PACMAN.BIN regardless of the extension.
+: fat-base-len ( -- n )
+  8 0 do
+    find-out i + c@ 0x20 = if i unloop exit then
+  loop 8 ;
+: fat-ext-len ( -- n )
+  3 0 do
+    find-out 8 + i + c@ 0x20 = if i unloop exit then
+  loop 3 ;
+: fat-name-len ( -- n )
+  fat-base-len
+  fat-ext-len dup 0> if 1+ then
+  + ;
+: fat-name-char ( i -- c )
+  dup fat-base-len < if
+    find-out + c@ exit
+  then
+  fat-base-len -
+  dup 0= if
+    drop
+    fat-ext-len 0> if 0x2e else 0 then exit
+  then
+  1-
+  dup fat-ext-len < if find-out 8 + + c@ else drop 0 then ;
+: fat-prefix? ( -- f )
+  dir-pat-l @ 0 ?do
+    i fat-name-char upc
+    dir-pat-a @ i + c@ upc <> if 0 unloop exit then
+  loop 1 ;
+: fat-match? ( -- f )
+  dir-pat-star @ if
+    fat-name-len dir-pat-l @ < if 0 exit then
+    fat-prefix?
+  else
+    fat-name-len dir-pat-l @ <> if 0 exit then
+    fat-prefix?
+  then ;
+
 : .fat-name ( a -- )
   dup 8 + c@ 0x20 <> over 9 + c@ 0x20 <> or
   over 10 + c@ 0x20 <> or fat-ext !
@@ -68,24 +114,40 @@ variable fat-ext drop
   11 0 do find-out i + c@ 0x7E = or loop
   0<> ;
 
-: sd-dir ( -- )
+\ One FAT cell: NAME padded to 12, one space, the size right-aligned in 8,
+\ then five spaces. Three cells make 78 columns.
+: sd-cell ( -- )
+  fat-name-len 12 swap - 0 max >r
+  fat-name-len 0 ?do i fat-name-char emit loop
+  r> 0 ?do 0x20 emit loop
+  0x20 emit
+  find-out 14 + @ find-out 15 + @ 8 d.r
+  5 0 do 0x20 emit loop ;
+
+: sd-row ( -- )
+  sd-cell
+  sd-col @ 1+ dup sd-col ! 3 = if cr 0 sd-col ! then ;
+
+: sd-dir-pattern ( a u -- )
   cr
-  sd-ensure ?dup if ." SD: " . cr exit then
+  sd-need 0= if 2drop exit then
+  dir-set-pattern if ." dir: one trailing * only" cr exit then
+  0 sd-col !
   begin
     find-out snext
     dup 0= if
       drop
       dir-skip? 0= if
-        find-out .fat-name
-        0x20 emit
-        find-out 14 + @ find-out 15 + @ d.
-        cr
+        fat-match? if sd-row then
       then
       0
     else
       drop -1
     then
-  until ;
+  until
+  sd-col @ 0<> if cr then ;
+
+: sd-dir ( -- ) s" *" sd-dir-pattern ;
 
 \ ---- status words -------------------------------------------------------
 : sd-on ( -- )
@@ -95,9 +157,6 @@ variable fat-ext drop
   sd-init ?dup if ." SD init error " . else ." SD card ready" then cr ;
 
 \ ---- Forth save vector (installed into dev's sds cell) -----------------
-: sd-need ( -- f )
-  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
-
 variable save-h drop
 : sd-save-word ( a u na nu -- )
   sd-need 0= if 2drop 2drop exit then
@@ -198,8 +257,7 @@ variable sd-rchunk drop
 
 
 \ Install the hooks now that the words exist. sds is owned by sd-base.
-: sd-dir-word ( -- ) sd-need 0= if exit then sd-dir ;
-' sd-dir-word sd-dir-xt !
+' sd-dir-pattern sd-dir-xt !
 ' sd-list-word sd-list-xt !
 ' sd-run-word  sd-run-xt !
 ' sd-load-word sd-load-xt !

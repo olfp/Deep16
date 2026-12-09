@@ -211,9 +211,9 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /sd-base/);
   assert.match(d, /sd-expansion/);
   assert.match(d, /utilities/);
-  assert.match(d, /TEXT/);
-  assert.match(d, /BINARY/);
-  assert.match(d, /SYSTEM/);
+  assert.match(d, /\/TXT/);
+  assert.match(d, /\/BIN/);
+  assert.match(d, /\/SYS/);
 });
 
 test('load reads a source slice by name', () => {
@@ -668,6 +668,30 @@ test('device prefixes route the slice tools to BF and SD', () => {
   const ld = line('load sd:nope.fth');
   assert.match(ld, /SD:/);
   clean('load sd:nope.fth');
+});
+
+test('dir BF: filters names and shows the start slice', () => {
+  const clean = (where) => assert.equal(
+    number(line('depth . cr'), 'depth . cr'), 0, `clean after ${where}`);
+  const pacFirst = slices.manifest.objects.pacman.first;
+  const lilaFirst = slices.manifest.objects.lila.first;
+
+  assert.match(line('dir BF:'),
+               new RegExp(`pacman\\s+/BIN\\s+${pacFirst}\\b`));
+  assert.match(line('dir BF:'),
+               new RegExp(`lila\\s+/TXT\\s+${lilaFirst}\\b`));
+
+  const pac = line('dir BF:pac*');
+  assert.match(pac, new RegExp(`pacman\\s+/BIN\\s+${pacFirst}\\b`));
+  assert.doesNotMatch(pac, /lila/);
+  assert.match(line('dir pac*'), /pacman\s+\/BIN/,
+               'a bare pattern defaults to BF');
+
+  assert.match(line('dir BF:lila'),
+               new RegExp(`lila\\s+/TXT\\s+${lilaFirst}\\b`));
+  assert.doesNotMatch(line('dir BF:zzz*'), /\/TXT/);
+  assert.match(line('dir BF:pa*c'), /dir: one trailing \* only/);
+  clean('dir BF:lila');
 });
 
 test('the timer SIC takes vector 1 and the handler counts ticks', () => {

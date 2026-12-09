@@ -44,16 +44,122 @@ variable sds drop
   bl word count dup 0= if 2drop 0 0 -1 exit then
   dev-prefix ;
 
-\ The upstream dir (no args) is captured before the dispatcher replaces it.
-variable dir-bf-xt drop
-' dir dir-bf-xt !
+\ ---- BF directory grid ---------------------------------------------------
+\ The catalog entry is 8 cells: type+flags, first slice, then six cells with
+\ the 12-character name packed two per cell. The grid prints NAME/TYP START
+\ in three 26-character columns; the same pattern parser serves the FAT side.
+variable dir-pat-a drop
+variable dir-pat-l drop
+variable dir-pat-star drop
+variable dir-col drop
+
+: dir-set-pattern ( a u -- f )
+  over dir-pat-a !
+  dup dir-pat-l !
+  dup 0= if
+    2drop 1 dir-pat-star ! 0 exit
+  then
+  2dup + 1- c@ 0x2a = if
+    1 dir-pat-star ! dir-pat-l @ 1- dir-pat-l !
+  else
+    0 dir-pat-star !
+  then
+  2drop
+  dir-pat-l @ 0 ?do
+    dir-pat-a @ i + c@ 0x2a = if -1 unloop exit then
+  loop
+  0 ;
+
+: dir-name-char ( a i -- c )
+  dup 1 and >r
+  2/ cells over 2 cells + + @
+  r> if 8 rshift then
+  0xff and nip ;
+
+: dir-name-len ( a -- n )
+  12
+  begin dup 0> while
+    2dup 1- dir-name-char 0<> if nip exit then
+    1-
+  repeat
+  nip ;
+
+: dir-prefix? ( a -- f )
+  dir-pat-l @ 0 ?do
+    dup i dir-name-char upc
+    dir-pat-a @ i + c@ upc <> if drop 0 unloop exit then
+  loop drop 1 ;
+
+: dir-match? ( a -- f )
+  dir-pat-star @ if
+    dup dir-name-len dir-pat-l @ < if drop 0 exit then
+    dir-prefix?
+  else
+    dup dir-name-len dir-pat-l @ <> if drop 0 exit then
+    dir-prefix?
+  then ;
+
+: dir-name ( a -- )
+  dup dir-name-len 12 swap - 0 max >r
+  dup dir-name-len 0 ?do
+    dup i dir-name-char emit
+  loop drop
+  r> 0 ?do 0x20 emit loop ;
+
+: dir-type3 ( t -- )
+  case
+    0  of ." EMP" endof
+    1  of ." TST" endof
+    2  of ." SPR" endof
+    3  of ." TXT" endof
+    4  of ." BIN" endof
+    5  of ." PCM" endof
+    6  of ." FNT" endof
+    7  of ." DIR" endof
+    8  of ." PCK" endof
+    9  of ." RLL" endof
+    10 of ." ULW" endof
+    11 of ." CHK" endof
+    12 of ." SCR" endof
+    13 of ." SYS" endof
+    14 of ." DIC" endof
+    15 of ." HEP" endof
+    ." ???"
+  endcase ;
+
+: dir-cell ( a -- )
+  dup dir-name
+  ." /" dup @ 0xff and dir-type3
+  0x20 emit
+  dup 1 cells + @ 3 u.r
+  6 0 do 0x20 emit loop
+  drop ;
+
+: dir-row ( a -- )
+  dir-cell
+  dir-col @ 1+ dup dir-col ! 3 = if cr 0 dir-col ! then ;
+
+: bf-dir ( a u -- )
+  dir-set-pattern if ." dir: one trailing * only" cr exit then
+  cr 0 dir-col !
+  0 slice 255 0 do
+    dup i 8 * cells +
+    dup 1 cells + @ 0xffff <> if
+      dup dir-match? if dir-row else drop then
+    else
+      drop
+    then
+  loop drop
+  dir-col @ 0<> if cr then ;
+
 : dir ( "dev" -- )
-  bl word count dup 0= if 2drop dir-bf-xt @ execute exit then
+  bl word count dup 0= if
+    2drop s" *" bf-dir exit
+  then
   dev-prefix
-  dup 0< if ." dir: use BF: or SD:" cr 2drop drop exit then
-  over 0<> if ." dir: no file name" cr 2drop drop exit then
-  dup 0= if drop 2drop dir-bf-xt @ execute exit then
-  drop 2drop sd-dir-xt @ execute ;
+  dup 0< if drop bf-dir exit then
+  dup 0= if drop bf-dir exit then
+  drop sd-dir-xt @ execute ;
 
 : bf-run ( a u -- ) slice-run ;
 : run ( "name" -- )

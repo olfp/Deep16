@@ -908,7 +908,7 @@ failed one.
 | `sd ( -- )` | run `sd-init` and report the card |
 | `sd-init ( -- n )` | reset/identify the card; `0` ready, else the failing stage |
 | `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
-| `sd-dir ( -- )` | blank line, then the root directory: 8.3 names and sizes (expansion) |
+| `sd-dir ( -- )` | blank line, then the root directory in three columns: 8.3 name and size (expansion) |
 | `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
 | `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle or `-1` |
 | `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
@@ -921,7 +921,7 @@ failed one.
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
 | `include ( first count -- )` | on-demand `sd-inc`: read `count` sectors and interpret them |
 | `sd-on ( -- )` | mount the card once and report a failure (expansion) |
-| `dir BF:` / `dir SD:` | list the config flash or the FAT root |
+| `dir BF:` / `dir SD:` | list the config flash or the FAT root; a trailing `*` filters, a bare name matches exactly |
 | `run` / `load` / `list` / `edit` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
 | `save ( addr len "name" -- )` | SD: write the buffer to a FAT file |
 | `delete ( "name" -- )` | SD: remove a FAT file |
@@ -940,13 +940,20 @@ and `fat-mount` when their flags are clear. The raw sector words (`sd-read`,
 open clears or forces the flags so the next access re-initializes.
 `sd-init`/`fat-mount` remain available to force a retry.
 
+`dir` prints three 26-character columns. BF cells are `NAME/TYP START`
+(`TYP` is the three-letter slice type, `START` the object's first slice); FAT
+cells are `NAME SIZE` with the size right-aligned in eight characters.
+`dir pac*` is the BF default; `dir BF:pac*` and `dir SD:pac*` select the
+store. Matching is case-insensitive, the single `*` must be the last
+character, and a name without `*` matches exactly.
+
 `sd-dir` starts with a blank line. It hides hidden/system entries and the 8.3
 alias macOS creates for its AppleDouble metadata (`._NAME` appears as
 `_NAME~N.EXT`); real long names still show their 8.3 alias.
 
 ```text
 sd                           \ SD card ready
-sd-dir                       \ (blank line) HELLO.TXT 5 / ...
+sd-dir                       \ (blank line) HELLO.TXT        5 ...
 s" HELLO.TXT" 0 sopen . cr    \ 0 (the handle)
 s" HELLO.TXT" 1 sopen . cr    \ truncate/create
 ```

@@ -1,7 +1,15 @@
 # STATUS.md — Fortschritt des Deep16-Buchs
 
-> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-08.
+> Ständig gepflegter Arbeitsstand. Letzte Änderung: 2026-12-09.
 > Workflow-Regeln: [STYLE.md](STYLE.md).
+>
+> **2026-12-09:** **`dir` mit Wildcard und Spalten.** `dir` listet BF und SD in
+> drei 26-Zeichen-Spalten. BF zeigt `NAME/TYP START` (Typ als dreibuchstabiger
+> Code, START die erste Scheibe), FAT `NAME SIZE`. Ein einzelner `*` am Ende
+> filtert (`dir pac*` = BF, `dir BF:pac*`/`dir SD:pac*`), ein Name ohne `*`
+> trifft exakt, Groß/Klein ist egal. Das Bild ist jetzt **170 Scheiben /
+> 696.320 Bytes**: `util-dict` 4.264 Wörter/3 Scheiben, dev und sd-expansion
+> je 4, das Snake-Set 85–90. Die Suite ist mit 1.186 Tests grün.
 >
 > **2026-12-08:** **SD-Basis und Boot-Profile.** `sd-base` (FAT-Kern für Forth
 > und Lila) liegt jetzt im `boot-dict`-Snapshot; `sd-expansion` bleibt auf

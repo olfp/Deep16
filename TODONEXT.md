@@ -8,8 +8,8 @@ The open backlog, as recorded in the project todos (2026-12-09).
 - [ ] Flappy, Pacman and Frogger seem all to be using different core addresses - a legacy from beeing baked into the image? Make them all load at a common address where all apps/games run (including ted, ...)
 - [ ] Make Lila's !edit use "ted"
 - [x] Remove the "edit" slice-set moving non editor forth words like "list" to essentials
-- [ ] Add argument with single trailing asterisk wildcard to "dir": "dir pac*" (on FAT make this list files starting with pac, regardless of extension, i.e. pac*.*)
-- [ ] Make "dir" default to multi-column (3?) output, making the file type 3-char (SYS,DIC,BIN,TXT,ULW...)
+- [x] Add argument with single trailing asterisk wildcard to "dir": BF: and SD: both filter; a bare pattern defaults to BF; a FAT prefix matches across the extension.
+- [x] Make "dir" default to multi-column output: 3×26 columns; BF is NAME/TYP START, FAT is NAME SIZE.
 - [ ] explore having only minimal slices (BDOS, ..?) in slices in the lower flash-half, dedicatin the upper half to a FAT fs
 - [ ] Move the start mode from boot-menu to a persitent selection in the start slice (user editable via "startup! ( n -- )" with "startup" printing the list, current value and howto), defaulting to starting Lila
 - [ ] add filesys tools: ren(ame), copy (single file but cross device for now) for forth and lila

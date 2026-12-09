@@ -108,7 +108,7 @@ test('sd-dir lists the 8.3 names and returns to the prompt', () => {
   assert.equal(h.number('fat-mount . cr'), 0, 'the volume mounts');
 
   const body = h.type('sd-dir');
-  assert.match(body, /HELLO\.TXT 5 \r\nBIG\.BIN 1500 \r\n ok\r\n> $/,
+  assert.match(body, /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500\s+\r\n ok\r\n> $/,
                'two rows, then the prompt');
   assert.ok(body.length < 200, `sd-dir printed ${body.length} bytes`);
 });
@@ -134,6 +134,28 @@ test('list SD: prints a file body, including a two-character extension', () => {
   assert.equal(h.number('depth . cr'), 0, 'list leaves the stack clean');
 });
 
+test('dir SD: filters a trailing * and accepts an exact name', () => {
+  const h = bootWithSd(volume({
+    rows: [
+      ['HELLO   TXT', 3, 5],
+      ['BIG     BIN', 4, 1500],
+      ['README  MD', 7, 30],
+    ],
+  }));
+  assert.match(h.type('dir SD:HEL*'), /HELLO\.TXT\s+5/);
+  assert.doesNotMatch(h.type('dir SD:HEL*'), /BIG\.BIN/);
+  assert.match(h.type('dir SD:hello.txt'), /HELLO\.TXT\s+5/,
+               'matching is case-insensitive');
+  assert.match(h.type('dir SD:BIG.BIN'), /BIG\.BIN\s+1500/);
+  assert.match(h.type('dir SD:README.MD'), /README\.MD\s+30/,
+               'a two-character extension matches exactly');
+  assert.match(h.type('dir SD:*'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
+  const none = h.type('dir SD:Z*');
+  assert.doesNotMatch(none, /HELLO|BIG|README/);
+  assert.match(h.type('dir SD:HEL*X'), /dir: one trailing \* only/);
+  assert.equal(h.number('depth . cr'), 0, 'dir leaves the stack clean');
+});
+
 test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
   const sectors = volume();
   // macOS leaves a ._AGENT.md AppleDouble file behind; its 8.3 alias is
@@ -145,14 +167,14 @@ test('sd-dir auto-inits and mounts, and hides AppleDouble aliases', () => {
   const h = bootWithSd(sectors);
 
   const body = h.type('sd-dir');
-  assert.match(body, /HELLO\.TXT 5 \r\nBIG\.BIN 1500 \r\n ok\r\n> $/,
+  assert.match(body, /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500\s+\r\n ok\r\n> $/,
                'the first access mounted the card');
   assert.doesNotMatch(body, /_AGENT/, 'the AppleDouble alias is hidden');
 });
 
 test('the BDOS media check remounts a swapped card', () => {
   const h = bootWithSd(volume());
-  assert.match(h.type('dir SD:'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
+  assert.match(h.type('dir SD:'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
 
   h.sim.sdCard.sectors = volume({
     serial: 0x87654321,
@@ -165,14 +187,14 @@ test('the BDOS media check remounts a swapped card', () => {
   forceMediaCheck(h);
 
   const body = h.type('dir SD:');
-  assert.match(body, /SECOND\.TXT 6 \r\nOTHER\.BIN 900/, 'the new card is listed');
+  assert.match(body, /SECOND\.TXT\s+6\s+OTHER\.BIN\s+900/, 'the new card is listed');
   assert.doesNotMatch(body, /HELLO/, 'the old card is gone');
   assert.equal(h.number('depth . cr'), 0, 'dir SD: leaves the stack clean');
 });
 
 test('the BDOS media check reports a pulled card and recovers', () => {
   const h = bootWithSd(volume());
-  assert.match(h.type('dir SD:'), /HELLO\.TXT 5/);
+  assert.match(h.type('dir SD:'), /HELLO\.TXT\s+5/);
 
   // An empty card has no BPB, so the media check sees the volume disappear.
   h.sim.sdCard.sectors = new Map();
@@ -184,6 +206,6 @@ test('the BDOS media check reports a pulled card and recovers', () => {
   // Put a card back; the next access after the quiet period mounts it.
   h.sim.sdCard.sectors = volume({ serial: 0x0BADF00D });
   forceMediaCheck(h);
-  assert.match(h.type('dir SD:'), /HELLO\.TXT 5 \r\nBIG\.BIN 1500/);
+  assert.match(h.type('dir SD:'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
   assert.equal(h.number('depth . cr'), 0);
 });

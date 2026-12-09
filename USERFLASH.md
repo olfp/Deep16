@@ -76,22 +76,23 @@ npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
 #   -o 0x200000 artifacts/image/slices.bin
 ```
 
-The current image is 160 slices / 655,360 bytes, grouped boot-first:
+The current image is 170 slices / 696,320 bytes, grouped boot-first:
 directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
 snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
 12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
 `games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
-modules are 39–159: `util-dict` 39–40, `asm-dict` 41, `lila-dict` 42–57,
-`utilities` 58, the `bx` boot helper 59, graphics 60–61, audio 62–63,
-`sd-base` 64–65, `sd-expansion` 66–68, `sd-inc` 69, dev 70–71, lilasd 72,
-hello 73, the demo `ping` sample 74 and the 2-second `swoosh` sample 75–80,
-the on-device LILA compiler 81–139, `lila-lib` 140–142, `asm` 143–145, `ted`
-146–147 and the precompiled library heap `lila-heap` 148–159. The native
-`editor` slice is parked; its replacement is `ted`, the type-4 app slice at
-146–147, launched from Forth with `ted` (it prompts for the text slice). The
-old `edit`/`devedit` source is retired; `utilities` keeps only `type-slice`
-and `list`. The Pole harness is only in the `--with-pole` image, which the
-default build leaves out.
+modules are 39–169: `util-dict` 39–41, `asm-dict` 42, `lila-dict` 43–58,
+`utilities` 59, the `bx` boot helper 60, graphics 61–62, audio 63–64,
+`sd-base` 65–66, `sd-expansion` 67–70, `sd-inc` 71, dev 72–75, lilasd 76,
+hello 77, the demo `ping` sample 78 and the 2-second `swoosh` sample 79–84,
+the Snake phase-0 set 85–90 (`snake-simple` 85–87, `snake-pretty` 88,
+`snake-full` 89, `snake-art` 90), the on-device LILA compiler 91–149,
+`lila-lib` 150–152, `asm` 153–155, `ted` 156–157 and the precompiled library
+heap `lila-heap` 158–169. The native `editor` slice is parked; its replacement
+is `ted`, the type-4 app slice at 156–157, launched from Forth with `ted` (it
+prompts for the text slice). The old `edit`/`devedit` source is retired;
+`utilities` keeps only `type-slice` and `list`. The Pole harness is only in
+the `--with-pole` image, which the default build leaves out.
 
 The LILA compiler is a TEXT object, fifty-nine slices long after its
 whole-line comments are dropped from the device slice. The boot loader's `screen` reads

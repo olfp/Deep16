@@ -716,14 +716,14 @@ and writes `artifacts/image/slices.bin` with the `boot-dict` chain appended.
 Measured on the shipping image, the baseline `boot-dict` is 4,057 dictionary
 words in 2 DICT slices (`0x5278..0x6251`). The Forth boot then loads the
 `bx` helper (`build:slices` puts it right after `utilities`) and the
-`util-dict` delta: 3,141 words in 2 slices (`0x62f7..0x6f3c`). `asm-dict` is
-a further delta on top of util: 1,287 words in 1 slice (`0x6f3c..0x7443`).
+`util-dict` delta: 4,264 words in 3 slices (`0x62f7..0x739f`). `asm-dict` is
+a further delta on top of util: 1,287 words in 1 slice (`0x739f..0x78a6`).
 `lila-dict` is still a delta on the base: 32,101 words in 16 slices
 (`0x6251..0xdfb6`).
 
 | Boot | Steps |
 |---|---:|
-| Source slices (`build:slices:source`) | 14,513,176 |
+| Source slices (`build:slices:source`) | 14,513,422 |
 | Shipped `boot-dict` snapshot | **9,056,423** |
 
 The snapshot boot publishes the same `dp` and wordlist head, and every cell in
@@ -748,15 +748,16 @@ Corrections to the plan as written:
 - **The slice layout is boot-first**. The boot group is start (1), bdos (2–7),
   the dict loader (8–9), boot-dict (10–11), essentials (12–18) and bootmenu
   (19). The games group follows: games (20–21), Flappy (22–29), Frogger
-  (30–34), Pac-Man (35–38). The optional group starts at 39: util-dict (39–40),
-  asm-dict (41), lila-dict (42–57), utilities (58), bx (59), graphics (60–61),
-  audio (62–63), sd-base (64–65), sd-expansion (66–68), sd-inc (69), dev
-  (70–71), lilasd (72), hello (73), ping (74), swoosh (75–80), lila (81–139),
-  lila-lib (140–142), asm (143–145), ted (146–147) and lila-heap (148–159).
-  The image is 160 slices / 655,360 bytes. The native `editor` binary is
+  (30–34), Pac-Man (35–38). The optional group starts at 39: util-dict (39–41),
+  asm-dict (42), lila-dict (43–58), utilities (59), bx (60), graphics (61–62),
+  audio (63–64), sd-base (65–66), sd-expansion (67–70), sd-inc (71), dev
+  (72–75), lilasd (76), hello (77), ping (78), swoosh (79–84), snake-simple
+  (85–87), snake-pretty (88), snake-full (89), snake-art (90), lila (91–149),
+  lila-lib (150–152), asm (153–155), ted (156–157) and lila-heap (158–169).
+  The image is 170 slices / 696,320 bytes. The native `editor` binary is
   parked (broken, deferred); its block is still built for
   `tests/editor.test.js`. Its replacement, `ted`, is the type-4 app slice at
-  146–147; `ted` in Forth loads it and prompts for the text slice. The old
+  156–157; `ted` in Forth loads it and prompts for the text slice. The old
   `edit`/`devedit` source is retired; `utilities` keeps `type-slice` and
   `list`.
 - **The PS/2 setup is BIOS-owned.** The reset/BAT/enable/flush sequence is a
