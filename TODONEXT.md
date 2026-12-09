@@ -2,7 +2,7 @@
 
 The open backlog, as recorded in the project todos (2026-12-09).
 
-- [ ] ATTN! That just a work-arounf, please check the number parser! It should be capable of rreading hex literals. Number parser checked: `0x0FD1`, `0X0FD1` and `$0FD1` all parse as 4049 (covered in `tests/forth.test.js`). The snake art now uses decimal 4049 and no longer carries the literal.
+- [x] Number parser checked: `0x0FD1`, `0X0FD1` and `$0FD1` parse at the prompt and through `load SD:` (`tests/forth.test.js`, `tests/fat-forth.test.js`); no parser bug reproduced. The snake art decimal workaround is harmless.
 - [ ] Research if DEFER/IS should be implemented in forth for the benefit of the file tools
 - [ ] explore how to extend ted to edit files on the SD card
 - [ ] Flappy, Pacman and Frogger seem all to be using different core addresses - a legacy from beeing baked into the image? Make them all load at a common address where all apps/games run (including ted, ...)

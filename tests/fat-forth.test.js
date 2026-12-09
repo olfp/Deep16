@@ -197,6 +197,14 @@ test('rename SD: moves the name and keeps the body', () => {
   assert.equal(h.number('depth . cr'), 0, 'rename leaves the stack clean');
 });
 
+test('a hex literal parses through load SD:', () => {
+  const h = bootWithSd(volume());
+  h.type('s" : hx 0x0FD1 ;" save SD:HEX.FTH');
+  assert.match(h.type('dir SD:'), /HEX\.FTH\s+13/);
+  assert.match(h.type('load SD:HEX.FTH'), /ok/);
+  assert.equal(h.number('hx . cr'), 4049);
+});
+
 test('two handles stay independent and a third open fails', () => {
   const h = bootWithSd(volume());
   const out = h.type('s" HELLO.TXT" 0 sopen s" BIG.BIN" 0 sopen ' +
