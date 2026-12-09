@@ -85,11 +85,11 @@ are:
 | `!run name` | load the text slice `name` and run it |
 | `!list` | list the buffer with the line numbers |
 | `!list name` | load the slice into the buffer and list it |
-| `!load name` | read the slice into the buffer |
-| `!save` | write the buffer back to its slice |
-| `!save name` | write the buffer into the slice `name` |
+| `!load [BF:|SD:]name` | read a BF slice chain or a FAT text file into the buffer |
+| `!save` | write the buffer back to its current file |
+| `!save [BF:|SD:]name` | write the buffer to that slice or FAT file |
 | `!rename from to` | rename a slice (at most 12 characters) |
-| `!edit name` | the text editor (not ready yet) |
+| `!edit [BF:|SD:]name` | open the file in ted, then load it back |
 | `!renumber` | step the lines by 10 again |
 | `!dir` | list the slices |
 | `!new` | empty the buffer |
@@ -104,7 +104,10 @@ which names the line: `20 : LERR -9`.
 `!save name` writes the buffer to a TEXT slice, `!load name` reads one back,
 `!rename from to` renames one, and `!renumber` numbers the buffer 10, 20, 30
 again. After a load or a save the session remembers the name, so `!save` alone
-writes back to it.
+writes back to it. A bare name is a BF slice; `BF:name` makes that explicit.
+`!load SD:name`, `!save SD:name` and `!edit SD:name` use a FAT text file after
+`s" lilasd" need`; `!edit name` opens the file in ted and reloads it when the
+editor returns.
 
 ## 2. Values and types
 

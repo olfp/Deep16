@@ -1047,10 +1047,10 @@ still a global.
 |---|---|
 | `!run [name]` | run the buffer, or the slice `name` (loaded first) |
 | `!list [name]` | list the buffer, or the slice (loaded first), with numbers |
-| `!load name` | read the slice into the buffer |
-| `!save [name]` | write the buffer into the slice `name`, or back to its own |
+| `!load [BF:|SD:]name` | read a BF slice chain or a FAT text file into the buffer |
+| `!save [BF:|SD:][name]` | write the buffer to that file, or back to its own |
 | `!rename from to` | rename a slice (its header and its directory entry) |
-| `!edit name` | the text editor: a placeholder until the editor is reworked |
+| `!edit [BF:|SD:]name` | open the file in ted and load it back afterwards |
 | `!renumber` | step the buffer's numbers by 10 again |
 | `!dir` | the slice catalog |
 | `!new` | empty the buffer |
@@ -1066,11 +1066,12 @@ others: `15` goes between `10` and `20`.
 **Saving.** `!save name` writes the buffer as a TEXT slice: `slice-create`,
 `slice-name!`, the lines with an LF after each, `slice-flush`, and `dir-add` for
 a new name. The name of the program is remembered, so `!save` with no argument
-writes back to the slice it was loaded from or saved to. `!rename` rewrites the
-name in the slice's header and removes and re-adds its directory entry. The
-editor that `!edit` will open is the text editor of the `edit` slice; it hangs
-at its first clear in the current build (from the Forth prompt as well), so the
-command says so and the editor is its own job.
+writes back to the file it was loaded from or saved to. `!rename` rewrites the
+name in the slice's header and removes and re-adds its directory entry.
+`!edit` writes the same startup block ted reads and runs the `ted` app, then
+loads the edited file back. A bare name is a BF slice; `BF:name` is explicit.
+After `s" lilasd" need`, `SD:name` routes `!load`, `!save` and `!edit` through
+the FAT layer instead.
 
 **A slice as a program.** A text slice is read with `slice`, followed with
 `slice-link`, and loaded into the buffer by `l-load`, which trims the LF padding
@@ -1100,18 +1101,18 @@ V1.
 listed in number order; insert, replace and delete; `!run`; `!new`; the line
 number of a `-23` and of a `-9`; a missing slice; an unknown command; a slice
 listed and run; `!save` and the read back; `!load` and `!run`; `!save` with no
-name; `!rename` and the old name gone; `!renumber`; the `!edit` placeholder;
-plain LILA still immediate; the data stack at depth 0.
+name; `!rename` and the old name gone; `!renumber`; `!edit` opening ted and
+returning to a reloaded program; plain LILA still immediate; the data stack at
+depth 0.
 
 **Done when.** A program can be typed with numbers, listed, saved, loaded,
 renamed, renumbered and run from the REPL, and a text slice can be listed, run
 and saved by name.
 
-**Next.** `!edit` when the text editor is fixed. The editor should then grow
-C64-style full-screen movement and editing: the cursor keys move over the text
-in place, Return splits a line, Backspace joins two, and the screen scrolls
-under the cursor. That is a later batch of its own, not part of the session
-environment. `!delete` for a slice is the other small follow-up.
+**Next.** The editor now opens as ted and reloads its file. The next growth is
+in ted itself: search, a line-number command, and the same BF/SD choice in
+Lila's `!rename`/`!copy` helpers. `!delete` for a slice is the other small
+follow-up.
 
 ### B10 — The minimal library: `log` and `substr`
 

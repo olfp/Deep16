@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootNative, EXPECTED, PROGRAM } from './native-lila-harness.js';
+import { buildVolume } from './fat-fixture.js';
 
 const h = bootNative();
 h.boot();
@@ -39,9 +40,10 @@ test('need loads the compiler from the flash', () => {
   assert.ok(afterLoad > bootHere, 'the compiler took no dictionary');
   // The source and bytecode buffers are in the heap and the editor is not
   // booted. The pcall/dot/string batch leaves about 5,800 cells; the boot menu
-  // and precompiled heap loader cost about 400 and 700, and sd-base now takes
-  // its 569 cells from the base dictionary, so keep a 3,900-cell floor.
-  assert.ok(h.limit() - h.here() > 3900,
+  // and precompiled heap loader cost about 400 and 700, sd-base takes its 569
+  // cells from the base dictionary, and the BF/SD file commands add about 300,
+  // so keep a 3,500-cell floor.
+  assert.ok(h.limit() - h.here() > 3500,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -101,5 +103,36 @@ test('lilasd routes !save sd: to the SD hook', () => {
   h.line('s" lilasd" need');
   h.startSession();
   assert.match(h.type('!save sd:x', 4_000_000, false), /save: open failed/);
+  h.type('!quit', 4_000_000, true);
+});
+
+test('lilasd loads, saves and edits SD files', { timeout: 300_000 }, () => {
+  h.sim.sdCard.sectors = buildVolume();
+  h.startSession();
+
+  h.type('10 x = 41', 4_000_000, false);
+  assert.match(h.type('!save SD:SDT.LIL', 4_000_000, false), /saved SDT\.LIL/);
+  h.type('!new', 4_000_000, false);
+  assert.doesNotMatch(h.type('!load SD:SDT.LIL', 4_000_000, false), /no such file/);
+  h.type('!run', 8_000_000, false);
+  assert.match(h.type('print(x)', 4_000_000, false), /41/);
+
+  const sim = h.sim;
+  const tileRow = (row, count = 80) => {
+    let s = '';
+    for (let c = 0; c < count; c++) {
+      const w = sim.memory[0xF1000 + row * 82 + c] & 0xFFFF;
+      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1FF)) : ' ';
+    }
+    return s;
+  };
+  const from = h.out.length;
+  for (const ch of '!edit SD:SDT.LIL\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  h.pump(40_000_000, () => tileRow(23, 60).includes('ted SDT.LIL'));
+  assert.match(tileRow(0, 40), /x = 41/);
+  sim.kbdBuffer.push(0x11);                       // ^Q
+  h.pump(40_000_000, () => h.out.slice(from).endsWith('\nL> '));
+  h.type('!run', 8_000_000, false);
+  assert.match(h.type('print(x)', 4_000_000, false), /41/);
   h.type('!quit', 4_000_000, true);
 });
