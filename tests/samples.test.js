@@ -36,7 +36,7 @@ test('the swoosh is a two-second chain of linked μ-law slices', () => {
   let count = 0;
   while (n !== 0xffff) {
     const base = n * SLICE_WORDS;
-    assert.equal(words[base] & 0xff, count === 0 ? TYPES.ULAW : TYPES.EMPTY,
+    assert.equal(words[base] & 0xff, count === 0 ? TYPES.ULAW : (TYPES.ULAW | 0x80),
                  `slice ${n} type`);
     assert.equal((words[base] >> 8) & 0xf, count === 0 ? man.rate : 0,
                  `slice ${n} flags`);

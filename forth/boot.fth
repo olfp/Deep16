@@ -50,7 +50,7 @@ create slice-write-prim 0x4988 ,
   slice-buf dup @ 0x8000 and slice-wp ! ;
 : slice-valid? ( a -- f )
   @ dup 0xffff = if drop 0 exit then 0x7000 and 0x5000 = ;
-: slice-type ( a -- t ) @ 0xff and ;
+: slice-type ( a -- t ) @ 0x7f and ;
 : slice-link ( a -- n ) 1 cells + @ ;
 
 \ A source slice holds 2040 characters, one per cell.  `screen` reads one

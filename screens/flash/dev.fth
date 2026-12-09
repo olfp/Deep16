@@ -175,7 +175,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 
 : dir-cell ( a -- )
   dup dir-name
-  ." /" dup @ 0xff and dir-type3
+  ." /" dup @ 0x7f and dir-type3
   dup dir-name-len 4 + 18 swap - 0 max 0 ?do 0x20 emit loop
   dup 1 cells + @ 3 u.r
   5 0 do 0x20 emit loop

@@ -4347,7 +4347,7 @@ boot_script:
     .string "  slice-buf dup @ 0x8000 and slice-wp ! ;"
     .string ": slice-valid? ( a -- f )"
     .string "  @ dup 0xffff = if drop 0 exit then 0x7000 and 0x5000 = ;"
-    .string ": slice-type ( a -- t ) @ 0xff and ;"
+    .string ": slice-type ( a -- t ) @ 0x7f and ;"
     .string ": slice-link ( a -- n ) 1 cells + @ ;"
     .string ": screen"
     .string "  es ! 0 en !"

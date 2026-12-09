@@ -55,7 +55,7 @@ BDOS_JTABLE:
     .word bdos_fclose
     .word bdos_load
     .word bdos_fwrite
-    .word bdos_unknown
+    .word bdos_falloc           ; 8: allocate/free a chain continuation
     .word bdos_fat_rename       ; 9: renamed from the retired PS/2 entry
     .word bdos_serial_read
     .word bdos_read_slice
@@ -633,6 +633,9 @@ bd_link:
     .word 0
 bd_poll:
     .word 0
+; bd_prev: the slice a continuation is appended after (BDOS 8).
+bd_prev:
+    .word 0
 .org 0x0200
 bd_wr_n:
     .word 0
@@ -663,6 +666,10 @@ bd_wr_left:
 bd_wr_page:
     .word 0
 bd_next:
+    .word 0
+; bd_free: the next continuation slot to try, counting down. 0 means "start
+; again at 511"; ffree raises it so a freed slice is reused first.
+bd_free:
     .word 0
 
 ; ---- fcreate / fdelete / fsize --------------
@@ -1069,7 +1076,7 @@ fsz_ok:
 fsz_p1:
         LSI R2, 0
         LDS R3, ES, R2
-        LDI 0x00FF
+        LDI 0x007F
         MOV R2, R0
         AND R3, R2
         LDI 4
@@ -11270,6 +11277,450 @@ bdos_media_check:
     MOV R5, R0
     MOV R0, R10
     MOV PC, R5
+    NOP
+
+; ============================================================
+; BDOS 8: continuation-slice alloc/free (BF multi-slice files)
+;
+; R1 points at a request in the caller's DS:
+;   +0  op     0 = allocate a continuation after prev
+;              1 = free one continuation slice
+;   +1  nameZ  NUL-terminated file name (allocation only)
+;   +2  prev   slice to append after (allocation)
+;              slice to free (free)
+;   +3  buf    caller buffer with 2048 cells to program (allocation), or 0
+;
+; Allocation writes the new header with type (prev.type & 0x7f) | 0x80,
+; no continuation, the same name, and programs either the caller's 2048-cell
+; image or just the 8 header cells. It appends after prev and returns the new
+; slice. Freeing refuses anything without the continuation bit, clears the
+; header to 0xFFFF and returns 0. Errors return 0xFFFF with R1 = 9 (no free
+; slice), 10 (bad argument) or 11 (not a continuation).
+; ============================================================
+bdos_falloc:
+    LDI bd_ent
+    MOV R2, R0
+    STS R12, CS, R2             ; return link for fw_restore
+    MVS R2, DS
+    MVS R3, ES
+    LDI bd_wr_ds
+    MOV R4, R0
+    STS R2, CS, R4
+    LDI bd_wr_es
+    MOV R4, R0
+    STS R3, CS, R4
+    MOV R7, R1                  ; request
+    MVS ES, R2                  ; ES = caller DS
+    LDS R3, ES, R7
+    AND R3, R3
+    JZ fsa_alloc
+    LDI ffa_free
+    MOV PC, R0
+    NOP
+fsa_alloc:
+
+    ; ---- allocation: read name, prev and buf ---------------------------
+    ADD R7, 1
+    LDS R3, ES, R7
+    LDI bd_name
+    MOV R2, R0
+    STS R3, CS, R2
+    ADD R7, 1
+    LDS R3, ES, R7
+    LDI bd_prev
+    MOV R2, R0
+    STS R3, CS, R2
+    ADD R7, 1
+    LDS R3, ES, R7
+    LDI bd_slice
+    MOV R2, R0
+    STS R3, CS, R2              ; caller's 2048-cell buffer, or 0
+
+    ; ---- find a free slice, scanning down from the high-water mark -----
+    LDI bd_free
+    MOV R2, R0
+    LDS R3, CS, R2
+    AND R3, R3
+    JNZ fsa_have
+    LDI 511
+    MOV R3, R0
+    STS R3, CS, R2
+fsa_have:
+fsa_loop:
+    LDI bd_free
+    MOV R2, R0
+    LDS R7, CS, R2
+    AND R7, R7
+    JNZ fsa_go
+    LDI ffa_full
+    MOV PC, R0
+    NOP
+fsa_go:
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0                  ; SPI registers
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0                  ; 0x8000: slice buffer
+    LDI fsa_read_ret
+    MOV R12, R0
+    LSI R1, 1
+    LDI slice_read
+    MOV R5, R0
+    JMP R5
+    NOP
+fsa_read_ret:
+    LDI 0x4000
+    SL R0, 1
+    MVS DS, R0
+    LSI R2, 0
+    LDS R3, DS, R2
+    LDI -1
+    MOV R4, R0
+    CMP R3, R4
+    JZ fsa_found
+    LDI bd_free
+    MOV R2, R0
+    LDS R3, CS, R2
+    SUB R3, 1
+    STS R3, CS, R2
+    LDI fsa_loop
+    MOV PC, R0
+    NOP
+fsa_found:
+    LDI bd_free
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI bd_new
+    MOV R4, R0
+    STS R3, CS, R4              ; the new slice
+    SUB R3, 1
+    STS R3, CS, R2              ; next candidate below it
+    ; Keep fcreate's downward allocator from handing out this slice later.
+    LDI bd_next
+    MOV R2, R0
+    LDS R3, CS, R2
+    AND R3, R3
+    JNZ fsa_nx
+    LDI 512
+    MOV R3, R0
+fsa_nx:
+    LDI bd_new
+    MOV R4, R0
+    LDS R5, CS, R4
+    CMP R5, R3
+    JNC fsa_nx_keep
+    STS R5, CS, R2
+fsa_nx_keep:
+
+    ; ---- read prev, derive the continuation type, link it ---------------
+    LDI bd_prev
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI -1
+    MOV R3, R0
+    CMP R7, R3
+    JNZ fsa_prev_ok
+    LDI ffa_arg
+    MOV PC, R0
+    NOP
+fsa_prev_ok:
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI fsa_prev_ret
+    MOV R12, R0
+    LSI R1, 1
+    LDI slice_read
+    MOV R5, R0
+    JMP R5
+    NOP
+fsa_prev_ret:
+    LDI 0x4000
+    SL R0, 1
+    MVS DS, R0
+    LSI R2, 0
+    LDS R3, DS, R2
+    LDI 0x007F
+    MOV R4, R0
+    AND R3, R4
+    LDI 0x0080
+    MOV R4, R0
+    OR R3, R4
+    LDI 0x1000
+    MOV R4, R0
+    OR R3, R4
+    LDI 1
+    SL R0, 14
+    OR R3, R0                   ; magic 5 + continuation flag + type
+    LDI bd_type
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI bd_new
+    MOV R2, R0
+    LDS R3, CS, R2
+    LSI R2, 1
+    STS R3, DS, R2              ; prev.link = new
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI bd_wr_src
+    MOV R2, R0
+    LSI R3, 0
+    STS R3, CS, R2
+    LDI bd_prev
+    MOV R2, R0
+    LDS R7, CS, R2              ; fd_program erases/programs slice R7
+    LDI 2048
+    MOV R4, R0
+    LDI fsa_prev_prog
+    MOV R12, R0
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI bd_wr_left
+    MOV R2, R0
+    STS R4, CS, R2
+    LSI R1, 1
+    LDI fd_program
+    MOV PC, R0
+    NOP
+fsa_prev_prog:
+
+    ; ---- write the new slice ------------------------------------------
+    LDI bd_slice
+    MOV R2, R0
+    LDS R3, CS, R2
+    AND R3, R3
+    JZ fsa_blank
+    ; caller's 2048-cell image: overwrite its header, then program it
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDS R3, CS, R2
+    MVS ES, R3
+    LDI bd_slice
+    MOV R2, R0
+    LDS R4, CS, R2
+    LDI bd_type
+    MOV R2, R0
+    LDS R3, CS, R2
+    STS R3, ES, R4
+    MOV R2, R4
+    ADD R2, 1
+    LSI R3, -1
+    STS R3, ES, R2
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS DS, R1
+    LDI bd_slice
+    MOV R2, R0
+    LDS R4, CS, R2
+    ADD R4, 2
+    LDI fd_pack
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS ES, R1
+    LDI bd_slice
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI bd_wr_src
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI bd_new
+    MOV R2, R0
+    LDS R7, CS, R2              ; fd_program erases/programs slice R7
+    LDI 2048
+    MOV R4, R0
+    LDI fsa_buf_prog
+    MOV R12, R0
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI bd_wr_left
+    MOV R2, R0
+    STS R4, CS, R2
+    LSI R1, 1
+    LDI fd_program
+    MOV PC, R0
+    NOP
+fsa_buf_prog:
+    LDI ffa_ok
+    MOV PC, R0
+    NOP
+
+fsa_blank:
+    ; no caller image: write the header and leave the rest erased
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI bd_type
+    MOV R2, R0
+    LDS R3, CS, R2
+    LSI R2, 0
+    STS R3, ES, R2
+    LSI R2, 1
+    LSI R3, -1
+    STS R3, ES, R2
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDS R1, CS, R2
+    MVS DS, R1
+    LSI R4, 2
+    LDI fd_pack
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI bd_wr_src
+    MOV R2, R0
+    LSI R3, 0
+    STS R3, CS, R2
+    LDI bd_new
+    MOV R2, R0
+    LDS R7, CS, R2              ; fd_program erases/programs slice R7
+    LDI 8
+    MOV R4, R0
+    LDI fsa_blank_prog
+    MOV R12, R0
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI bd_wr_left
+    MOV R2, R0
+    STS R4, CS, R2
+    LSI R1, 1
+    LDI fd_program
+    MOV PC, R0
+    NOP
+fsa_blank_prog:
+    LDI ffa_ok
+    MOV PC, R0
+    NOP
+
+    ; ---- free: refuse the first slice, clear the header ----------------
+ffa_free:
+    ADD R7, 1
+    ADD R7, 1
+    LDS R3, ES, R7
+    LDI bd_slice
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI 512
+    MOV R4, R0
+    CMP R3, R4
+    JNC ffa_arg
+    AND R3, R3
+    JZ ffa_arg
+    MOV R7, R3
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI ffa_read_ret
+    MOV R12, R0
+    LSI R1, 1
+    LDI slice_read
+    MOV R5, R0
+    JMP R5
+    NOP
+ffa_read_ret:
+    LDI 0x4000
+    SL R0, 1
+    MVS DS, R0
+    LSI R2, 0
+    LDS R3, DS, R2
+    LDI 0x0080
+    MOV R4, R0
+    AND R3, R4
+    JZ ffa_type
+    LSI R2, 0
+    LSI R3, -1
+    STS R3, DS, R2
+    LDI 0x4000
+    SL R0, 1
+    MVS ES, R0
+    LDI bd_wr_src
+    MOV R2, R0
+    LSI R3, 0
+    STS R3, CS, R2
+    LDI bd_slice
+    MOV R2, R0
+    LDS R7, CS, R2              ; fd_program erases/programs slice R7
+    LDI 2048
+    MOV R4, R0
+    LDI ffa_prog_ret
+    MOV R12, R0
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    LDI bd_wr_left
+    MOV R2, R0
+    STS R4, CS, R2
+    LSI R1, 1
+    LDI fd_program
+    MOV PC, R0
+    NOP
+ffa_prog_ret:
+    LDI bd_free
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI bd_slice
+    MOV R4, R0
+    LDS R5, CS, R4
+    CMP R3, R5
+    JNC ffa_free_done
+    STS R5, CS, R2
+ffa_free_done:
+    LDI fw_restore
+    MOV R2, R0
+    LSI R0, 0
+    LSI R1, 0
+    MOV PC, R2
+    NOP
+
+ffa_ok:
+    LDI fw_restore
+    MOV R2, R0
+    LDI bd_new
+    MOV R3, R0
+    LDS R0, CS, R3
+    LSI R1, 0
+    MOV PC, R2
+    NOP
+ffa_full:
+    LDI fw_restore
+    MOV R2, R0
+    LSI R0, -1
+    LSI R1, 9
+    MOV PC, R2
+    NOP
+ffa_arg:
+    LDI fw_restore
+    MOV R2, R0
+    LSI R0, -1
+    LSI R1, 10
+    MOV PC, R2
+    NOP
+ffa_type:
+    LDI fw_restore
+    MOV R2, R0
+    LSI R0, -1
+    LSI R1, 11
+    MOV PC, R2
     NOP
 
 ; ---- two-handle state ----------------------------------------------------

@@ -183,7 +183,7 @@ variable cmp-v drop
   repeat nip ;
 
 : slice-len ( a -- n )
-  dup @ 0xff and 3 = if text-slice-len else drop 2040 then ;
+  dup @ 0x7f and 3 = if text-slice-len else drop 2040 then ;
 
 \ Rename needs a second NUL-terminated name buffer; the base core keeps only
 \ one so the boot dictionary stays at two slices.

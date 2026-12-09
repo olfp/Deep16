@@ -14,9 +14,11 @@
 // verified release. The sources and unit tests stay in the repo.
 //
 // Header word 0: bit15 WP, bits14:12 magic 5, bits11:8 flags/rate, bits7:0
-// type. Cell 1 link (0xFFFF none), cells 2..7 name (12 chars, 2/cell, low
-// byte first), payload from cell 8. A directory entry is 8 cells: word0 type
-// (flags bits11:8), word1 first slice, cells 2..7 name.
+// type. Bit 7 of the type marks a continuation slice: the low seven bits are
+// the real type and the name repeats the first slice's. Cell 1 link (0xFFFF
+// none), cells 2..7 name (12 chars, 2/cell, low byte first), payload from
+// cell 8. A directory entry is 8 cells: word0 type (flags bits11:8), word1
+// first slice, cells 2..7 name.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -131,9 +133,9 @@ function dictChain(meta, data, firstIndex, name, type = TYPES.DICT) {
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
     const h = header({
-      type: i === 0 ? type : TYPES.EMPTY,
+      type: i === 0 ? type : (type | 0x80),
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
-      name: i === 0 ? name : `${name.slice(0, 9)}${i + 1}`,
+      name,
     });
     words.set(h, 0);
     if (i === 0) {
@@ -161,9 +163,9 @@ function heapChain(meta, data, firstIndex, name, lens = []) {
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
     const h = header({
-      type: i === 0 ? TYPES.HEAP : TYPES.EMPTY,
+      type: i === 0 ? TYPES.HEAP : (TYPES.HEAP | 0x80),
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
-      name: i === 0 ? name : `${name.slice(0, 9)}${i + 1}`,
+      name,
     });
     words.set(h, 0);
     if (i === 0) {
@@ -183,7 +185,7 @@ function heapChain(meta, data, firstIndex, name, lens = []) {
 }
 
 // Split a text source into 2040-char slices, LF-padded. The first slice is a
-// TEXT source; continuations are type 0 and linked.
+// TEXT source; continuations carry TEXT | 0x80 and the same name, linked.
 function sourceSlices(text, firstIndex, baseName) {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -197,11 +199,10 @@ function sourceSlices(text, firstIndex, baseName) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
-    const name = i === 0 ? baseName : `${baseName}${i + 1}`;
     const h = header({
-      type: i === 0 ? TYPES.TEXT : TYPES.EMPTY,
+      type: i === 0 ? TYPES.TEXT : (TYPES.TEXT | 0x80),
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
-      name,
+      name: baseName,
     });
     words.set(h, 0);
     const [from, to] = cuts[i] ?? [0, 0];
@@ -215,8 +216,9 @@ function sourceSlices(text, firstIndex, baseName) {
 }
 
 // Type-4 binary slices: payload cell 0 = magic 'D16B', 1 = version, 2 = entry
-// offset, 3 = word count, 4 = load segment, then the words. Continuations are
-// raw payload and are linked, so a game may span any number of 4KB slices.
+// offset, 3 = word count, 4 = load segment, then the words. Continuations
+// carry BINARY|0x80 and the same name, so a game may span any number of
+// 4KB slices.
 export const BINARY_MAGIC = 0xd16b;
 export const BINARY_VERSION = 1;
 
@@ -233,11 +235,11 @@ function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
     words.set(header({
-      type: i === 0 ? type : TYPES.EMPTY,
+      type: i === 0 ? type : (type | 0x80),
       flags,
       wp: i === 0 && wp,
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
-      name: i === 0 ? baseName : `${baseName}${i + 1}`,
+      name: baseName,
     }), 0);
     for (let j = 0; j < SLICE_PAYLOAD; j++) {
       const at = i * SLICE_PAYLOAD + j;
@@ -259,10 +261,10 @@ function sampleSlices(bytes, firstIndex, baseName, rateCode) {
   for (let i = 0; i < count; i++) {
     const words = new Uint16Array(SLICE_WORDS);
     words.set(header({
-      type: i === 0 ? TYPES.ULAW : TYPES.EMPTY,
+      type: i === 0 ? TYPES.ULAW : (TYPES.ULAW | 0x80),
       flags: i === 0 ? rateCode : 0,
       link: i === count - 1 ? 0xffff : firstIndex + i + 1,
-      name: i === 0 ? baseName : `${baseName}${i + 1}`,
+      name: baseName,
     }), 0);
     for (let j = 0; j < SLICE_PAYLOAD; j++) {
       const at = i * SLICE_PAYLOAD + j;
