@@ -719,7 +719,7 @@ words in 2 DICT slices (`0x5278..0x6251`). The Forth boot then loads the
 `util-dict` delta: 5,890 words in 3 slices (`0x62f7..0x79f9`). `asm-dict` is
 a further delta on top of util: 1,287 words in 1 slice (`0x79f9..0x7f00`).
 `lila-dict` is still a delta on the base: 32,101 words in 16 slices
-(`0x6251..0xe04e`).
+(`0x6251..0xdfb6`).
 
 | Boot | Steps |
 |---|---:|

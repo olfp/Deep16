@@ -91,7 +91,7 @@ slices; `ted` is a separate 2-slice app.
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
   `0xd98e`, build `fb1189232130eb41`.
-- Slice image: build `261209-0950 893f04df`, manifest
+- Slice image: build `261209-1016 d6cc8189`, manifest
   `artifacts/image/slices.manifest.json`.
 - Working tree: merge of `origin/main` `afbdd43` (the finished `ted` editor,
   the slice-511 bound and the precompiled Lila library heap) with the
