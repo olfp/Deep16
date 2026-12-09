@@ -11410,6 +11410,7 @@ fsa_nx:
     LDS R5, CS, R4
     CMP R5, R3
     JNC fsa_nx_keep
+    NOP
     STS R5, CS, R2
 fsa_nx_keep:
 
@@ -11683,6 +11684,7 @@ ffa_prog_ret:
     LDS R5, CS, R4
     CMP R3, R5
     JNC ffa_free_done
+    NOP
     STS R5, CS, R2
 ffa_free_done:
     LDI fw_restore
