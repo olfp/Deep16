@@ -1799,6 +1799,14 @@ variable nside 0 nside !
   dup 1- seg@ py1 ! px1 !
   1+     seg@ py2 ! px2 ! ;
 
+: pretail-at ( i -- t )
+  load-neighbours
+  px1 @ mx @ = px2 @ mx @ = and if pretail-tile exit then
+  py1 @ my @ = py2 @ my @ = and if pretail-tile exit then
+  bend-sides ;
+
+
+
 : mid-tile ( i -- t )
   load-neighbours
   px1 @ mx @ = px2 @ mx @ = and if bd-v exit then
@@ -1808,7 +1816,7 @@ variable nside 0 nside !
 : draw-snake ( -- )
   slen @ 0 do
     i 0= if tail-tile else
-    i 1 = slen @ 3 > and if pretail-tile else
+    i 1 = slen @ 3 > and if i pretail-at else
     i slen @ 1- = if head-tile else
     i mid-tile
     then then then
