@@ -48,7 +48,7 @@ Known POC simplifications / follow-ups:
 ## Phase 1 — `snake-pretty` (implemented)
 
 - Art baked from `tmp/Snake-Tiles.png` into the tile pack (`snake-art`,
-  tiles 96..169): four head directions, body, four bends, four tails,
+  tiles 96..169 plus tail-base tiles 242..249): four head directions, body, four bends, four tails,
   nine fruits (apple, banana, cherries, watermelon, grapes, orange,
   strawberry, pear, pineapple) and a stone-and-vine frame. The playfield
   is one plain dark-green palette entry, so there is no ground texture.
@@ -75,7 +75,9 @@ Known POC simplifications / follow-ups:
   and its cell is not erased.
 - The tail is drawn procedurally from the body skin (full-height base,
   taper to the tip) because the sheet's thin curved tail did not join the
-  body cleanly.
+  body cleanly. The cell just before the tail uses a tail-base tile
+  (rounded on the tail side) to soften the join, and the snake starts at
+  five cells so there is always a body cell between the neck and the tail.
 
 ## Packaging / build
 

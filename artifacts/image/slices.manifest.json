@@ -2,7 +2,7 @@
   "build_id": "261209-1732 ab3f70fc",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 254,
+  "slices": 261,
   "objects": {
     "start": {
       "first": 1,
@@ -114,42 +114,42 @@
     },
     "snake-pretty": {
       "first": 100,
-      "count": 22,
-      "chars": 44592
+      "count": 25,
+      "chars": 49183
     },
     "snake-full": {
-      "first": 122,
-      "count": 34,
-      "chars": 68475
+      "first": 125,
+      "count": 36,
+      "chars": 73066
     },
     "snake-art": {
-      "first": 156,
-      "count": 18,
-      "chars": 36495
+      "first": 161,
+      "count": 20,
+      "chars": 40683
     },
     "lila": {
-      "first": 174,
+      "first": 181,
       "count": 60,
       "chars": 120466
     },
     "lila-lib": {
-      "first": 234,
+      "first": 241,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 237,
+      "first": 244,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 240,
+      "first": 247,
       "count": 2,
       "words": 3768,
       "segment": "0x800"
     },
     "lila-heap": {
-      "first": 242,
+      "first": 249,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -259,7 +259,7 @@
       }
     ],
     "libheap": {
-      "first": 242,
+      "first": 249,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",
