@@ -62,29 +62,25 @@ Known POC simplifications / follow-ups:
 
 ## Phase 3 — `snake-full` (implemented)
 
-- Smooth movement: the head and tail are 32x32 OAM sprites placed with
-  pixel coordinates, gliding 16 px from the old to the new cell over six
-  frames; the logical grid stays 38x22 for collision and food. The body
-  tiles are redrawn on logical steps only, which is invisible because the
-  skin repeats every double tile; only the head and tail ends move
-  continuously.
-- The head sprite art (right/up) and tail sprite art (right/up) are baked
-  into OAM groups 0..3; left/down use the OAM hflip/vflip bits. Slot 0 is
-  the head, slot 1 the tail; both are disabled (and the head/tail tiles
-  settled) at game over so the dead snake is complete and nothing is left
-  on the console.
-- Direction changes are committed on logical-step boundaries; the head
-  uses the new direction for the glide. The cell behind the head is a
-  normal neck tile.
-- Fruit stays a tile for now (the OAM groups are used for the snake);
-  adding fruit sprites later is only a matter of baking more groups.
+- Smooth movement with pre-rendered phase tiles: for each of the four
+  directions the head and tail have three 4-pixel sub-cell tiles (tiles
+  170..241), so the ends glide between cells while the body still moves
+  on the 16-pixel grid. The head phases split into "neck + head back" in
+  the old cell and "head face" in the new cell; the tail phases show the
+  retracting tip in the vacated cell.
+- The body tiles are redrawn on logical steps only, which stays invisible
+  because the skin repeats per double tile. Collision/food remain on the
+  logical 38x22 grid.
+- During a growing step the tail phase is skipped (the tail did not move)
+  and its cell is not erased.
+- The tail is drawn procedurally from the body skin (full-height base,
+  taper to the tip) because the sheet's thin curved tail did not join the
+  body cleanly.
 
 ## Packaging / build
 
 - Forth sources live in `screens/flash/` (`snake-simple.fth`, `snake-pretty.fth`, `snake-full.fth`, `snake-art.fth`).
-- `snake-full` also carries the OAM art: head/tail sprites in groups 0..3,
-  sprite palette at `0x60A0`. Loading it overwrites those bird-sprite groups;
-  the other groups are untouched.
+- `snake-full` adds the phase tiles on top of the phase-1 art block.
 - `snake-pretty` carries the art loader inline: a slice cannot `need` another
   slice while it is still being evaluated, so the `snake-art` code is baked
   into both files (regenerate with the art script, which writes both).
