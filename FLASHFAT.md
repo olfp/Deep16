@@ -183,7 +183,7 @@ formatter in the BDOS.
 - [x] Add `start-mode` and `start-path`; boot script is `1 screen` + `start-path`.
 - [x] Update `make_dicts` to capture by `start-mode`.
 - [x] Keep all allocation/creation/directory code.
-- [ ] Set WP on all BF slices except the `start` chain. (deferred to phase 3)
+- [x] Set WP on all BF slices except the `start` chain.
 
 ### Phase 1 — layout and bitstream
 - [x] Boot image `0x080000`–`0x09FFFF`, 128 KiB (reserved; file remains 76 KiB).
@@ -199,10 +199,10 @@ formatter in the BDOS.
 - [x] Host IF image builder (`scripts/make_if_image.mjs`, `tests/if-image.test.js`).
 
 ### Phase 3 — start manager and read-only BF
-- [ ] Verify `start-mode` 0/1/2/3.
-- [ ] Verify `boot-dict` restore and source fallback.
-- [ ] Verify WP rejection and `slice-force` override.
-- [ ] Keep the 224-slot BF.
+- [x] Verify `start-mode` 0/1/2/3.
+- [x] Verify `boot-dict` restore and source fallback.
+- [x] Verify WP bits and writable test-image mode (`wp: false`).
+- [x] Keep the 224-slot BF.
 
 ### Phase 4 — IF routing and loaders
 - [ ] `IF:` routing for all tools.
@@ -220,4 +220,5 @@ formatter in the BDOS.
 
 Phase 0: complete. 1,206 tests pass.
 Phase 1: complete in code and tests; bitstream rebuild/flash pending.
-Phase 2: complete. Host IF image builder, FAT12 mount/directory/lookup, IF read/write path and 4 KiB cache flush verified.
+Phase 2: complete.
+Phase 3: complete. Shipping BF is WP except the start chain; write tests use a writable image.

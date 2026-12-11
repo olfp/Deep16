@@ -150,3 +150,17 @@ test('the directory lists the apps and their flags', () => {
   assert.ok(entries.some((e) => e.name === 'games' && e.type === TYPES.TEXT));
   assert.equal(entries.some((e) => e.name === 'ps2host'), false, 'the sender lives in the BIOS');
 });
+
+test('the shipping image write-protects every BF slice except the start chain', () => {
+  const { words, manifest } = buildSlices();
+  const start = manifest.objects.start;
+  for (let i = 0; i < manifest.slices; i++) {
+    const wp = (words[i * SLICE_WORDS] & 0x8000) !== 0;
+    const inStart = i >= start.first && i < start.first + start.count;
+    assert.equal(wp, !inStart, `slice ${i} WP`);
+  }
+  assert.equal(manifest.write_protected, true);
+  const writable = buildSlices({ wp: false });
+  for (let i = 0; i < writable.manifest.slices; i++)
+    assert.equal(writable.words[i * SLICE_WORDS] & 0x8000, 0, `writable slice ${i}`);
+});

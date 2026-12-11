@@ -22,7 +22,7 @@ const bdos = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 
                       { defines: DEFINITIONS });
 assert.equal(bdos.success, true, bdos.errors?.join('; '));
 const ted = buildTed();
-const slices = buildSlices();
+const slices = buildSlices({ wp: false });
 const hello = slices.manifest.objects.hello;
 const TED_SEG = 0x0800;
 const DATA_SEG = 0x9000;

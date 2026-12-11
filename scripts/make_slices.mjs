@@ -547,8 +547,17 @@ export function buildSlices(options = {}) {
      ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
-  // Phase 3 sets WP on every slice outside the start chain. Until the write
-  // tests are adjusted, the image stays writable.
+  // Phase 3: every BF slice except the start chain carries the WP bit.
+  // `slice-flush` refuses it; `slice-force` is the explicit override.
+  const writeProtected = options.wp !== false;
+  if (writeProtected) {
+    for (let i = 0; i < slices.length; i++) {
+      if (i < startFirst || i >= startFirst + startSlices.length)
+        words[i * SLICE_WORDS] |= 0x8000;
+    }
+  } else {
+    for (let i = 0; i < slices.length; i++) words[i * SLICE_WORDS] &= 0x7fff;
+  }
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
   for (let i = 0; i < words.length; i++) {
     bytes.writeUInt16LE(words[i], i * 2);
@@ -558,6 +567,7 @@ export function buildSlices(options = {}) {
     base: `0x${SCREEN_BASE.toString(16)}`,
     slice_bytes: SLICE_BYTES,
     slices: slices.length,
+    write_protected: writeProtected,
     objects: {
       start: { first: startFirst, count: startSlices.length, chars: start.length },
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,

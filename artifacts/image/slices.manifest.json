@@ -1,8 +1,9 @@
 {
-  "build_id": "261209-1732 21580b04",
+  "build_id": "261211-1038 ece36817",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 223,
+  "write_protected": true,
   "objects": {
     "start": {
       "first": 1,
@@ -150,8 +151,8 @@
       "end": 25065,
       "build": -117147681,
       "check": [
-        646,
-        48630
+        750,
+        49738
       ]
     },
     {

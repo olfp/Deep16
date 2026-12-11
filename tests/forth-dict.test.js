@@ -40,7 +40,7 @@ test('the shipped image is the source image plus the DICT chains and heap', () =
     assert.equal(e.first, d.first, `${d.name} first slice`);
   }
   const head = entry.first * SLICE_WORDS;
-  assert.equal((shipped.readUInt16LE(head * 2) >> 12) & 0xf, 5, 'slice magic');
+  assert.equal((shipped.readUInt16LE(head * 2) >> 12) & 0x7, 5, 'slice magic');
   assert.equal(shipped.readUInt16LE(head * 2) & 0xff, TYPES.DICT, 'first slice is DICT');
 });
 

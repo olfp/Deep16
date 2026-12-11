@@ -90,7 +90,7 @@ function placeBdosCore(mem) {
   }
 }
 
-const slices = buildSlices();
+const slices = buildSlices({ wp: false });
 const helloFirst = slices.manifest.objects.hello.first;
 const pingFirst = slices.manifest.objects.ping.first;
 const utilitiesFirst = slices.manifest.objects.utilities.first;

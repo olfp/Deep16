@@ -19,7 +19,7 @@ const bdosBlock = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.as
                            { defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 } });
 assert.equal(bdosBlock.success, true, bdosBlock.errors?.join('; '));
 const editor = buildEditor();
-const slices = buildSlices();
+const slices = buildSlices({ wp: false });
 const hello = slices.manifest.objects.hello;
 const ED_SEG = 0x0800;
 const DATA_SEG = 0x0900;
