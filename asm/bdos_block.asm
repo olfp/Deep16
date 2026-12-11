@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 41          ; 0..29 slice FS, 30..40 SD/FAT
+.equ BDOS_FN_COUNT, 42          ; 0..29 slice FS, 30..40 SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -89,6 +89,7 @@ BDOS_JTABLE:
     .word bdos_fat_delete
     .word bdos_fat_find
     .word bdos_media_check
+    .word bdos_fat_dev
 .endif
 
 bdos_unknown:
@@ -112,12 +113,6 @@ bdos_fclose:
     JML R10
     NOP
 
-
-bdos_fwrite_stub:
-    LSI R0, -1
-    LSI R1, 4
-    JML R10
-    NOP
 
 
 ; ---- SPI byte helpers -------------------------------------------------
@@ -4664,9 +4659,14 @@ fat_mount:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    LSI R3, -1
+    CMP R1, R3
+    JZ mount_keep_dev
+    NOP
     LDI f_dev
     MOV R2, R0
     STS R1, CS, R2
+mount_keep_dev:
     LDI f_mounted
     MOV R2, R0
     LSI R1, 0
@@ -7000,6 +7000,14 @@ fat_dir_step:
     LDS R1, CS, R2
     AND R1, R1
     JNZ fat_dir_step_loop
+    NOP
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat12_dir_init
     NOP
     LDI f_root_lo
     MOV R6, R0
@@ -11797,6 +11805,30 @@ bdos_sd_write_err:
     MOV R5, R0
     MOV R0, R10
     MOV PC, R5
+    NOP
+
+bdos_fat_dev:
+    LSI R3, -1
+    CMP R1, R3
+    JZ bdos_fat_dev_get
+    NOP
+    LDI f_dev
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_mounted
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LSI R0, 0
+    LSI R1, 0
+    JML R10
+    NOP
+bdos_fat_dev_get:
+    LDI f_dev
+    MOV R2, R0
+    LDS R0, CS, R2
+    LSI R1, 0
+    JML R10
     NOP
 
 bdos_fat_mount:

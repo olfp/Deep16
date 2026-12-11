@@ -158,7 +158,7 @@ test('the Phase 2c image keeps the linker output stable', () => {
   // Moved by the pre-banner PS/2 wait, the fast-path state machine, the
   // slice-511 bound, the sd-base boot line, and the Forth utilities boot load.
   assert.equal(img.build, 'f90477df42e28798', 'build id changed');
-  assert.equal(crc16(img.words), 0xb258, 'image bytes changed');
+  assert.equal(crc16(img.words), 0xbe8a, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9343);
 });

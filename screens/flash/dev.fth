@@ -39,7 +39,17 @@ variable sds drop
   2 pick 1+ c@ upc 0x44 = and
   2 pick 2 + c@ 0x3A = and
   if >r 3 + r> 3 - 1 exit then
+  over c@ upc 0x49 =
+  2 pick 1+ c@ upc 0x46 = and
+  2 pick 2 + c@ 0x3A = and
+  if >r 3 + r> 3 - 2 exit then
   -1 ;
+: use-if ( -- ) 1 0 41 bdos 0 fat-mounted ! 0 sd-inited ! ;
+: use-sd ( -- ) 0 0 41 bdos 0 fat-mounted ! 0 sd-inited ! ;
+: dev-fat ( dev -- dev' )
+  dup 2 = if drop 1 use-if exit then
+  dup 1 = if drop 1 exit then
+  drop 0 ;
 : parse-target ( -- addr len dev )
   bl word count dup 0= if 2drop 0 0 -1 exit then
   dev-prefix ;
@@ -202,14 +212,16 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   bl word count dup 0= if
     2drop s" *" bf-dir exit
   then
-  dev-prefix
+  dev-prefix dev-fat
   dup 0< if drop bf-dir exit then
   dup 0= if drop bf-dir exit then
-  drop sd-dir-xt @ execute ;
+  drop
+  dup 0= if 2drop s" *" sd-dir-xt @ execute exit then
+  sd-dir-xt @ execute ;
 
 : bf-run ( a u -- ) slice-run ;
 : run ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-run exit then
   dup 0= if drop bf-run exit then
   drop
@@ -218,7 +230,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 
 : bf-load ( a u -- ) need ;
 : load ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-load exit then
   dup 0= if drop bf-load exit then
   drop
@@ -229,7 +241,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 \ expansion's page reader.
 : bf-list ( a u -- ) find type-slice ;
 : list ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-list exit then
   dup 0= if drop bf-list exit then
   drop
@@ -255,7 +267,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   0xF000 seg-base! ;
 
 : ted ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop 0 then       \ a bare name is a BF target
   over 0= if
     dup 0= if
@@ -409,7 +421,7 @@ variable bf-n drop
     bf-off @ 2040 + bf-off !
   repeat ;
 : save ( a u "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-save exit then
   dup 0= if drop bf-save exit then
   drop
@@ -420,7 +432,7 @@ variable bf-n drop
   find dup no-link = if drop ." delete: not found" cr exit then
   bf-remove ;
 : delete ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-delete exit then
   dup 0= if drop bf-delete exit then
   drop

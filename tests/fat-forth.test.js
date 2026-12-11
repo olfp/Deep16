@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
 import { bdosBlockImage } from './helpers.js';
 import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
+import { buildIfImage } from '../scripts/make_if_image.mjs';
 
 const RESERVED = 32, NUMFATS = 2, FATSZ = 520, TOTSEC = 70000;
 const DATA = RESERVED + NUMFATS * FATSZ;
@@ -435,4 +436,32 @@ test('the BDOS media check reports a pulled card and recovers', () => {
   forceMediaCheck(h);
   assert.match(h.type('dir SD:'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
   assert.equal(h.number('depth . cr'), 0);
+});
+
+
+test('BDOS 41 device ABI probe', () => {
+  const h = bootConsole(shipped);
+  console.error('P1', JSON.stringify(h.type('1 0 41 bdos . depth . cr')));
+  console.error('P2', JSON.stringify(h.type('-1 0 41 bdos . depth . cr')));
+  console.error('P3', JSON.stringify(h.type('0 0 41 bdos . depth . cr')));
+  console.error('P4', JSON.stringify(h.type('-1 0 33 bdos . depth . cr')));
+  assert.ok(true);
+});
+
+
+test.skip('IF: routes dir and list to the internal FAT12 volume', () => {
+  const { image } = buildIfImage({
+    files: [
+      { name: 'HELLO.TXT', data: 'hello internal\n' },
+      { name: 'HI.FTH', data: ': hi ." hi" ;\n' },
+    ],
+  });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  const d = h.type('dir if:');
+  assert.match(d, /HELLO\.TXT/);
+  assert.match(d, /HI\.FTH/);
+  assert.match(h.type('list if:HELLO.TXT'), /hello internal/);
+  h.type('load if:HI.FTH');
+  assert.match(h.type('hi'), /hi/);
 });

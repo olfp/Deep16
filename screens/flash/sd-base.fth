@@ -34,7 +34,7 @@ create find-out 16 cells allot
   dup 0= sd-inited !
   dup 0= if 0 fat-mounted ! then ;
 : fat-mount ( -- status )
-  0 0 33 bdos
+  -1 0 33 bdos
   dup 0= if 1 sd-inited ! 1 fat-mounted ! else 0 fat-mounted ! then ;
 \ Bring the FAT volume up if needed; 0 = ready. BDOS 40 owns the 1 s
 \ quiet period and the volume-serial comparison; this word owns the remount
@@ -42,20 +42,23 @@ create find-out 16 cells allot
 \ call that returns immediately until the quiet period has passed.
 : sd-ensure ( -- status )
   fat-mounted @ if
-    0 0 40 bdos
-    dup 0= if drop 0 exit then
-    dup 1 = if
+    -1 0 41 bdos 0= if
+      0 0 40 bdos
+      dup 0= if drop 0 exit then
+      dup 1 = if
+        drop
+        0 fat-mounted !
+        fat-mount
+        exit
+      then
       drop
       0 fat-mounted !
-      fat-mount
-      exit
+      0 sd-inited !
+      -1 exit
     then
-    drop
-    0 fat-mounted !
-    0 sd-inited !
-    -1 exit
+    0 exit
   then
-  sd-inited @ 0= if sd-init ?dup if exit then then
+  -1 0 41 bdos 0= if sd-inited @ 0= if sd-init ?dup if exit then then then
   fat-mount ;
 
 \ ---- files --------------------------------------------------------------
