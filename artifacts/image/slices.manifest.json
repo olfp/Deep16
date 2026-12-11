@@ -1,5 +1,5 @@
 {
-  "build_id": "261211-1419 4266cce9",
+  "build_id": "261211-1434 fb00578c",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 223,
@@ -22,114 +22,114 @@
       "chars": 16064
     },
     "utilities": {
-      "first": 64,
+      "first": 66,
       "count": 1,
       "chars": 1392
     },
     "graphics": {
-      "first": 65,
+      "first": 67,
       "count": 2,
       "chars": 3052
     },
     "audio": {
-      "first": 67,
+      "first": 69,
       "count": 2,
       "chars": 3528
     },
     "games": {
-      "first": 23,
+      "first": 25,
       "count": 2,
       "chars": 2517
     },
     "sd-expansion": {
-      "first": 69,
+      "first": 71,
       "count": 7,
       "chars": 12307
     },
     "sd-inc": {
-      "first": 76,
+      "first": 78,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 77,
+      "first": 79,
       "count": 6,
       "chars": 12064
     },
     "lilasd": {
-      "first": 83,
+      "first": 85,
       "count": 6,
       "chars": 10446
     },
     "pacman": {
-      "first": 38,
+      "first": 40,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 25,
+      "first": 27,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 33,
+      "first": 35,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 89,
+      "first": 91,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 90,
+      "first": 92,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 91,
+      "first": 93,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "snake-simple": {
-      "first": 97,
+      "first": 99,
       "count": 3,
       "chars": 5093
     },
     "snake-pretty": {
-      "first": 100,
+      "first": 102,
       "count": 23,
       "chars": 45316
     },
     "snake-full": {
-      "first": 123,
+      "first": 125,
       "count": 1,
       "chars": 174
     },
     "snake-art": {
-      "first": 124,
+      "first": 126,
       "count": 19,
       "chars": 37235
     },
     "lila": {
-      "first": 143,
+      "first": 145,
       "count": 60,
       "chars": 120466
     },
     "lila-lib": {
-      "first": 203,
+      "first": 205,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 206,
+      "first": 208,
       "count": 3,
       "chars": 5589
     },
     "ted": {
-      "first": 209,
+      "first": 23,
       "count": 2,
       "words": 3795,
       "segment": "0x800"
@@ -151,13 +151,13 @@
       "end": 25088,
       "build": -117147681,
       "check": [
-        44728,
-        38435
+        44718,
+        38683
       ]
     },
     {
       "name": "util-dict",
-      "first": 42,
+      "first": 44,
       "count": 4,
       "words": 7539,
       "start": 25088,
@@ -170,7 +170,7 @@
     },
     {
       "name": "asm-dict",
-      "first": 46,
+      "first": 48,
       "count": 1,
       "words": 1287,
       "start": 32627,
@@ -183,7 +183,7 @@
     },
     {
       "name": "lila-dict",
-      "first": 47,
+      "first": 49,
       "count": 17,
       "words": 32706,
       "start": 25088,
@@ -213,7 +213,7 @@
     "deltas": [
       {
         "name": "util-dict",
-        "first": 42,
+        "first": 44,
         "count": 4,
         "words": 7539,
         "start": 25088,
@@ -222,7 +222,7 @@
       },
       {
         "name": "asm-dict",
-        "first": 46,
+        "first": 48,
         "count": 1,
         "words": 1287,
         "start": 32627,
@@ -231,7 +231,7 @@
       },
       {
         "name": "lila-dict",
-        "first": 47,
+        "first": 49,
         "count": 17,
         "words": 32706,
         "start": 25088,

@@ -414,9 +414,13 @@ export function buildSlices(options = {}) {
   const boot = dictChains(bootDicts, bdosFirst + bdosSlices.length);
   const baseFirst = boot.next;
   const baseSlices = sourceSlices(base, baseFirst, 'base');
+  // ted sits early so it stays below the IF base in the transition layout.
+  const tedFirst = baseFirst + baseSlices.length;
+  const ted = buildTed();
+  const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
 
   const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
-  const gamesFirst = baseFirst + baseSlices.length;
+  const gamesFirst = tedFirst + tedSlices.length;
   const gameSlices = sourceSlices(games, gamesFirst, 'games');
   const flappyFirst = gamesFirst + gameSlices.length;
   const flappy = buildFlappy();
@@ -493,14 +497,9 @@ export function buildSlices(options = {}) {
   const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
   const asmFirst = lilaLibFirst + lilaLibSlices.length;
   const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
-  // ted, the assembler text editor, is a runnable app slice. It is appended
-  // after the source objects so the established slice numbers do not move.
-  const tedFirst = asmFirst + asmSlices.length;
-  const ted = buildTed();
-  const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
   // The precompiled Lila preamble heap, supplied by scripts/make_dicts.mjs.
   let heapSlices = [];
-  const heapFirst = tedFirst + tedSlices.length;
+  const heapFirst = asmFirst + asmSlices.length;
   if (options.libheap) {
     heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst, 'lila-heap', options.libheap.lens ?? []);
   }
@@ -511,6 +510,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
     ...boot.entries,
     entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
+    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
     entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
@@ -535,15 +535,14 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
-    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
-  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices,
+  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...tedSlices,
      ...gameSlices, ...flappySlices, ...froggerSlices,
      ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...gfxSlices,
      ...audioSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
-     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
+     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices,
      ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
