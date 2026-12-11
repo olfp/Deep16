@@ -63,21 +63,20 @@ Known POC simplifications / follow-ups:
 ## Phase 3 — `snake-full` (implemented)
 
 - Smooth movement with pre-rendered phase tiles: for each of the four
-  directions the head and tail have three 4-pixel sub-cell tiles (tiles
-  170..241), so the ends glide between cells while the body still moves
-  on the 16-pixel grid. The head phases split into "neck + head back" in
-  the old cell and "head face" in the new cell; the tail phases show the
-  retracting tip in the vacated cell.
+  directions the head and tail have three 4-pixel sub-cell tiles, and the
+  body, bends and pre-tail have two band phases, so the whole snake is
+  redrawn every frame and the bands flow with the glide. The head phases
+  split into "body + head back" in the old cell and "head face" in the
+  new cell; the tail phases show the retracting tip in the vacated cell.
 - The body tiles are redrawn on logical steps only, which stays invisible
   because the skin repeats per double tile. Collision/food remain on the
   logical 38x22 grid.
 - During a growing step the tail phase is skipped (the tail did not move)
   and its cell is not erased.
-- The tail is drawn procedurally from the body skin (full-height base,
-  taper to the tip) because the sheet's thin curved tail did not join the
-  body cleanly. The cell just before the tail uses a tail-base tile
-  (rounded on the tail side) to soften the join, and the snake starts at
-  five cells so there is always a body cell between the neck and the tail.
+- The snake art is drawn as one banded tube (signed distance field): a
+  triangular head with a rounded, slightly bent snout and eyes, smooth
+  arc bends, a tapered tail at body width, and pre-tail pieces (straight
+  and curve variants) for the cell before the tail.
 
 ## Packaging / build
 
