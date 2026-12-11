@@ -7856,6 +7856,14 @@ fat_dir_scan_free:
     LDI f_dir_bufvalid
     MOV R2, R0
     STS R1, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat_scan_fat12_init
+    NOP
     LDI f_root_lo
     MOV R6, R0
     LDI fat_ld_a
@@ -7871,6 +7879,20 @@ fat_dir_scan_free:
     JMP R5
     NOP
     LSI R1, 0
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_scan_sec
+    MOV PC, R0
+    NOP
+fat_scan_fat12_init:
+    LSI R1, 0
+    LDI f_dir_clus_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_clus_hi
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_dir_sec
     MOV R2, R0
     STS R1, CS, R2
@@ -7921,6 +7943,14 @@ fat_scan_ent:
     LDS R1, CS, R2
     ADD R1, 1
     STS R1, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 12
+    MOV R4, R0
+    CMP R3, R4
+    JZ fat_scan_fat12_adv
+    NOP
     LDI f_spc
     MOV R2, R0
     LDS R3, CS, R2
@@ -7977,6 +8007,17 @@ fat_scan_chain_ok:
     LDI f_dir_sec
     MOV R2, R0
     STS R1, CS, R2
+fat_scan_fat12_adv:
+    LDI f_root_secs
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JC fat_scan_nextsec
+    NOP
+    LDI fat_scan_err
+    MOV PC, R0
+    NOP
+
 fat_scan_nextsec:
     LDI f_dir_bufvalid
     MOV R2, R0

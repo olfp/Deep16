@@ -333,3 +333,23 @@ test('FAT12 find enumerates the fixed root', () => {
   assert.equal(r.r0, 0, 'find ok');
   assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'HELLO   ');
 });
+
+
+test('FAT12 create writes a new root entry', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'NEW.TXT');
+  const open = m.call(34, 0x320, 1);
+  console.error('CREAT', open.r0, open.r1);
+  assert.ok(open.r0 >= 0, 'create open');
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 5;
+  for (let i = 0; i < 5; i++) m.sim.memory[0x500 + i] = 65 + i;
+  console.error('WRITE', m.call(36, 0x340).r0, m.call(36, 0x340).r1);
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  writeName(m, 0x360, 'NEW.TXT');
+  m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
+  const find = m.call(39, 0x330);
+  console.error('FINDNEW', find.r0, String.fromCharCode(...Array.from({length: 11}, (_, i) => m.sim.memory[0x6000+i])));
+});
