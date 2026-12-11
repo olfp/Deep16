@@ -70,9 +70,9 @@ ${loadImm(arg)}
       sim.delaySlotActive = false;
       let steps = 0;
       for (; steps < 60_000_000 && sim.running; steps++) sim.step();
-      if (sim.running) { const bs=bdosBlockImage().symbols,b=0x4000<<4; const g=(n)=>sim.memory[b+bs[n]]; console.error('LOADCALLS', sim.memory[b+bs.f_dbg_a], 'dir', [g('f_dir_clus_lo'),g('f_dir_sec'),g('f_dir_idx'),g('f_root_secs'),g('f_dir_bufvalid'),g('f_lba_lo'),g('f_if_block')].join(',')); throw new Error('hang'); }
+      if (sim.running) throw new Error('hang');
       assert.equal(sim.running, false, 'the BDOS call returned to the halt');
-      if (sim.running) { const bs=bdosBlockImage().symbols,b=0x4000<<4; const g=(n)=>sim.memory[b+bs[n]]; console.error('LOADCALLS', sim.memory[b+bs.f_dbg_a], 'dir', [g('f_dir_clus_lo'),g('f_dir_sec'),g('f_dir_idx'),g('f_root_secs'),g('f_dir_bufvalid'),g('f_lba_lo'),g('f_if_block')].join(',')); throw new Error('hang'); }
+      if (sim.running) throw new Error('hang');
       assert.equal(sim.running, false, 'the BDOS call returned to the halt');
       return { r0: sim.registers[0] & 0xffff, r1: sim.registers[1] & 0xffff, steps };
     },
@@ -316,7 +316,6 @@ test('IF raw read of file cluster sectors', () => {
   for (const lba of [29, 30, 31]) {
     m.sim.memory[0x330] = lba; m.sim.memory[0x331] = 0; m.sim.memory[0x332] = 0x6000;
     assert.equal(m.call(31, 0x330).r0, 0, 'read '+lba);
-    console.error('LBA', lba, Array.from({length: 4}, (_, i) => m.sim.memory[0x6000+i]));
   }
 });
 
@@ -329,7 +328,6 @@ test('FAT12 find enumerates the fixed root', () => {
   m.sim.memory[0x330] = 0;      // name pointer 0 = start/next
   m.sim.memory[0x331] = 0x6000; // output
   const r = m.call(39, 0x330);
-  console.error('FIND12', r.r0, r.r1, Array.from({length: 11}, (_, i) => m.sim.memory[0x6000+i]));
   assert.equal(r.r0, 0, 'find ok');
   assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'HELLO   ');
 });
@@ -347,7 +345,6 @@ test('FAT12 create writes a new root entry', () => {
   for (let i = 0; i < 5; i++) m.sim.memory[0x500 + i] = 65 + i;
   assert.equal(m.call(37, open.r0).r0, 0, 'close');
   const rem = m.call(33, 1);
-  console.error('REMOUNT', rem.r0, rem.r1, 'sig', m.sim.spiFlash.mem[0x0E0000+510].toString(16), m.sim.spiFlash.mem[0x0E0000+511].toString(16));
   assert.equal(rem.r0, 0, 'remount after create');
   writeName(m, 0x360, 'NEW.TXT');
   m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;

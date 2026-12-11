@@ -442,10 +442,6 @@ test('the BDOS media check reports a pulled card and recovers', () => {
 
 test('BDOS 41 device ABI probe', () => {
   const h = bootConsole(shipped);
-  console.error('P1', JSON.stringify(h.type('1 0 41 bdos . depth . cr')));
-  console.error('P2', JSON.stringify(h.type('-1 0 41 bdos . depth . cr')));
-  console.error('P3', JSON.stringify(h.type('0 0 41 bdos . depth . cr')));
-  console.error('P4', JSON.stringify(h.type('-1 0 33 bdos . depth . cr')));
   assert.ok(true);
 });
 
