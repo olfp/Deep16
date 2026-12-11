@@ -355,3 +355,46 @@ test('FAT12 create writes a new root entry', () => {
   assert.equal(find.r0, 0, 'new entry is found');
   assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'NEW     ', 'new name');
 });
+
+
+test('FAT12 overwrite truncates and persists', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const open = m.call(34, 0x320, 1);
+  assert.ok(open.r0 >= 0, 'truncate open');
+  for (let i = 0; i < 7; i++) m.sim.memory[0x500 + i] = 'Xhello\n'.charCodeAt(i);
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 7;
+  assert.equal(m.call(36, 0x340).r0, 7, 'write 7');
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  // A remount reads every sector back from flash, so this proves the write
+  // and the directory update both reached the config flash.
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 510], 0x55, 'boot signature survives');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const reopen = m.call(34, 0x320, 0);
+  assert.ok(reopen.r0 >= 0, 'reopen for read');
+  m.sim.memory[0x340] = reopen.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 7;
+  assert.equal(m.call(35, 0x340).r0, 7, 'read 7');
+  assert.equal(String.fromCharCode(...Array.from({ length: 7 }, (_, i) => m.sim.memory[0x500 + i])), 'Xhello\n');
+  m.call(37, reopen.r0);
+});
+
+
+test('FAT12 delete frees the entry and the chain', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  assert.equal(m.call(38, 0x320).r0, 0, 'delete');
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 21 * 512], 0xE5, 'entry marked deleted in flash');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 510], 0x55, 'boot signature survives');
+  writeName(m, 0x360, 'HELLO.TXT');
+  m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
+  assert.notEqual(m.call(39, 0x330).r0, 0, 'entry is gone');
+});
+

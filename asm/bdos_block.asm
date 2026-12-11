@@ -2230,11 +2230,9 @@ f_if_ret_cs:
     .word 0
 f_if_ret_pc:
     .word 0
-f_dbg_a:
+f_if_next:
     .word 0
-f_dbg_b:
-    .word 0
-f_dbg_c:
+f_mark_idx:
     .word 0
 f_totsec_lo:
     .word 0
@@ -3735,9 +3733,6 @@ fat_if_read:
     SR R1, 1
     SR R1, 1
     SR R1, 1
-    LDI f_dbg_c
-    MOV R3, R0
-    STS R1, CS, R3
     LDI f_if_block
     MOV R2, R0
     LDS R3, CS, R2
@@ -3754,7 +3749,9 @@ fat_if_read:
     MOV PC, R0
     NOP
 ifr_load:
-    LDI f_if_block
+    ; Keep the requested block aside: the flush must write the OLD block,
+    ; so f_if_block may only change after it returns.
+    LDI f_if_next
     MOV R2, R0
     STS R1, CS, R2
     MOV R12, R0
@@ -3763,9 +3760,12 @@ ifr_load:
     LINK
     JMP R5
     NOP
-    LDI f_if_block
+    LDI f_if_next
     MOV R2, R0
     LDS R1, CS, R2
+    LDI f_if_block
+    MOV R2, R0
+    STS R1, CS, R2
     LDI fat_if_load_block
     MOV R5, R0
     LINK
@@ -3883,9 +3883,6 @@ fat_if_write:
     SR R1, 1
     SR R1, 1
     SR R1, 1
-    LDI f_dbg_c
-    MOV R3, R0
-    STS R1, CS, R3
     LDI f_if_block
     MOV R2, R0
     LDS R3, CS, R2
@@ -3899,7 +3896,8 @@ fat_if_write:
     JNZ ifw_have
     NOP
 ifw_load:
-    LDI f_if_block
+    ; Same rule as ifr_load: flush the old block before f_if_block moves.
+    LDI f_if_next
     MOV R2, R0
     STS R1, CS, R2
     MOV R12, R0
@@ -3908,9 +3906,12 @@ ifw_load:
     LINK
     JMP R5
     NOP
-    LDI f_if_block
+    LDI f_if_next
     MOV R2, R0
     LDS R1, CS, R2
+    LDI f_if_block
+    MOV R2, R0
+    STS R1, CS, R2
     LDI fat_if_load_block
     MOV R5, R0
     LINK
@@ -8817,6 +8818,11 @@ fat_mark_deleted:
     SR R7, 1
     SR R7, 1
     SR R7, 1
+    ; fat_read_b/fat_write_b use R7 as the sector-buffer pointer, so keep the
+    ; entry index in a cell across both calls.
+    LDI f_mark_idx
+    MOV R2, R0
+    STS R7, CS, R2
     ; load the sector and mark the short entry
     LDI f_free_lba_lo
     MOV R6, R0
@@ -8840,6 +8846,9 @@ fat_mark_deleted:
     AND R0, R0
     JNZ fat_mark_err
     NOP
+    LDI f_mark_idx
+    MOV R2, R0
+    LDS R7, CS, R2
     MOV R1, R7
     SL R1, 1
     SL R1, 1
@@ -8916,9 +8925,28 @@ fat_mark_write:
     JNZ fat_mark_err
     NOP
     ; did the run reach index 0?  If so it may continue one sector back.
+    LDI f_mark_idx
+    MOV R2, R0
+    LDS R7, CS, R2
     AND R7, R7
     JNN fat_mark_done
     NOP
+    ; A FAT12 root is a fixed region: sector 0 has nothing before it.
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_mark_prev_sector
+    NOP
+    LDI f_dir_sec
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ fat_mark_done
+    NOP
+fat_mark_prev_sector:
     LDI fat_prev_sector
     MOV R5, R0
     LINK
