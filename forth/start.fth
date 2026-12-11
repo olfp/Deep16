@@ -1,3 +1,4 @@
+1 constant start-mode
 \ forth/start.fth - slice 1: the boot start words.
 \ Loaded by the baked boot loader with `1 screen`.
 here constant dict-base

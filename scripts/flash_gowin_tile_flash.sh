@@ -3,8 +3,8 @@
 #
 # One command writes the whole config flash:
 #   -f <tile .fs>             FPGA configuration at 0
-#   -o 0x100000 <boot .bin>   the D16D kernel + showcase boot image
-#   -o 0x200000 <slices.bin>  the source slices (upper, writable half)
+#   -o 0x080000 <boot .bin>   the D16D kernel + showcase boot image
+#   -o 0x0A0000 <slices.bin>  the source slices (writable BF region)
 #
 # The boot image is at 1 MB, inside the 2 MB block protect, so a slice
 # writer cannot corrupt it. Both survive a power cycle. This is the tested
@@ -38,7 +38,7 @@ fi
 # mismatched kernel next to the tile configuration.
 D16NANO=1 D16D=1 D16SEG=1 node "$ROOT/scripts/make_image.mjs" >/dev/null
 openFPGALoader -f "$FS"
-openFPGALoader -f --external-flash --file-type bin -o 0x100000 "$USER"
+openFPGALoader -f --external-flash --file-type bin -o 0x080000 "$USER"
 
 # The slices go last: the bitstream/boot writes must not disturb them.
 bash "$ROOT/scripts/flash_slices.sh"

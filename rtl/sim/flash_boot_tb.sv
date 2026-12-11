@@ -1,7 +1,7 @@
 // flash_boot_tb - the full config-flash boot loader into a PSRAM write model.
 //
 // The flash model answers the 0x03 reads from image.flash.hex (written at
-// 0x100000); the PSRAM model stores the flat image, the DS copy and the BIOS
+// 0x080000); the PSRAM model stores the flat image, the DS copy and the BIOS
 // copy. The loader must finish with done=1, err=0 and the entry word equal to
 // the image word at 0x0100.
 module flash_boot_tb (

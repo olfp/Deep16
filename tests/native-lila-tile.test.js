@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  image, symbols, shipped, noUtilImage, noUtilSymbols, SCREEN_BASE,
+  image, symbols, shipped, noUtilImage, noUtilSymbols, SCREEN_BASE, withStartMode,
   Deep16D16DImage, Deep16Simulator,
 } from './dict-harness.js';
 
@@ -33,7 +33,7 @@ test('a Lila string prints on the non-mirror tile console', () => {
     bdos: noUtilImage.bdos, sys: noUtilImage.sys, memory: sim.memory,
     headerRanges: noUtilImage.headerRanges, dictFree: noUtilImage.dictFree,
   });
-  sim.spiFlash.mem.set(shipped, SCREEN_BASE);
+  sim.spiFlash.mem.set(withStartMode(shipped, 0), SCREEN_BASE);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;

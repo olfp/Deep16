@@ -87,7 +87,7 @@ create sd-name-buf 12 cells allot
 
 : load-dict ( a u -- f )
   slice-find dup 0xffff = if drop 0 exit then
-  dup 512 + slice-buf cf-burst
+  dup 0xA0 + slice-buf cf-burst
   drop
   slice-buf 8 cells + meta !
   slice-buf 1 cells + @ ds-next !
@@ -122,7 +122,7 @@ create sd-name-buf 12 cells allot
   while
     ds-next @ 0xffff = if 15 dict-fail exit then
     ds-next @ 511 > if 15 dict-fail exit then
-    ds-next @ 512 + ds-dst @ dict-copy
+    ds-next @ 0xA0 + ds-dst @ dict-copy
     ds-head @ 0x7000 and 0x5000 <> if 15 dict-fail exit then
     ds-left @ 2040 min
     dup ds-dst +!

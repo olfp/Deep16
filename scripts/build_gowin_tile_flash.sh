@@ -2,7 +2,7 @@
 # scripts/build_gowin_tile_flash.sh - build the persistent USER_FLASH tile build.
 #
 # The 16 BSRAM-block CPU image is replaced by the config-flash boot copy at
-# 0x100000, which frees the blocks the PSRAM tag cache and the tile/sprite banks
+# 0x080000, which frees the blocks the PSRAM tag cache and the tile/sprite banks
 # need. The D16D showcase is in the 24K image's BIOS segment; the boot
 # image is the full 608 Kbit image.flash.bin.
 #
@@ -33,5 +33,5 @@ STAMP="$ROOT/fpga/gowin/impl/pnr/deep16_board_tile_flash.assets.sha256"
   shasum -a 256 tilefont.hex birdsprite_lo.hex birdsprite_hi.hex tilepal3.hex font8x15.hex > "$STAMP" )
 
 echo "tile configuration: fpga/gowin/impl/pnr/deep16_board_tile_flash.fs"
-echo "boot image:          artifacts/image/image.flash.bin (608 Kbit, config flash 0x100000)"
+echo "boot image:          artifacts/image/image.flash.bin (config flash 0x080000)"
 echo "flash all three with: npm run flash:tile   (then power-cycle)"

@@ -676,10 +676,10 @@ if (isMain) {
     // PS/2 Set-2 -> ASCII map: a BSRAM pROM read by rtl/ps2_rx.sv.
     writePs2Layouts(outDir);
     // The same words serve the on-die installer fallback and the config-flash
-    // boot image at 0x100000.
+    // boot image at 0x080000.
     const installerWords = installerFlash(img);
     fs.writeFileSync(path.join(outDir, 'image.flash.hex'), flashHex(installerWords));
-    // Full 76 KB boot image for config-flash 0x100000 (and the installer's
+    // Full 76 KB boot image for config-flash 0x080000 (and the installer's
     // User Flash Initialization): the installer's 14,400 words at 0, 0xFF
     // beyond, little-endian.
     const BOOT_BYTES = 0x13000;   // 608 Kbit

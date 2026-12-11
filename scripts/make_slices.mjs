@@ -32,7 +32,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SLICE_WORDS = 2048;
 export const SLICE_BYTES = 4096;
 export const SLICE_PAYLOAD = 2040;
-export const SCREEN_BASE = 0x200000;       // byte address of slice 0
+export const SCREEN_BASE = 0x0A0000;       // byte address of slice 0
 export const MAGIC = 5;
 
 export const TYPES = {
@@ -291,7 +291,8 @@ export function buildSlices(options = {}) {
   const includePole = options.includePole === true;
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const readIf = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
-  const start = read('forth/start.fth');
+  const startHead = read('forth/start.fth');
+  const startTail = read('forth/start-tail.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
   const utilities = read('screens/flash/utilities.fth');
   const bx = read('screens/flash/bx.fth');
@@ -299,6 +300,7 @@ export function buildSlices(options = {}) {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
     const contentFiles = [
       'forth/start.fth',
+      'forth/start-tail.fth',
       'screens/flash/essentials.fth',
       'screens/flash/utilities.fth',
       'screens/flash/bx.fth',
@@ -313,7 +315,6 @@ export function buildSlices(options = {}) {
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
-      'screens/flash/bootmenu.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
@@ -338,11 +339,12 @@ export function buildSlices(options = {}) {
     const stamp = `${String(d.getUTCFullYear()).slice(-2)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
     return `${stamp} ${digest}`;
   })();
-  const essentials = essentialsRaw + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
   const sdBase = read('screens/flash/sd-base.fth');
+  const base = essentialsRaw + '\n' + sdBase
+    + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
@@ -354,10 +356,15 @@ export function buildSlices(options = {}) {
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
-  const bootmenu = read('screens/flash/bootmenu.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
-  if (start.length > SLICE_PAYLOAD) {
-    throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
+  const dictDefs = dictSource.slice(0, dictSource.indexOf('marker snapshot-marker'));
+  if (!dictDefs) throw new Error('dict.fth: the snapshot marker is missing');
+  const startMode = Number.isInteger(options.startMode) ? options.startMode : 1;
+  const start = startHead.replace(/^\d+ constant start-mode/m,
+                                  `${startMode} constant start-mode`)
+    + dictDefs + bx + startTail;
+  if (!start.startsWith(`${startMode} constant start-mode`)) {
+    throw new Error('forth/start.fth: the start-mode line is missing');
   }
 
   const startFirst = 1;
@@ -374,11 +381,9 @@ export function buildSlices(options = {}) {
   const bdosFirst = startFirst + startSlices.length;
   const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1,
                                   true, TYPES.SYSTEM);
-  // Boot-required slices first: start, bdos, the dict loader, boot-dict,
-  // essentials and the boot question. Then the games group, then the optional
-  // modules and DICT deltas.
-  const dictFirst = bdosFirst + bdosSlices.length;
-  const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
+  // Boot-required slices first: start (with the dict loader and bx helpers),
+  // bdos, boot-dict and base. Then the games group, then the optional modules
+  // and DICT deltas.
   const extraDicts = options.dicts ?? [];
   const bootDicts = extraDicts.filter((d) => d.name === 'boot-dict');
   const restDicts = extraDicts.filter((d) => d.name !== 'boot-dict');
@@ -406,14 +411,12 @@ export function buildSlices(options = {}) {
     return { slices, entries, built, next: at };
   };
 
-  const boot = dictChains(bootDicts, dictFirst + dictSlices.length);
-  const essFirst = boot.next;
-  const essSlices = sourceSlices(essentials, essFirst, 'essentials');
-  const bootmenuFirst = essFirst + essSlices.length;
-  const bootmenuSlices = sourceSlices(bootmenu, bootmenuFirst, 'bootmenu');
+  const boot = dictChains(bootDicts, bdosFirst + bdosSlices.length);
+  const baseFirst = boot.next;
+  const baseSlices = sourceSlices(base, baseFirst, 'base');
 
   const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
-  const gamesFirst = bootmenuFirst + bootmenuSlices.length;
+  const gamesFirst = baseFirst + baseSlices.length;
   const gameSlices = sourceSlices(games, gamesFirst, 'games');
   const flappyFirst = gamesFirst + gameSlices.length;
   const flappy = buildFlappy();
@@ -441,15 +444,11 @@ export function buildSlices(options = {}) {
   const rest = dictChains(restDicts, poleFirst + poleSlices.length);
   const utilitiesFirst = rest.next;
   const utilitiesSlices = sourceSlices(utilities, utilitiesFirst, 'utilities');
-  const bxFirst = utilitiesFirst + utilitiesSlices.length;
-  const bxSlices = sourceSlices(bx, bxFirst, 'bx');
-  const gfxFirst = bxFirst + bxSlices.length;
+  const gfxFirst = utilitiesFirst + utilitiesSlices.length;
   const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
   const audioFirst = gfxFirst + gfxSlices.length;
   const audioSlices = sourceSlices(audio, audioFirst, 'audio');
-  const sdBaseFirst = audioFirst + audioSlices.length;
-  const sdBaseSlices = sourceSlices(sdBase, sdBaseFirst, 'sd-base');
-  const sdExpFirst = sdBaseFirst + sdBaseSlices.length;
+  const sdExpFirst = audioFirst + audioSlices.length;
   const sdExpSlices = sourceSlices(sdExpansion, sdExpFirst, 'sd-expansion');
   const sdIncFirst = sdExpFirst + sdExpSlices.length;
   const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
@@ -510,10 +509,8 @@ export function buildSlices(options = {}) {
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
-    entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
     ...boot.entries,
-    entry({ type: TYPES.TEXT, first: essFirst, name: 'essentials' }),
-    entry({ type: TYPES.TEXT, first: bootmenuFirst, name: 'bootmenu' }),
+    entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
     entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
     entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
@@ -521,10 +518,8 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
     ...rest.entries,
     entry({ type: TYPES.TEXT, first: utilitiesFirst, name: 'utilities' }),
-    entry({ type: TYPES.TEXT, first: bxFirst, name: 'bx' }),
     entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
     entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
-    entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
     entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
     entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
@@ -542,16 +537,18 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
     entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
-  ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
-     ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
-     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...bxSlices, ...gfxSlices,
-     ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
+  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices,
+     ...gameSlices, ...flappySlices, ...froggerSlices,
+     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...gfxSlices,
+     ...audioSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
+  // Phase 3 sets WP on every slice outside the start chain. Until the write
+  // tests are adjusted, the image stays writable.
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
   for (let i = 0; i < words.length; i++) {
     bytes.writeUInt16LE(words[i], i * 2);
@@ -565,14 +562,11 @@ export function buildSlices(options = {}) {
       start: { first: startFirst, count: startSlices.length, chars: start.length },
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
               segment: '0x4000' },
-      dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
-      essentials: { first: essFirst, count: essSlices.length, chars: essentials.length },
+      base: { first: baseFirst, count: baseSlices.length, chars: base.length },
       utilities: { first: utilitiesFirst, count: utilitiesSlices.length, chars: utilities.length },
-      bx: { first: bxFirst, count: bxSlices.length, chars: bx.length },
       graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
       audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
       games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
-      'sd-base': { first: sdBaseFirst, count: sdBaseSlices.length, chars: sdBase.length },
       'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
       'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
       dev: { first: devFirst, count: devSlices.length, chars: dev.length },
@@ -605,7 +599,6 @@ export function buildSlices(options = {}) {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },
       } : {}),
-      bootmenu: { first: bootmenuFirst, count: bootmenuSlices.length, chars: bootmenu.length },
     },
     dicts: dictBuilt,
   };

@@ -202,7 +202,7 @@ sl_a:
     SR R3, 1
     SR R3, 1
     SR R3, 1
-    LDI 0x20
+    LDI 0x0A
     ADD R3, R0
     LDI spi_put
     MOV R5, R0
@@ -616,26 +616,6 @@ bdos_abort:
 
 ; ---- BDOS state -------------------------------------------------------
 
-.org 0x01F7
-bd_ds:
-    .word 0
-bd_name:
-    .word 0
-bd_left:
-    .word 0
-bd_off:
-    .word 0
-bd_seg:
-    .word 0
-bd_entry:
-    .word 0
-bd_link:
-    .word 0
-bd_poll:
-    .word 0
-; bd_prev: the slice a continuation is appended after (BDOS 8).
-bd_prev:
-    .word 0
 .org 0x0200
 bd_wr_n:
     .word 0
@@ -668,7 +648,7 @@ bd_wr_page:
 bd_next:
     .word 0
 ; bd_free: the next continuation slot to try, counting down. 0 means "start
-; again at 511"; ffree raises it so a freed slice is reused first.
+; again at 223"; ffree raises it so a freed slice is reused first.
 bd_free:
     .word 0
 
@@ -760,7 +740,7 @@ bdos_fcreate:
         CMP R3, R4
         JNZ fcr_have
         NOP
-        LDI 512
+        LDI 224
         MOV R3, R0
 fcr_have:
         SUB R3, 1
@@ -1047,7 +1027,7 @@ bdos_fsize:
         LDI bd_wr_es
         MOV R3, R0
         STS R2, CS, R3
-        LDI 512
+        LDI 224
         MOV R2, R0
         CMP R1, R2
         JC fsz_ok
@@ -1270,7 +1250,7 @@ fd_cmd_b2:
         SR R3, 1
         SR R3, 1
         SR R3, 1
-        LDI 0x20
+        LDI 0x0A
         ADD R3, R0
         LDI spi_put
         MOV R5, R0
@@ -1698,7 +1678,7 @@ bdos_fwrite:
         LDI bd_wr_src
         MOV R2, R0
         STS R4, CS, R2
-        LDI 512
+        LDI 224
         MOV R2, R0
         CMP R1, R2
         JC fw_slice_ok
@@ -2199,6 +2179,12 @@ f_poll:
     .word 0
 f_mounted:
     .word 0
+f_dev:
+    .word 0
+bd_flash_base:
+    .word 0x0A
+f_bits:
+    .word 32
 f_spc:
     .word 0
 f_spc_shift:
@@ -2232,6 +2218,28 @@ f_last_check:
 f_root_lo:
     .word 0
 f_root_hi:
+    .word 0
+f_root_lba_lo:
+    .word 0
+f_root_lba_hi:
+    .word 0
+f_root_secs:
+    .word 0
+f_if_block:
+    .word 0xffff
+f_if_dirty:
+    .word 0
+f_if_valid:
+    .word 0
+f_if_ret_cs:
+    .word 0
+f_if_ret_pc:
+    .word 0
+f_dbg_a:
+    .word 0
+f_dbg_b:
+    .word 0
+f_dbg_c:
     .word 0
 f_totsec_lo:
     .word 0
@@ -3713,6 +3721,385 @@ fat_sd_read_fail:
     MOV PC, R5
     NOP
 
+; ---- internal FAT12 flash block ------------------------------------------
+; Read a 512-byte IF sector into DS:f_io_off. The 4 KiB cache lives at
+; physical 0x43000 (segment 0x4300), above the BDOS chapter. IF block b maps
+; to pseudo-slice 0x40+b, so the existing slice reader supplies the flash
+; command and address.
+fat_if_read:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R1, R8
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    LDI f_dbg_c
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_if_block
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ ifr_load
+    NOP
+    LDI f_if_valid
+    MOV R2, R0
+    LDS R3, CS, R2
+    AND R3, R3
+    JZ ifr_load
+    NOP
+    LDI ifr_have
+    MOV PC, R0
+    NOP
+ifr_load:
+    LDI f_if_block
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_if_block
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI fat_if_load_block
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+ifr_have:
+    ; offset = (lba & 7) * 512
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 7
+    MOV R3, R0
+    AND R1, R3
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    MOV R6, R1
+    LDI f_io_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI 0x4300
+    MVS ES, R0
+    LDI 256
+    MOV R5, R0
+ifr_copy:
+    LDS R4, ES, R6
+    MOV R3, R4
+    LDI 0x00FF
+    MOV R2, R0
+    AND R3, R2
+    STS R3, DS, R7
+    SR R4, 8
+    ADD R7, 1
+    STS R4, DS, R7
+    ADD R6, 1
+    ADD R7, 1
+    SUB R5, 1
+    JNZ ifr_copy
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; R1 = IF block. Read 4 KiB into segment 0x4300.
+fat_if_load_block:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI 0x4300
+    MVS ES, R0
+    LDI 0x0FFF
+    INV R0
+    MVS DS, R0
+    MOV R1, R1
+    LDI 0x40
+    ADD R1, R0
+    MOV R7, R1
+    LSI R1, 1
+    LDI ifr_back / 2
+    SL R0, 1
+    MOV R12, R0
+    LDI slice_read
+    MOV R5, R0
+    JMP R5
+    NOP
+ifr_back:
+    LDI 0x1000
+    MVS DS, R0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_if_valid
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LDI f_if_dirty
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; Write a 512-byte IF sector into the 4 KiB cache. The cache is written
+; back by fat_if_flush before another block is loaded, on close, or by BDOS 42.
+fat_if_write:
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_dbg_b
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R1, R8
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    LDI f_dbg_c
+    MOV R3, R0
+    STS R1, CS, R3
+    LDI f_if_block
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JNZ ifw_load
+    NOP
+    LDI f_if_valid
+    MOV R2, R0
+    LDS R3, CS, R2
+    AND R3, R3
+    JNZ ifw_have
+    NOP
+ifw_load:
+    LDI f_if_block
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI f_if_block
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI fat_if_load_block
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+ifw_have:
+    ; pack 256 cells into the cache at (lba & 7) * 256
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 7
+    MOV R3, R0
+    AND R1, R3
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    MOV R6, R1
+    LDI f_io_off
+    MOV R2, R0
+    LDS R7, CS, R2
+    LDI 0x4300
+    MVS ES, R0
+    LDI 256
+    MOV R5, R0
+ifw_copy:
+    LDS R4, DS, R7
+    MOV R3, R4
+    ADD R7, 1
+    LDS R4, DS, R7
+    SL R4, 8
+    OR R3, R4
+    ADD R7, 1
+    STS R3, ES, R6
+    ADD R6, 1
+    SUB R5, 1
+    JNZ ifw_copy
+    NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_if_dirty
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; Flush the 4 KiB IF cache through the config-flash page programmer.
+fat_if_flush:
+    LDI f_sp
+    MOV R2, R0
+    LDS R3, CS, R2
+    ST LR, R3, 0
+    ADD R3, 1
+    STS R3, CS, R2
+    LDI f_if_valid
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ ifl_ok
+    NOP
+    LDI f_if_dirty
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ ifl_ok
+    NOP
+    LDI f_if_block
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x40
+    ADD R1, R0
+    MOV R7, R1
+    LDI bd_slice
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI bd_wr_src
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI bd_wr_es
+    MOV R2, R0
+    LDI 0x4300
+    STS R0, CS, R2
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDI 0x1000
+    STS R0, CS, R2
+    LDI bd_wr_page
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LDI 2048
+    MOV R1, R0
+    LDI bd_wr_left
+    MOV R2, R0
+    STS R1, CS, R2
+    ; save the caller's far return pair, then point fw_restore at ifl_done
+    LDI f_if_ret_cs
+    MOV R2, R0
+    STS R10, CS, R2
+    LDI f_if_ret_pc
+    MOV R2, R0
+    STS R11, CS, R2
+    LDI 0x2000
+    SL R0, 1
+    MOV R10, R0
+    LDI ifl_hook / 2
+    SL R0, 1
+    MOV R11, R0
+    LDI 0x4300
+    MVS ES, R0
+    LSI R1, 0
+    LDI bd_wr_src
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI bd_wr_es
+    MOV R2, R0
+    LDI 0x4300
+    STS R0, CS, R2
+    LDI bd_wr_ds
+    MOV R2, R0
+    LDI 0x1000
+    STS R0, CS, R2
+    LDI 2048
+    MOV R3, R0
+    LDI fw_part2
+    MOV PC, R0
+    NOP
+ifl_hook:
+    LDI f_if_ret_cs
+    MOV R2, R0
+    LDS R10, CS, R2
+    LDI f_if_ret_pc
+    MOV R2, R0
+    LDS R11, CS, R2
+    LDI 0x1000
+    MVS DS, R0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI f_if_dirty
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LDI bd_wr_err
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ ifl_fail
+    NOP
+ifl_ok:
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+ifl_fail:
+    LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
 ; fat_sd_write: write DS:f_io_off to f_lba.  R0 = 0 ok / 1 error.
 fat_sd_write:
     LDI f_sp
@@ -3941,6 +4328,44 @@ fat_sd_write_fail:
     NOP
 
 ; ---- buffer read/write ------------------------------------
+; Choose the mounted block device. Both targets return through the LR set
+; by the caller's LINK; these helpers only forward the jump.
+fat_read_any:
+    LDI f_dev
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 1
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_read_any_sd
+    NOP
+    LDI fat_if_read
+    MOV PC, R0
+    NOP
+fat_read_any_sd:
+    LSI R1, 0
+    LDI fat_sd_read
+    MOV PC, R0
+    NOP
+
+fat_write_any:
+    LDI f_dev
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 1
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat_write_any_sd
+    NOP
+    LDI fat_if_write
+    MOV PC, R0
+    NOP
+fat_write_any_sd:
+    LSI R1, 0
+    LDI fat_sd_write
+    MOV PC, R0
+    NOP
+
 fat_read_a:
     LDI f_sp
     MOV R2, R0
@@ -3952,7 +4377,7 @@ fat_read_a:
     LDI f_io_off
     MOV R2, R0
     STS R1, CS, R2
-    LDI fat_sd_read
+    LDI fat_read_any
     MOV R5, R0
     LINK
     JMP R5
@@ -3976,7 +4401,7 @@ fat_read_b:
     LDI f_io_off
     MOV R2, R0
     STS R1, CS, R2
-    LDI fat_sd_read
+    LDI fat_read_any
     MOV R5, R0
     LINK
     JMP R5
@@ -3999,7 +4424,7 @@ fat_write_a:
     LDI f_io_off
     MOV R2, R0
     STS R1, CS, R2
-    LDI fat_sd_write
+    LDI fat_write_any
     MOV R5, R0
     LINK
     JMP R5
@@ -4023,7 +4448,7 @@ fat_write_b:
     LDI f_io_off
     MOV R2, R0
     STS R1, CS, R2
-    LDI fat_sd_write
+    LDI fat_write_any
     MOV R5, R0
     LINK
     JMP R5
@@ -4239,8 +4664,26 @@ fat_mount:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
-    LSI R1, 0
+    LDI f_dev
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_mounted
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LDI f_dev
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JZ mount_sd
+    NOP
+    LDI mount_if
+    MOV PC, R0
+    NOP
+mount_sd:
+    LDI 32
+    MOV R1, R0
+    LDI f_bits
     MOV R2, R0
     STS R1, CS, R2
     LDI fat_sd_init
@@ -5144,6 +5587,161 @@ mount_err3:
     NOP
 
 ; ---- FAT32 core -------------------------------------------
+; FAT12 superfloppy on the internal flash. The host image fixes this
+; geometry: 1 KiB clusters, two FATs, 128 root entries, data at LBA 29.
+mount_if:
+    LSI R1, 0
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_part_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_part_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ mount_err_sd
+    NOP
+    LDI 510
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0x55
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_err2
+    NOP
+    LDI 511
+    MOV R7, R0
+    LDI fat_bpb_u8
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LDI 0xAA
+    MOV R3, R0
+    CMP R1, R3
+    JNZ mount_err2
+    NOP
+    LDI 12
+    MOV R1, R0
+    LDI f_bits
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 2
+    MOV R1, R0
+    LDI f_spc
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 1
+    LDI f_spc_shift
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 1
+    MOV R1, R0
+    LDI f_reserved
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 2
+    MOV R1, R0
+    LDI f_numfats
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 6400
+    MOV R1, R0
+    LDI f_totsec_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_totsec_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 10
+    MOV R1, R0
+    LDI f_fatsz_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_fatsz_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 1
+    MOV R1, R0
+    LDI f_fatlba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_fatlba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 21
+    MOV R1, R0
+    LDI f_root_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_root_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 8
+    MOV R1, R0
+    LDI f_root_secs
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 29
+    MOV R1, R0
+    LDI f_data_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_data_lba_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 3185
+    MOV R1, R0
+    LDI f_maxclus_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_maxclus_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_root_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_root_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_fsinfo_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 3
+    MOV R1, R0
+    LDI f_alloc_hint_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_alloc_hint_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI mount_ready
+    MOV PC, R0
+    NOP
+
 ; fat_clus_lba: f_a = cluster -> f_val = first sector.
 fat_clus_lba:
     LDI f_sp
@@ -5207,6 +5805,14 @@ fat_fat_get:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat12_get
+    NOP
     LDI fat_a2tmp
     MOV R5, R0
     LINK
@@ -5288,6 +5894,104 @@ fat_fat_get:
     NOP
 fat_fat_get_err:
     LSI R0, 1
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+; FAT12 entry: offset = cluster + cluster/2; 12-bit little-endian.
+fat12_get:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R1, R8
+    SR R1, 1
+    ADD R8, R1
+    MOV R1, R8
+    LDI 511
+    MOV R3, R0
+    AND R1, R3
+    MOV R6, R1
+    MOV R1, R8
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    LDI f_fatlba_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R3, R1
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_x
+    MOV R2, R0
+    STS R6, CS, R2
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_get_err
+    NOP
+    LDI f_x
+    MOV R2, R0
+    LDS R6, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R6
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R9, DS, R3
+    SL R9, 8
+    OR R8, R9
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 1
+    MOV R3, R0
+    AND R1, R3
+    JZ fat12_get_even
+    NOP
+    SR R8, 1
+    SR R8, 1
+    SR R8, 1
+    SR R8, 1
+    LDI 0x0FFF
+    MOV R3, R0
+    AND R8, R3
+    LDI fat12_get_store
+    MOV PC, R0
+    NOP
+fat12_get_even:
+    LDI 0x0FFF
+    MOV R3, R0
+    AND R8, R3
+fat12_get_store:
+    LDI f_val_lo
+    MOV R2, R0
+    STS R8, CS, R2
+    LDI f_val_hi
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LSI R0, 0
     MOV R12, R0
     LDI fat_pop
     MOV R5, R0
@@ -6151,6 +6855,14 @@ fat_dir_lba:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JZ fat12_dir_lba
+    NOP
     LDI f_dir_clus_lo
     MOV R6, R0
     LDI fat_ld_a
@@ -6192,6 +6904,28 @@ fat_dir_lba:
     LINK
     JMP R5
     NOP
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
+fat12_dir_lba:
+    LDI f_root_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_dir_sec
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R1, R3
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
     MOV R12, R0
     LDI fat_pop
     MOV R5, R0
@@ -6254,7 +6988,6 @@ fat_dir_load_b_err:
     MOV PC, R5
     NOP
 
-; fat_dir_step: 0 = entry in f_ent_*, 1 = end, 2 = error.
 fat_dir_step:
     LDI f_sp
     MOV R2, R0
@@ -6296,6 +7029,35 @@ fat_dir_step:
     MOV R2, R0
     LSI R1, 1
     STS R1, CS, R2
+    LDI fat_dir_step_loop
+    MOV PC, R0
+    NOP
+; FAT12 root: a fixed directory, not a cluster chain.
+fat12_dir_init:
+    LSI R1, 0
+    LDI f_dir_clus_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_clus_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_sec
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_idx
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_bufvalid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_dir_active
+    MOV R2, R0
+    LSI R1, 1
+    STS R1, CS, R2
+    LDI fat_dir_step_loop
+    MOV PC, R0
+    NOP
+
 fat_dir_step_loop:
     LDI f_dir_idx
     MOV R2, R0
@@ -6314,6 +7076,14 @@ fat_dir_step_loop:
     LDS R1, CS, R2
     ADD R1, 1
     STS R1, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI 12
+    MOV R4, R0
+    CMP R3, R4
+    JZ fat12_dir_advance
+    NOP
     LDI f_spc
     MOV R2, R0
     LDS R3, CS, R2
@@ -6419,6 +7189,20 @@ fdir_err_skip_1:
     LDI f_dir_sec
     MOV R2, R0
     STS R1, CS, R2
+    LDI fat_dir_step_newsec
+    MOV PC, R0
+    NOP
+fat12_dir_advance:
+    LDI f_root_secs
+    MOV R2, R0
+    LDS R3, CS, R2
+    CMP R1, R3
+    JC fat_dir_step_newsec
+    NOP
+    LDI fat_dir_step_end
+    MOV PC, R0
+    NOP
+
 fat_dir_step_newsec:
     LDI f_dir_bufvalid
     MOV R2, R0
@@ -9010,6 +9794,12 @@ fat_close:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
     LDI f_close_h
     MOV R2, R0
     LDS R1, CS, R2
@@ -11345,7 +12135,7 @@ fsa_alloc:
     LDS R3, CS, R2
     AND R3, R3
     JNZ fsa_have
-    LDI 511
+    LDI 223
     MOV R3, R0
     STS R3, CS, R2
 fsa_have:
@@ -11741,7 +12531,27 @@ ffa_type:
 ; ---- two-handle state ----------------------------------------------------
 ; The active handle stays in f_h_*; the other handle's 20 cells live in
 ; f_h0/f_h1. The chapter's sixth slice has room above the FAT code.
-.org 0x2C00
+.org 0x1F7
+bd_ds:
+    .word 0
+bd_name:
+    .word 0
+bd_left:
+    .word 0
+bd_off:
+    .word 0
+bd_seg:
+    .word 0
+bd_entry:
+    .word 0
+bd_link:
+    .word 0
+bd_poll:
+    .word 0
+; bd_prev: the slice a continuation is appended after (BDOS 8).
+bd_prev:
+    .word 0
+.org 0x3F80
 f_h_active:
     .word 0
 f_pick_mode:

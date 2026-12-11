@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/flash_gowin_image.sh - fast firmware/slice update (no bitstream).
 #
-# Writes the D16D boot image at 0x100000 and the source slices at 0x200000.
+# Writes the D16D boot image at 0x080000 and the source slices at 0x0A0000.
 # The FPGA bitstream at 0 stays untouched.
 #
 # Use this after kernel/BIOS/Forth/sample changes. Use `npm run flash:slices`
@@ -14,7 +14,7 @@ ROOT="$(pwd)"
 D16NANO=1 D16D=1 D16SEG=1 node "$ROOT/scripts/make_image.mjs" >/dev/null
 
 openFPGALoader -f --external-flash --file-type bin \
-    -o 0x100000 "$ROOT/artifacts/image/image.flash.bin"
+    -o 0x080000 "$ROOT/artifacts/image/image.flash.bin"
 
 bash "$ROOT/scripts/flash_slices.sh"
 

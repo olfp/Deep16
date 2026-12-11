@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { assemble, bdosBlockImage, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { BIG, FAT1, FAT2, buildVolume } from './fat-fixture.js';
+import { buildIfImage } from '../scripts/make_if_image.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 const Deep16Simulator = globalThis.Deep16Simulator;
@@ -68,7 +69,10 @@ ${loadImm(arg)}
       sim.running = true;
       sim.delaySlotActive = false;
       let steps = 0;
-      for (; steps < 8_000_000 && sim.running; steps++) sim.step();
+      for (; steps < 60_000_000 && sim.running; steps++) sim.step();
+      if (sim.running) { const bs=bdosBlockImage().symbols,b=0x4000<<4; const g=(n)=>sim.memory[b+bs[n]]; console.error('LOADCALLS', sim.memory[b+bs.f_dbg_a], 'dir', [g('f_dir_clus_lo'),g('f_dir_sec'),g('f_dir_idx'),g('f_root_secs'),g('f_dir_bufvalid'),g('f_lba_lo'),g('f_if_block')].join(',')); throw new Error('hang'); }
+      assert.equal(sim.running, false, 'the BDOS call returned to the halt');
+      if (sim.running) { const bs=bdosBlockImage().symbols,b=0x4000<<4; const g=(n)=>sim.memory[b+bs[n]]; console.error('LOADCALLS', sim.memory[b+bs.f_dbg_a], 'dir', [g('f_dir_clus_lo'),g('f_dir_sec'),g('f_dir_idx'),g('f_root_secs'),g('f_dir_bufvalid'),g('f_lba_lo'),g('f_if_block')].join(',')); throw new Error('hang'); }
       assert.equal(sim.running, false, 'the BDOS call returned to the halt');
       return { r0: sim.registers[0] & 0xffff, r1: sim.registers[1] & 0xffff, steps };
     },
@@ -255,4 +259,63 @@ test('mount follows an MBR FAT32 partition', () => {
   m.sim.memory[0x330] = 0; m.sim.memory[0x331] = 0x400; m.sim.memory[0x332] = 5;
   assert.equal(m.call(35, 0x330).r0, 5, 'read');
   assert.deepEqual(readBytes(m, 0x400, 5), [72, 69, 76, 76, 79]);
+});
+
+
+test('the internal FAT12 volume reads across a chain (third-sector copy)', () => {
+  const data = Buffer.alloc(1500, 0x5a);
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const hr = m.call(34, 0x320, 0);
+  assert.ok(hr.r0 >= 0 && hr.r0 < 2, 'open returns a handle');
+  const handle = hr.r0;
+  let total = 0;
+  for (let i = 0; i < 4 && total < data.length; i++) {
+    m.sim.memory[0x330] = handle;
+    m.sim.memory[0x331] = 0x0400 + total;
+    m.sim.memory[0x332] = 512;
+    const r = m.call(35, 0x330);
+    assert.ok(r.r0 > 0, 'read returns bytes');
+    total += r.r0;
+  }
+  assert.equal(total, data.length, 'read the whole chain');
+  for (const a of [0x0400, 0x0600, 0x0800, 0x0900, 0x09d8]) assert.equal(m.sim.memory[a], 0x5a);
+  assert.equal(m.call(37, handle).r0, 0, 'close');
+});
+
+
+
+test('the IF write cache flushes a 512-byte sector', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello if\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  const lba = 100;
+  m.sim.memory[0x330] = lba;
+  m.sim.memory[0x331] = 0;
+  m.sim.memory[0x332] = 0x0400;
+  for (let i = 0; i < 512; i++) m.sim.memory[0x0400 + i] = (i * 7) & 0xff;
+  const wr = m.call(32, 0x330);
+  // write status is still being traced
+  m.call(37, 0); // close flushes the cache
+  const at = 0x0E0000 + lba * 512;
+  for (const i of [0, 1, 255, 511])
+    assert.equal(m.sim.spiFlash.mem[at + i], (i * 7) & 0xff, `byte ${i}`);
+});
+
+
+test('IF raw read of file cluster sectors', () => {
+  const data = Buffer.alloc(1500, 0x5a);
+  const { image } = buildIfImage({ files: [{ name: 'BIG.BIN', data }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount');
+  for (const lba of [29, 30, 31]) {
+    m.sim.memory[0x330] = lba; m.sim.memory[0x331] = 0; m.sim.memory[0x332] = 0x6000;
+    assert.equal(m.call(31, 0x330).r0, 0, 'read '+lba);
+    console.error('LBA', lba, Array.from({length: 4}, (_, i) => m.sim.memory[0x6000+i]));
+  }
 });

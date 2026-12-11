@@ -2,10 +2,10 @@
 # scripts/flash_slices.sh - write the config-flash slice image.
 #
 # The slices live in the upper, writable half of the on-board P25Q32U:
-#   slice n at 0x200000 + n * 0x1000     (sector 512 + n)
+#   slice n at 0x0A0000 + n * 0x1000     (sector 0xA0 + n)
 # Slice 0 is the master directory; scripts/make_dicts.mjs builds the source
 # image and appends the precompiled `boot-dict` snapshot. The lower half
-# (bitstream + boot image at 0x100000) is untouched.
+# (bitstream + boot image at 0x080000) is untouched.
 #
 # Pole and polebench are omitted by default; set SLICES_WITH_POLE=1 for a
 # local developer image.
@@ -21,6 +21,6 @@ if [ "${SLICES_WITH_POLE:-}" = "1" ]; then POLE_FLAG="--with-pole"; fi
 node scripts/make_dicts.mjs $POLE_FLAG
 
 openFPGALoader -f --external-flash --file-type bin \
-    -o 0x200000 artifacts/image/slices.bin
+    -o 0x0A0000 artifacts/image/slices.bin
 
-echo "slice image written at 0x200000 (bitstream untouched)."
+echo "slice image written at 0x0A0000 (bitstream untouched)."

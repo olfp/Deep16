@@ -19,6 +19,7 @@
     "image": "node scripts/make_image.mjs",
     "assets:gfx": "node scripts/make_flash_assets.mjs",
     "build:slices": "node scripts/make_dicts.mjs",
+    "build:if": "node scripts/make_if_image.mjs",
     "build:slices:source": "node scripts/make_slices.mjs",
     "render:tile": "node scripts/render_tile.mjs",
     "render:pole": "node scripts/render_pole.mjs",

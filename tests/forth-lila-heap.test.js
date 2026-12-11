@@ -4,17 +4,9 @@
 // steps; the fast path prints Loading, then library loaded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bootConsole, shipped } from './dict-harness.js';
+import { bootConsole, shipped, withStartMode } from './dict-harness.js';
 
-const h = bootConsole(shipped, { noUtil: true });
-h.sim.tileStatus = 2;
-const from = h.out().length;
-for (const ch of 'boot-menu\n') h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-assert.ok(h.pump(10_000_000, () => h.out().slice(from).includes('0: Forth;')),
-          'the boot menu appears');
-h.sim.kbdBuffer.push(0x32);            // 2: Lila
-assert.ok(h.pump(60_000_000, () => h.out().slice(from).includes('Lila ready.')),
-          'the Lila session starts');
+const h = bootConsole(withStartMode(shipped, 3), { noUtil: true, ready: 'Lila ready.' });
 
 test('a fresh session restores the library heap instead of compiling it', () => {
   const steps0 = h.steps();

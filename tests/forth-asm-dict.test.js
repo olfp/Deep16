@@ -2,9 +2,9 @@
 // the assembler words at the same post-boot `here` and `code-base` works.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bootConsole, shipped, manifest, symbols } from './dict-harness.js';
+import { bootConsole, shipped, manifest, symbols, withStartMode } from './dict-harness.js';
 
-const h = bootConsole(shipped, { noUtil: true });
+const h = bootConsole(withStartMode(shipped, 0), { noUtil: true });
 const baseHere = h.ds(symbols.dp_var);
 const util = manifest.snapshot.deltas.find((d) => d.name === 'util-dict');
 const delta = manifest.snapshot.deltas.find((d) => d.name === 'asm-dict');
@@ -12,12 +12,11 @@ const delta = manifest.snapshot.deltas.find((d) => d.name === 'asm-dict');
 test('the asm delta starts at the util-dict end', () => {
   assert.equal(baseHere, manifest.snapshot.end);
   assert.ok(util && delta, 'the manifest records util-dict and asm-dict');
-  assert.ok(util.start > baseHere, 'util-dict starts after the boot helper');
+  assert.equal(util.start, baseHere, 'util-dict starts at the base end');
   assert.equal(delta.start, util.end, 'asm-dict starts at the util end');
 });
 
 test('asm-dict restores the assembler at the recorded end', () => {
-  h.type('s" bx" need');
   h.type('s" util-dict" load-dict drop');
   assert.equal(h.ds(symbols.dp_var), util.end, 'util-dict restored');
   const load = h.type('s" asm-dict" load-dict .');

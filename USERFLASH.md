@@ -9,8 +9,9 @@ build; it remains only for the one-time installer fallback below.
 | Byte range | Contents | Protection |
 |---|---|---|
 | `0x000000`–`0x0FFFFF` | FPGA configuration (the `.fs` bitstream) | BP = `0x38` |
-| `0x100000`–`0x112FFF` | boot image: 64-word header + the 24K flat image | BP = `0x38` |
-| `0x200000`–`0x3FFFFF` | source slices, 4 KB each (`0x200000 + n*0x1000`) | writable |
+| `0x080000`–`0x09FFFF` | boot image: 64-word header + the 24K flat image | writable |
+| `0x0A0000`–`0x0DFFFF` | BF slices, 4 KB each (`0x0A0000 + n*0x1000`) | writable |
+| `0x0E0000`–`0x3FFFFF` | IF FAT12 | writable |
 
 `BP = 0x38` protects the lower 2 MB (bitstream and boot image). The slices sit
 above it, so slice writes cannot corrupt the boot. On a protected

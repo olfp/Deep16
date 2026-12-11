@@ -1,6 +1,6 @@
 # FLASHSTATUS — config-flash occupancy
 
-Status: **measured 2026-12-07** on the development board (PUYA P25Q32H,
+Status: **layout revised 2026-12-10** on the development board (PUYA P25Q32H,
 32 Mbit = 4 MiB), with the D16D tile build of 2026-12-02 and the slice image
 of 2026-12-08. The bitstream occupies the first 434 KiB, the boot image sits
 at 1 MiB, and the slice pool uses 197 of its 512 slots.
@@ -11,8 +11,8 @@ at 1 MiB, and the slice pool uses 197 of its 512 slots.
 |---|---|---:|---|
 | FPGA bitstream | `0x000000`–`0x06C80D` | 444,430 B (434 KiB) | parsed size of the ASCII `.fs`; 109 sectors rounded |
 | free gap | `0x06C80E`–`0x0FFFFF` | 604,146 B (590 KiB) | inside the protected lower 2 MiB |
-| boot image | `0x100000`–`0x112FFF` | 77,824 B (76 KiB) written | `0x13000`, 19 sectors |
-| free tail | `0x113000`–`0x1FFFFF` | 970,752 B (948 KiB) | inside the protected lower 2 MiB |
+| boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
+| BF slices | `0x0A0000`–`0x17FFFF` | 224 slots transition | final cut `0x0A0000`–`0x0DFFFF` |
 
 The boot image is 76 KiB of flash but only 57,399 bytes through
 `0x10E036` are meaningful (50,146 are non-`0xFF`); the rest is `0xFF`
@@ -27,13 +27,13 @@ lines); its parsed binary is 444,430 bytes.
 
 ## Upper 2 MiB — slice pool
 
-The slice area is `0x200000`–`0x3FFFFF`: 512 slots of 4 KiB. The current
-image uses 197 slots (slices 0–196) and leaves 315 slots free.
+The BF slice area starts at `0x0A0000`. The transition keeps 224 slots; the final cut is 64 slots. The current
+image uses 221 slots (slices 0–220) and leaves 3 of the 224 transition slots free.
 
 | Region | Byte range | Size | Notes |
 |---|---|---:|---|
-| slice image | `0x200000`–`0x2C4FFF` | 806,912 B (788 KiB) | `0xC5000`, 197 slices |
-| free | `0x2C5000`–`0x3FFFFF` | 1,290,240 B (1.23 MiB) | `0x13B000`, 315 slots |
+| slice image | `0x0A0000`–`0x17CFFF` | 905,216 B (884 KiB) | `0xDD000`, 221 slices |
+| free | `0x17D000`–`0x17FFFF` | 12,288 B | 3 slots |
 
 Slice 0 is the directory; the other 196 slices are the objects below.
 
