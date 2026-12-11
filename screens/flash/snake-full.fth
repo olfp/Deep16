@@ -3421,13 +3421,31 @@ variable hx0 0 hx0 ! variable hy0 0 hy0 !
 variable tx0 0 tx0 ! variable ty0 0 ty0 !
 variable ntx 0 ntx ! variable nty 0 nty !
 variable ap 0 ap !
+variable ohdir 0 ohdir !
+variable tdir 0 tdir !
+variable ab-tile 0 ab-tile !
+variable bb-tile 0 bb-tile !
+
+: bend-at ( i -- t )
+  load-neighbours
+  px1 @ mx @ - abs py1 @ my @ - abs + 1 <> if 0 exit then
+  px1 @ mx @ = px2 @ mx @ = and if 0 exit then
+  py1 @ my @ = py2 @ my @ = and if 0 exit then
+  bend-sides ;
 
 : anim-capture ( -- )
   shead @ snake@ swap hx0 ! hy0 !
-  stail @ snake@ swap tx0 ! ty0 ! ;
+  stail @ snake@ swap tx0 ! ty0 !
+  dir @ ohdir !
+  1 seg@ py1 ! px1 !
+  px1 @ tx0 @ > if 0 tdir ! else
+  px1 @ tx0 @ < if 2 tdir ! else
+  py1 @ ty0 @ > if 1 tdir ! else 3 tdir ! then then then
+  0 bend-at ab-tile !
+  1 bend-at bb-tile ! ;
 
 : put-head ( -- )
-  dir @ ap @ hb  hx0 @ hy0 @ dt!
+  dir @ ohdir @ = if dir @ ap @ hb  hx0 @ hy0 @ dt! then
   dir @ ap @ hf  shead @ snake@ dt! ;
 
 : tail-moved? ( -- f )
@@ -3435,8 +3453,10 @@ variable ap 0 ap !
   ntx @ tx0 @ = nty @ ty0 @ = and 0= ;
 
 : put-tail ( -- )
-  dir @ ap @ tb  tx0 @ ty0 @ dt!
-  dir @ ap @ tf  stail @ snake@ dt! ;
+  ab-tile @ if ab-tile @ tx0 @ ty0 @ dt!
+  else tdir @ ap @ tb  tx0 @ ty0 @ dt! then
+  bb-tile @ if bb-tile @ stail @ snake@ dt!
+  else tdir @ ap @ tf  stail @ snake@ dt! then ;
 
 : settle ( -- )
   stail @ snake@ swap ntx ! nty !
