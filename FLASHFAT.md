@@ -208,7 +208,7 @@ formatter in the BDOS.
 - [x] `dir`, `list`, `load`, `save`, `delete` and `ted` on `if:`.
 - [x] FAT12 create (packed 12-bit FAT writes, both copies) and delete persist.
 - [x] `ted if:` loads and saves through the active FAT device.
-- [ ] `run if:` from a FAT app file.
+- [x] `run if:` from a FAT app file (app files are little-endian words).
 - [ ] `need-file`, DICT/HEAP, ULAW, typed objects.
 - [ ] Move sources/apps/games/samples/assets to IF.
 - [ ] Retire `sd-inc` and the games menu.
@@ -236,4 +236,5 @@ work on `if:`. Two defects found on the way:
   `fat_read_b`/`fat_write_b`, which use R7 as their sector pointer, so the
   delete mark landed at `BUF_B + 0x8000`. The index now lives in `f_mark_idx`.
   A fixed FAT12 root also no longer walks back past sector 0 looking for LFN
-  entries.
+  entries. App files are little-endian words, so `run` rebuilds each word
+  from the one-byte-per-cell FAT read instead of reading a cell per word.

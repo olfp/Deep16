@@ -409,6 +409,10 @@ variable sd-rleft drop
 variable sd-rseg drop
 variable sd-roff drop
 variable sd-rchunk drop
+\ sread delivers one byte per cell; an app file is little-endian words.
+: sd-w@ ( n -- w )
+  dup 2* sd-buf + c@
+  swap 2* 1+ sd-buf + c@ 8 lshift or ;
 : sd-run-word ( a u -- )
   sd-need 0= if 2drop exit then
   2dup find-out sfind
@@ -416,20 +420,20 @@ variable sd-rchunk drop
   0 sopen dup 0< if drop ." run: open failed" cr exit then
   >r
   r@ sd-buf 10 sread drop
-  sd-buf @ 0xD16B <> if
+  0 sd-w@ 0xD16B <> if
     r> sclose drop ." run: not a binary (0xD16B)" cr exit
   then
-  sd-buf 3 cells + @ sd-rleft !
-  sd-buf 4 cells + @ sd-rseg !
+  3 sd-w@ sd-rleft !
+  4 sd-w@ sd-rseg !
   sd-rseg @ seg-base!
   0 sd-roff !
   begin sd-rleft @ 0> while
-    sd-rleft @ 512 min sd-rchunk !
+    sd-rleft @ 2* 512 min sd-rchunk !
     r@ sd-buf sd-rchunk @ sread
     dup 0< over 0= or if drop r> sclose drop ." run: short file" cr sd-io! exit then
-    dup 2/ >r
+    2/ dup >r
     0 ?do
-      sd-buf i cells + @ sd-roff @ es!
+      i sd-w@ sd-roff @ es!
       1 sd-roff +!
     loop
     r> sd-rleft @ swap - sd-rleft !

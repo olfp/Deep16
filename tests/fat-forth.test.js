@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
+import { assemble } from './helpers.js';
 import { bdosBlockImage } from './helpers.js';
 import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildIfImage } from '../scripts/make_if_image.mjs';
@@ -488,4 +489,32 @@ test('ted IF: loads and saves an internal FAT12 text file', () => {
   sim.kbdBuffer.push(0x11);
   h.pump(20_000_000, () => h.out().endsWith('\r\n> '));
   assert.match(h.type('list if:HELLO.TXT'), /Xhello/);
+});
+
+test('run if: far-calls an app file from the internal FAT12 volume', () => {
+  const app = assemble(`
+        .org 0
+        LDI 0x1000
+        OR R0, 15
+        MVS DS, R0
+        LDI 0x1234
+        MOV R3, R0
+        LSI R2, 0
+        ST R3, R2, 0
+        JML R10
+        NOP
+  `);
+  assert.equal(app.success, true, app.errors?.join('; '));
+  const max = app.memoryChanges.reduce((m, c) => Math.max(m, c.address), -1);
+  const code = new Array(max + 1).fill(0);
+  for (const c of app.memoryChanges) code[c.address] = c.value & 0xffff;
+  const words = [0xD16B, 1, 0, code.length, 0x9000, ...code];
+  const data = Buffer.alloc(words.length * 2);
+  words.forEach((w, i) => data.writeUInt16LE(w & 0xffff, i * 2));
+  const { image } = buildIfImage({ files: [{ name: 'TEST.BIN', data }] });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  h.type('run if:TEST.BIN');
+  assert.equal(h.sim.memory[0x90000], 0x1234, 'the app ran');
+  assert.match(h.out(), /\r\n> $/);
 });
