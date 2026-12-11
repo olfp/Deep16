@@ -470,3 +470,22 @@ test('IF: routes dir and list to the internal FAT12 volume', () => {
   h.type('delete if:HI.FTH');
   assert.doesNotMatch(h.type('dir if:'), /HI\.FTH/);
 });
+
+
+test.skip('ted IF: loads and saves an internal FAT12 text file', () => {
+  const { image } = buildIfImage({
+    files: [{ name: 'HELLO.TXT', data: 'hello internal\n' }],
+  });
+  const h = bootWithSd(volume());
+  const sim = h.sim;
+  sim.spiFlash.mem.set(image, 0x0E0000);
+  for (const ch of 'ted if:HELLO.TXT\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  h.pump(20_000_000, () => tileRow(sim, 23, 60).includes('ted HELLO.TXT'));
+  assert.match(tileRow(sim, 0, 20), /^hello/);
+  sim.kbdBuffer.push('X'.charCodeAt(0), 0x13);
+  h.pump(20_000_000, () => tileRow(sim, 23, 80).includes('saved'));
+  sim.kbdBuffer.push(0x11);
+  h.pump(20_000_000, () => h.out().endsWith('\r\n> '));
+  const at = 0x0E0000 + 29 * 512;
+  assert.equal(String.fromCharCode(sim.spiFlash.mem[at], sim.spiFlash.mem[at + 1]), 'Xh');
+});

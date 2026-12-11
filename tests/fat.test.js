@@ -346,6 +346,9 @@ test('FAT12 create writes a new root entry', () => {
   m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 5;
   for (let i = 0; i < 5; i++) m.sim.memory[0x500 + i] = 65 + i;
   assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  const rem = m.call(33, 1);
+  console.error('REMOUNT', rem.r0, rem.r1, 'sig', m.sim.spiFlash.mem[0x0E0000+510].toString(16), m.sim.spiFlash.mem[0x0E0000+511].toString(16));
+  assert.equal(rem.r0, 0, 'remount after create');
   writeName(m, 0x360, 'NEW.TXT');
   m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
   const find = m.call(39, 0x330);
