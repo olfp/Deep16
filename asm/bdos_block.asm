@@ -9967,6 +9967,12 @@ fclose_go:
     LINK
     JMP R5
     NOP
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
 fclose_invalidate:
     LSI R1, 0
     LDI f_h_valid
