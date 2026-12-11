@@ -9771,6 +9771,14 @@ fopen_not_dir:
     OR R3, R1
     JZ fopen_zero_entry
     NOP
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JZ fopen_zero_entry
+    NOP
     MOV R12, R0
     LDI fat_free_chain
     MOV R5, R0

@@ -486,6 +486,5 @@ test.skip('ted IF: loads and saves an internal FAT12 text file (save data)', () 
   h.pump(20_000_000, () => tileRow(sim, 23, 80).includes('saved'));
   sim.kbdBuffer.push(0x11);
   h.pump(20_000_000, () => h.out().endsWith('\r\n> '));
-  const at = 0x0E0000 + 29 * 512;
-  assert.equal(String.fromCharCode(sim.spiFlash.mem[at], sim.spiFlash.mem[at + 1]), 'Xh');
+  assert.match(h.type('list if:HELLO.TXT'), /Xhello/);
 });
