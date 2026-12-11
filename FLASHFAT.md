@@ -205,8 +205,11 @@ formatter in the BDOS.
 - [x] Keep the 224-slot BF.
 
 ### Phase 4 — IF routing and loaders
-- [ ] `IF:` routing for all tools.
-- [ ] `need-file`, `run`, DICT/HEAP, ULAW, typed objects.
+- [x] `dir`, `list`, `load`, `save`, `delete` and `ted` on `if:`.
+- [x] FAT12 create (packed 12-bit FAT writes, both copies) and delete persist.
+- [x] `ted if:` loads and saves through the active FAT device.
+- [ ] `run if:` from a FAT app file.
+- [ ] `need-file`, DICT/HEAP, ULAW, typed objects.
 - [ ] Move sources/apps/games/samples/assets to IF.
 - [ ] Retire `sd-inc` and the games menu.
 
@@ -222,3 +225,15 @@ Phase 0: complete. 1,206 tests pass.
 Phase 1: complete in code and tests; bitstream rebuild/flash pending.
 Phase 2: complete.
 Phase 3: complete. Shipping BF is WP except the start chain; write tests use a writable image.
+
+Phase 4 in progress. FAT12 read, create, overwrite, append, delete and `ted`
+work on `if:`. Two defects found on the way:
+
+- The IF block cache changed `f_if_block` *before* flushing, so a dirty block
+  was written to the next block's flash address. The flush now runs first and
+  the new block waits in `f_if_next`.
+- `fat_mark_deleted` kept the directory entry index in R7 across
+  `fat_read_b`/`fat_write_b`, which use R7 as their sector pointer, so the
+  delete mark landed at `BUF_B + 0x8000`. The index now lives in `f_mark_idx`.
+  A fixed FAT12 root also no longer walks back past sector 0 looking for LFN
+  entries.
