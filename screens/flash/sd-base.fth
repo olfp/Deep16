@@ -61,6 +61,9 @@ create find-out 16 cells allot
   -1 0 41 bdos 0= if sd-inited @ 0= if sd-init ?dup if exit then then then
   fat-mount ;
 
+: sd-need ( -- f )
+  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
+
 \ ---- files --------------------------------------------------------------
 variable op-m drop
 : sopen ( addr len mode -- handle )

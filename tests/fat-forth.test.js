@@ -9,6 +9,7 @@ import { assemble } from './helpers.js';
 import { bdosBlockImage } from './helpers.js';
 import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildIfImage } from '../scripts/make_if_image.mjs';
+import { buildSamples } from '../scripts/make_samples.mjs';
 
 const RESERVED = 32, NUMFATS = 2, FATSZ = 520, TOTSEC = 70000;
 const DATA = RESERVED + NUMFATS * FATSZ;
@@ -526,4 +527,61 @@ test('load if: streams a text file larger than one buffer', () => {
   h.sim.spiFlash.mem.set(image, 0x0E0000);
   h.type('load if:BIG.FTH');
   assert.equal(h.number('big-ok .'), 4242, 'the last line still runs');
+});
+
+
+
+test('obj-load reads a typed object and rejects a bad header', () => {
+  const app = assemble(`
+        .org 0
+        LDI 0x1000
+        OR R0, 15
+        MVS DS, R0
+        LDI 0x2321
+        MOV R3, R0
+        LSI R2, 0
+        ST R3, R2, 0
+        JML R10
+        NOP
+  `);
+  assert.equal(app.success, true, app.errors?.join('; '));
+  const max = app.memoryChanges.reduce((m, c) => Math.max(m, c.address), -1);
+  const code = new Array(max + 1).fill(0);
+  for (const c of app.memoryChanges) code[c.address] = c.value & 0xffff;
+  const typed = (magic, type, segment, words) => {
+    const cells = [magic, type, 0, words.length, segment, ...words];
+    const b = Buffer.alloc(cells.length * 2);
+    cells.forEach((w, i) => b.writeUInt16LE(w & 0xffff, i * 2));
+    return b;
+  };
+  const packed = typed(0xd16f, 8, 0x9000, [0x1111, 0x2222, 0x3333, 0x4444]);
+  const binary = typed(0xd16f, 4, 0x9000, code);
+  const bad = typed(0x1234, 8, 0x9000, [1]);
+  const { image } = buildIfImage({
+    files: [{ name: 'PACK.BIN', data: packed }, { name: 'APP.BIN', data: binary },
+            { name: 'BAD.BIN', data: bad }],
+  });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  h.type('1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !');
+  assert.match(h.type('s" PACK.BIN" obj-load .'), /8\s+ok/);
+  assert.equal(h.sim.memory[0x90000], 0x1111, 'the packed payload is copied');
+  assert.equal(h.sim.memory[0x90003], 0x4444);
+  assert.match(h.type('s" APP.BIN" obj-load .'), /4\s+ok/);
+  assert.equal(h.sim.memory[0x90000], 0x2321, 'the typed binary ran');
+  assert.match(h.type('s" BAD.BIN" obj-load .'), /-1\s+ok/);
+});
+
+
+test('sample-file plays a ULAW file from IF', () => {
+  const ping = buildSamples().ping;
+  const { image } = buildIfImage({ files: [{ name: 'PING.ULW', data: ping.bytes }] });
+  const h = bootWithSd(volume());
+  h.type('s" audio" need');
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  h.type('1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !');
+  const out = h.type('s" PING.ULW" sample-file');
+  assert.match(out, / ok/, 'sample output: ' + JSON.stringify(out));
+  const win = 0xE0000;
+  assert.equal(h.sim.memory[win] & 0xffff, 1, 'run flag set: ' + JSON.stringify(out));
 });

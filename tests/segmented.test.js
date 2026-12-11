@@ -524,7 +524,7 @@ test('the μ-law sample runs from the sound window on the FIFO IRQ', () => {
 
   // `sample-start` only loads the window and enables the FIFO-low IRQ; it must
   // not consume a burst itself.
-  assert.match(line(`${pingFirst} sample-start`), / ok/);
+  assert.match(line(`${pingFirst} sample-slice`), / ok/);
   const win = 0xE0000;                  // segment 0xE000
   assert.equal(sim.memory[win] & 0xffff, 1, 'run flag set');
   const firstPos = sim.memory[win + 2] & 0xffff;
@@ -1103,7 +1103,7 @@ test('the 2-second swoosh loads every linked μ-law slice', () => {
   assert.ok(Math.abs(man.samples / 11100 - 2.01) < 0.05, 'about two seconds');
 
   const win = 0xE0000;
-  assert.match(line(`${man.first} sample-start`), / ok/);
+  assert.match(line(`${man.first} sample-slice`), / ok/);
   assert.equal(sim.memory[win] & 0xffff, 1, 'run flag set');
   assert.equal(sim.memory[win + 3] & 0xffff, man.count * 4080, 'all slices queued');
   assert.equal(sim.memory[win + 0x100] & 0xffff,

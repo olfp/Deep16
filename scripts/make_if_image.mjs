@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IF_CONTENT_DIR, readIfContent } from './make_if_content.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -115,14 +116,17 @@ export function buildIfImage({ files = [] } = {}) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const out = path.join(ROOT, 'artifacts', 'image', 'if.bin');
-  const { image, files, clusters } = buildIfImage({
-    files: [
-      { name: 'README.TXT', data: 'Internal FAT12 volume for if:.\n' },
-    ],
-  });
+  // `build:slices` writes the content files; without them a bare volume is
+  // still usable for the geometry tests.
+  const content = readIfContent(IF_CONTENT_DIR);
+  const files = content.length ? content :
+    [{ name: 'README.TXT', data: 'Internal FAT12 volume for if:.\n' }];
+  const built = buildIfImage({ files });
+  const { image } = built;
+  const { files: fileCount, clusters } = built;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, image);
   console.log(`  ${path.relative(ROOT, out)}  ${image.length} bytes`);
-  console.log(`  FAT12: ${clusters} data clusters, ${files} root file(s), ` +
+  console.log(`  FAT12: ${clusters} data clusters, ${fileCount} root file(s), ` +
               `data LBA ${IF_DATA_LBA}, max cluster ${IF_MAX_CLUSTER}`);
 }

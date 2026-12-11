@@ -222,12 +222,17 @@ function sourceSlices(text, firstIndex, baseName) {
 export const BINARY_MAGIC = 0xd16b;
 export const BINARY_VERSION = 1;
 
-function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
-                      segment = 0x2000, flags = 0, wp = false,
-                      type = TYPES.BINARY) {
+function denseWords(sparse) {
   const max = sparse.reduce((m, [a]) => Math.max(m, a), -1);
   const dense = new Array(Math.max(0, max + 1)).fill(0xffff);
   for (const [a, v] of sparse) dense[a] = v & 0xffff;
+  return dense;
+}
+
+function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
+                      segment = 0x2000, flags = 0, wp = false,
+                      type = TYPES.BINARY) {
+  const dense = denseWords(sparse);
   const payload = [BINARY_MAGIC, BINARY_VERSION, entryOffset, dense.length,
                    segment & 0xffff, ...dense];
   const count = Math.max(1, Math.ceil(payload.length / SLICE_PAYLOAD));
@@ -471,16 +476,16 @@ export function buildSlices(options = {}) {
   const swooshSlices = sampleSlices(swoosh.bytes, swooshFirst, swoosh.name, swoosh.rate);
   const snakeSimpleFirst = swooshFirst + swooshSlices.length;
   const snakeSimple = read('screens/flash/snake-simple.fth');
-  const snakeSimpleSlices = sourceSlices(snakeSimple, snakeSimpleFirst, 'snake-simple');
+  const snakeSimpleSlices = [];
   const snakePrettyFirst = snakeSimpleFirst + snakeSimpleSlices.length;
   const snakePretty = read('screens/flash/snake-pretty.fth');
-  const snakePrettySlices = sourceSlices(snakePretty, snakePrettyFirst, 'snake-pretty');
+  const snakePrettySlices = [];
   const snakeFullFirst = snakePrettyFirst + snakePrettySlices.length;
   const snakeFull = read('screens/flash/snake-full.fth');
-  const snakeFullSlices = sourceSlices(snakeFull, snakeFullFirst, 'snake-full');
+  const snakeFullSlices = [];
   const snakeArtFirst = snakeFullFirst + snakeFullSlices.length;
   const snakeArt = read('screens/flash/snake-art.fth');
-  const snakeArtSlices = sourceSlices(snakeArt, snakeArtFirst, 'snake-art');
+  const snakeArtSlices = [];
   const lilaFirst = snakeArtFirst + snakeArtSlices.length;
   const lilaSlices = sourceSlices(lila, lilaFirst, 'lila');
   // The on-board Pole timing harness, then the LILA prelude and the loadable
@@ -527,10 +532,6 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
     entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
-    entry({ type: TYPES.TEXT, first: snakeSimpleFirst, name: 'snake-simple' }),
-    entry({ type: TYPES.TEXT, first: snakePrettyFirst, name: 'snake-pretty' }),
-    entry({ type: TYPES.TEXT, first: snakeFullFirst, name: 'snake-full' }),
-    entry({ type: TYPES.TEXT, first: snakeArtFirst, name: 'snake-art' }),
     entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
@@ -594,10 +595,6 @@ export function buildSlices(options = {}) {
               rate: ping.rate },
       swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
                 rate: swoosh.rate },
-      'snake-simple': { first: snakeSimpleFirst, count: snakeSimpleSlices.length, chars: snakeSimple.length },
-      'snake-pretty': { first: snakePrettyFirst, count: snakePrettySlices.length, chars: snakePretty.length },
-      'snake-full': { first: snakeFullFirst, count: snakeFullSlices.length, chars: snakeFull.length },
-      'snake-art': { first: snakeArtFirst, count: snakeArtSlices.length, chars: snakeArt.length },
       lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
       'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
                     chars: lilaLib.length },
@@ -611,7 +608,24 @@ export function buildSlices(options = {}) {
     },
     dicts: dictBuilt,
   };
-  return { words, bytes, manifest };
+  // The FAT content: the same text, app payloads and samples the BF slices
+  // carry, so the IF image and the BF image cannot drift apart.
+  const content = {
+    sources: {
+      base, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
+      'sd-inc': sdInc, dev, lilasd, hello, 'snake-simple': snakeSimple,
+      'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
+      lila, 'lila-lib': lilaLib, asm: asmSource,
+    },
+    apps: {
+      ted: { words: denseWords(ted.words), segment: ted.seg },
+      pacman: { words: denseWords(pac.words), segment: 0x2000 },
+      flappy: { words: denseWords(flappy.words), segment: flappy.seg },
+      frogger: { words: denseWords(frogger.words), segment: frogger.seg },
+    },
+    samples: { ping: ping.bytes, swoosh: swoosh.bytes },
+  };
+  return { words, bytes, manifest, content };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

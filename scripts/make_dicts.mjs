@@ -54,6 +54,9 @@ globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const { buildImage } = await import('./make_image.mjs');
 const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
+const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR } = await import('./make_if_content.mjs');
+const { buildIfImage } = await import('./make_if_image.mjs');
+const { buildAssetWords } = await import('./make_flash_assets.mjs');
 
 const MAGIC = 0xD1C7;
 const VERSION = 1;
@@ -479,6 +482,26 @@ async function main() {
     }
     console.log(`  boot steps: source ${report.source_steps}, ` +
                 `snapshot ${report.snapshot_steps}`);
+
+    // Phase 4 content: the sources, apps, samples, Lila heap and graphics
+    // assets are also written as FAT files for the IF volume. The BF image
+    // keeps its copies until the final cut; the two are generated from the
+    // same objects, so they cannot disagree.
+    const assets = buildAssetWords();
+    const ifFiles = buildIfContentFiles(final.content, libheap, {
+      words: [...assets.tiles, ...assets.sprites, ...assets.palette],
+      tileWords: assets.tiles.length,
+      spriteWords: assets.sprites.length,
+      paletteWords: assets.palette.length,
+    });
+    writeIfContent(IF_CONTENT_DIR, ifFiles);
+    const ifImage = buildIfImage({
+      files: Object.entries(ifFiles).map(([name, data]) => ({ name, data })),
+    });
+    const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+    fs.writeFileSync(ifPath, ifImage.image);
+    console.log(`  ${path.relative(ROOT, ifPath)}  ${ifImage.image.length} bytes, ` +
+                `${ifImage.files} file(s), ${ifImage.clusters} clusters`);
   }
   return report;
 }

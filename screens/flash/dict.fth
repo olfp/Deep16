@@ -85,6 +85,7 @@ create sd-name-buf 12 cells allot
     ds-dst @ 8 cells - i cells + !
   loop ;
 
+: u-min ( a b -- min ) 2dup u< if drop else nip then ;
 : load-dict ( a u -- f )
   slice-find dup 0xffff = if drop 0 exit then
   dup 0xA0 + slice-buf cf-burst
@@ -110,13 +111,13 @@ create sd-name-buf 12 cells allot
   meta @ 5 cells + @ ds-dst !
   \ The first slice is staged in slice-buf. Copy its 2022 payload words to
   \ start_here, then point ds-dst at the first continuation.
-  meta @ 7 cells + @ 2022 min    ( n )
+  meta @ 7 cells + @ 2022 u-min    ( n )
   slice-buf 26 cells +           ( n src )
   ds-dst @                       ( n src dst )
   rot                            ( src dst n )
   move
-  meta @ 7 cells + @ 2022 min ds-dst +!
-  2022 meta @ 7 cells + @ min ds-left @ swap - ds-left !
+  meta @ 7 cells + @ 2022 u-min ds-dst +!
+  2022 meta @ 7 cells + @ u-min ds-left @ swap - ds-left !
   begin
     ds-left @ 0>
   while
@@ -124,7 +125,7 @@ create sd-name-buf 12 cells allot
     ds-next @ 511 > if 15 dict-fail exit then
     ds-next @ 0xA0 + ds-dst @ dict-copy
     ds-head @ 0x7000 and 0x5000 <> if 15 dict-fail exit then
-    ds-left @ 2040 min
+    ds-left @ 2040 u-min
     dup ds-dst +!
     ds-left @ swap - ds-left !
   repeat

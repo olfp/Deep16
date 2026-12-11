@@ -50,8 +50,6 @@ variable fat-ext drop
 variable sd-col drop
 
 \ Bring the card up once and report the same message the dispatcher uses.
-: sd-need ( -- f )
-  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
 
 \ The displayed 8.3 name is base (up to 8), a dot when there is an extension,
 \ then the extension (up to 3). Matching walks that display form, so `pac*`
@@ -482,6 +480,60 @@ variable sd-rchunk drop
   sd-io!
   sd-rseg @ call-far
   sprites-off ;
+
+\ ---- typed-object files ------------------------------------------------
+\ Header: 0xD16F, type, flags, word count, destination segment, then the
+\ payload words (little-endian). obj-load copies the payload to the segment
+\ and returns the type; a BINARY (type 4) is far-called like `run`.
+variable ob-h drop
+variable ob-type drop
+variable ob-flags drop
+variable ob-left drop
+variable ob-seg drop
+variable ob-off drop
+variable ob-n drop
+: ob-word ( i -- w )
+  2* slice-buf 8 cells + +
+  dup c@ swap 1+ c@ 8 lshift or ;
+: obj-load ( a u -- type )
+  sd-need 0= if 2drop -1 exit then
+  2dup find-out sfind 0<> if
+    ." obj: not found: " 2dup type cr 2drop -1 exit
+  then
+  0 sopen dup 0< if drop ." obj: open failed" cr -1 exit then
+  >r
+  r@ slice-buf 8 cells + 10 sread drop
+  0 ob-word 0xD16F <> if
+    r> sclose drop ." obj: bad header" cr -1 exit
+  then
+  1 ob-word ob-type !
+  2 ob-word ob-flags !
+  3 ob-word ob-left !
+  4 ob-word ob-seg !
+  ob-seg @ seg-base!
+  0 ob-off !
+  begin ob-left @ 0> while
+    r@ slice-buf 8 cells + ob-left @ 2* 2040 min sread
+    dup 0< if
+      drop r> sclose drop ." obj: read failed" cr 0xF000 seg-base! -1 exit
+    then
+    dup 0= if
+      drop r> sclose drop ." obj: short file" cr 0xF000 seg-base! -1 exit
+    then
+    dup 2/ 0 ?do
+      slice-buf 8 cells + i 2* + c@
+      slice-buf 8 cells + i 2* 1+ + c@ 8 lshift or
+      ob-off @ es!
+      1 ob-off +!
+    loop
+    2/ ob-left @ swap - ob-left !
+  repeat
+  r> sclose drop
+  0xF000 seg-base!
+  ob-type @ dup 4 = if
+    drop ob-seg @ call-far
+  then
+  ob-type @ ;
 
 : sd-delete-word ( a u -- )
   sd-need 0= if 2drop exit then

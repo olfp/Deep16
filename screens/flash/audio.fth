@@ -63,7 +63,7 @@ variable sample-first drop
   2 sfx-ctl!
   sample-irq-off
   4 sic-pending! ;
-: sample-start ( n -- )
+: sample-slice ( n -- )
   sample-stop
   dup sample-first !
   dup 0 512 within 0= if ." sample: 0..511" cr drop exit then
@@ -84,10 +84,61 @@ variable sample-first drop
   9 sfx-ctl!
   sample-irq-on ;
 : sample-play ( n -- )
-  sample-start
+  sample-slice
   begin sample-run? while repeat
   2 sfx-ctl! ;
 : sample ( n -- ) sample-play ;
+
+\ ---- ULAW files on the FAT card ----------------------------------------
+\ A μ-law file is raw bytes; the player wants two samples per cell, so the
+\ stream is packed on the way into the 0xE000 sound window. The caller
+\ selects the volume with `use-if`/`use-sd`. `sample-start` keeps the slice
+\ form for the BF sample slices; `sample-file` is the FAT form.
+variable sample-cells-now drop
+: sample-pack ( n -- )
+  2/ 0 ?do
+    slice-buf 8 cells + i 2* + c@
+    slice-buf 8 cells + i 2* 1+ + c@ 8 lshift or
+    sample-cells-now @ es!
+    1 sample-cells-now +!
+  loop ;
+: sample-file ( a u -- )
+  sample-stop
+  sd-need 0= if 2drop exit then
+  2dup find-out sfind
+  0<> if ." sample: not found: " 2dup type cr 2drop exit then
+  0 sopen dup 0< if drop ." sample: open failed" cr exit then
+  >r
+  sw-data sample-cells-now !
+  0xE000 seg-base!
+  begin
+    r@ slice-buf 8 cells + 2040 sread
+    dup 0>
+  while
+    dup 1 and if
+      1- dup sample-pack
+      slice-buf 8 cells + over + c@ 0xFF 8 lshift or
+      sample-cells-now @ es!
+      1 sample-cells-now +!
+      drop
+    else
+      sample-pack
+    then
+  repeat drop
+  r> sclose drop
+  0xF000 seg-base!
+  sample-cells-now @ sw-data - 0= if ." sample: empty" cr exit then
+  sample-table!
+  0 sw-pos snd!
+  sample-cells-now @ sw-data - 2* sw-end snd!
+  0 sw-loop snd!
+  0 sw-count snd!
+  2 sfx-ctl!
+  1 sw-run snd!
+  9 sfx-ctl!
+  sample-irq-on ;
+
+: sample-start ( n -- ) sample-slice ;
 
 \ Foreground μ-law decode, used by `see`/tests and by callers that want to
 \ produce one PCM word without the IRQ player.

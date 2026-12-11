@@ -210,8 +210,18 @@ formatter in the BDOS.
 - [x] `ted if:` loads and saves through the active FAT device.
 - [x] `run if:` from a FAT app file (app files are little-endian words).
 - [x] FAT text streams past one 2,040-byte buffer, cut at the last LF.
-- [ ] `need-file`, DICT/HEAP, ULAW, typed objects.
-- [ ] Move sources/apps/games/samples/assets to IF.
+- [x] μ-law files: `sample-file` streams a raw ULAW file into the sound window
+      (the slice form stays as `sample-start`/`sample-slice`).
+- [x] Typed-object loader `obj-load` (0xD16F): header check, payload copy to
+      the header's segment, and a far call for a BINARY object.
+- [x] Every source, app, sample, the Lila heap and the graphics asset words are
+      written as FAT files by `build:slices` (`artifacts/if/`, then `if.bin`).
+- [x] The snake demo sources moved off BF (BF 180 slices); they are IF text.
+- [ ] `l-load-heap` still restores the BF HEAP chain: the FAT loader works but
+      the extra Lila source pushed the compiler dictionary over its budget.
+      The `LILA.HEP` file and the staging loader are ready for the final cut.
+- [ ] `need-file`, DICT/HEAP runtime, full ULAW/typed routing.
+- [ ] Move the remaining sources/apps/games/samples/assets to IF.
 - [ ] Retire `sd-inc` and the games menu.
 
 ### Phase 5 — final cut

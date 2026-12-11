@@ -36,6 +36,8 @@ export const symbols = Deep16D16DImage.assembleNano({
 }).result.symbols;
 
 export const shipped = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.bin'));
+const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+export const ifImage = fs.existsSync(ifPath) ? fs.readFileSync(ifPath) : null;
 export const manifest = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json'), 'utf8'));
 export const source = buildSlices({ startMode: 0 });
