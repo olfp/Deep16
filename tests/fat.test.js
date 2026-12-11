@@ -349,4 +349,6 @@ test('FAT12 create writes a new root entry', () => {
   writeName(m, 0x360, 'NEW.TXT');
   m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
   const find = m.call(39, 0x330);
+  assert.equal(find.r0, 0, 'new entry is found');
+  assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'NEW     ', 'new name');
 });

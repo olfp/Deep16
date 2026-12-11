@@ -3870,12 +3870,6 @@ ifr_back:
 ; Write a 512-byte IF sector into the 4 KiB cache. The cache is written
 ; back by fat_if_flush before another block is loaded, on close, or by BDOS 42.
 fat_if_write:
-    LDI f_lba_lo
-    MOV R2, R0
-    LDS R1, CS, R2
-    LDI f_dbg_b
-    MOV R2, R0
-    STS R1, CS, R2
     LDI f_sp
     MOV R2, R0
     LDS R3, CS, R2
@@ -5999,6 +5993,157 @@ fat12_get_store:
     MOV PC, R5
     NOP
 
+; FAT12 packed entry write, both FAT copies.
+fat12_set:
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R8, CS, R2
+    MOV R1, R8
+    SR R1, 1
+    ADD R8, R1
+    MOV R1, R8
+    LDI 511
+    MOV R3, R0
+    AND R1, R3
+    LDI f_x
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R1, R8
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    SR R1, 1
+    LDI f_fatlba_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    ADD R3, R1
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI f_lba_hi
+    MOV R2, R0
+    LSI R1, 0
+    STS R1, CS, R2
+    LSI R1, 0
+    LDI f_io_off
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat_read_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_ok1
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_ok1:
+    NOP
+    LDI f_x
+    MOV R2, R0
+    LDS R6, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R6
+    LDS R8, DS, R3
+    ADD R3, 1
+    LDS R9, DS, R3
+    SL R9, 8
+    OR R8, R9
+    LDI f_a_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 1
+    MOV R3, R0
+    AND R1, R3
+    JZ fat12_set_even
+    NOP
+    LDI 0x000F
+    MOV R3, R0
+    AND R8, R3
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    SL R1, 1
+    LDI 0x0FFF
+    MOV R3, R0
+    AND R1, R3
+    OR R8, R1
+    LDI fat12_set_write
+    MOV PC, R0
+    NOP
+fat12_set_even:
+    LDI 0x0FFF
+    INV R0
+    MOV R3, R0
+    AND R8, R3
+    LDI f_b_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 0x0FFF
+    MOV R3, R0
+    AND R1, R3
+    OR R8, R1
+fat12_set_write:
+    LDI f_x
+    MOV R2, R0
+    LDS R6, CS, R2
+    LDI FAT_BUF_A
+    MOV R3, R0
+    ADD R3, R6
+    MOV R1, R8
+    LDI 0x00FF
+    MOV R2, R0
+    AND R1, R2
+    STS R1, DS, R3
+    ADD R3, 1
+    SR R8, 8
+    STS R8, DS, R3
+    LDI fat_write_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_ok2
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_ok2:
+    NOP
+    ; second FAT
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R3, CS, R2
+    LDI f_fatsz_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R3, R1
+    LDI f_lba_lo
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI fat_write_a
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R0, 0
+    MOV R12, R0
+    LDI fat_pop
+    MOV R5, R0
+    MOV R0, R12
+    MOV PC, R5
+    NOP
+
 ; fat_fat_set: f_a = cluster, f_b = new entry.  Writes every FAT copy.
 fat_fat_set:
     LDI f_sp
@@ -6007,6 +6152,18 @@ fat_fat_set:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
+    LDI f_bits
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 12
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat32_set
+    NOP
+    LDI fat12_set
+    MOV PC, R0
+    NOP
+fat32_set:
     LDI fat_a2tmp
     MOV R5, R0
     LINK
