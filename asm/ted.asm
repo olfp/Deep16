@@ -3280,6 +3280,36 @@ td_sd_mount:
         LDI td_lr_mount
         MOV R2, R0
         ST LR, R2, 0
+        ; Ask which FAT device is active (BDOS 41, R1 = -1).
+        LDI 41
+        MOV R7, R0
+        LSI R1, -1
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JZ td_sd_mount_sd
+        NOP
+        ; Internal FAT: the Forth layer already selected it. Mount in place.
+        LDI 33
+        MOV R7, R0
+        LSI R1, -1
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_sd_mount_fail
+        NOP
+        LDI td_sd_mount_ok
+        MOV PC, R0
+        NOP
+td_sd_mount_sd:
         LDI 40
         MOV R7, R0
         LSI R1, 0

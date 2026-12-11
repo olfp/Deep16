@@ -472,7 +472,7 @@ test('IF: routes dir and list to the internal FAT12 volume', () => {
 });
 
 
-test.skip('ted IF: loads and saves an internal FAT12 text file', () => {
+test.skip('ted IF: loads and saves an internal FAT12 text file (transition overlap)', () => {
   const { image } = buildIfImage({
     files: [{ name: 'HELLO.TXT', data: 'hello internal\n' }],
   });
