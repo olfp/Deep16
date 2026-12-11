@@ -1,5 +1,5 @@
 {
-  "build_id": "261211-1543 7a4f1cce",
+  "build_id": "261211-1543 aa952fed",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 223,
@@ -44,7 +44,7 @@
     "sd-expansion": {
       "first": 71,
       "count": 7,
-      "chars": 12427
+      "chars": 13782
     },
     "sd-inc": {
       "first": 78,
@@ -151,21 +151,21 @@
       "end": 25088,
       "build": -117147681,
       "check": [
-        44814,
-        39099
+        44817,
+        39245
       ]
     },
     {
       "name": "util-dict",
       "first": 44,
       "count": 4,
-      "words": 7557,
+      "words": 7747,
       "start": 25088,
-      "end": 32645,
+      "end": 32835,
       "build": -117147681,
       "check": [
-        24147,
-        42148
+        59721,
+        1468
       ]
     },
     {
@@ -173,12 +173,12 @@
       "first": 48,
       "count": 1,
       "words": 1287,
-      "start": 32645,
-      "end": 33932,
+      "start": 32835,
+      "end": 34122,
       "build": -117147681,
       "check": [
-        41857,
-        40214
+        5581,
+        14236
       ]
     },
     {
@@ -215,9 +215,9 @@
         "name": "util-dict",
         "first": 44,
         "count": 4,
-        "words": 7557,
+        "words": 7747,
         "start": 25088,
-        "end": 32645,
+        "end": 32835,
         "init": 0
       },
       {
@@ -225,8 +225,8 @@
         "first": 48,
         "count": 1,
         "words": 1287,
-        "start": 32645,
-        "end": 33932,
+        "start": 32835,
+        "end": 34122,
         "init": 0
       },
       {

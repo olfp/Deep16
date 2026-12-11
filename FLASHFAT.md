@@ -209,6 +209,7 @@ formatter in the BDOS.
 - [x] FAT12 create (packed 12-bit FAT writes, both copies) and delete persist.
 - [x] `ted if:` loads and saves through the active FAT device.
 - [x] `run if:` from a FAT app file (app files are little-endian words).
+- [x] FAT text streams past one 2,040-byte buffer, cut at the last LF.
 - [ ] `need-file`, DICT/HEAP, ULAW, typed objects.
 - [ ] Move sources/apps/games/samples/assets to IF.
 - [ ] Retire `sd-inc` and the games menu.

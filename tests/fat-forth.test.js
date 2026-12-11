@@ -514,3 +514,16 @@ test('run if: far-calls an app file from the internal FAT12 volume', () => {
   assert.equal(h.sim.memory[0x90000], 0x1234, 'the app ran');
   assert.match(h.out(), /\r\n> $/);
 });
+
+test('load if: streams a text file larger than one buffer', () => {
+  const pad = '\\ ' + 'x'.repeat(60);
+  const lines = [': big-a 111 ;', ...Array.from({ length: 60 }, () => pad)];
+  lines.push(': big-ok 4242 ;');
+  const text = lines.join('\n') + '\n';
+  assert.ok(text.length > 2040, `fixture is ${text.length} bytes`);
+  const { image } = buildIfImage({ files: [{ name: 'BIG.FTH', data: text }] });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  h.type('load if:BIG.FTH');
+  assert.equal(h.number('big-ok .'), 4242, 'the last line still runs');
+});
