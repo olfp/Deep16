@@ -319,3 +319,17 @@ test('IF raw read of file cluster sectors', () => {
     console.error('LBA', lba, Array.from({length: 4}, (_, i) => m.sim.memory[0x6000+i]));
   }
 });
+
+
+test('FAT12 find enumerates the fixed root', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  m.sim.memory[0x330] = 0;      // name pointer 0 = start/next
+  m.sim.memory[0x331] = 0x6000; // output
+  const r = m.call(39, 0x330);
+  console.error('FIND12', r.r0, r.r1, Array.from({length: 11}, (_, i) => m.sim.memory[0x6000+i]));
+  assert.equal(r.r0, 0, 'find ok');
+  assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'HELLO   ');
+});

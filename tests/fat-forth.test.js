@@ -449,7 +449,7 @@ test('BDOS 41 device ABI probe', () => {
 });
 
 
-test.skip('IF: routes dir and list to the internal FAT12 volume', () => {
+test('IF: routes dir and list to the internal FAT12 volume', () => {
   const { image } = buildIfImage({
     files: [
       { name: 'HELLO.TXT', data: 'hello internal\n' },
@@ -464,4 +464,6 @@ test.skip('IF: routes dir and list to the internal FAT12 volume', () => {
   assert.match(h.type('list if:HELLO.TXT'), /hello internal/);
   h.type('load if:HI.FTH');
   assert.match(h.type('hi'), /hi/);
+  h.type('delete if:HI.FTH');
+  assert.doesNotMatch(h.type('dir if:'), /HI\.FTH/);
 });
