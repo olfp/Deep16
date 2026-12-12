@@ -205,7 +205,7 @@ FCP's own list of what it needs (`FCP.F` lines 4-12), checked against
 |---|---|---|
 | `[IF] [ELSE] [THEN]` (Tools) | absent | **blocker**: cannot load, and FCP's portability layer is built on it |
 | 32-bit cells | 16-bit cells | **blocker**: move flags, history, promotion |
-| `DEFER` / `IS` / `[IS]` | absent | FCP's fallback also uses `[IS]`; iterator body must be replaced |
+| `DEFER` / `IS` / `[IS]` | present (added later, `forth/start.fth`) | absent when this run was made; the iterator body was replaced instead. A re-run can take FCP's DEFER path. |
 | `[DEFINED]` / `[UNDEFINED]` | absent | FCP builds them from `FIND`, but only inside `[IF]` blocks that cannot run here |
 | `CELL` / `CELL-` | absent | FCP defines them itself, inside `[IF]` blocks |
 | `ms@` | absent | stubbed to 0; search has no time limit |

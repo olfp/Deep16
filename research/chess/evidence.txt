@@ -1,0 +1,194 @@
+
+########## dictionary ##########
+unused . here . 23062 -27286  ok
+>
+
+########## start position ##########
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 rb kb bb qb Kb bb kb rb
+                                
+7 pb pb pb pb pb pb pb pb
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 pw pw pw pw pw pw pw pw
+                                
+1 rw kw bw qw Kw bw kw rw
+ ok
+>
+evalboard -> evalboard . 0  ok
+>
+generated moves -> gen-moves . 20  ok
+>
+in check -> ?check check c@ . 0  ok
+>
+
+########## computer move, level 2 ##########
+move: D2-D4
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 rb kb bb qb Kb bb kb rb
+                                
+7 pb pb pb pb pb pb pb pb
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. pw .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 pw pw pw .. pw pw pw pw
+                                
+1 rw kw bw qw Kw bw kw rw
+ ok
+>
+[14644 ms, 74,136,678 simulator steps]
+
+########## self-play, level 2 ##########
+ply 2: D7-D5  [20683 ms]
+ply 3: H2-H4  [29923 ms]
+ply 4: C7-C6  [30456 ms]
+ply 5: G2-G3  [30421 ms]
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 rb kb bb qb Kb bb kb rb
+                                
+7 pb pb .. .. pb pb pb pb
+                                
+6 .. .. pb .. .. .. .. ..
+                                
+5 .. .. .. pb .. .. .. ..
+                                
+4 .. .. .. pw .. .. .. pw
+                                
+3 .. .. .. .. .. .. pw ..
+                                
+2 pw pw pw .. pw pw .. ..
+                                
+1 rw kw bw qw Kw bw kw rw
+ ok
+>
+
+########## castling ##########
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 .. .. .. .. Kb .. .. ..
+                                
+7 .. .. .. .. .. .. .. ..
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 .. .. .. .. .. .. .. ..
+                                
+1 .. .. .. .. Kw .. .. rw
+ ok
+>
+e1-g1 legal -> hex 96 98 0 play-move . decimal 1  ok
+>
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 .. .. .. .. Kb .. .. ..
+                                
+7 .. .. .. .. .. .. .. ..
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 .. .. .. .. .. .. .. ..
+                                
+1 .. .. .. .. .. rw Kw ..
+ ok
+>
+
+########## en passant ##########
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 .. .. .. .. Kb .. .. ..
+                                
+7 .. .. .. .. .. .. .. ..
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. pb pw .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 .. .. .. .. .. .. .. ..
+                                
+1 .. .. .. .. Kw .. .. ..
+ ok
+>
+e5-d6 legal -> hex 56 45 0 play-move . decimal 1  ok
+>
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 .. .. .. .. Kb .. .. ..
+                                
+7 .. .. .. .. .. .. .. ..
+                                
+6 .. .. .. pw .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 .. .. .. .. .. .. .. ..
+                                
+1 .. .. .. .. Kw .. .. ..
+ ok
+>
+
+########## promotion ##########
+a7-a8=Q legal -> hex 32 22 5 play-move . decimal 1  ok
+>
+.board                                 
+  A  B  C  D  E  F  G  H  
+                                
+8 qw .. .. .. .. .. .. Kb
+                                
+7 .. .. .. .. .. .. .. ..
+                                
+6 .. .. .. .. .. .. .. ..
+                                
+5 .. .. .. .. .. .. .. ..
+                                
+4 .. .. .. .. .. .. .. ..
+                                
+3 .. .. .. .. .. .. .. ..
+                                
+2 .. .. .. .. .. .. .. ..
+                                
+1 .. .. .. .. Kw .. .. ..
+ ok
+>
