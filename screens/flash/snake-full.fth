@@ -563,18 +563,19 @@
   0x0006 0x0E83 sa!
   0x0500 0x0E85 sa!
   0x2222 0x0E88 sa!
-  0x2246 0x0E8A sa!
+  0x0002 0x0E89 sa!
+  0x2446 0x0E8A sa!
   0x2222 0x0E8B sa!
   0x4446 0x0E8C sa!
-  0x2244 0x0E8D sa!
+  0x6444 0x0E8D sa!
   0x4446 0x0E8E sa!
   0x6444 0x0E8F sa!
   0x4446 0x0E90 sa!
-  0x2244 0x0E91 sa!
-  0x2246 0x0E92 sa!
+  0x6444 0x0E91 sa!
+  0x2446 0x0E92 sa!
   0x2222 0x0E93 sa!
   0x2222 0x0E94 sa!
-  0x5000 0x0E95 sa!
+  0x5002 0x0E95 sa!
   0x5000 0x0E96 sa!
   0x0500 0x0E99 sa!
   0x0050 0x0E9A sa!
@@ -585,13 +586,15 @@
   0x0006 0x0EA5 sa!
   0x5000 0x0EA8 sa!
   0x0005 0x0EA9 sa!
+  0x0222 0x0EAA sa!
   0x0056 0x0EAB sa!
   0x2222 0x0EAC sa!
-  0x0222 0x0EAD sa!
-  0x2226 0x0EAE sa!
-  0x2222 0x0EAF sa!
-  0x2222 0x0EB0 sa!
-  0x0222 0x0EB1 sa!
+  0x2222 0x0EAD sa!
+  0x4446 0x0EAE sa!
+  0x2224 0x0EAF sa!
+  0x2226 0x0EB0 sa!
+  0x2222 0x0EB1 sa!
+  0x0222 0x0EB2 sa!
   0x0500 0x0EB5 sa!
   0x0506 0x0EB6 sa!
   0x6000 0x0EB7 sa!
@@ -600,43 +603,43 @@
   0x5000 0x0EBB sa!
   0x5005 0x0EC0 sa!
   0x4442 0x0EC1 sa!
-  0x4422 0x0EC3 sa!
+  0x4442 0x0EC3 sa!
   0x4422 0x0EC5 sa!
-  0x4420 0x0EC7 sa!
+  0x4422 0x0EC7 sa!
   0x0050 0x0EC8 sa!
   0x4420 0x0EC9 sa!
   0x0600 0x0ECA sa!
-  0x4220 0x0ECB sa!
-  0x6220 0x0ECD sa!
+  0x4420 0x0ECB sa!
+  0x6620 0x0ECD sa!
   0x0500 0x0ECE sa!
-  0x6200 0x0ECF sa!
+  0x6220 0x0ECF sa!
   0x6000 0x0ED0 sa!
-  0x2200 0x0ED1 sa!
-  0x2205 0x0ED3 sa!
+  0x4220 0x0ED1 sa!
+  0x4225 0x0ED3 sa!
   0x5000 0x0ED4 sa!
-  0x2200 0x0ED5 sa!
+  0x4200 0x0ED5 sa!
   0x5000 0x0ED6 sa!
-  0x2200 0x0ED7 sa!
+  0x4200 0x0ED7 sa!
   0x2200 0x0ED9 sa!
   0x0050 0x0EDA sa!
   0x2266 0x0EDB sa!
-  0x2000 0x0EDD sa!
+  0x2200 0x0EDD sa!
   0x5244 0x0EE0 sa!
-  0x0224 0x0EE2 sa!
+  0x0244 0x0EE2 sa!
   0x0050 0x0EE3 sa!
   0x6224 0x0EE4 sa!
   0x0006 0x0EE5 sa!
-  0x0024 0x0EE6 sa!
+  0x0224 0x0EE6 sa!
   0x5024 0x0EE8 sa!
   0x0005 0x0EE9 sa!
-  0x0022 0x0EEA sa!
+  0x0024 0x0EEA sa!
   0x0056 0x0EEB sa!
-  0x0022 0x0EEC sa!
+  0x0026 0x0EEC sa!
   0x0005 0x0EED sa!
-  0x0002 0x0EEE sa!
+  0x0026 0x0EEE sa!
   0x0050 0x0EEF sa!
-  0x0002 0x0EF0 sa!
-  0x0002 0x0EF2 sa!
+  0x0022 0x0EF0 sa!
+  0x0022 0x0EF2 sa!
   0x0002 0x0EF4 sa!
   0x0500 0x0EF5 sa!
   0x0502 0x0EF6 sa!
@@ -644,19 +647,20 @@
   0x6052 0x0EF8 sa!
   0x0602 0x0EFA sa!
   0x5000 0x0EFB sa!
+  0x0002 0x0EFC sa!
   0x5005 0x0F00 sa!
   0x0006 0x0F03 sa!
   0x0500 0x0F05 sa!
   0x0050 0x0F08 sa!
   0x0600 0x0F0A sa!
-  0x0500 0x0F0B sa!
-  0x2220 0x0F0C sa!
+  0x2220 0x0F0B sa!
+  0x2222 0x0F0C sa!
   0x2222 0x0F0D sa!
-  0x2222 0x0F0E sa!
-  0x6222 0x0F0F sa!
-  0x2220 0x0F10 sa!
-  0x2222 0x0F11 sa!
-  0x0005 0x0F13 sa!
+  0x4222 0x0F0E sa!
+  0x6444 0x0F0F sa!
+  0x2222 0x0F10 sa!
+  0x6222 0x0F11 sa!
+  0x2225 0x0F13 sa!
   0x5000 0x0F14 sa!
   0x5000 0x0F15 sa!
   0x5000 0x0F16 sa!
@@ -667,18 +671,19 @@
   0x0050 0x0F23 sa!
   0x6000 0x0F24 sa!
   0x0006 0x0F25 sa!
-  0x5000 0x0F28 sa!
+  0x2000 0x0F28 sa!
   0x2222 0x0F29 sa!
   0x2222 0x0F2A sa!
-  0x6422 0x0F2B sa!
-  0x4422 0x0F2C sa!
+  0x6442 0x0F2B sa!
+  0x4446 0x0F2C sa!
   0x6444 0x0F2D sa!
   0x4446 0x0F2E sa!
   0x6444 0x0F2F sa!
-  0x4422 0x0F30 sa!
+  0x4446 0x0F30 sa!
   0x6444 0x0F31 sa!
   0x2222 0x0F32 sa!
-  0x6422 0x0F33 sa!
+  0x6442 0x0F33 sa!
+  0x2000 0x0F34 sa!
   0x2222 0x0F35 sa!
   0x0506 0x0F36 sa!
   0x6000 0x0F37 sa!
@@ -686,29 +691,29 @@
   0x0600 0x0F3A sa!
   0x5000 0x0F3B sa!
   0x5005 0x0F40 sa!
-  0x2000 0x0F41 sa!
+  0x2200 0x0F41 sa!
   0x2206 0x0F43 sa!
   0x2200 0x0F45 sa!
-  0x2200 0x0F47 sa!
+  0x4200 0x0F47 sa!
   0x0050 0x0F48 sa!
-  0x2200 0x0F49 sa!
+  0x4200 0x0F49 sa!
   0x0600 0x0F4A sa!
-  0x2200 0x0F4B sa!
-  0x2200 0x0F4D sa!
+  0x4220 0x0F4B sa!
+  0x4220 0x0F4D sa!
   0x0500 0x0F4E sa!
-  0x6200 0x0F4F sa!
+  0x6220 0x0F4F sa!
   0x6000 0x0F50 sa!
-  0x6220 0x0F51 sa!
-  0x4225 0x0F53 sa!
+  0x6620 0x0F51 sa!
+  0x4425 0x0F53 sa!
   0x5000 0x0F54 sa!
   0x4420 0x0F55 sa!
   0x5000 0x0F56 sa!
-  0x4420 0x0F57 sa!
+  0x4422 0x0F57 sa!
   0x4422 0x0F59 sa!
   0x0050 0x0F5A sa!
-  0x4422 0x0F5B sa!
+  0x4442 0x0F5B sa!
   0x4442 0x0F5D sa!
-  0x5000 0x0F60 sa!
+  0x5002 0x0F60 sa!
   0x0002 0x0F62 sa!
   0x0050 0x0F63 sa!
   0x6002 0x0F64 sa!
@@ -716,20 +721,20 @@
   0x0002 0x0F66 sa!
   0x5002 0x0F68 sa!
   0x0005 0x0F69 sa!
-  0x0002 0x0F6A sa!
+  0x0022 0x0F6A sa!
   0x0056 0x0F6B sa!
-  0x0052 0x0F6C sa!
+  0x0022 0x0F6C sa!
   0x0005 0x0F6D sa!
-  0x0002 0x0F6E sa!
+  0x0026 0x0F6E sa!
   0x0050 0x0F6F sa!
-  0x0022 0x0F70 sa!
-  0x0022 0x0F72 sa!
+  0x0026 0x0F70 sa!
+  0x0024 0x0F72 sa!
   0x0024 0x0F74 sa!
   0x0500 0x0F75 sa!
-  0x0524 0x0F76 sa!
+  0x0224 0x0F76 sa!
   0x6000 0x0F77 sa!
   0x6224 0x0F78 sa!
-  0x0224 0x0F7A sa!
+  0x0244 0x0F7A sa!
   0x5000 0x0F7B sa!
   0x0244 0x0F7C sa!
   0x5005 0x0F80 sa!
@@ -1041,523 +1046,524 @@
   0x5005 0x10FB sa!
   0x0555 0x10FC sa!
   0x5005 0x1100 sa!
-  0x8006 0x1103 sa!
-  0xA9AA 0x1105 sa!
-  0xAA50 0x1106 sa!
-  0xAA5A 0x1107 sa!
-  0x3550 0x1108 sa!
-  0xA5A2 0x1109 sa!
-  0xBC45 0x110A sa!
-  0x49AB 0x110B sa!
-  0xDBBC 0x110C sa!
-  0xB456 0x110D sa!
-  0x0BB3 0x110E sa!
-  0xBB06 0x110F sa!
-  0xBBB3 0x1110 sa!
-  0xBBBB 0x1111 sa!
-  0xBBB5 0x1112 sa!
-  0xBBB5 0x1113 sa!
-  0xC500 0x1114 sa!
-  0xBBBB 0x1115 sa!
-  0xC500 0x1116 sa!
-  0xBBBB 0x1117 sa!
-  0x5000 0x1118 sa!
-  0x5BBC 0x1119 sa!
-  0x0050 0x111A sa!
-  0xBC46 0x111B sa!
-  0xC400 0x111D sa!
-  0x55A0 0x1120 sa!
-  0x00A5 0x1122 sa!
-  0x0050 0x1123 sa!
-  0xAAAA 0x1124 sa!
-  0x0006 0x1125 sa!
-  0xA8AA 0x1126 sa!
-  0x05AA 0x1127 sa!
-  0x955A 0x1128 sa!
-  0x0043 0x1129 sa!
-  0x3A44 0x112A sa!
-  0x5CCC 0x112B sa!
-  0xC9BB 0x112C sa!
-  0xCCB5 0x112D sa!
-  0xCBBB 0x112E sa!
-  0xCCBB 0x112F sa!
-  0xBDBB 0x1130 sa!
-  0xCBCC 0x1131 sa!
-  0xC5BB 0x1132 sa!
-  0x5BBB 0x1133 sa!
-  0xCBCB 0x1134 sa!
-  0x055C 0x1135 sa!
-  0xBDBC 0x1136 sa!
-  0x605C 0x1137 sa!
-  0xCBC5 0x1138 sa!
-  0x0005 0x1139 sa!
-  0x04CB 0x113A sa!
+  0x8000 0x1102 sa!
+  0x5506 0x1103 sa!
+  0x5555 0x1104 sa!
+  0x9A55 0x1105 sa!
+  0x8000 0x1106 sa!
+  0x5A5A 0x1107 sa!
+  0x5555 0x1108 sa!
+  0x598A 0x1109 sa!
+  0x5555 0x110A sa!
+  0x555A 0x110B sa!
+  0x9050 0x110C sa!
+  0x55A8 0x110D sa!
+  0x5555 0x110E sa!
+  0x5595 0x110F sa!
+  0x5505 0x1110 sa!
+  0x509A 0x1111 sa!
+  0xA555 0x1112 sa!
+  0x5599 0x1113 sa!
+  0x5500 0x1114 sa!
+  0x5005 0x1115 sa!
+  0x5594 0x1116 sa!
+  0x9999 0x1117 sa!
+  0x5AA9 0x1118 sa!
+  0x9555 0x1119 sa!
+  0x05A0 0x111A sa!
+  0x0066 0x111B sa!
+  0x5000 0x1120 sa!
+  0x0AA0 0x1123 sa!
+  0x5555 0x1124 sa!
+  0x59A5 0x1125 sa!
+  0x5000 0x1126 sa!
+  0x0055 0x1127 sa!
+  0x5558 0x1128 sa!
+  0x5555 0x1129 sa!
+  0xA505 0x112A sa!
+  0x559A 0x112B sa!
+  0xA555 0x112C sa!
+  0x5559 0x112D sa!
+  0xA555 0x112E sa!
+  0x5559 0x112F sa!
+  0xAA55 0x1130 sa!
+  0x0055 0x1131 sa!
+  0xAA55 0x1132 sa!
+  0x5555 0x1133 sa!
+  0x9555 0x1134 sa!
+  0x0555 0x1135 sa!
+  0x9AA9 0x1136 sa!
+  0x9999 0x1137 sa!
+  0x65AA 0x1138 sa!
+  0x5555 0x1139 sa!
+  0x0655 0x113A sa!
   0x5000 0x113B sa!
-  0x004C 0x113C sa!
-  0x5005 0x1140 sa!
-  0x0006 0x1143 sa!
-  0x5500 0x1145 sa!
-  0x5500 0x1147 sa!
-  0x0050 0x1148 sa!
-  0xF605 0x1149 sa!
-  0x0600 0x114A sa!
-  0xFF64 0x114B sa!
-  0x5000 0x114C sa!
-  0xFFF5 0x114D sa!
-  0x0550 0x114E sa!
-  0xFFFF 0x114F sa!
-  0x6655 0x1150 sa!
-  0xFFF6 0x1151 sa!
-  0x6F04 0x1152 sa!
-  0xFFFF 0x1153 sa!
-  0xFF04 0x1154 sa!
-  0xFFFF 0x1155 sa!
-  0xFF05 0x1156 sa!
-  0xFFFF 0x1157 sa!
-  0x0550 0x1158 sa!
-  0xFFF6 0x1159 sa!
-  0x5050 0x115A sa!
-  0x5555 0x115B sa!
-  0x5000 0x1160 sa!
-  0x0545 0x1162 sa!
-  0x0050 0x1163 sa!
-  0x6053 0x1164 sa!
-  0x0006 0x1165 sa!
-  0x0554 0x1166 sa!
-  0x50F0 0x1168 sa!
-  0x0005 0x1169 sa!
-  0x50FF 0x116A sa!
-  0x0054 0x116B sa!
-  0x50FF 0x116C sa!
-  0x0005 0x116D sa!
-  0x00FF 0x116E sa!
-  0x0550 0x116F sa!
-  0xFFFF 0x1170 sa!
-  0x5500 0x1171 sa!
-  0xFFFF 0x1172 sa!
-  0x5500 0x1173 sa!
-  0x6FFF 0x1174 sa!
-  0x5505 0x1175 sa!
-  0x05FF 0x1176 sa!
-  0x5500 0x1177 sa!
-  0x6050 0x1178 sa!
-  0x0055 0x1179 sa!
-  0x5555 0x117A sa!
-  0x5005 0x117B sa!
-  0x5005 0x1180 sa!
-  0x8000 0x1182 sa!
-  0x5506 0x1183 sa!
-  0x5555 0x1184 sa!
-  0x9A55 0x1185 sa!
-  0x8000 0x1186 sa!
-  0x5A5A 0x1187 sa!
-  0x5555 0x1188 sa!
-  0x598A 0x1189 sa!
-  0x5555 0x118A sa!
-  0x555A 0x118B sa!
-  0x9050 0x118C sa!
-  0x55A8 0x118D sa!
-  0x5555 0x118E sa!
-  0x5595 0x118F sa!
-  0x5505 0x1190 sa!
-  0x509A 0x1191 sa!
-  0xA555 0x1192 sa!
-  0x5599 0x1193 sa!
-  0x5500 0x1194 sa!
-  0x5005 0x1195 sa!
-  0x5594 0x1196 sa!
-  0x9999 0x1197 sa!
-  0x5AA9 0x1198 sa!
-  0x9555 0x1199 sa!
-  0x05A0 0x119A sa!
-  0x0066 0x119B sa!
-  0x5000 0x11A0 sa!
-  0x0AA0 0x11A3 sa!
-  0x5555 0x11A4 sa!
-  0x59A5 0x11A5 sa!
-  0x5000 0x11A6 sa!
-  0x0055 0x11A7 sa!
-  0x5558 0x11A8 sa!
-  0x5555 0x11A9 sa!
-  0xA505 0x11AA sa!
-  0x559A 0x11AB sa!
-  0xA555 0x11AC sa!
-  0x5559 0x11AD sa!
-  0xA555 0x11AE sa!
-  0x5559 0x11AF sa!
-  0xAA55 0x11B0 sa!
-  0x0055 0x11B1 sa!
-  0xAA55 0x11B2 sa!
-  0x5555 0x11B3 sa!
-  0x9555 0x11B4 sa!
-  0x0555 0x11B5 sa!
-  0x9AA9 0x11B6 sa!
-  0x9999 0x11B7 sa!
-  0x65AA 0x11B8 sa!
-  0x5555 0x11B9 sa!
-  0x0655 0x11BA sa!
-  0x5000 0x11BB sa!
-  0x5495 0x11C0 sa!
-  0x5055 0x11C1 sa!
-  0x099A 0x11C2 sa!
-  0x8555 0x11C3 sa!
-  0x5AA5 0x11C4 sa!
-  0x5559 0x11C5 sa!
-  0x5550 0x11C6 sa!
-  0x5AAA 0x11C7 sa!
-  0x5540 0x11C8 sa!
-  0xAA99 0x11C9 sa!
-  0x0590 0x11CA sa!
-  0x5855 0x11CB sa!
-  0x0540 0x11CC sa!
+  0x5495 0x1140 sa!
+  0x5055 0x1141 sa!
+  0x099A 0x1142 sa!
+  0x8555 0x1143 sa!
+  0x5AA5 0x1144 sa!
+  0x5559 0x1145 sa!
+  0x5550 0x1146 sa!
+  0x5AAA 0x1147 sa!
+  0x5540 0x1148 sa!
+  0xAA99 0x1149 sa!
+  0x0590 0x114A sa!
+  0x5855 0x114B sa!
+  0x0540 0x114C sa!
+  0x5505 0x114D sa!
+  0x0995 0x114E sa!
+  0x5505 0x114F sa!
+  0x5AA9 0x1150 sa!
+  0x5559 0x1151 sa!
+  0x5855 0x1152 sa!
+  0x955A 0x1153 sa!
+  0xA940 0x1154 sa!
+  0xAAAA 0x1155 sa!
+  0x5590 0x1156 sa!
+  0x9999 0x1157 sa!
+  0x0590 0x1158 sa!
+  0x5555 0x1159 sa!
+  0x0590 0x115A sa!
+  0x5065 0x115B sa!
+  0x0550 0x115C sa!
+  0x0505 0x115D sa!
+  0x5505 0x1160 sa!
+  0x0095 0x1161 sa!
+  0x0550 0x1162 sa!
+  0x0095 0x1163 sa!
+  0x6555 0x1164 sa!
+  0x0095 0x1165 sa!
+  0x8595 0x1166 sa!
+  0x5855 0x1167 sa!
+  0xAAAA 0x1168 sa!
+  0x05AA 0x1169 sa!
+  0x9955 0x116A sa!
+  0x05AA 0x116B sa!
+  0x5550 0x116C sa!
+  0x5A95 0x116D sa!
+  0x0505 0x116E sa!
+  0x0595 0x116F sa!
+  0x0505 0x1170 sa!
+  0x0095 0x1171 sa!
+  0x0955 0x1172 sa!
+  0x0095 0x1173 sa!
+  0x55AA 0x1174 sa!
+  0x0595 0x1175 sa!
+  0xAAAA 0x1176 sa!
+  0x65AA 0x1177 sa!
+  0x9955 0x1178 sa!
+  0xAAA9 0x1179 sa!
+  0x0550 0x117A sa!
+  0x5A95 0x117B sa!
+  0x0505 0x117C sa!
+  0x0095 0x117D sa!
+  0x5905 0x1180 sa!
+  0x5050 0x1181 sa!
+  0x5900 0x1182 sa!
+  0x0556 0x1183 sa!
+  0x5900 0x1184 sa!
+  0x5550 0x1185 sa!
+  0x5585 0x1186 sa!
+  0x5958 0x1187 sa!
+  0xAA50 0x1188 sa!
+  0xAAAA 0x1189 sa!
+  0xAA50 0x118A sa!
+  0x5599 0x118B sa!
+  0x59A5 0x118C sa!
+  0x0055 0x118D sa!
+  0x5950 0x118E sa!
+  0x5550 0x118F sa!
+  0x5900 0x1190 sa!
+  0x5050 0x1191 sa!
+  0x5900 0x1192 sa!
+  0x5595 0x1193 sa!
+  0x5950 0x1194 sa!
+  0xAA55 0x1195 sa!
+  0xAA50 0x1196 sa!
+  0xAAAA 0x1197 sa!
+  0x9AAA 0x1198 sa!
+  0x5599 0x1199 sa!
+  0x59A5 0x119A sa!
+  0x0556 0x119B sa!
+  0x5900 0x119C sa!
+  0x5050 0x119D sa!
+  0x5505 0x11A0 sa!
+  0x5940 0x11A1 sa!
+  0x5558 0x11A2 sa!
+  0xA990 0x11A3 sa!
+  0x9555 0x11A4 sa!
+  0x5AA5 0x11A5 sa!
+  0xAAA5 0x11A6 sa!
+  0x0555 0x11A7 sa!
+  0x99AA 0x11A8 sa!
+  0x0455 0x11A9 sa!
+  0x5585 0x11AA sa!
+  0x0956 0x11AB sa!
+  0x5055 0x11AC sa!
+  0x0455 0x11AD sa!
+  0x5055 0x11AE sa!
+  0x5990 0x11AF sa!
+  0x9555 0x11B0 sa!
+  0x9AA5 0x11B1 sa!
+  0xA559 0x11B2 sa!
+  0x5585 0x11B3 sa!
+  0xAAAA 0x11B4 sa!
+  0x049A 0x11B5 sa!
+  0x9999 0x11B6 sa!
+  0x6955 0x11B7 sa!
+  0x5555 0x11B8 sa!
+  0x0950 0x11B9 sa!
+  0x5605 0x11BA sa!
+  0x5950 0x11BB sa!
+  0x5050 0x11BC sa!
+  0x0550 0x11BD sa!
+  0x5005 0x11C0 sa!
+  0x5000 0x11C1 sa!
+  0x5500 0x11C2 sa!
+  0x9955 0x11C3 sa!
+  0x0850 0x11C4 sa!
+  0x0500 0x11C5 sa!
+  0x0050 0x11C6 sa!
+  0x5555 0x11C7 sa!
+  0x5040 0x11C8 sa!
+  0x5505 0x11C9 sa!
+  0x5650 0x11CA sa!
+  0x5550 0x11CB sa!
+  0x5050 0x11CC sa!
   0x5505 0x11CD sa!
-  0x0995 0x11CE sa!
-  0x5505 0x11CF sa!
-  0x5AA9 0x11D0 sa!
-  0x5559 0x11D1 sa!
-  0x5855 0x11D2 sa!
-  0x955A 0x11D3 sa!
-  0xA940 0x11D4 sa!
-  0xAAAA 0x11D5 sa!
-  0x5590 0x11D6 sa!
-  0x9999 0x11D7 sa!
-  0x0590 0x11D8 sa!
-  0x5555 0x11D9 sa!
-  0x0590 0x11DA sa!
-  0x5065 0x11DB sa!
-  0x0550 0x11DC sa!
-  0x0505 0x11DD sa!
-  0x5505 0x11E0 sa!
-  0x0095 0x11E1 sa!
-  0x0550 0x11E2 sa!
-  0x0095 0x11E3 sa!
-  0x6555 0x11E4 sa!
-  0x0095 0x11E5 sa!
-  0x8595 0x11E6 sa!
-  0x5855 0x11E7 sa!
-  0xAAAA 0x11E8 sa!
-  0x05AA 0x11E9 sa!
-  0x9955 0x11EA sa!
-  0x05AA 0x11EB sa!
-  0x5550 0x11EC sa!
-  0x5A95 0x11ED sa!
-  0x0505 0x11EE sa!
+  0x5595 0x11CE sa!
+  0x9585 0x11CF sa!
+  0x559A 0x11D0 sa!
+  0x5005 0x11D1 sa!
+  0x955A 0x11D2 sa!
+  0x0555 0x11D3 sa!
+  0x5550 0x11D4 sa!
+  0x5555 0x11D5 sa!
+  0xA950 0x11D6 sa!
+  0xAAAA 0x11D7 sa!
+  0x9550 0x11D8 sa!
+  0xA959 0x11D9 sa!
+  0x5550 0x11DA sa!
+  0x5055 0x11DB sa!
+  0x5050 0x11DC sa!
+  0x5505 0x11DD sa!
+  0x505A 0x11E0 sa!
+  0x5589 0x11E2 sa!
+  0x5545 0x11E3 sa!
+  0xA590 0x11E4 sa!
+  0x0006 0x11E5 sa!
+  0x5A95 0x11E6 sa!
+  0x5559 0x11E7 sa!
+  0x5A58 0x11E8 sa!
+  0x0055 0x11E9 sa!
+  0x5550 0x11EA sa!
+  0x505A 0x11EB sa!
+  0xA550 0x11EC sa!
+  0x5595 0x11ED sa!
+  0x9055 0x11EE sa!
   0x0595 0x11EF sa!
-  0x0505 0x11F0 sa!
-  0x0095 0x11F1 sa!
-  0x0955 0x11F2 sa!
-  0x0095 0x11F3 sa!
-  0x55AA 0x11F4 sa!
-  0x0595 0x11F5 sa!
-  0xAAAA 0x11F6 sa!
-  0x65AA 0x11F7 sa!
-  0x9955 0x11F8 sa!
-  0xAAA9 0x11F9 sa!
-  0x0550 0x11FA sa!
-  0x5A95 0x11FB sa!
-  0x0505 0x11FC sa!
-  0x0095 0x11FD sa!
-  0x5905 0x1200 sa!
-  0x5050 0x1201 sa!
-  0x5900 0x1202 sa!
-  0x0556 0x1203 sa!
-  0x5900 0x1204 sa!
-  0x5550 0x1205 sa!
-  0x5585 0x1206 sa!
-  0x5958 0x1207 sa!
-  0xAA50 0x1208 sa!
-  0xAAAA 0x1209 sa!
-  0xAA50 0x120A sa!
-  0x5599 0x120B sa!
-  0x59A5 0x120C sa!
-  0x0055 0x120D sa!
+  0x9555 0x11F0 sa!
+  0x55AA 0x11F1 sa!
+  0x5590 0x11F2 sa!
+  0x5AA5 0x11F3 sa!
+  0x0045 0x11F4 sa!
+  0x0500 0x11F5 sa!
+  0x0555 0x11F6 sa!
+  0x6000 0x11F7 sa!
+  0x65AA 0x11F8 sa!
+  0x05A5 0x11FA sa!
+  0x5000 0x11FB sa!
+  0x0095 0x11FC sa!
+  0x5005 0x1200 sa!
+  0xA505 0x1201 sa!
+  0x5455 0x1202 sa!
+  0x9855 0x1203 sa!
+  0x095A 0x1205 sa!
+  0x9555 0x1206 sa!
+  0x59A5 0x1207 sa!
+  0x5550 0x1208 sa!
+  0x85A5 0x1209 sa!
+  0xA505 0x120A sa!
+  0x0555 0x120B sa!
+  0x5955 0x120C sa!
+  0x005A 0x120D sa!
   0x5950 0x120E sa!
-  0x5550 0x120F sa!
-  0x5900 0x1210 sa!
-  0x5050 0x1211 sa!
-  0x5900 0x1212 sa!
-  0x5595 0x1213 sa!
-  0x5950 0x1214 sa!
-  0xAA55 0x1215 sa!
-  0xAA50 0x1216 sa!
-  0xAAAA 0x1217 sa!
-  0x9AAA 0x1218 sa!
-  0x5599 0x1219 sa!
-  0x59A5 0x121A sa!
-  0x0556 0x121B sa!
-  0x5900 0x121C sa!
-  0x5050 0x121D sa!
-  0x5505 0x1220 sa!
-  0x5940 0x1221 sa!
-  0x5558 0x1222 sa!
-  0xA990 0x1223 sa!
-  0x9555 0x1224 sa!
-  0x5AA5 0x1225 sa!
-  0xAAA5 0x1226 sa!
-  0x0555 0x1227 sa!
-  0x99AA 0x1228 sa!
-  0x0455 0x1229 sa!
-  0x5585 0x122A sa!
-  0x0956 0x122B sa!
+  0x5509 0x120F sa!
+  0xAA55 0x1210 sa!
+  0x5559 0x1211 sa!
+  0x5AA5 0x1212 sa!
+  0x0955 0x1213 sa!
+  0x5050 0x1214 sa!
+  0x5400 0x1215 sa!
+  0x5006 0x1216 sa!
+  0x5550 0x1217 sa!
+  0xAA56 0x1219 sa!
+  0x0055 0x121A sa!
+  0x5A56 0x121B sa!
+  0x5900 0x121D sa!
+  0x5005 0x1220 sa!
+  0x5005 0x1221 sa!
+  0x5599 0x1222 sa!
+  0x0055 0x1223 sa!
+  0x6000 0x1224 sa!
+  0x0586 0x1225 sa!
+  0x5555 0x1226 sa!
+  0x0500 0x1227 sa!
+  0x5055 0x1228 sa!
+  0x0405 0x1229 sa!
+  0x0505 0x122A sa!
+  0x0555 0x122B sa!
   0x5055 0x122C sa!
-  0x0455 0x122D sa!
-  0x5055 0x122E sa!
-  0x5990 0x122F sa!
-  0x9555 0x1230 sa!
-  0x9AA5 0x1231 sa!
-  0xA559 0x1232 sa!
-  0x5585 0x1233 sa!
-  0xAAAA 0x1234 sa!
-  0x049A 0x1235 sa!
-  0x9999 0x1236 sa!
-  0x6955 0x1237 sa!
-  0x5555 0x1238 sa!
-  0x0950 0x1239 sa!
-  0x5605 0x123A sa!
-  0x5950 0x123B sa!
-  0x5050 0x123C sa!
-  0x0550 0x123D sa!
-  0x5005 0x1240 sa!
-  0x5000 0x1241 sa!
-  0x5500 0x1242 sa!
-  0x9955 0x1243 sa!
-  0x0850 0x1244 sa!
-  0x0500 0x1245 sa!
-  0x0050 0x1246 sa!
-  0x5555 0x1247 sa!
-  0x5040 0x1248 sa!
-  0x5505 0x1249 sa!
-  0x5650 0x124A sa!
-  0x5550 0x124B sa!
-  0x5050 0x124C sa!
-  0x5505 0x124D sa!
+  0x0505 0x122D sa!
+  0x5859 0x122E sa!
+  0x5955 0x122F sa!
+  0x5005 0x1230 sa!
+  0xA955 0x1231 sa!
+  0x5550 0x1232 sa!
+  0xA559 0x1233 sa!
+  0x5555 0x1234 sa!
+  0x0555 0x1235 sa!
+  0xAAAA 0x1236 sa!
+  0x659A 0x1237 sa!
+  0x959A 0x1238 sa!
+  0x0559 0x1239 sa!
+  0x5505 0x123A sa!
+  0x5555 0x123B sa!
+  0x5055 0x123C sa!
+  0x0505 0x123D sa!
+  0x5055 0x1240 sa!
+  0x5505 0x1241 sa!
+  0x5550 0x1242 sa!
+  0x5055 0x1243 sa!
+  0x9550 0x1244 sa!
+  0xA959 0x1245 sa!
+  0xA950 0x1246 sa!
+  0xAAAA 0x1247 sa!
+  0x5550 0x1248 sa!
+  0x5555 0x1249 sa!
+  0x955A 0x124A sa!
+  0x0555 0x124B sa!
+  0x559A 0x124C sa!
+  0x5005 0x124D sa!
   0x5595 0x124E sa!
   0x9585 0x124F sa!
-  0x559A 0x1250 sa!
-  0x5005 0x1251 sa!
-  0x955A 0x1252 sa!
-  0x0555 0x1253 sa!
-  0x5550 0x1254 sa!
-  0x5555 0x1255 sa!
-  0xA950 0x1256 sa!
-  0xAAAA 0x1257 sa!
-  0x9550 0x1258 sa!
-  0xA959 0x1259 sa!
+  0x5050 0x1250 sa!
+  0x5505 0x1251 sa!
+  0x5050 0x1252 sa!
+  0x5055 0x1253 sa!
+  0x5040 0x1254 sa!
+  0x5505 0x1255 sa!
+  0x5050 0x1256 sa!
+  0x5555 0x1257 sa!
+  0x0850 0x1258 sa!
+  0x0500 0x1259 sa!
   0x5550 0x125A sa!
-  0x5055 0x125B sa!
-  0x5050 0x125C sa!
-  0x5505 0x125D sa!
-  0x505A 0x1260 sa!
-  0x5589 0x1262 sa!
-  0x5545 0x1263 sa!
-  0xA590 0x1264 sa!
+  0x9955 0x125B sa!
+  0x5005 0x125C sa!
+  0x5000 0x125D sa!
+  0x5095 0x1260 sa!
+  0x05A5 0x1262 sa!
+  0x5050 0x1263 sa!
+  0x65AA 0x1264 sa!
   0x0006 0x1265 sa!
-  0x5A95 0x1266 sa!
-  0x5559 0x1267 sa!
-  0x5A58 0x1268 sa!
-  0x0055 0x1269 sa!
-  0x5550 0x126A sa!
-  0x505A 0x126B sa!
-  0xA550 0x126C sa!
-  0x5595 0x126D sa!
+  0x0555 0x1266 sa!
+  0x6000 0x1267 sa!
+  0x5045 0x1268 sa!
+  0x0505 0x1269 sa!
+  0x5590 0x126A sa!
+  0x5AA5 0x126B sa!
+  0x9555 0x126C sa!
+  0x55AA 0x126D sa!
   0x9055 0x126E sa!
   0x0595 0x126F sa!
-  0x9555 0x1270 sa!
-  0x55AA 0x1271 sa!
-  0x5590 0x1272 sa!
-  0x5AA5 0x1273 sa!
-  0x0045 0x1274 sa!
-  0x0500 0x1275 sa!
-  0x0555 0x1276 sa!
-  0x6000 0x1277 sa!
-  0x65AA 0x1278 sa!
-  0x05A5 0x127A sa!
-  0x5000 0x127B sa!
-  0x0095 0x127C sa!
+  0xA506 0x1270 sa!
+  0x5595 0x1271 sa!
+  0x5550 0x1272 sa!
+  0x505A 0x1273 sa!
+  0x5A58 0x1274 sa!
+  0x0555 0x1275 sa!
+  0x5A95 0x1276 sa!
+  0x5559 0x1277 sa!
+  0xA590 0x1278 sa!
+  0x5589 0x127A sa!
+  0x5545 0x127B sa!
+  0x505A 0x127C sa!
   0x5005 0x1280 sa!
-  0xA505 0x1281 sa!
-  0x5455 0x1282 sa!
-  0x9855 0x1283 sa!
-  0x095A 0x1285 sa!
-  0x9555 0x1286 sa!
-  0x59A5 0x1287 sa!
-  0x5550 0x1288 sa!
-  0x85A5 0x1289 sa!
-  0xA505 0x128A sa!
-  0x0555 0x128B sa!
-  0x5955 0x128C sa!
-  0x005A 0x128D sa!
+  0x5900 0x1281 sa!
+  0x0005 0x1282 sa!
+  0x5A56 0x1283 sa!
+  0xAA56 0x1285 sa!
+  0x0006 0x1286 sa!
+  0x5550 0x1287 sa!
+  0x0050 0x1288 sa!
+  0x5400 0x1289 sa!
+  0x5AA5 0x128A sa!
+  0x0955 0x128B sa!
+  0xAA55 0x128C sa!
+  0x5559 0x128D sa!
   0x5950 0x128E sa!
   0x5509 0x128F sa!
-  0xAA55 0x1290 sa!
-  0x5559 0x1291 sa!
-  0x5AA5 0x1292 sa!
-  0x0955 0x1293 sa!
-  0x5050 0x1294 sa!
-  0x5400 0x1295 sa!
-  0x5006 0x1296 sa!
-  0x5550 0x1297 sa!
-  0xAA56 0x1299 sa!
-  0x0055 0x129A sa!
-  0x5A56 0x129B sa!
-  0x5900 0x129D sa!
-  0x5005 0x12A0 sa!
-  0x5005 0x12A1 sa!
-  0x5599 0x12A2 sa!
-  0x0055 0x12A3 sa!
-  0x6000 0x12A4 sa!
-  0x0586 0x12A5 sa!
-  0x5555 0x12A6 sa!
-  0x0500 0x12A7 sa!
-  0x5055 0x12A8 sa!
-  0x0405 0x12A9 sa!
-  0x0505 0x12AA sa!
-  0x0555 0x12AB sa!
+  0x5955 0x1290 sa!
+  0x005A 0x1291 sa!
+  0xA505 0x1292 sa!
+  0x0555 0x1293 sa!
+  0x5500 0x1294 sa!
+  0x85A5 0x1295 sa!
+  0x9555 0x1296 sa!
+  0x59A5 0x1297 sa!
+  0x095A 0x1299 sa!
+  0x5455 0x129A sa!
+  0x9855 0x129B sa!
+  0xA505 0x129D sa!
+  0x5055 0x12A0 sa!
+  0x0505 0x12A1 sa!
+  0x5505 0x12A2 sa!
+  0x0555 0x12A3 sa!
+  0x959A 0x12A4 sa!
+  0x0559 0x12A5 sa!
+  0xAAAA 0x12A6 sa!
+  0x059A 0x12A7 sa!
+  0x5555 0x12A8 sa!
+  0x0555 0x12A9 sa!
+  0x5550 0x12AA sa!
+  0xA559 0x12AB sa!
   0x5055 0x12AC sa!
-  0x0505 0x12AD sa!
+  0xA955 0x12AD sa!
   0x5859 0x12AE sa!
   0x5955 0x12AF sa!
-  0x5005 0x12B0 sa!
-  0xA955 0x12B1 sa!
-  0x5550 0x12B2 sa!
-  0xA559 0x12B3 sa!
-  0x5555 0x12B4 sa!
-  0x0555 0x12B5 sa!
-  0xAAAA 0x12B6 sa!
-  0x659A 0x12B7 sa!
-  0x959A 0x12B8 sa!
-  0x0559 0x12B9 sa!
-  0x5505 0x12BA sa!
-  0x5555 0x12BB sa!
-  0x5055 0x12BC sa!
-  0x0505 0x12BD sa!
-  0x5055 0x12C0 sa!
-  0x5505 0x12C1 sa!
-  0x5550 0x12C2 sa!
-  0x5055 0x12C3 sa!
-  0x9550 0x12C4 sa!
-  0xA959 0x12C5 sa!
-  0xA950 0x12C6 sa!
-  0xAAAA 0x12C7 sa!
-  0x5550 0x12C8 sa!
-  0x5555 0x12C9 sa!
-  0x955A 0x12CA sa!
-  0x0555 0x12CB sa!
-  0x559A 0x12CC sa!
-  0x5005 0x12CD sa!
-  0x5595 0x12CE sa!
-  0x9585 0x12CF sa!
-  0x5050 0x12D0 sa!
-  0x5505 0x12D1 sa!
-  0x5050 0x12D2 sa!
-  0x5055 0x12D3 sa!
-  0x5040 0x12D4 sa!
-  0x5505 0x12D5 sa!
-  0x5050 0x12D6 sa!
-  0x5555 0x12D7 sa!
-  0x0850 0x12D8 sa!
+  0x5055 0x12B0 sa!
+  0x0505 0x12B1 sa!
+  0x0505 0x12B2 sa!
+  0x0505 0x12B3 sa!
+  0x5055 0x12B4 sa!
+  0x0405 0x12B5 sa!
+  0x5555 0x12B6 sa!
+  0x6500 0x12B7 sa!
+  0x6050 0x12B8 sa!
+  0x0580 0x12B9 sa!
+  0x5599 0x12BA sa!
+  0x5055 0x12BB sa!
+  0x0005 0x12BC sa!
+  0x5005 0x12BD sa!
+  0x5005 0x12C0 sa!
+  0x0006 0x12C3 sa!
+  0x0500 0x12C5 sa!
+  0x0050 0x12C8 sa!
+  0x0600 0x12CA sa!
+  0x0500 0x12CB sa!
+  0x0500 0x12CE sa!
+  0x0500 0x12CF sa!
+  0x6000 0x12D0 sa!
+  0x0005 0x12D3 sa!
+  0x5000 0x12D4 sa!
+  0x5000 0x12D5 sa!
+  0x5000 0x12D6 sa!
   0x0500 0x12D9 sa!
-  0x5550 0x12DA sa!
-  0x9955 0x12DB sa!
-  0x5005 0x12DC sa!
-  0x5000 0x12DD sa!
-  0x5095 0x12E0 sa!
-  0x05A5 0x12E2 sa!
-  0x5050 0x12E3 sa!
-  0x65AA 0x12E4 sa!
+  0x0050 0x12DA sa!
+  0x0066 0x12DB sa!
+  0x5000 0x12E0 sa!
+  0x0050 0x12E3 sa!
+  0x6000 0x12E4 sa!
   0x0006 0x12E5 sa!
-  0x0555 0x12E6 sa!
-  0x6000 0x12E7 sa!
-  0x5045 0x12E8 sa!
-  0x0505 0x12E9 sa!
-  0x5590 0x12EA sa!
-  0x5AA5 0x12EB sa!
-  0x9555 0x12EC sa!
-  0x55AA 0x12ED sa!
-  0x9055 0x12EE sa!
-  0x0595 0x12EF sa!
-  0xA506 0x12F0 sa!
-  0x5595 0x12F1 sa!
-  0x5550 0x12F2 sa!
-  0x505A 0x12F3 sa!
-  0x5A58 0x12F4 sa!
-  0x0555 0x12F5 sa!
-  0x5A95 0x12F6 sa!
-  0x5559 0x12F7 sa!
-  0xA590 0x12F8 sa!
-  0x5589 0x12FA sa!
-  0x5545 0x12FB sa!
-  0x505A 0x12FC sa!
-  0x5005 0x1300 sa!
-  0x5900 0x1301 sa!
-  0x0005 0x1302 sa!
-  0x5A56 0x1303 sa!
-  0xAA56 0x1305 sa!
-  0x0006 0x1306 sa!
-  0x5550 0x1307 sa!
-  0x0050 0x1308 sa!
-  0x5400 0x1309 sa!
-  0x5AA5 0x130A sa!
-  0x0955 0x130B sa!
-  0xAA55 0x130C sa!
-  0x5559 0x130D sa!
-  0x5950 0x130E sa!
-  0x5509 0x130F sa!
-  0x5955 0x1310 sa!
-  0x005A 0x1311 sa!
-  0xA505 0x1312 sa!
-  0x0555 0x1313 sa!
-  0x5500 0x1314 sa!
-  0x85A5 0x1315 sa!
-  0x9555 0x1316 sa!
-  0x59A5 0x1317 sa!
-  0x095A 0x1319 sa!
-  0x5455 0x131A sa!
-  0x9855 0x131B sa!
-  0xA505 0x131D sa!
-  0x5055 0x1320 sa!
-  0x0505 0x1321 sa!
-  0x5505 0x1322 sa!
-  0x0555 0x1323 sa!
-  0x959A 0x1324 sa!
-  0x0559 0x1325 sa!
-  0xAAAA 0x1326 sa!
-  0x059A 0x1327 sa!
-  0x5555 0x1328 sa!
-  0x0555 0x1329 sa!
-  0x5550 0x132A sa!
-  0xA559 0x132B sa!
-  0x5055 0x132C sa!
-  0xA955 0x132D sa!
-  0x5859 0x132E sa!
-  0x5955 0x132F sa!
-  0x5055 0x1330 sa!
-  0x0505 0x1331 sa!
-  0x0505 0x1332 sa!
-  0x0505 0x1333 sa!
-  0x5055 0x1334 sa!
-  0x0405 0x1335 sa!
-  0x5555 0x1336 sa!
-  0x6500 0x1337 sa!
-  0x6050 0x1338 sa!
-  0x0580 0x1339 sa!
-  0x5599 0x133A sa!
-  0x5055 0x133B sa!
-  0x0005 0x133C sa!
-  0x5005 0x133D sa!
+  0x5000 0x12E8 sa!
+  0x0005 0x12E9 sa!
+  0x0056 0x12EB sa!
+  0x0050 0x12EC sa!
+  0x0005 0x12ED sa!
+  0x0006 0x12EE sa!
+  0x0050 0x12EF sa!
+  0x0006 0x12F0 sa!
+  0x0500 0x12F5 sa!
+  0x0506 0x12F6 sa!
+  0x6000 0x12F7 sa!
+  0x6050 0x12F8 sa!
+  0x0600 0x12FA sa!
+  0x5000 0x12FB sa!
+  0x2222 0x1300 sa!
+  0x2222 0x1301 sa!
+  0x2222 0x1302 sa!
+  0x2222 0x1303 sa!
+  0x2222 0x1304 sa!
+  0x2222 0x1305 sa!
+  0x2222 0x1306 sa!
+  0x2222 0x1307 sa!
+  0x2222 0x1308 sa!
+  0x2222 0x1309 sa!
+  0x2222 0x130A sa!
+  0x2222 0x130B sa!
+  0x2222 0x130C sa!
+  0x2222 0x130D sa!
+  0x2222 0x130E sa!
+  0x2222 0x130F sa!
+  0x2222 0x1310 sa!
+  0x2222 0x1311 sa!
+  0x2222 0x1312 sa!
+  0x2222 0x1313 sa!
+  0x2222 0x1314 sa!
+  0x2222 0x1315 sa!
+  0x2222 0x1316 sa!
+  0x2222 0x1317 sa!
+  0x2222 0x1318 sa!
+  0x2222 0x1319 sa!
+  0x2222 0x131A sa!
+  0x2222 0x131B sa!
+  0x2222 0x131C sa!
+  0x2222 0x131D sa!
+  0x2222 0x1320 sa!
+  0x2222 0x1321 sa!
+  0x2222 0x1322 sa!
+  0x2222 0x1323 sa!
+  0x2222 0x1324 sa!
+  0x2222 0x1325 sa!
+  0x2222 0x1326 sa!
+  0x2222 0x1327 sa!
+  0x2222 0x1328 sa!
+  0x2222 0x1329 sa!
+  0x2222 0x132A sa!
+  0x2222 0x132B sa!
+  0x2222 0x132C sa!
+  0x2222 0x132D sa!
+  0x2222 0x132E sa!
+  0x2222 0x132F sa!
+  0x2222 0x1330 sa!
+  0x2222 0x1331 sa!
+  0x2222 0x1332 sa!
+  0x2222 0x1333 sa!
+  0x2222 0x1334 sa!
+  0x2222 0x1335 sa!
+  0x2222 0x1336 sa!
+  0x2222 0x1337 sa!
+  0x2222 0x1338 sa!
+  0x2222 0x1339 sa!
+  0x2222 0x133A sa!
+  0x2222 0x133B sa!
+  0x2222 0x133C sa!
+  0x2222 0x133D sa!
+  ;
+
+: snake-pretails ( -- )
   0x5005 0x1340 sa!
   0x0006 0x1343 sa!
   0x0500 0x1345 sa!
-  0x0050 0x1348 sa!
-  0x0600 0x134A sa!
-  0x0500 0x134B sa!
-  0x0500 0x134E sa!
-  0x0500 0x134F sa!
-  0x6000 0x1350 sa!
-  0x0005 0x1353 sa!
-  0x5000 0x1354 sa!
-  0x5000 0x1355 sa!
-  0x5000 0x1356 sa!
+  0x2222 0x1346 sa!
+  0x2222 0x1347 sa!
+  0x2222 0x1348 sa!
+  0x6444 0x1349 sa!
+  0x4446 0x134A sa!
+  0x6444 0x134B sa!
+  0x4446 0x134C sa!
+  0x6444 0x134D sa!
+  0x4446 0x134E sa!
+  0x6444 0x134F sa!
+  0x4446 0x1350 sa!
+  0x6444 0x1351 sa!
+  0x4446 0x1352 sa!
+  0x6444 0x1353 sa!
+  0x4422 0x1354 sa!
+  0x6444 0x1355 sa!
+  0x2222 0x1356 sa!
+  0x2222 0x1357 sa!
   0x0500 0x1359 sa!
   0x0050 0x135A sa!
   0x0066 0x135B sa!
@@ -1565,235 +1571,130 @@
   0x0050 0x1363 sa!
   0x6000 0x1364 sa!
   0x0006 0x1365 sa!
-  0x5000 0x1368 sa!
-  0x0005 0x1369 sa!
-  0x0056 0x136B sa!
-  0x0050 0x136C sa!
-  0x0005 0x136D sa!
-  0x0006 0x136E sa!
-  0x0050 0x136F sa!
-  0x0006 0x1370 sa!
-  0x0500 0x1375 sa!
-  0x0506 0x1376 sa!
-  0x6000 0x1377 sa!
+  0x2222 0x1366 sa!
+  0x2222 0x1367 sa!
+  0x4446 0x1368 sa!
+  0x6444 0x1369 sa!
+  0x4446 0x136A sa!
+  0x6444 0x136B sa!
+  0x4446 0x136C sa!
+  0x6444 0x136D sa!
+  0x4446 0x136E sa!
+  0x6444 0x136F sa!
+  0x4446 0x1370 sa!
+  0x6444 0x1371 sa!
+  0x4446 0x1372 sa!
+  0x6444 0x1373 sa!
+  0x4446 0x1374 sa!
+  0x6444 0x1375 sa!
+  0x2222 0x1376 sa!
+  0x2222 0x1377 sa!
   0x6050 0x1378 sa!
   0x0600 0x137A sa!
   0x5000 0x137B sa!
-  0x2222 0x1380 sa!
-  0x2222 0x1381 sa!
-  0x2222 0x1382 sa!
-  0x2222 0x1383 sa!
-  0x2222 0x1384 sa!
-  0x2222 0x1385 sa!
-  0x2222 0x1386 sa!
-  0x2222 0x1387 sa!
-  0x2222 0x1388 sa!
-  0x2222 0x1389 sa!
-  0x2222 0x138A sa!
-  0x2222 0x138B sa!
-  0x2222 0x138C sa!
-  0x2222 0x138D sa!
-  0x2222 0x138E sa!
-  0x2222 0x138F sa!
-  0x2222 0x1390 sa!
-  0x2222 0x1391 sa!
-  0x2222 0x1392 sa!
-  0x2222 0x1393 sa!
-  0x2222 0x1394 sa!
-  0x2222 0x1395 sa!
-  0x2222 0x1396 sa!
-  0x2222 0x1397 sa!
-  0x2222 0x1398 sa!
-  0x2222 0x1399 sa!
-  0x2222 0x139A sa!
-  0x2222 0x139B sa!
-  0x2222 0x139C sa!
-  0x2222 0x139D sa!
-  0x2222 0x13A0 sa!
-  0x2222 0x13A1 sa!
-  0x2222 0x13A2 sa!
-  0x2222 0x13A3 sa!
-  0x2222 0x13A4 sa!
-  0x2222 0x13A5 sa!
-  0x2222 0x13A6 sa!
-  0x2222 0x13A7 sa!
-  0x2222 0x13A8 sa!
-  0x2222 0x13A9 sa!
-  0x2222 0x13AA sa!
-  0x2222 0x13AB sa!
-  0x2222 0x13AC sa!
-  0x2222 0x13AD sa!
-  0x2222 0x13AE sa!
-  0x2222 0x13AF sa!
-  0x2222 0x13B0 sa!
-  0x2222 0x13B1 sa!
-  0x2222 0x13B2 sa!
-  0x2222 0x13B3 sa!
-  0x2222 0x13B4 sa!
-  0x2222 0x13B5 sa!
-  0x2222 0x13B6 sa!
-  0x2222 0x13B7 sa!
-  0x2222 0x13B8 sa!
-  0x2222 0x13B9 sa!
-  0x2222 0x13BA sa!
-  0x2222 0x13BB sa!
-  0x2222 0x13BC sa!
-  0x2222 0x13BD sa!
-  ;
-
-: snake-pretails ( -- )
-  0x5005 0x1F40 sa!
-  0x0006 0x1F43 sa!
-  0x0500 0x1F45 sa!
-  0x2220 0x1F46 sa!
-  0x2222 0x1F47 sa!
-  0x2222 0x1F48 sa!
-  0x6444 0x1F49 sa!
-  0x4446 0x1F4A sa!
-  0x6444 0x1F4B sa!
-  0x4446 0x1F4C sa!
-  0x6444 0x1F4D sa!
-  0x4446 0x1F4E sa!
-  0x6444 0x1F4F sa!
-  0x4446 0x1F50 sa!
-  0x6444 0x1F51 sa!
-  0x4446 0x1F52 sa!
-  0x6444 0x1F53 sa!
-  0x4222 0x1F54 sa!
-  0x6444 0x1F55 sa!
-  0x2220 0x1F56 sa!
-  0x2222 0x1F57 sa!
-  0x0500 0x1F59 sa!
-  0x0050 0x1F5A sa!
-  0x0066 0x1F5B sa!
-  0x5000 0x1F60 sa!
-  0x0050 0x1F63 sa!
-  0x6000 0x1F64 sa!
-  0x0006 0x1F65 sa!
-  0x2222 0x1F66 sa!
-  0x2222 0x1F67 sa!
-  0x4446 0x1F68 sa!
-  0x6444 0x1F69 sa!
-  0x4446 0x1F6A sa!
-  0x6444 0x1F6B sa!
-  0x4446 0x1F6C sa!
-  0x6444 0x1F6D sa!
-  0x4446 0x1F6E sa!
-  0x6444 0x1F6F sa!
-  0x4446 0x1F70 sa!
-  0x6444 0x1F71 sa!
-  0x4446 0x1F72 sa!
-  0x6444 0x1F73 sa!
-  0x4446 0x1F74 sa!
-  0x6444 0x1F75 sa!
-  0x2222 0x1F76 sa!
-  0x2222 0x1F77 sa!
-  0x6050 0x1F78 sa!
-  0x0600 0x1F7A sa!
-  0x5000 0x1F7B sa!
-  0x5005 0x1F80 sa!
-  0x6662 0x1F81 sa!
-  0x2000 0x1F82 sa!
-  0x4442 0x1F83 sa!
-  0x2000 0x1F84 sa!
-  0x4442 0x1F85 sa!
-  0x2000 0x1F86 sa!
-  0x4442 0x1F87 sa!
-  0x2050 0x1F88 sa!
-  0x4444 0x1F89 sa!
-  0x2600 0x1F8A sa!
-  0x4444 0x1F8B sa!
-  0x2000 0x1F8C sa!
-  0x4444 0x1F8D sa!
-  0x2500 0x1F8E sa!
-  0x6666 0x1F8F sa!
-  0x2000 0x1F90 sa!
-  0x6666 0x1F91 sa!
-  0x2000 0x1F92 sa!
-  0x4444 0x1F93 sa!
-  0x2000 0x1F94 sa!
-  0x4444 0x1F95 sa!
-  0x2000 0x1F96 sa!
-  0x4444 0x1F97 sa!
-  0x2000 0x1F98 sa!
-  0x4444 0x1F99 sa!
-  0x2050 0x1F9A sa!
-  0x4444 0x1F9B sa!
-  0x2000 0x1F9C sa!
-  0x4444 0x1F9D sa!
-  0x5266 0x1FA0 sa!
-  0x2244 0x1FA2 sa!
-  0x0050 0x1FA3 sa!
-  0x2244 0x1FA4 sa!
-  0x0006 0x1FA5 sa!
-  0x2444 0x1FA6 sa!
-  0x2444 0x1FA8 sa!
-  0x0005 0x1FA9 sa!
-  0x2444 0x1FAA sa!
-  0x0056 0x1FAB sa!
-  0x2444 0x1FAC sa!
-  0x0005 0x1FAD sa!
-  0x2666 0x1FAE sa!
-  0x0050 0x1FAF sa!
-  0x2666 0x1FB0 sa!
-  0x2444 0x1FB2 sa!
-  0x2444 0x1FB4 sa!
-  0x0500 0x1FB5 sa!
-  0x2444 0x1FB6 sa!
-  0x6000 0x1FB7 sa!
-  0x2444 0x1FB8 sa!
-  0x2444 0x1FBA sa!
-  0x5000 0x1FBB sa!
-  0x2444 0x1FBC sa!
-  0x5005 0x1FC0 sa!
-  0x0006 0x1FC3 sa!
-  0x0500 0x1FC5 sa!
-  0x2222 0x1FC6 sa!
-  0x2222 0x1FC7 sa!
-  0x4446 0x1FC8 sa!
-  0x6444 0x1FC9 sa!
-  0x4446 0x1FCA sa!
-  0x6444 0x1FCB sa!
-  0x4446 0x1FCC sa!
-  0x6444 0x1FCD sa!
-  0x4446 0x1FCE sa!
-  0x6444 0x1FCF sa!
-  0x4446 0x1FD0 sa!
-  0x6444 0x1FD1 sa!
-  0x4446 0x1FD2 sa!
-  0x6444 0x1FD3 sa!
-  0x4446 0x1FD4 sa!
-  0x6444 0x1FD5 sa!
-  0x2222 0x1FD6 sa!
-  0x2222 0x1FD7 sa!
-  0x0500 0x1FD9 sa!
-  0x0050 0x1FDA sa!
-  0x0066 0x1FDB sa!
-  0x5000 0x1FE0 sa!
-  0x0050 0x1FE3 sa!
-  0x6000 0x1FE4 sa!
-  0x0006 0x1FE5 sa!
-  0x2222 0x1FE6 sa!
-  0x0222 0x1FE7 sa!
-  0x4446 0x1FE8 sa!
-  0x2222 0x1FE9 sa!
-  0x4446 0x1FEA sa!
-  0x6444 0x1FEB sa!
-  0x4446 0x1FEC sa!
-  0x6444 0x1FED sa!
-  0x4446 0x1FEE sa!
-  0x6444 0x1FEF sa!
-  0x4446 0x1FF0 sa!
-  0x6444 0x1FF1 sa!
-  0x4446 0x1FF2 sa!
-  0x6444 0x1FF3 sa!
-  0x4446 0x1FF4 sa!
-  0x2224 0x1FF5 sa!
-  0x2222 0x1FF6 sa!
-  0x6222 0x1FF7 sa!
-  0x6050 0x1FF8 sa!
-  0x0600 0x1FFA sa!
-  0x5000 0x1FFB sa!
+  0x2005 0x1380 sa!
+  0x6662 0x1381 sa!
+  0x2000 0x1382 sa!
+  0x4442 0x1383 sa!
+  0x2000 0x1384 sa!
+  0x4442 0x1385 sa!
+  0x2000 0x1386 sa!
+  0x4442 0x1387 sa!
+  0x2050 0x1388 sa!
+  0x4444 0x1389 sa!
+  0x2600 0x138A sa!
+  0x4444 0x138B sa!
+  0x2000 0x138C sa!
+  0x4444 0x138D sa!
+  0x2500 0x138E sa!
+  0x6666 0x138F sa!
+  0x2000 0x1390 sa!
+  0x6666 0x1391 sa!
+  0x2000 0x1392 sa!
+  0x4444 0x1393 sa!
+  0x2000 0x1394 sa!
+  0x4444 0x1395 sa!
+  0x2000 0x1396 sa!
+  0x4444 0x1397 sa!
+  0x2000 0x1398 sa!
+  0x4444 0x1399 sa!
+  0x2050 0x139A sa!
+  0x4444 0x139B sa!
+  0x2000 0x139C sa!
+  0x4444 0x139D sa!
+  0x2266 0x13A0 sa!
+  0x2244 0x13A2 sa!
+  0x0050 0x13A3 sa!
+  0x2444 0x13A4 sa!
+  0x0006 0x13A5 sa!
+  0x2444 0x13A6 sa!
+  0x2444 0x13A8 sa!
+  0x0005 0x13A9 sa!
+  0x2444 0x13AA sa!
+  0x0056 0x13AB sa!
+  0x2444 0x13AC sa!
+  0x0005 0x13AD sa!
+  0x2666 0x13AE sa!
+  0x0050 0x13AF sa!
+  0x2666 0x13B0 sa!
+  0x2444 0x13B2 sa!
+  0x2444 0x13B4 sa!
+  0x0500 0x13B5 sa!
+  0x2444 0x13B6 sa!
+  0x6000 0x13B7 sa!
+  0x2444 0x13B8 sa!
+  0x2444 0x13BA sa!
+  0x5000 0x13BB sa!
+  0x2444 0x13BC sa!
+  0x5005 0x13C0 sa!
+  0x0006 0x13C3 sa!
+  0x0500 0x13C5 sa!
+  0x2222 0x13C6 sa!
+  0x2222 0x13C7 sa!
+  0x4446 0x13C8 sa!
+  0x6444 0x13C9 sa!
+  0x4446 0x13CA sa!
+  0x6444 0x13CB sa!
+  0x4446 0x13CC sa!
+  0x6444 0x13CD sa!
+  0x4446 0x13CE sa!
+  0x6444 0x13CF sa!
+  0x4446 0x13D0 sa!
+  0x6444 0x13D1 sa!
+  0x4446 0x13D2 sa!
+  0x6444 0x13D3 sa!
+  0x4446 0x13D4 sa!
+  0x6444 0x13D5 sa!
+  0x2222 0x13D6 sa!
+  0x2222 0x13D7 sa!
+  0x0500 0x13D9 sa!
+  0x0050 0x13DA sa!
+  0x0066 0x13DB sa!
+  0x5000 0x13E0 sa!
+  0x0050 0x13E3 sa!
+  0x6000 0x13E4 sa!
+  0x0006 0x13E5 sa!
+  0x2222 0x13E6 sa!
+  0x2222 0x13E7 sa!
+  0x4446 0x13E8 sa!
+  0x2222 0x13E9 sa!
+  0x4446 0x13EA sa!
+  0x6444 0x13EB sa!
+  0x4446 0x13EC sa!
+  0x6444 0x13ED sa!
+  0x4446 0x13EE sa!
+  0x6444 0x13EF sa!
+  0x4446 0x13F0 sa!
+  0x6444 0x13F1 sa!
+  0x4446 0x13F2 sa!
+  0x6444 0x13F3 sa!
+  0x4446 0x13F4 sa!
+  0x2244 0x13F5 sa!
+  0x2222 0x13F6 sa!
+  0x2222 0x13F7 sa!
+  0x6050 0x13F8 sa!
+  0x0600 0x13FA sa!
+  0x5000 0x13FB sa!
   0x2005 0x1400 sa!
   0x4444 0x1401 sa!
   0x2000 0x1402 sa!
@@ -1822,6 +1723,7 @@
   0x4442 0x1419 sa!
   0x2050 0x141A sa!
   0x4442 0x141B sa!
+  0x2000 0x141C sa!
   0x6662 0x141D sa!
   0x2444 0x1420 sa!
   0x2444 0x1422 sa!
@@ -1843,17 +1745,17 @@
   0x0500 0x1435 sa!
   0x2444 0x1436 sa!
   0x6000 0x1437 sa!
-  0x2244 0x1438 sa!
+  0x2444 0x1438 sa!
   0x2244 0x143A sa!
   0x5000 0x143B sa!
-  0x0266 0x143C sa!
+  0x2266 0x143C sa!
   ;
 
 : snake-pretail-curves ( -- )
   0x5005 0x0620 sa!
   0x0006 0x0623 sa!
   0x0500 0x0625 sa!
-  0x2220 0x0626 sa!
+  0x2222 0x0626 sa!
   0x0022 0x0627 sa!
   0x2222 0x0628 sa!
   0x2222 0x0629 sa!
@@ -1867,9 +1769,9 @@
   0x6444 0x0631 sa!
   0x4446 0x0632 sa!
   0x6644 0x0633 sa!
-  0x4222 0x0634 sa!
+  0x4422 0x0634 sa!
   0x6664 0x0635 sa!
-  0x2220 0x0636 sa!
+  0x2222 0x0636 sa!
   0x4466 0x0637 sa!
   0x2000 0x0638 sa!
   0x4444 0x0639 sa!
@@ -1924,6 +1826,7 @@
   0x4442 0x0679 sa!
   0x2050 0x067A sa!
   0x4442 0x067B sa!
+  0x2000 0x067C sa!
   0x6662 0x067D sa!
   0x5000 0x0680 sa!
   0x0050 0x0683 sa!
@@ -1941,19 +1844,19 @@
   0x2244 0x0692 sa!
   0x2244 0x0694 sa!
   0x0500 0x0695 sa!
-  0x2244 0x0696 sa!
+  0x2444 0x0696 sa!
   0x6000 0x0697 sa!
-  0x2244 0x0698 sa!
+  0x2444 0x0698 sa!
   0x2244 0x069A sa!
   0x5000 0x069B sa!
-  0x0266 0x069C sa!
+  0x2266 0x069C sa!
   0x2005 0x06A0 sa!
   0x4444 0x06A1 sa!
   0x2000 0x06A2 sa!
   0x4444 0x06A3 sa!
   0x2000 0x06A4 sa!
   0x4444 0x06A5 sa!
-  0x2220 0x06A6 sa!
+  0x2222 0x06A6 sa!
   0x4466 0x06A7 sa!
   0x4222 0x06A8 sa!
   0x6664 0x06A9 sa!
@@ -1967,9 +1870,9 @@
   0x4444 0x06B1 sa!
   0x4446 0x06B2 sa!
   0x2444 0x06B3 sa!
-  0x2222 0x06B4 sa!
+  0x4422 0x06B4 sa!
   0x2222 0x06B5 sa!
-  0x2220 0x06B6 sa!
+  0x2222 0x06B6 sa!
   0x0022 0x06B7 sa!
   0x0500 0x06B9 sa!
   0x0050 0x06BA sa!
@@ -1996,7 +1899,7 @@
   0x6050 0x06D8 sa!
   0x0600 0x06DA sa!
   0x5000 0x06DB sa!
-  0x5005 0x06E0 sa!
+  0x2005 0x06E0 sa!
   0x6662 0x06E1 sa!
   0x2000 0x06E2 sa!
   0x4442 0x06E3 sa!
@@ -2023,12 +1926,12 @@
   0x0500 0x06F9 sa!
   0x0050 0x06FA sa!
   0x0066 0x06FB sa!
-  0x5266 0x0700 sa!
+  0x2266 0x0700 sa!
   0x2244 0x0702 sa!
   0x0050 0x0703 sa!
-  0x2244 0x0704 sa!
+  0x2444 0x0704 sa!
   0x0006 0x0705 sa!
-  0x2244 0x0706 sa!
+  0x2444 0x0706 sa!
   0x2244 0x0708 sa!
   0x0005 0x0709 sa!
   0x2244 0x070A sa!
@@ -2045,7 +1948,7 @@
   0x6050 0x0718 sa!
   0x0600 0x071A sa!
   0x5000 0x071B sa!
-  0x5005 0x0720 sa!
+  0x2005 0x0720 sa!
   0x6662 0x0721 sa!
   0x2000 0x0722 sa!
   0x4442 0x0723 sa!
@@ -2069,10 +1972,10 @@
   0x0500 0x0739 sa!
   0x0050 0x073A sa!
   0x0066 0x073B sa!
-  0x5266 0x0740 sa!
+  0x2266 0x0740 sa!
   0x2244 0x0742 sa!
   0x0050 0x0743 sa!
-  0x2244 0x0744 sa!
+  0x2444 0x0744 sa!
   0x0006 0x0745 sa!
   0x2444 0x0746 sa!
   0x2222 0x0747 sa!
@@ -2125,7 +2028,7 @@
   0x2444 0x0784 sa!
   0x0006 0x0785 sa!
   0x2444 0x0786 sa!
-  0x0222 0x0787 sa!
+  0x2222 0x0787 sa!
   0x4664 0x0788 sa!
   0x2224 0x0789 sa!
   0x4466 0x078A sa!
@@ -2139,9 +2042,9 @@
   0x4444 0x0792 sa!
   0x6444 0x0793 sa!
   0x4222 0x0794 sa!
-  0x2224 0x0795 sa!
+  0x2244 0x0795 sa!
   0x2226 0x0796 sa!
-  0x6222 0x0797 sa!
+  0x2222 0x0797 sa!
   0x6050 0x0798 sa!
   0x0600 0x079A sa!
   0x5000 0x079B sa!
@@ -2178,7 +2081,7 @@
   0x6622 0x07C8 sa!
   0x2244 0x07C9 sa!
   0x4666 0x07CA sa!
-  0x6244 0x07CB sa!
+  0x6644 0x07CB sa!
   0x6664 0x07CC sa!
   0x6644 0x07CD sa!
   0x6644 0x07CE sa!
@@ -2252,461 +2155,461 @@
 
 : snake-art ( -- ) snake-pal snake-tiles snake-pretails snake-pretail-curves ;
 
-: hb ( d -- t ) 2* 210 + ;
-: hf ( d -- t ) 2* 218 + ;
+: hb ( d p -- t ) 1- 2* swap 6 * + 162 + ;
+: hf ( d p -- t ) 1- 2* swap 6 * + 186 + ;
 : tb ( d p -- t ) 1- 2* swap 6 * + 226 + ;
 : tf ( d p -- t ) 1- 2* swap 6 * + 65 + ;
-: tfb ( k p -- t ) 1- 2* swap 6 * + 162 + ;
+: tfb ( k -- t ) 2* 210 + ;
 
 create phase-data
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 8738 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 8738 , 2 , 21842 , 8738 , 21842 , 21845 ,
-  17474 , 17476 , 17474 , 17476 , 17474 , 17476 , 17474 , 17476 ,
-  17474 , 17476 , 17474 , 17476 , 17474 , 17476 , 17474 , 17476 ,
-  17474 , 8738 , 8738 , 2 , 0 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 8192 , 17476 ,
-  8736 , 8738 , 17440 , 17476 , 17440 , 17476 , 17440 , 17476 ,
+  8736 , 34 , 8738 , 8738 , 21845 , 21845 , 21845 , 21845 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 16930 , 8738 , 8736 , 34 , 0 , 0 ,
+  0 , 0 , 34 , 0 , 8738 , 2 , 21845 , 8738 ,
+  17476 , 9766 , 17476 , 26150 , 17476 , 17988 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 18020 , 17476 , 26150 , 17476 , 18020 ,
+  8738 , 8738 , 34 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8736 , 8704 , 8738 , 21026 , 21845 , 21845 , 21845 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  16930 , 17476 , 8704 , 16930 , 0 , 8736 , 0 , 0 ,
+  34 , 0 , 8738 , 34 , 21845 , 8738 , 21845 , 21845 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 8738 , 8738 , 34 , 34 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 8704 , 8704 , 21026 , 8738 , 21845 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 8738 , 17476 ,
+  8704 , 16930 , 0 , 8704 , 0 , 0 , 0 , 0 ,
+  8736 , 34 , 8738 , 8738 , 21845 , 21845 , 21845 , 21845 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 16930 , 8738 , 8736 , 34 , 0 , 0 ,
+  17442 , 17476 , 17442 , 17476 , 17442 , 17476 , 17442 , 17476 ,
+  17442 , 17476 , 17440 , 17476 , 17440 , 17476 , 16928 , 17476 ,
+  16928 , 17476 , 16896 , 17476 , 16896 , 17476 , 16896 , 17478 ,
+  8704 , 17506 , 25088 , 17510 , 16896 , 17478 , 0 , 0 ,
+  21572 , 549 , 21572 , 549 , 21572 , 597 , 21572 , 549 ,
+  21572 , 549 , 21572 , 37 , 21572 , 37 , 21572 , 34 ,
+  21572 , 34 , 21572 , 2 , 21572 , 2 , 9828 , 2 ,
+  8740 , 0 , 9830 , 0 , 8804 , 0 , 0 , 0 ,
+  16896 , 17476 , 16928 , 17476 , 17440 , 17476 , 17440 , 17476 ,
+  17442 , 17476 , 17442 , 17476 , 17442 , 17476 , 17442 , 17476 ,
+  17442 , 17476 , 17440 , 17476 , 17440 , 17476 , 16928 , 17476 ,
   16928 , 17476 , 16896 , 17476 , 16896 , 17476 , 0 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 9284 , 0 ,
-  8738 , 546 , 17476 , 597 , 17476 , 597 , 17476 , 597 ,
-  17476 , 549 , 17476 , 37 , 17476 , 37 , 0 , 0 ,
-  0 , 0 , 8192 , 8738 , 8738 , 9557 , 21845 , 9557 ,
-  17476 , 9284 , 17476 , 9284 , 17476 , 9284 , 17476 , 9284 ,
-  17476 , 9284 , 17476 , 9284 , 17476 , 9284 , 17476 , 9284 ,
-  8738 , 9284 , 8192 , 8738 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 8738 , 8738 ,
+  21572 , 2 , 21572 , 34 , 21572 , 37 , 21572 , 37 ,
+  21572 , 549 , 21572 , 549 , 21572 , 597 , 21572 , 549 ,
+  21572 , 549 , 21572 , 37 , 21572 , 37 , 21572 , 34 ,
+  21572 , 34 , 21572 , 2 , 21572 , 2 , 0 , 0 ,
+  8192 , 17476 , 8704 , 17476 , 8704 , 17476 , 16896 , 17476 ,
+  16896 , 17476 , 16928 , 17476 , 17440 , 17476 , 17440 , 17476 ,
+  17442 , 17476 , 17442 , 17476 , 17442 , 17476 , 17442 , 17476 ,
+  17442 , 17476 , 17440 , 17476 , 17440 , 17476 , 0 , 0 ,
+  9284 , 0 , 9284 , 2 , 9284 , 2 , 21572 , 2 ,
+  21572 , 2 , 21572 , 34 , 21572 , 37 , 21572 , 37 ,
+  21572 , 549 , 21572 , 549 , 21572 , 597 , 21572 , 549 ,
+  21572 , 549 , 21572 , 37 , 21572 , 37 , 0 , 0 ,
+  0 , 0 , 0 , 8704 , 8738 , 8738 , 16996 , 17476 ,
+  25190 , 17476 , 18020 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17508 , 17476 , 25190 , 17476 , 25186 , 17476 , 8738 , 21845 ,
+  8192 , 8738 , 0 , 8704 , 0 , 0 , 0 , 0 ,
+  8704 , 546 , 8738 , 8738 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 21845 , 21845 ,
+  21845 , 21845 , 8738 , 8741 , 8704 , 546 , 0 , 0 ,
+  0 , 8704 , 8704 , 8738 , 8738 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 21845 , 21845 ,
+  8738 , 21845 , 8704 , 8738 , 0 , 8704 , 0 , 0 ,
+  546 , 0 , 8738 , 34 , 17476 , 8740 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 21845 , 21845 ,
+  21845 , 8741 , 8741 , 34 , 546 , 0 , 0 , 0 ,
+  8704 , 546 , 8738 , 8738 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 21845 , 21845 ,
+  21845 , 21845 , 8738 , 8741 , 8704 , 546 , 0 , 0 ,
+  0 , 0 , 34 , 0 , 8740 , 34 , 17476 , 8738 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 17476 , 17476 , 17476 , 21845 , 8738 ,
+  8741 , 34 , 34 , 0 , 0 , 0 , 0 , 0 ,
+  8192 , 17506 , 8192 , 18022 , 8192 , 17442 , 8704 , 17510 ,
+  20992 , 17476 , 20992 , 17476 , 21024 , 17476 , 21024 , 17476 ,
+  21792 , 17476 , 21792 , 17476 , 21794 , 17476 , 21794 , 17476 ,
+  21794 , 17476 , 21794 , 17476 , 21794 , 17476 , 0 , 0 ,
+  17988 , 2 , 26212 , 2 , 8804 , 2 , 17988 , 2 ,
+  17476 , 2 , 17476 , 2 , 17476 , 34 , 17476 , 34 ,
+  17476 , 36 , 17476 , 36 , 17476 , 548 , 17476 , 548 ,
+  17476 , 580 , 17476 , 548 , 17476 , 548 , 0 , 0 ,
+  20992 , 17476 , 20992 , 17476 , 21024 , 17476 , 21024 , 17476 ,
+  21792 , 17476 , 21792 , 17476 , 21794 , 17476 , 21794 , 17476 ,
+  21794 , 17476 , 21794 , 17476 , 21794 , 17476 , 21792 , 17476 ,
+  21792 , 17476 , 21024 , 17476 , 20992 , 17476 , 0 , 0 ,
+  17476 , 2 , 17476 , 2 , 17476 , 34 , 17476 , 34 ,
+  17476 , 36 , 17476 , 36 , 17476 , 548 , 17476 , 548 ,
+  17476 , 580 , 17476 , 548 , 17476 , 548 , 17476 , 36 ,
+  17476 , 36 , 17476 , 34 , 17476 , 2 , 0 , 0 ,
+  21792 , 17476 , 21792 , 17476 , 21794 , 17476 , 21794 , 17476 ,
+  21794 , 17476 , 21794 , 17476 , 21794 , 17476 , 21792 , 17476 ,
+  21792 , 17476 , 21024 , 17476 , 20992 , 17476 , 20992 , 17476 ,
+  8704 , 17476 , 8704 , 17476 , 8192 , 17476 , 0 , 0 ,
+  17476 , 36 , 17476 , 36 , 17476 , 548 , 17476 , 548 ,
+  17476 , 580 , 17476 , 548 , 17476 , 548 , 17476 , 36 ,
+  17476 , 36 , 17476 , 34 , 17476 , 2 , 17476 , 2 ,
+  9284 , 2 , 9284 , 2 , 9284 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 2 , 0 ,
+  546 , 0 , 8772 , 0 , 9284 , 0 , 17476 , 0 ,
+  17476 , 187 , 17476 , 187 , 17476 , 0 , 8772 , 0 ,
+  546 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  16896 , 17476 , 16896 , 17476 , 16928 , 17476 , 17440 , 17476 ,
-  17440 , 17476 , 17440 , 17476 , 8736 , 8738 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 0 ,
-  17476 , 37 , 17476 , 37 , 17476 , 549 , 17476 , 597 ,
-  17476 , 597 , 17476 , 597 , 8738 , 546 , 9284 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 2 , 0 , 8738 , 2 ,
-  17940 , 548 , 16996 , 9284 , 17476 , 17476 , 17476 , 17476 ,
-  17476 , 46148 , 17476 , 46148 , 17940 , 9284 , 16996 , 546 ,
+  9766 , 546 , 26150 , 8772 , 17988 , 9284 , 17476 , 17476 ,
+  17476 , 17476 , 18020 , 17476 , 26150 , 17476 , 18020 , 8772 ,
+  8738 , 546 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  187 , 0 , 187 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 34 , 0 , 8738 , 2 , 21845 , 8738 ,
+  17476 , 9766 , 17476 , 26150 , 17476 , 17988 , 17476 , 17476 ,
+  17476 , 17476 , 17476 , 18020 , 17476 , 26150 , 17476 , 18020 ,
+  8738 , 8738 , 34 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 2 , 0 ,
+  546 , 0 , 8772 , 0 , 9284 , 0 , 17476 , 0 ,
+  17476 , 187 , 17476 , 187 , 17476 , 0 , 8772 , 0 ,
+  546 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  16896 , 17476 , 16896 , 17476 , 8704 , 17476 , 8192 , 17476 ,
+  0 , 2992 , 0 , 2992 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  8772 , 0 , 580 , 0 , 548 , 0 , 34 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  16896 , 17478 , 8704 , 17506 , 25088 , 17510 , 16896 , 17478 ,
+  16896 , 17476 , 16896 , 17476 , 8704 , 17476 , 8192 , 17476 ,
+  0 , 2992 , 0 , 2992 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  9828 , 2 , 8740 , 0 , 9830 , 0 , 8804 , 0 ,
+  8772 , 0 , 580 , 0 , 548 , 0 , 34 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  16928 , 17476 , 16928 , 17476 , 16896 , 17476 , 16896 , 17476 ,
+  16896 , 17478 , 8704 , 17506 , 25088 , 17510 , 16896 , 17478 ,
+  16896 , 17476 , 16896 , 17476 , 8704 , 17476 , 8192 , 17476 ,
+  0 , 2992 , 0 , 2992 , 0 , 0 , 0 , 0 ,
+  21572 , 34 , 21572 , 34 , 21572 , 2 , 21572 , 2 ,
+  9828 , 2 , 8740 , 0 , 9830 , 0 , 8804 , 0 ,
+  8772 , 0 , 580 , 0 , 548 , 0 , 34 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 8736 , 0 , 17442 ,
+  0 , 17476 , 47872 , 17476 , 47872 , 17476 , 0 , 17476 ,
+  0 , 17474 , 0 , 17442 , 0 , 8736 , 0 , 8192 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 47872 , 0 , 47872 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 8736 , 8738 , 17442 , 16996 ,
+  17476 , 25190 , 17476 , 18020 , 17476 , 17476 , 17476 , 17476 ,
+  17474 , 17508 , 17442 , 25190 , 8736 , 25186 , 8192 , 8738 ,
+  0 , 8192 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 8736 , 0 , 17442 ,
+  0 , 17476 , 47872 , 17476 , 47872 , 17476 , 0 , 17476 ,
+  0 , 17474 , 0 , 17442 , 0 , 8736 , 0 , 8192 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 8704 , 8738 , 8738 , 16996 , 17476 ,
+  25190 , 17476 , 18020 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  17508 , 17476 , 25190 , 17476 , 25186 , 17476 , 8738 , 21845 ,
+  8192 , 8738 , 0 , 8704 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 16928 ,
+  0 , 17442 , 0 , 17474 , 8192 , 17474 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 187 , 0 , 187 , 0 , 9284 , 0 ,
+  9284 , 2 , 17476 , 2 , 17476 , 2 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 16928 ,
+  0 , 17442 , 0 , 17474 , 8192 , 17474 , 8192 , 17506 ,
+  8192 , 18022 , 8192 , 17442 , 8704 , 17510 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 187 , 0 , 187 , 0 , 9284 , 0 ,
+  9284 , 2 , 17476 , 2 , 17476 , 2 , 17988 , 2 ,
+  26212 , 2 , 8804 , 2 , 17988 , 2 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 16928 ,
+  0 , 17442 , 0 , 17474 , 8192 , 17474 , 8192 , 17506 ,
+  8192 , 18022 , 8192 , 17442 , 8704 , 17510 , 20992 , 17476 ,
+  20992 , 17476 , 21024 , 17476 , 21024 , 17476 , 0 , 0 ,
+  0 , 0 , 187 , 0 , 187 , 0 , 9284 , 0 ,
+  9284 , 2 , 17476 , 2 , 17476 , 2 , 17988 , 2 ,
+  26212 , 2 , 8804 , 2 , 17988 , 2 , 17476 , 2 ,
+  17476 , 2 , 17476 , 34 , 17476 , 34 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 8738 , 8738 , 17478 , 8772 , 17478 , 17476 ,
+  17478 , 25668 , 16930 , 26180 , 8704 , 26212 , 8192 , 17506 ,
+  8192 , 17474 , 8192 , 17474 , 8192 , 17476 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 2 , 0 , 34 , 0 ,
+  550 , 0 , 614 , 0 , 8774 , 0 , 8772 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 2 ,
+  8740 , 546 , 17476 , 8740 , 17476 , 9830 , 17476 , 18022 ,
+  17476 , 17510 , 25668 , 17478 , 8772 , 17476 , 8738 , 17442 ,
+  0 , 17442 , 0 , 17440 , 0 , 26144 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 2 , 0 , 34 , 0 ,
+  34 , 0 , 36 , 0 , 36 , 0 , 36 , 0 ,
+  36 , 0 , 36 , 0 , 38 , 0 , 0 , 0 ,
+  8192 , 17476 , 8192 , 17474 , 8192 , 17474 , 8192 , 17506 ,
+  8704 , 26212 , 8738 , 26180 , 17478 , 25668 , 17478 , 17476 ,
+  17478 , 8772 , 8738 , 8738 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 8772 , 0 ,
+  8774 , 0 , 614 , 0 , 550 , 0 , 34 , 0 ,
+  2 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 26144 , 0 , 17440 , 0 , 17442 , 8738 , 17442 ,
+  8740 , 17476 , 25668 , 17478 , 17476 , 17510 , 17476 , 18022 ,
+  17476 , 9830 , 17476 , 8804 , 9284 , 546 , 8738 , 2 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  38 , 0 , 36 , 0 , 36 , 0 , 36 , 0 ,
+  36 , 0 , 36 , 0 , 34 , 0 , 34 , 0 ,
+  2 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 26144 , 0 , 17440 , 0 , 17440 , 0 , 17440 ,
+  0 , 17440 , 0 , 17440 , 0 , 16928 , 0 , 16928 ,
+  0 , 8704 , 0 , 8192 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  38 , 0 , 36 , 0 , 548 , 0 , 8772 , 8738 ,
+  9284 , 17442 , 26180 , 17476 , 18020 , 17476 , 18022 , 17476 ,
+  18022 , 17476 , 17506 , 17476 , 8738 , 17476 , 8704 , 8738 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 17474 , 8192 , 17474 ,
+  8192 , 17474 , 0 , 25666 , 0 , 26146 , 0 , 25120 ,
+  0 , 8704 , 0 , 8192 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 8772 , 0 ,
+  9828 , 2 , 17510 , 8738 , 17478 , 25668 , 17476 , 25668 ,
+  17476 , 25668 , 8738 , 8738 , 8704 , 2 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8192 , 0 , 8704 , 0 , 16928 , 0 , 17442 ,
+  0 , 17474 , 0 , 17474 , 8192 , 17474 , 8192 , 17474 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8736 , 546 ,
+  26146 , 580 , 18022 , 9284 , 26212 , 8772 , 26180 , 25668 ,
+  17988 , 25668 , 17476 , 9284 , 17476 , 8772 , 17510 , 548 ,
+  17510 , 34 , 26214 , 2 , 26180 , 34 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8192 , 0 , 8704 , 0 , 16928 , 0 , 17442 ,
+  0 , 17474 , 8192 , 17474 , 8192 , 18022 , 8192 , 26214 ,
+  8192 , 26212 , 8192 , 17476 , 0 , 25120 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8704 , 8738 ,
+  8738 , 16930 , 17474 , 17476 , 17476 , 17476 , 17476 , 17476 ,
+  25668 , 18022 , 17476 , 18020 , 17476 , 26180 , 17476 , 26180 ,
+  17476 , 8772 , 8772 , 546 , 8740 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 8738 , 0 , 16930 ,
+  0 , 8738 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8192 , 8736 , 8738 , 8738 , 17478 , 25668 , 17478 ,
+  25122 , 17478 , 8736 , 8738 , 0 , 8192 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 8736 , 8738 , 8738 , 16930 , 25668 ,
+  8738 , 25122 , 0 , 8736 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 8738 , 0 , 16930 ,
+  0 , 8738 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 16896 ,
+  0 , 16896 , 0 , 16928 , 0 , 16928 , 0 , 25120 ,
+  0 , 26144 , 0 , 17440 , 0 , 17440 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
+  2 , 0 , 34 , 0 , 34 , 0 , 38 , 0 ,
+  38 , 0 , 36 , 0 , 36 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 16896 ,
+  0 , 16896 , 0 , 16928 , 0 , 16928 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
+  2 , 0 , 34 , 0 , 34 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 8738 , 546 , 25668 , 8738 , 25668 , 17478 ,
+  25668 , 8742 , 8738 , 546 , 2 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 8738 , 0 , 8740 , 0 ,
+  8738 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 546 , 0 , 8738 , 8738 , 17478 , 8740 ,
+  8742 , 8738 , 546 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 8738 , 0 , 8740 , 0 ,
   8738 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  16896 , 17476 , 25088 , 17473 , 8704 , 17478 , 16896 , 17476 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 0 , 19378 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  17476 , 37 , 5700 , 2 , 25156 , 2 , 17476 , 2 ,
-  17476 , 2 , 9284 , 0 , 9284 , 0 , 580 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 8192 , 8192 , 8738 ,
-  16928 , 16740 , 17474 , 17956 , 17476 , 17476 , 17476 , 17476 ,
-  17483 , 17476 , 17483 , 17476 , 17474 , 16740 , 8736 , 17956 ,
-  0 , 8738 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 19378 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 16896 , 17476 ,
-  8704 , 17478 , 25088 , 17473 , 16896 , 17476 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 580 , 0 ,
-  9284 , 0 , 9284 , 0 , 17476 , 2 , 17476 , 2 ,
-  25156 , 2 , 5700 , 2 , 17476 , 37 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 8736 , 0 , 8738 ,
-  0 , 8736 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 8738 , 8738 , 17442 , 25122 , 17478 ,
-  8738 , 17442 , 0 , 8738 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 8736 , 8738 , 8738 , 25122 ,
-  8736 , 8738 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 8736 , 0 , 8738 ,
-  0 , 8736 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 8704 , 0 , 8704 ,
-  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 25088 ,
-  0 , 25120 , 0 , 16928 , 0 , 17440 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  34 , 0 , 34 , 0 , 36 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 8704 , 0 , 8704 ,
+  0 , 17440 , 0 , 17440 , 0 , 26144 , 0 , 25120 ,
+  0 , 16928 , 0 , 16928 , 0 , 16896 , 0 , 16896 ,
   0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 8738 , 0 , 8772 , 8738 , 25668 , 8742 ,
-  8772 , 8738 , 8738 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 546 , 0 , 8738 , 0 ,
-  546 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 8738 , 546 , 8742 , 8738 ,
-  8738 , 546 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 546 , 0 , 8738 , 0 ,
-  546 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 17440 , 0 , 16928 , 0 , 25120 , 0 , 25088 ,
-  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 8704 ,
-  0 , 8704 , 0 , 8704 , 0 , 8192 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  36 , 0 , 34 , 0 , 34 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 8704 ,
-  0 , 8704 , 0 , 8704 , 0 , 8192 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8704 , 0 , 8704 , 0 , 8192 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 8738 ,
-  8738 , 17476 , 25634 , 17476 , 25668 , 17476 , 25668 , 17476 ,
-  25668 , 17476 , 25634 , 17476 , 8738 , 17476 , 0 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 ,
-  18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 8738 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8738 , 8738 , 25634 , 17442 , 25668 , 17478 , 25668 ,
-  17442 , 25668 , 8738 , 25634 , 0 , 8738 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 8738 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 8738 , 8738 , 17442 , 25122 , 17478 ,
-  8738 , 17442 , 0 , 8738 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 8738 ,
-  8738 , 17476 , 25634 , 17476 , 25668 , 17476 , 25668 , 17476 ,
-  25668 , 17476 , 25634 , 17476 , 8738 , 17476 , 0 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 17440 , 0 , 17442 , 0 , 17442 , 0 , 17474 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 0 , 0 ,
-  36 , 0 , 548 , 0 , 548 , 0 , 580 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 9284 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
-  0 , 25088 , 0 , 25120 , 0 , 16928 , 0 , 17440 ,
-  0 , 17440 , 0 , 17442 , 0 , 17442 , 0 , 17474 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 0 ,
-  2 , 0 , 34 , 0 , 34 , 0 , 36 , 0 ,
-  36 , 0 , 548 , 0 , 548 , 0 , 580 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 0 , 0 ,
-  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 8704 ,
-  0 , 25088 , 0 , 25120 , 0 , 16928 , 0 , 17440 ,
-  0 , 17440 , 0 , 17442 , 0 , 17442 , 0 , 17474 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 34 , 0 , 34 , 0 , 36 , 0 ,
-  36 , 0 , 548 , 0 , 548 , 0 , 580 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 ,
-  18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 8738 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 0 ,
-  18020 , 8738 , 18020 , 8774 , 18020 , 17478 , 18020 , 17478 ,
-  18020 , 17478 , 18020 , 8774 , 18020 , 8738 , 8738 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 ,
-  17476 , 18020 , 17476 , 18020 , 17476 , 18020 , 8738 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8738 , 0 , 8774 , 8738 , 17478 , 8772 , 17478 , 25668 ,
-  17478 , 8772 , 8774 , 8738 , 8738 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 0 ,
-  18020 , 8738 , 18020 , 8774 , 18020 , 17478 , 18020 , 17478 ,
-  18020 , 17478 , 18020 , 8774 , 18020 , 8738 , 8738 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 8738 , 0 , 8772 , 8738 , 25668 , 8742 ,
-  8772 , 8738 , 8738 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 17474 ,
-  0 , 17442 , 0 , 17442 , 0 , 17440 , 0 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 9284 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 580 , 0 ,
-  548 , 0 , 548 , 0 , 36 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 17474 ,
-  0 , 17442 , 0 , 17442 , 0 , 17440 , 0 , 17440 ,
-  0 , 16928 , 0 , 25120 , 0 , 25088 , 0 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 580 , 0 ,
-  548 , 0 , 548 , 0 , 36 , 0 , 36 , 0 ,
-  34 , 0 , 34 , 0 , 2 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 17474 ,
-  0 , 17442 , 0 , 17442 , 0 , 17440 , 0 , 17440 ,
-  0 , 16928 , 0 , 25120 , 0 , 25088 , 0 , 8704 ,
-  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 580 , 0 ,
-  548 , 0 , 548 , 0 , 36 , 0 , 36 , 0 ,
+  36 , 0 , 36 , 0 , 38 , 0 , 38 , 0 ,
   34 , 0 , 34 , 0 , 2 , 0 , 2 , 0 ,
   2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8738 , 546 , 25122 , 8742 , 25668 , 9318 , 25668 , 17478 ,
-  25668 , 17478 , 25634 , 17476 , 8738 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 2 , 0 , 34 , 0 , 548 , 0 ,
-  548 , 0 , 8772 , 0 , 8772 , 0 , 9284 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 8738 , 546 , 17442 , 8740 , 17478 , 9284 ,
-  17442 , 25668 , 8738 , 26180 , 8192 , 26210 , 8192 , 17506 ,
-  8192 , 17474 , 8192 , 17474 , 8192 , 17476 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 2 , 0 , 34 , 0 ,
-  550 , 0 , 550 , 0 , 582 , 0 , 8772 , 0 ,
-  8772 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 8738 , 546 , 25634 , 8742 ,
-  8738 , 9286 , 8192 , 17474 , 0 , 17442 , 0 , 17442 ,
-  0 , 17442 , 0 , 26210 , 0 , 26210 , 0 , 0 ,
+  0 , 16928 , 0 , 16928 , 0 , 16896 , 0 , 16896 ,
+  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 34 , 0 , 548 , 0 , 548 , 0 ,
-  580 , 0 , 614 , 0 , 614 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 34 ,
-  17510 , 8738 , 17510 , 8772 , 17510 , 17476 , 17510 , 17476 ,
-  17510 , 17476 , 17510 , 17476 , 17510 , 26180 , 8738 , 26210 ,
-  0 , 17474 , 0 , 17442 , 0 , 17442 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 2 , 0 , 34 , 0 , 34 , 0 ,
-  548 , 0 , 550 , 0 , 614 , 0 , 614 , 0 ,
-  580 , 0 , 548 , 0 , 548 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 0 ,
-  8740 , 546 , 17476 , 8740 , 17476 , 8806 , 17476 , 9830 ,
-  17476 , 17510 , 25668 , 17478 , 8772 , 17474 , 8738 , 17442 ,
-  0 , 17440 , 0 , 16928 , 0 , 25120 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 2 , 0 , 2 , 0 ,
-  34 , 0 , 34 , 0 , 36 , 0 , 36 , 0 ,
-  36 , 0 , 34 , 0 , 34 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8738 , 2 , 8806 , 34 , 17510 , 548 , 17510 , 8772 ,
-  17510 , 9284 , 9318 , 9282 , 8738 , 26146 , 0 , 25120 ,
-  0 , 16896 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
-  8192 , 26214 , 8192 , 26214 , 8192 , 17476 , 8192 , 17476 ,
-  8738 , 17476 , 25634 , 17476 , 25668 , 17478 , 25668 , 17478 ,
-  25668 , 9318 , 25634 , 8742 , 8738 , 546 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  9830 , 0 , 9830 , 0 , 9284 , 0 , 9284 , 0 ,
-  8772 , 0 , 8772 , 0 , 548 , 0 , 548 , 0 ,
-  34 , 0 , 2 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 17474 , 8192 , 17474 , 8192 , 17506 ,
-  8192 , 26210 , 8738 , 26180 , 17442 , 25668 , 17478 , 9284 ,
-  17442 , 8740 , 8738 , 546 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  9284 , 0 , 9284 , 0 , 8772 , 0 , 8772 , 0 ,
-  582 , 0 , 550 , 0 , 550 , 0 , 34 , 0 ,
-  2 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 26210 , 0 , 26210 , 0 , 17442 , 0 , 17442 ,
-  0 , 17442 , 8192 , 17474 , 8738 , 9286 , 25634 , 8742 ,
-  8738 , 546 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  614 , 0 , 614 , 0 , 580 , 0 , 548 , 0 ,
-  548 , 0 , 34 , 0 , 2 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 17442 , 0 , 17442 , 0 , 17474 , 8738 , 26210 ,
-  17510 , 26180 , 17510 , 17476 , 17510 , 17476 , 17510 , 17476 ,
-  17510 , 17476 , 17510 , 8772 , 17510 , 8738 , 8738 , 34 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  548 , 0 , 548 , 0 , 580 , 0 , 614 , 0 ,
-  614 , 0 , 550 , 0 , 548 , 0 , 34 , 0 ,
-  34 , 0 , 2 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 25120 , 0 , 16928 , 0 , 17440 , 8738 , 17442 ,
-  8740 , 17474 , 25668 , 17478 , 17476 , 17510 , 17476 , 9830 ,
-  17476 , 9830 , 17476 , 8740 , 8772 , 546 , 8738 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  34 , 0 , 34 , 0 , 36 , 0 , 36 , 0 ,
-  36 , 0 , 34 , 0 , 34 , 0 , 2 , 0 ,
-  2 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8704 , 0 , 8704 , 0 , 16896 , 0 , 25120 ,
-  8738 , 26146 , 8806 , 9282 , 17510 , 9284 , 17510 , 8772 ,
-  17510 , 548 , 9318 , 34 , 8738 , 2 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 2 , 0 ,
+  34 , 0 , 34 , 0 , 2 , 0 , 2 , 0 ,
   2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 17442 , 0 , 17442 , 0 , 17442 , 0 , 26210 ,
-  0 , 26210 , 0 , 17954 , 0 , 17442 , 0 , 16928 ,
-  0 , 16928 , 0 , 8704 , 0 , 8192 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  548 , 0 , 548 , 0 , 580 , 0 , 8806 , 8738 ,
-  17478 , 18020 , 17476 , 18020 , 17476 , 18020 , 17476 , 18020 ,
-  17476 , 18020 , 17474 , 18020 , 16930 , 18020 , 8736 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 25120 , 0 , 16928 , 0 , 17440 , 0 , 17440 ,
-  0 , 17440 , 0 , 16928 , 0 , 16928 , 0 , 8704 ,
-  0 , 8704 , 0 , 8192 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  34 , 0 , 34 , 0 , 36 , 0 , 8740 , 8738 ,
-  8772 , 17442 , 26180 , 17476 , 18020 , 17476 , 18022 , 17476 ,
-  18022 , 17476 , 17442 , 17476 , 8738 , 17474 , 8192 , 8738 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8704 , 0 , 8704 , 0 , 16896 , 0 , 25088 ,
-  0 , 25088 , 0 , 8704 , 0 , 8704 , 0 , 8192 ,
+  0 , 8704 , 0 , 8704 , 0 , 8704 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  2 , 0 , 2 , 0 , 2 , 0 , 34 , 8192 ,
-  8742 , 8738 , 8772 , 18018 , 17476 , 18020 , 17474 , 18020 ,
-  17442 , 18020 , 8736 , 18020 , 8704 , 8738 , 0 , 8192 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 26214 , 8192 , 26214 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 17474 , 0 , 17474 , 0 , 17442 ,
-  0 , 16928 , 0 , 8704 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  9284 , 0 , 9830 , 0 , 9830 , 0 , 9284 , 2 ,
-  17476 , 8738 , 17476 , 8774 , 25668 , 17478 , 25668 , 17478 ,
-  25668 , 17478 , 26178 , 8774 , 8738 , 8738 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8192 , 17476 , 8192 , 17476 , 8192 , 17474 , 8192 , 17474 ,
-  8192 , 17474 , 0 , 25634 , 0 , 26146 , 0 , 25120 ,
-  0 , 8704 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  9284 , 0 , 9284 , 0 , 9284 , 0 , 8772 , 0 ,
-  9828 , 0 , 9318 , 8738 , 17478 , 8772 , 17476 , 25668 ,
-  17474 , 8772 , 8738 , 8738 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8192 , 17474 , 0 , 26210 , 0 , 26210 , 0 , 17442 ,
-  0 , 17442 , 0 , 17440 , 0 , 16928 , 0 , 8704 ,
-  0 , 8192 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  8772 , 0 , 614 , 0 , 614 , 0 , 580 , 0 ,
-  580 , 0 , 8772 , 2 , 9284 , 8738 , 25666 , 8742 ,
-  8738 , 8738 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 2 , 0 , 2 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 16928 , 0 , 17442 ,
-  0 , 18018 , 8192 , 26210 , 8192 , 26214 , 8192 , 17476 ,
-  8192 , 17510 , 8192 , 18022 , 8192 , 17510 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8736 , 546 ,
-  17442 , 580 , 17476 , 8772 , 17476 , 17476 , 17476 , 17476 ,
-  17476 , 17476 , 26180 , 17510 , 17478 , 9318 , 17476 , 8804 ,
-  17476 , 548 , 17476 , 34 , 17476 , 34 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 16928 , 0 , 17442 ,
-  0 , 17442 , 0 , 17474 , 8192 , 17474 , 8192 , 17474 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 8738 ,
+  8738 , 8738 , 25666 , 17478 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25666 , 17478 , 8738 , 17442 , 0 , 8738 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
+  25668 , 17478 , 25668 , 17478 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25668 , 17478 , 25668 , 17478 , 8738 , 8738 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  8192 , 8738 , 8738 , 25666 , 17478 , 25668 , 17478 , 25668 ,
+  17478 , 25668 , 8738 , 25666 , 8192 , 8738 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
+  8738 , 25668 , 17478 , 25668 , 17478 , 25668 , 17478 , 25668 ,
+  17478 , 25668 , 17478 , 25668 , 17442 , 25668 , 8738 , 8738 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 8192 , 8736 , 8738 , 8738 , 17478 , 25668 , 17478 ,
+  25122 , 17478 , 8736 , 8738 , 0 , 8192 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 8738 ,
+  8738 , 8738 , 25666 , 17478 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25666 , 17478 , 8738 , 17442 , 0 , 8738 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 17442 , 0 , 17474 , 0 , 17474 , 0 , 26210 ,
+  8192 , 26210 , 8192 , 17474 , 8192 , 17474 , 8192 , 17474 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 26214 ,
+  8192 , 26214 , 8192 , 17476 , 8192 , 17476 , 0 , 0 ,
+  548 , 0 , 580 , 0 , 580 , 0 , 614 , 0 ,
+  8806 , 0 , 8772 , 0 , 9284 , 0 , 9284 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 9830 , 0 ,
+  9830 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
+  0 , 26144 , 0 , 17440 , 0 , 17440 , 0 , 17442 ,
+  0 , 17442 , 0 , 17474 , 0 , 17474 , 0 , 26210 ,
+  8192 , 26210 , 8192 , 17474 , 8192 , 17474 , 8192 , 17474 ,
   8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8736 , 546 ,
-  26146 , 580 , 18022 , 1092 , 26212 , 8772 , 26180 , 25668 ,
-  17988 , 9284 , 17476 , 9284 , 17476 , 8772 , 17510 , 548 ,
-  17510 , 34 , 26214 , 4 , 26180 , 34 , 0 , 0 ,
+  38 , 0 , 36 , 0 , 36 , 0 , 548 , 0 ,
+  548 , 0 , 580 , 0 , 580 , 0 , 614 , 0 ,
+  8806 , 0 , 8772 , 0 , 9284 , 0 , 9284 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 0 , 0 ,
+  0 , 16896 , 0 , 16928 , 0 , 16928 , 0 , 25120 ,
+  0 , 26144 , 0 , 17440 , 0 , 17440 , 0 , 17442 ,
+  0 , 17442 , 0 , 17474 , 0 , 17474 , 0 , 26210 ,
+  8192 , 26210 , 8192 , 17474 , 8192 , 17474 , 0 , 0 ,
+  2 , 0 , 34 , 0 , 34 , 0 , 38 , 0 ,
+  38 , 0 , 36 , 0 , 36 , 0 , 548 , 0 ,
+  548 , 0 , 580 , 0 , 580 , 0 , 614 , 0 ,
+  8806 , 0 , 8772 , 0 , 9284 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
+  25668 , 17478 , 25668 , 17478 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25668 , 17478 , 25668 , 17478 , 8738 , 8738 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 8704 , 0 , 8736 , 0 , 16928 ,
-  0 , 17954 , 0 , 26146 , 0 , 26146 , 0 , 17442 ,
-  0 , 17506 , 8192 , 18018 , 8192 , 17510 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8736 , 546 ,
-  16930 , 580 , 17474 , 1604 , 17476 , 9796 , 17476 , 8772 ,
-  17476 , 8740 , 26180 , 8742 , 17478 , 546 , 9284 , 2 ,
-  17476 , 0 , 17476 , 4 , 17476 , 34 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 0 ,
+  8738 , 8738 , 25668 , 9286 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25668 , 9286 , 8772 , 8738 , 8738 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 25120 , 0 , 25634 ,
-  0 , 17474 , 8192 , 17474 , 8192 , 17476 , 8192 , 17476 ,
-  8192 , 17476 , 8192 , 17476 , 0 , 17440 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8736 , 8738 ,
-  17442 , 25190 , 17510 , 25700 , 17510 , 17476 , 17510 , 17476 ,
-  18022 , 17476 , 17508 , 17476 , 17508 , 17476 , 26212 , 17476 ,
-  26212 , 8772 , 9284 , 546 , 8772 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 8738 ,
+  17478 , 8738 , 17478 , 25668 , 17478 , 25668 , 17478 , 25668 ,
+  17478 , 25668 , 17478 , 25668 , 17478 , 8772 , 8738 , 8738 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 8192 , 0 , 8704 , 0 , 16928 , 0 , 17442 ,
-  0 , 17474 , 8192 , 17474 , 8192 , 18022 , 8192 , 26214 ,
-  8192 , 26212 , 8192 , 17476 , 0 , 25088 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 8704 , 8738 ,
-  8738 , 16930 , 17474 , 17476 , 17476 , 17476 , 17476 , 17476 ,
-  25668 , 18022 , 17476 , 18020 , 17476 , 26180 , 17476 , 26180 ,
-  9284 , 8772 , 8772 , 548 , 548 , 0 , 0 , 0 ,
   0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
-  0 , 0 , 0 , 8192 , 0 , 8736 , 0 , 25120 ,
-  0 , 17442 , 0 , 17474 , 8192 , 17474 , 8192 , 17474 ,
-  8192 , 17476 , 8192 , 9284 , 0 , 8704 , 0 , 0 ,
-  0 , 0 , 0 , 0 , 0 , 0 , 0 , 8704 ,
-  8704 , 25122 , 8738 , 25636 , 17510 , 17476 , 17510 , 17476 ,
-  18022 , 17476 , 17508 , 17476 , 17508 , 17476 , 26212 , 17476 ,
-  8804 , 8772 , 546 , 546 , 34 , 0 , 0 , 0 ,
+  8738 , 2 , 9286 , 8738 , 17478 , 25668 , 17478 , 25668 ,
+  17478 , 25668 , 9286 , 8738 , 8738 , 2 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 8738 , 0 ,
+  8738 , 8738 , 25668 , 9286 , 25668 , 17478 , 25668 , 17478 ,
+  25668 , 17478 , 25668 , 9286 , 8772 , 8738 , 8738 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  2 , 0 , 8738 , 546 , 25668 , 8738 , 25668 , 17478 ,
+  25668 , 8742 , 8738 , 546 , 2 , 0 , 0 , 0 ,
+  0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 26214 , 8192 , 26214 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17474 ,
+  8192 , 17474 , 8192 , 17474 , 8192 , 26210 , 0 , 26210 ,
+  0 , 17474 , 0 , 17474 , 0 , 17442 , 0 , 0 ,
+  9284 , 0 , 9284 , 0 , 9830 , 0 , 9830 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
+  9284 , 0 , 8772 , 0 , 8806 , 0 , 614 , 0 ,
+  580 , 0 , 580 , 0 , 548 , 0 , 0 , 0 ,
+  8192 , 17476 , 8192 , 17476 , 8192 , 17476 , 8192 , 17474 ,
+  8192 , 17474 , 8192 , 17474 , 8192 , 26210 , 0 , 26210 ,
+  0 , 17474 , 0 , 17474 , 0 , 17442 , 0 , 17442 ,
+  0 , 17440 , 0 , 17440 , 0 , 26144 , 0 , 0 ,
+  9284 , 0 , 9284 , 0 , 9284 , 0 , 9284 , 0 ,
+  9284 , 0 , 8772 , 0 , 8806 , 0 , 614 , 0 ,
+  580 , 0 , 580 , 0 , 548 , 0 , 548 , 0 ,
+  36 , 0 , 36 , 0 , 38 , 0 , 0 , 0 ,
+  8192 , 17474 , 8192 , 17474 , 8192 , 26210 , 0 , 26210 ,
+  0 , 17474 , 0 , 17474 , 0 , 17442 , 0 , 17442 ,
+  0 , 17440 , 0 , 17440 , 0 , 26144 , 0 , 25120 ,
+  0 , 16928 , 0 , 16928 , 0 , 16896 , 0 , 0 ,
+  9284 , 0 , 8772 , 0 , 8806 , 0 , 614 , 0 ,
+  580 , 0 , 580 , 0 , 548 , 0 , 548 , 0 ,
+  36 , 0 , 36 , 0 , 38 , 0 , 38 , 0 ,
+  34 , 0 , 34 , 0 , 2 , 0 , 0 , 0 ,
 
 variable ph-src variable ph-dst
 : load-tiles ( src n dst -- )
@@ -2715,11 +2618,11 @@ variable ph-src variable ph-dst
   loop ;
 
 : snake-phase-tiles ( -- )
-  phase-data 0 + 256 6720 load-tiles
-  phase-data 256 + 256 6976 load-tiles
-  phase-data 512 + 768 7232 load-tiles
-  phase-data 1280 + 768 2080 load-tiles
-  phase-data 2048 + 1536 5184 load-tiles
+  phase-data 0 + 768 5184 load-tiles
+  phase-data 768 + 768 5952 load-tiles
+  phase-data 1536 + 512 6720 load-tiles
+  phase-data 2048 + 768 7232 load-tiles
+  phase-data 2816 + 768 2080 load-tiles
   ;
 
 
@@ -2731,9 +2634,9 @@ variable ph-src variable ph-dst
 22 constant ph
 
 \ plain dark-green field pair (the map stores two adjacent tile indices)
-154 constant t-empty
+150 constant t-empty
 \ dark plaque behind the score text
-156 constant t-notch
+152 constant t-notch
 
 \ head: r d l u (each 2 tiles, left tile index)
 96 constant hd-r
@@ -2761,22 +2664,20 @@ variable ph-src variable ph-dst
 130 constant fr3
 132 constant fr4
 134 constant fr5
-136 constant fr6
-138 constant fr7
 \ stone-and-vine frame around the playfield
-140 constant bd-top
-140 constant bd-bot
-142 constant bd-left
-144 constant bd-right
-146 constant cr-tl
-148 constant cr-tr
-150 constant cr-bl
-152 constant cr-br
+136 constant bd-top
+136 constant bd-bot
+138 constant bd-left
+140 constant bd-right
+142 constant cr-tl
+144 constant cr-tr
+146 constant cr-bl
+148 constant cr-br
 \ body cell before the tail, rounded on the tail side; one per motion dir
 \ pre-tail curve pieces, keyed by (prev side, next side), at tile 49
-250 constant pre-r
-252 constant pre-d
-254 constant pre-l
+154 constant pre-r
+156 constant pre-d
+158 constant pre-l
 160 constant pre-u
 
 variable dir      0 dir !
@@ -2896,20 +2797,19 @@ create sy 840 cells allot
   loop 0 ;
 
 : fruit-tile ( -- t )
-  fruit @ 8 mod
+  fruit @ 6 mod
   dup 0 = if drop fr0 exit then
   dup 1 = if drop fr1 exit then
   dup 2 = if drop fr2 exit then
   dup 3 = if drop fr3 exit then
   dup 4 = if drop fr4 exit then
   dup 5 = if drop fr5 exit then
-  dup 6 = if drop fr6 exit then
-  drop fr7 ;
+  drop fr4 ;
 
 : draw-food ( -- )  fruit-tile foodx @ foody @ dt! ;
 
 : place-food ( -- )
-  rnd 8 mod fruit !
+  rnd 6 mod fruit !
   100 0 do
     rnd pw mod  rnd ph mod
     2dup occ? 0= if foody ! foodx ! draw-food unloop exit then
@@ -2935,6 +2835,107 @@ create sy 840 cells allot
   2 sfx-ctl!
   120 0 do  600 i 4 * - sfx! loop
   0 sfx-ctl! ;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 : read-input ( -- )
   begin key? while
@@ -3361,10 +3362,8 @@ variable bb-combo 0 bb-combo !
   bb-tile @ if bb-combo! then ;
 
 : put-head ( -- )
-  ap @ 2 = if
-    dir @ ohdir @ = if dir @ hb  hx0 @ hy0 @ dt! then
-    dir @ hf  shead @ snake@ dt!
-  then ;
+  dir @ ohdir @ = if dir @ ap @ hb  hx0 @ hy0 @ dt! then
+  dir @ ap @ hf  shead @ snake@ dt! ;
 
 : tail-moved? ( -- f )
   stail @ snake@ swap ntx ! nty !
@@ -3373,7 +3372,7 @@ variable bb-combo 0 bb-combo !
 : put-tail ( -- )
   ab-tile @ if ab-tile @ tx0 @ ty0 @ dt!
   else tdir @ ap @ tb  tx0 @ ty0 @ dt! then
-  bb-tile @ if bb-combo @ ap @ tfb  stail @ snake@ dt!
+  bb-tile @ if ap @ 2 = if bb-combo @ tfb stail @ snake@ dt! else bb-tile @ stail @ snake@ dt! then
   else tdir @ ap @ tf  stail @ snake@ dt! then ;
 
 : settle ( -- )
@@ -3390,346 +3389,6 @@ variable bb-combo 0 bb-combo !
   3 ap ! draw-snake put-head tail-moved? if put-tail then
   frame-wait
   settle frame-wait frame-wait ;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 : snake ( -- )
   cls
   0xF000 seg-base!
