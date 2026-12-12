@@ -1,0 +1,11 @@
+/tmp/opencode/FCP.F: 62730 bytes, 2026 lines
+
+== byte for byte, as shipped
+first failure: line 15 of 2026
+source: "UNUSED"
+output: "UNUSED  Err\r\nundefined word: UNUSED\r\n> "
+
+== lower-cased only
+first failure: line 97 of 2026
+source: "pad find nip 0= [if]"
+output: "pad find nip 0= [if]  Err\r\nstack underflow\r\n> "
