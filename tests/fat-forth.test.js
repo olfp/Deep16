@@ -436,3 +436,11 @@ test('the BDOS media check reports a pulled card and recovers', () => {
   assert.match(h.type('dir SD:'), /HELLO\.TXT\s+5\s+BIG\.BIN\s+1500/);
   assert.equal(h.number('depth . cr'), 0);
 });
+
+test('load names a slice that is not in the image', () => {
+  const h = bootWithSd(volume());
+  // A miss used to be silent: the load looked successful and the caller's
+  // words stayed undefined, which is impossible to tell from the prompt.
+  assert.match(h.type('load nosuch'), /load: no slice nosuch/);
+  assert.match(h.type('load bx'), /Loading bx/);
+});

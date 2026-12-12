@@ -216,7 +216,12 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   dup 0= if ." run: missing name" cr 2drop exit then
   sd-run-xt @ execute ;
 
-: bf-load ( a u -- ) need ;
+: bf-load ( a u -- )
+  \ A name that is not in the directory used to vanish without a word: the
+  \ load looked like it worked and the caller's words stayed undefined.
+  2dup slice-find dup 0xffff = if
+    drop ." load: no slice " type cr exit then
+  drop need ;
 : load ( "name" -- )
   parse-target
   dup 0< if drop bf-load exit then
