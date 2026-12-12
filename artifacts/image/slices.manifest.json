@@ -1,5 +1,5 @@
 {
-  "build_id": "261212-1921 9591f511",
+  "build_id": "261212-1921 8cd633d9",
   "base": "0x200000",
   "slice_bytes": 4096,
   "slices": 281,
@@ -23,7 +23,7 @@
     "essentials": {
       "first": 13,
       "count": 8,
-      "chars": 14344
+      "chars": 15010
     },
     "utilities": {
       "first": 63,
@@ -68,7 +68,7 @@
     "dev": {
       "first": 79,
       "count": 6,
-      "chars": 12038
+      "chars": 12044
     },
     "lilasd": {
       "first": 85,
@@ -170,13 +170,13 @@
       "name": "boot-dict",
       "first": 10,
       "count": 3,
-      "words": 4111,
+      "words": 4188,
       "start": 21147,
-      "end": 25258,
+      "end": 25335,
       "build": -1539737933,
       "check": [
-        25683,
-        7058
+        24987,
+        44960
       ]
     },
     {
@@ -184,12 +184,12 @@
       "first": 41,
       "count": 4,
       "words": 7442,
-      "start": 25424,
-      "end": 32866,
+      "start": 25501,
+      "end": 32943,
       "build": -1539737933,
       "check": [
-        38123,
-        14707
+        40059,
+        17758
       ]
     },
     {
@@ -197,12 +197,12 @@
       "first": 45,
       "count": 1,
       "words": 1287,
-      "start": 32866,
-      "end": 34153,
+      "start": 32943,
+      "end": 34230,
       "build": -1539737933,
       "check": [
-        10355,
-        40351
+        22213,
+        62936
       ]
     },
     {
@@ -210,12 +210,12 @@
       "first": 46,
       "count": 17,
       "words": 32706,
-      "start": 25258,
-      "end": 57964,
+      "start": 25335,
+      "end": 58041,
       "build": -1539737933,
       "check": [
-        59790,
-        47374
+        47090,
+        60544
       ]
     }
   ],
@@ -224,24 +224,24 @@
     "build": 2755229363,
     "dict_base": 18984,
     "start": 21147,
-    "end": 25258,
-    "head_value": 25223,
-    "words": 4111,
+    "end": 25335,
+    "head_value": 25300,
+    "words": 4188,
     "name": "boot-dict",
     "first": 10,
     "count": 3,
     "limit": 61312,
-    "free_after": 36054,
-    "source_steps": 13454554,
-    "snapshot_steps": 9678985,
+    "free_after": 35977,
+    "source_steps": 13482340,
+    "snapshot_steps": 9697627,
     "deltas": [
       {
         "name": "util-dict",
         "first": 41,
         "count": 4,
         "words": 7442,
-        "start": 25424,
-        "end": 32866,
+        "start": 25501,
+        "end": 32943,
         "init": 0
       },
       {
@@ -249,8 +249,8 @@
         "first": 45,
         "count": 1,
         "words": 1287,
-        "start": 32866,
-        "end": 34153,
+        "start": 32943,
+        "end": 34230,
         "init": 0
       },
       {
@@ -258,9 +258,9 @@
         "first": 46,
         "count": 17,
         "words": 32706,
-        "start": 25258,
-        "end": 57964,
-        "init": 29740
+        "start": 25335,
+        "end": 58041,
+        "init": 29817
       }
     ],
     "libheap": {

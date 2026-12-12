@@ -219,14 +219,14 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 : bf-load ( a u -- )
   \ The user asked for this one, so load it even when boot-loaded says the
   \ snapshot covered the boot modules: a soft reset can leave that flag set
-  \ and NEED then returns without a word. A miss says so instead of
-  \ vanishing (a silent miss left the caller's words undefined).
+  \ and NEED then returns without a word. load-chain walks the object by
+  \ index, so a bad continuation link cannot stop it halfway.
   2dup slice-find
   dup 0xffff = if
     drop ." load: no slice " type cr exit
   then
   >r 2drop r>
-  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
+  >r ." Loading " sf-a @ sf-l @ type cr r> load-chain ;
 
 : load ( "name" -- )
   parse-target

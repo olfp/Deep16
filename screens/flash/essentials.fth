@@ -236,6 +236,24 @@ variable gentry drop
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;
+variable chain-n drop
+: load-chain ( first -- )
+  \ Walk a TEXT object slice by slice, by index: the slices of one object are
+  \ contiguous and share its name, so a bad link cannot cut the load short.
+  \ The index lives in a variable because evaluate-slice restores the data
+  \ stack when its buffer is done - a loop counter kept on the stack is gone
+  \ by the time the loop looks at it again.
+  chain-n !
+  begin
+    chain-n @ 512 u< while
+      chain-n @ slice drop
+      slice-buf @ 0x7f and 3 <> if exit then
+      slice-buf slice-name= 0= if exit then
+      ." ."
+      slice-buf 8 cells + 2040 evaluate-slice
+      chain-n @ 1+ chain-n !
+    repeat ;
+
 : load ( "name" -- )
   \ NEED returns at once when boot-loaded is set (the boot snapshot already
   \ covered the boot modules). A load the user typed must run anyway, and a
@@ -246,7 +264,7 @@ variable gentry drop
     drop ." load: no slice " type cr exit
   then
   >r 2drop r>
-  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
+  >r ." Loading " sf-a @ sf-l @ type cr r> load-chain ;
 
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop
