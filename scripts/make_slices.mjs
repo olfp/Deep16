@@ -313,6 +313,7 @@ export function buildSlices(options = {}) {
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
+      'screens/flash/chess.fth',
       'screens/flash/bootmenu.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
@@ -354,6 +355,9 @@ export function buildSlices(options = {}) {
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
+  // CHESS.F, preprocessed for this dialect by research/chess/prep_chess.py.
+  // It is one TEXT object named `chess`:  s" chess" need
+  const chess = read('screens/flash/chess.fth');
   const bootmenu = read('screens/flash/bootmenu.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
@@ -499,9 +503,13 @@ export function buildSlices(options = {}) {
   const tedFirst = asmFirst + asmSlices.length;
   const ted = buildTed();
   const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
+  // chess.fth is a demand-loaded TEXT object, appended after the other
+  // sources so no established slice number moves.
+  const chessFirst = tedFirst + tedSlices.length;
+  const chessSlices = sourceSlices(chess, chessFirst, 'chess');
   // The precompiled Lila preamble heap, supplied by scripts/make_dicts.mjs.
   let heapSlices = [];
-  const heapFirst = tedFirst + tedSlices.length;
+  const heapFirst = chessFirst + chessSlices.length;
   if (options.libheap) {
     heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst, 'lila-heap', options.libheap.lens ?? []);
   }
@@ -541,6 +549,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
     entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
+    entry({ type: TYPES.TEXT, first: chessFirst, name: 'chess' }),
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
      ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
@@ -549,7 +558,7 @@ export function buildSlices(options = {}) {
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
-     ...heapSlices];
+     ...chessSlices, ...heapSlices];
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
@@ -601,6 +610,7 @@ export function buildSlices(options = {}) {
       asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
       ted: { first: tedFirst, count: tedSlices.length, words: ted.max + 1,
              segment: `0x${ted.seg.toString(16)}` },
+      chess: { first: chessFirst, count: chessSlices.length, chars: chess.length },
       ...(heapSlices.length ? {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },

@@ -603,6 +603,9 @@ word is.
 | `2constant` | `( x1 x2 -- )` | `2constant name`; `name` pushes both cells, in order |
 | `value` | `( x -- )` | like `constant`, but changeable with `to` |
 | `to` **imm** | `( x -- )` | `to name` stores `x` in a `value`'s cell |
+| `defer` | `( -- )` | `defer name`; `name` runs the xt in its body |
+| `is` **imm** | `( xt -- )` | `is name` points a `defer` at `xt` |
+| `[is]` **imm** | `( xt -- )` | the compile-only spelling of `is` |
 | `create` | `( -- )` | `create name`; `name`'s body starts at `here` |
 | `>body` | `( xt -- addr )` | the data field of a `create`d word (its CFA + 2) |
 | `does>` | `( -- )` | attach the following code as a created word's action |
@@ -653,6 +656,28 @@ That is what makes `: my-if postpone if ; immediate` an alias for `if`.
 name. `recurse` inside it still calls it. `marker name` records where the
 dictionary and the wordlist head stand; running `name` puts both back, so the
 marker and everything defined after it are gone.
+
+`defer name` makes a word whose action is an execution token held in its body:
+
+```text
+defer action   ' 1+ is action    5 action .   \ 6  ok
+: double 2 * ;
+: use-double ['] double is action ;   use-double   5 action .   \ 10  ok
+```
+
+A defer's body is laid out like a `value`'s — one cell behind the code field,
+filled by `create` and `,` — so `>body` addresses it and `is` is `to`'s store
+under the name ANS programs expect. `is` is immediate, like `to`, so
+`['] x is name` inside a definition emits the store and runs it later;
+`[is]` is the same store, spelled the way FCP and other programs look for it.
+An xt that only exists at run time is stored through the body instead:
+
+```text
+: set-action ( xt -- ) ['] action >body ! ;
+```
+
+A defer that was never set holds `abort`, so calling it reports the mistake
+instead of jumping through a zero cell.
 
 ## Code words (asm slice)
 
