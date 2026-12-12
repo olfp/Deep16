@@ -138,10 +138,22 @@ test('load runs flash install and the CPU-window load together', () => {
   assert.deepEqual(Buffer.from(sim.spiFlash.mem.slice(ASSET_BASE, ASSET_BASE + 4)).toString('ascii'), 'D16G');
 });
 
+test('the slice image ends before the graphics blob', () => {
+  // The browser copies the slice image to 0x200000 and then the graphics blob
+  // into the same flash. At 0x300000 the blob sat on slice 256, so every
+  // object from there up read as graphics data: `load chess` answered ok and
+  // left no words because the header it read was not a slice header.
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json'), 'utf8'));
+  const end = Number(manifest.base) + manifest.slices * manifest.slice_bytes;
+  assert.ok(end <= ASSET_BASE,
+    `slices end at 0x${end.toString(16)}, past the blob at 0x${ASSET_BASE.toString(16)}`);
+});
+
 test('buildAssetScript carries the counts and base', () => {
   const script = buildAssetScript();
   assert.match(script, /const Deep16FlashAssets/);
-  assert.match(script, /base: 0x300000/);
+  assert.match(script, /base: 0x380000/);
   assert.match(script, /tileWords: 8192/);
   assert.match(script, /spriteWords: 6144/);
   assert.match(script, /paletteWords: 48/);

@@ -26,7 +26,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const MAGIC = 'D16G';
 export const VERSION = 1;
-export const ASSET_BASE = 0x300000;
+// Above the slice image: the config flash keeps slices at 0x200000 and the
+// image grows up to 0x380000 (384 slices); the graphics blob follows.
+export const ASSET_BASE = 0x380000;
 export const TILE_WORDS = TILE_BANK_WORDS;      // 256 tiles x 32 words
 export const SPRITE_WORDS = GENERATED_SPRITE_WORDS; // 24 groups x 256
 export const PALETTE_WORDS = 48;                // text, art, sprite banks

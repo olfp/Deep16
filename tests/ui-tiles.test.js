@@ -190,7 +190,7 @@ test('loadTileAssets fills the engine and the JS memory from flash', () => {
   assert.ok(ui.tileEngine.tileBank.some((w) => w !== 0), 'font/art words loaded');
   assert.equal(ui.tileEngine.palette[1], 0xFF);
   assert.equal(ui.simulator.memory[0xF6080 + 1], 0xFF);
-  assert.equal(ui.simulator.spiFlash.mem[0x300000], 0x44);   // 'D'
+  assert.equal(ui.simulator.spiFlash.mem[0x380000], 0x44);   // 'D'
 });
 
 test('the tile clock keeps the erased status until the first status read', () => {

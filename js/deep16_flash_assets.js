@@ -3,7 +3,7 @@
 // three palette banks. This is storage, not engine ROM; the engine powers on
 // blank and the loader writes the CPU windows.
 const Deep16FlashAssets = {
-  base: 0x300000,
+  base: 0x380000,
   magic: 'D16G',
   version: 1,
   tileWords: 8192,

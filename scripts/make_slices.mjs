@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
+import { ASSET_BASE } from './make_flash_assets.mjs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor, buildTed } from './make_showcase.mjs';
@@ -559,6 +560,11 @@ export function buildSlices(options = {}) {
      ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
      ...chessSlices, ...heapSlices];
+  const imageEnd = SCREEN_BASE + slices.length * SLICE_BYTES;
+  if (imageEnd > ASSET_BASE) {
+    throw new Error(`slice image ends at 0x${imageEnd.toString(16)}, ` +
+                    `past the graphics blob at 0x${ASSET_BASE.toString(16)}`);
+  }
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);

@@ -58,7 +58,7 @@ class Deep16GfxLoader {
   // touch the tile engine.
   static installFlash(sim, assets) {
     const bytes = this.bytesOf(assets);
-    const base = assets && Number.isInteger(assets.base) ? assets.base : 0x300000;
+    const base = assets && Number.isInteger(assets.base) ? assets.base : 0x380000;
     const flash = sim && sim.spiFlash;
     if (!flash || !flash.mem) throw new Error('simulator has no config flash');
     if (base < 0 || base + bytes.length > flash.mem.length) {
