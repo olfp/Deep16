@@ -4,7 +4,7 @@ The open backlog, as recorded in the project todos (2026-12-09).
 
 - [x] `delete foo` removes the directory entry (`dir-remove` fills it with 0xFFFF) and frees the BF chain.
 - [x] Number parser checked: `0x0FD1`, `0X0FD1` and `$0FD1` parse at the prompt and through `load SD:` (`tests/forth.test.js`, `tests/fat-forth.test.js`); no parser bug reproduced. The snake art decimal workaround is harmless.
-- [ ] Research if DEFER/IS should be implemented in forth for the benefit of the file tools
+- [x] DEFER/IS in Forth for the file tools: `defer`, `is` and `[is]` are in `forth/start.fth`, with `to`'s store serving `is` and `>body` addressing the defer's body (`tests/forth-defer.test.js`).
 - [x] Phase A: ted optional BF target (`ted foo`) via the startup block; a missing name becomes a named buffer and is created on first save.
 - [x] Phase B: multi-slice BF files in ted (load/save chains via falloc/ffree).
 - [x] Phase C: SD files in ted (`ted SD:name` loads and saves a FAT text file).
