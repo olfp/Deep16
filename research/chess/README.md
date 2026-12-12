@@ -18,17 +18,21 @@ the three rules FCP got wrong — castling, en passant and promotion — work.
 | Size | 24,986 bytes, 669 lines (CRLF) |
 | SHA-256 | `048da228e6843674fa761ab68b39845d04677d56247794d20cf4c446a48634d4` |
 | Cells | 16-bit; one board square per cell |
-| Dictionary | 23,062 cells free after loading, from 28,554 at boot |
+| Dictionary | 23,477 cells free after `need`, from 28,554 at boot (5,077 used) |
+| Ships as | the `chess` slice: `s" chess" need` (13 slices, not loaded at boot) |
 
 Reproduce with:
 
 ```bash
 curl -o chess.zip https://www.ultratechnology.com/chess.zip && unzip chess.zip
-python3 research/chess/prep_chess.py CHESS.F chess-deep.fth
-node research/chess/probe.mjs chess-deep.fth
+python3 research/chess/prep_chess.py CHESS.F screens/flash/chess.fth   # the shipped slice
+node research/chess/probe.mjs screens/flash/chess.fth
 ```
 
-`evidence.txt` is the recorded output.
+`evidence.txt` is the recorded output. The slice is the preprocessed file with
+a three-line generated banner, so rebuilding it from the zip is byte-for-byte
+reproducible; `scripts/make_slices.mjs` places it after `ted` and names the
+object `chess`.
 
 ## What the preprocessing has to change
 

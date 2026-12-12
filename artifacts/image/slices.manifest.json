@@ -1,8 +1,8 @@
 {
-  "build_id": "261212-1558 fb48277e",
+  "build_id": "261212-1558 aa7cee95",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 266,
+  "slices": 279,
   "objects": {
     "start": {
       "first": 1,
@@ -148,8 +148,13 @@
       "words": 3768,
       "segment": "0x800"
     },
-    "lila-heap": {
+    "chess": {
       "first": 254,
+      "count": 13,
+      "chars": 24890
+    },
+    "lila-heap": {
+      "first": 267,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -170,8 +175,8 @@
       "end": 25204,
       "build": -1539737933,
       "check": [
-        6062,
-        46936
+        6153,
+        33936
       ]
     },
     {
@@ -259,7 +264,7 @@
       }
     ],
     "libheap": {
-      "first": 254,
+      "first": 267,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

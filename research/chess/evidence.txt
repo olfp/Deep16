@@ -1,6 +1,6 @@
 
 ########## dictionary ##########
-unused . here . 23062 -27286  ok
+unused . 5BB5  ok
 >
 
 ########## start position ##########
@@ -53,13 +53,13 @@ move: D2-D4
 1 rw kw bw qw Kw bw kw rw
  ok
 >
-[14644 ms, 74,136,678 simulator steps]
+[14586 ms, 74,180,025 simulator steps]
 
 ########## self-play, level 2 ##########
-ply 2: D7-D5  [20683 ms]
-ply 3: H2-H4  [29923 ms]
-ply 4: C7-C6  [30456 ms]
-ply 5: G2-G3  [30421 ms]
+ply 2: D7-D5  [23772 ms]
+ply 3: H2-H4  [30296 ms]
+ply 4: C7-C6  [30424 ms]
+ply 5: G2-G3  [33070 ms]
 .board                                 
   A  B  C  D  E  F  G  H  
                                 

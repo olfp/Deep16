@@ -59,6 +59,9 @@ for (const line of text.split('\n')) {
   }
 }
 
+section('dictionary');
+log(type('unused .').trim());
+
 // --- helpers built on the program's own words ------------------------------
 // No name may start with `(`: DeepForth reads that as a comment.
 block(`hex
@@ -81,9 +84,6 @@ block(`hex
   80 start c! 96 kingw c! 26 kingb c! 0 move# ! 0 endf ! 0 check c!
   9c0 valuew ! 9c0 valueb ! ;
 decimal`);
-
-section('dictionary');
-log(type('unused . here .').trim());
 
 section('start position');
 type('start-pos');
