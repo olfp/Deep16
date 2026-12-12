@@ -236,7 +236,17 @@ variable gentry drop
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;
-: load ( "name" -- ) bl word count need ;
+: load ( "name" -- )
+  \ NEED returns at once when boot-loaded is set (the boot snapshot already
+  \ covered the boot modules). A load the user typed must run anyway, and a
+  \ miss should not look like a success.
+  bl word count
+  2dup slice-find
+  dup 0xffff = if
+    drop ." load: no slice " type cr exit
+  then
+  >r 2drop r>
+  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
 
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop
