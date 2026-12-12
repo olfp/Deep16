@@ -4,16 +4,20 @@
 \ Load with:  s" chess" need
 
 decimal
+defer draw-board
+defer ask-color
+defer ask-level
 : noop ;
 : on -1 swap ! ;
 : off 0 swap ! ;
 : at-xy ( x y -- ) 2drop ;
 : scroll ;
-variable e-adr  variable e-cnt  variable e-max
-: expect ( addr n -- ) e-max ! e-adr ! 0 e-cnt !
-  begin key dup 13 <> while
-    e-cnt @ e-max @ < if e-adr @ 1+ e-cnt @ + c! 1 e-cnt +! else drop then
-  repeat drop e-cnt @ e-adr c! ;
+: expect ( addr n -- )
+  \ ACCEPT reads through the console, so the browser's Return (10) ends the
+  \ line as well as a CR and the keys echo. The characters land at addr, which
+  \ is where F-PC's Expect put them: the program reads the first one with
+  \ `input c@` and finds the "-" at input + 2.
+  accept drop ;
 \ chess.f windowing and machine forth removed to get back to basic ans forth
 \ f21chess v1.k sped up several times
 \ f21chess program v1.4 for t21f and ansi forth by jeff fox ok
@@ -503,7 +507,7 @@ variable seed
   -level ;
 
 : compmove ( -- ) \ carry out the move of the computer.
- .board
+ draw-board
   ['] analyse is tmove
   0 #legal !               \ still no moves generated
   -4000 alfa ! 4000 beta ! \ initialize variables for search process
@@ -542,7 +546,7 @@ variable seed
     true endf !             \ was last move.
    then
   then
-  .board ;
+  draw-board ;
 
 variable startingm
 variable bestm
@@ -576,7 +580,7 @@ create inputbuf 6 allot      \ buffer for human input.
 
 : person ( -- ) \ accept human move and carry it out.
  begin
-   .board
+   draw-board
 
 \  0 18 at-xy cr     \ force scrolling
    scroll
@@ -620,7 +624,7 @@ create inputbuf 6 allot      \ buffer for human input.
 
 
 
- .board ;
+ draw-board ;
 
 : setmove ( -- ) \ carry out a move or accept a move.
   compcolor @ 0<  start c@ 80 =  = if compmove else person then ;
@@ -658,7 +662,7 @@ variable manvsmachine
   84 82 83 86 85 83 82 84   8 0 do bp 92 + i + c! loop \ bottom row.
   1 castlew c! 1 castleb c! 0 ep c! 1 wlcastle? c! 1 blcastle? c! 0 advance c!
   80 start c! 96 kingw c! 26 kingb c!
-  askcolor cr asklevel
+  ask-color ask-level
   0 move# ! 0 endf !
   0 check  c! 9c0 valuew ! 9c0 valueb ! ( decimal ) $0a base ! ;
 
@@ -682,3 +686,7 @@ variable manvsmachine
   dup [char] Y = swap [char] y = or dup manvsmachine !
   if games else auto then ;
 
+: text-board .board ;
+' text-board is draw-board
+' askcolor is ask-color
+' asklevel is ask-level

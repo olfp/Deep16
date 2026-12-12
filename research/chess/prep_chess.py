@@ -30,17 +30,28 @@ import sys
 
 CHESS_SHA256 = '048da228e6843674fa761ab68b39845d04677d56247794d20cf4c446a48634d4'
 
-PRELUDE = '''decimal
+PRELUDE = r'''decimal
+defer draw-board
+defer ask-color
+defer ask-level
 : noop ;
 : on -1 swap ! ;
 : off 0 swap ! ;
 : at-xy ( x y -- ) 2drop ;
 : scroll ;
-variable e-adr  variable e-cnt  variable e-max
-: expect ( addr n -- ) e-max ! e-adr ! 0 e-cnt !
-  begin key dup 13 <> while
-    e-cnt @ e-max @ < if e-adr @ 1+ e-cnt @ + c! 1 e-cnt +! else drop then
-  repeat drop e-cnt @ e-adr c! ;
+: expect ( addr n -- )
+  \ ACCEPT reads through the console, so the browser's Return (10) ends the
+  \ line as well as a CR and the keys echo. The characters land at addr, which
+  \ is where F-PC's Expect put them: the program reads the first one with
+  \ `input c@` and finds the "-" at input + 2.
+  accept drop ;
+'''
+
+
+POSTLUDE = r''': text-board .board ;
+' text-board is draw-board
+' askcolor is ask-color
+' asklevel is ask-level
 '''
 
 
@@ -111,6 +122,8 @@ def main():
     text = raw.decode('utf-8').replace('\r\n', '\n')
     text = lower_words(text)
     text = rename_paren_words(text)
+    text = re.sub(r'(?m)^([ \t]+)\.board\b', r'\1draw-board', text)
+    text = text.replace('askcolor cr asklevel', 'ask-color ask-level')
 
     banner = (
         '\\ chess.fth - Ultra Technology CHESS.F, preprocessed for DeepForth.\n'
@@ -119,7 +132,7 @@ def main():
         '\\ Load with:  s" chess" need\n'
         '\n'
     )
-    args.output.write_text(banner + PRELUDE + text)
+    args.output.write_text(banner + PRELUDE + text + POSTLUDE)
     print(f'{args.input}: {len(raw)} bytes, sha256 {digest}')
     print(f'{args.output}: {args.output.stat().st_size} bytes, '
           f'{text.count(chr(10)) + 1} lines')
