@@ -217,11 +217,17 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   sd-run-xt @ execute ;
 
 : bf-load ( a u -- )
-  \ A name that is not in the directory used to vanish without a word: the
-  \ load looked like it worked and the caller's words stayed undefined.
-  2dup slice-find dup 0xffff = if
-    drop ." load: no slice " type cr exit then
-  drop need ;
+  \ The user asked for this one, so load it even when boot-loaded says the
+  \ snapshot covered the boot modules: a soft reset can leave that flag set
+  \ and NEED then returns without a word. A miss says so instead of
+  \ vanishing (a silent miss left the caller's words undefined).
+  2dup slice-find
+  dup 0xffff = if
+    drop ." load: no slice " type cr exit
+  then
+  >r 2drop r>
+  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
+
 : load ( "name" -- )
   parse-target
   dup 0< if drop bf-load exit then
