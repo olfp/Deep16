@@ -8,7 +8,7 @@ MODULE Heap;
 
    There is still no free and no collection. *)
 
-  IMPORT Rt;
+  IMPORT SYSTEM, Rt;
 
   CONST
     (* 0x7F00, not 0xF000: the bump pointer is a 16-bit signed INTEGER, so it
@@ -17,21 +17,48 @@ MODULE Heap;
     Limit = 7F00H;
 
   VAR
-    top: INTEGER;
+    top, free: INTEGER;
 
   (* 0 until the first allocation: the heap base is link-time data, so it is
      taken from the runtime on demand instead of relying on module init order *)
+  PROCEDURE MemAt(a: INTEGER): INTEGER;
+    VAR v: INTEGER;
+  BEGIN SYSTEM.GET(a, v); RETURN v
+  END MemAt;
+
+  PROCEDURE MemPut(a, v: INTEGER);
+  BEGIN SYSTEM.PUT(a, v)
+  END MemPut;
+
   PROCEDURE Top*(): INTEGER;
   BEGIN RETURN top
   END Top;
 
+  PROCEDURE SetFree*(p: INTEGER);
+  BEGIN free := p
+  END SetFree;
+
   PROCEDURE Alloc*(size: INTEGER): INTEGER;
-    VAR p: INTEGER;
+    VAR p, prev, next, bsize: INTEGER;
   BEGIN
     IF top = 0 THEN top := Rt.HeapBase() END;
+    (* first fit over what the collector released. A free block starts at its
+       header, holds its length (header included) in the first cell and the next
+       free block in the second, so the request - which also counts the header -
+       is directly comparable. *)
+    prev := 0; p := free;
+    WHILE p # 0 DO
+      bsize := MemAt(p + 1);
+      IF bsize >= size THEN
+        next := MemAt(p + 2);
+        IF prev = 0 THEN free := next ELSE MemPut(prev + 2, next) END;
+        RETURN p
+      END;
+      prev := p; p := MemAt(p + 2)
+    END;
+    IF top + size > Limit THEN Rt.Fail END;
     p := top;
     top := top + size;
-    IF top > Limit THEN Rt.Fail END;
     RETURN p
   END Alloc;
 

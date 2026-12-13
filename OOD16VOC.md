@@ -1248,58 +1248,55 @@ A **sweep**: nothing frees, so `Clear` only resets flags. And the 16-bit top
 caps the heap at `0x7F00`, which a 32-bit pointer would fix — the same change
 that would let the limit check be honest without the wrap caveat.
 
-## 28. Sweep: designed, attempted, blocked
+## 28. Sweep
 
-The design is settled and written down here so it does not have to be
-rediscovered. It was **not landed**: the collector outgrew the instruction set's
-conditional branch range, and the fix for that is its own piece of work.
+The collector now reclaims, and the heap reuses.
 
-### 28.1 The design
+### 28.1 Block layout
 
-A freed block is an ordinary object whose header word is `0`:
+A free block is an ordinary object with a zero header:
 
 ```
 header 0            free marker (a live header holds a descriptor address)
-cell 0              block size in cells
+cell 0              block length, header included
 cell 1              next free block, or 0
 ```
 
-`Sweep` walks the heap once, as `Clear` does: a marked object has its mark
-cleared, an unmarked one is chained into a free list. `Heap.Alloc` serves that
-list first (first fit) and bumps only when nothing fits.
+**The length counts the header**, because that is what `NEW` asks for: it
+requests `size + 1`. The first version stored the object size instead, so no
+request ever fit a block of its own size and nothing was reused — a bug that
+looks like "sweep finds nothing" rather than "the arithmetic disagrees".
 
-Two deliberate simplifications: **no splitting** (a block larger than the
-request is handed over whole) and **no coalescing** (adjacent free blocks stay
-separate). Blocks of one cell cannot hold the two fields and are dropped.
+`Alloc` is first fit over that list and bumps only when nothing fits. No
+splitting, no coalescing, and blocks of fewer than three cells cannot hold both
+fields, so they are dropped.
 
-### 28.2 The blocker
+### 28.2 The branch range, solved by splitting
 
-`JZ` and its siblings reach **9 bits, ±255 words**. The collector is about
-1400 words and its `Mark`/`Sweep` bodies carry conditional branches spanning
-~300 words, so the assembler refused the program outright:
+§27's attempt failed because a conditional branch reaches 255 words and the
+collector spanned ~300. The fix was not a compiler change: the collector is now
+`Mark` + `MarkChildren` + `SweepOne` + `Sweep` + `Collect`, each small enough
+that every branch fits. It assembles, which is the check.
 
-```
-Line 1546: Jump target too far: 306 words from current position
-```
+That also means the long-branch work is still outstanding — and still worth
+doing, because a *user* program of a few thousand words will hit the same wall.
 
-The obvious fix — every conditional branch as an inverted short branch over a
-16-bit register jump — was implemented and **corrupted data**: code words
-appeared in the data segment and the program ran without halting. That means
-the trampoline's delay-slot or register use is wrong somewhere, and it was
-reverted rather than guessed at.
+### 28.3 Conservative marking keeps things alive
 
-Three ways forward, in order of preference:
+The scan cannot tell a live pointer from a value left above `SP` by a popped
+push. The first fixture showed it plainly: with `b := Make()`, the pointer was
+still in a live frame cell, so `b` stayed marked after `b := NIL`. Allocating
+the same object inside a procedure that then returns (`Drop`) leaves the pointer
+below `SP`, where the scan does not look — and that block is swept.
 
-1. **Split the collector** so no conditional branch spans 255 words — no
-   compiler change, and the collector is the only procedure that large.
-2. **Implement long branches properly**, with the trampoline's slot and `R4`
-   obligations worked out and tested against a small case first.
-3. **A branch relaxation pass** in the assembler, which is the general answer
-   and the largest of the three.
+Precise collection needs stack maps: per frame, which cells are pointers. That
+is a compiler feature, and the honest next step for the collector.
 
-### 28.3 State
+### 28.4 Verified
 
-Everything in §27 is verified and unchanged: `GcTest2` still marks a
-global-rooted object (`m = 1`, `r = 9`), `GcTest` a local one (`m = 1`,
-`r = 7`), and `Pointers` allocates three cells apart. The heap has no free
-list, so nothing is reclaimed yet.
+| Fixture | Result |
+|---|---|
+| `GcSweep.Mod` — allocate, `Drop` inside a callee, collect, allocate again | the second allocation lands on the dropped block (`0x2010`), `Marked() = 1` |
+| `GcTest.Mod` / `GcTest2.Mod` | `m = 1` with `r = 7` / `r = 9` |
+| `Pointers.Mod` | unchanged, three cells apart |
+| `HeapRun.Mod` | `uart = HEAP!`, halted |
