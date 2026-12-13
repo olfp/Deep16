@@ -8,10 +8,10 @@ Compile and run one fixture:
 
 ```sh
 ~/voc-ood16/install/bin/voc -OD ood16/fixtures/Tiny.Mod
-node /tmp/opencode/voc16/run-asm.mjs Tiny.asm
+node ood16/run-asm.mjs Tiny.asm
 ```
 
-`run-asm.mjs` assembles the emitted `.asm` with this repo's assembler and runs
+`ood16/run-asm.mjs` assembles the emitted `.asm` with this repo's assembler and runs
 it in the JS core (`tests/helpers.js`), so a fixture is checked against the
 hardware semantics, not against a reading of the listing.
 
@@ -28,6 +28,11 @@ in declaration order.
 | `Rec.Mod` | `Fact(5)`, recursion | `0:120` |
 | `Locals.Mod` | locals and a loop inside a frame | `0:10` |
 | `VarPar.Mod` | `VAR` parameter written through | `0:42` |
+| `Records.Mod` | `p.x`, `p.y`, field sum | `0:3` `1:4` `2:7` |
+| `Arrays.Mod` | `a[i] := i*i`, `a[2]+a[4]`, `big.n` at offset 20 | `0..4:0 1 4 9 16`, `25:9`, `26:5`, `27:29` |
+
+Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
+declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.
 
 `Sign` is the one to keep: it compares across the sign boundary in both
 directions, which is where the `Less` sequence in `OOD16VOC.md` §12.3 would

@@ -1,0 +1,39 @@
+// Assemble a Deep16 .asm produced by OPV16 and run it in the JS core.
+// Usage: node ood16/run-asm.mjs <file.asm>
+//
+// DS and SS are deliberately non-zero: with DS = 0 the data cells overlap the
+// program text (there is no MMU in the simulator), which silently makes a
+// program pass for the wrong reason as soon as it has more than a few cells.
+import fs from 'node:fs';
+import { assemble, buildMemory, loadBrowserScripts } from '../tests/helpers.js';
+
+loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
+
+const DS = 0x1000;
+const SS = 0x2000;
+const spTop = 0x0400;
+
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const res = assemble(src);
+if (!res.success) {
+  console.error('assembler rejected OPV16 output:\n' + res.errors.join('\n'));
+  process.exit(1);
+}
+
+const sim = new globalThis.Deep16Simulator();
+sim.loadProgram(buildMemory(res));
+Object.assign(sim.segmentRegisters, { CS: 0, DS, SS, ES: 0 });
+sim.registers.fill(0);
+sim.registers[13] = spTop;
+sim.psw = 0;
+sim.running = true;
+
+let steps = 0;
+while (sim.running && steps < 100000) { sim.step(); steps++; }
+
+const base = DS << 4;
+const cells = [];
+for (let i = 0; i < 32; i++) cells.push(sim.memory[base + i]);
+console.log(`steps=${steps} halted=${!sim.running} words=${res.memoryChanges.length}`);
+console.log('data[0..31] =', cells.join(' '));
+console.log('sp=0x' + (sim.registers[13] & 0xFFFF).toString(16));

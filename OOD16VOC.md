@@ -393,11 +393,11 @@ directions, so a wrong `Less` cannot pass it by accident.
 
 ### 12.4 What it does not cover
 
-Arrays, records, pointers, `DIV`/`MOD`, imports, sets, `LONGINT`, strings, and
-procedures nested inside procedures. Each is a named refusal, not a wrong
-answer.
+Pointers and `NEW`, `DIV`/`MOD`, imports, sets, `LONGINT`, strings, records
+copied as values, open arrays, and procedures nested inside procedures. Each
+is a named refusal, not a wrong answer.
 
-Procedures and frames now land in §13.
+Procedures and frames are in §13; records and arrays in §14.
 
 ## 13. Procedures and frames
 
@@ -473,3 +473,51 @@ It costs eight words per procedure and is harmless; removing it needs a
 All eight fixtures still pass with `SP` back at `0x0400`, so the frame
 accounting is symmetric on every path these programs take.
 
+
+## 14. Records and arrays
+
+Fork `0f37bb2`. Covered: field selection, static array indexing at any
+dimension, and field offsets that do not fit an immediate.
+
+### 14.1 `Addr` is now a designator walk
+
+* `Nvar` / `Nvarpar` — the base case: DS-absolute, `FP+`, `FP-`, plus one
+  indirection when the object is a `VAR` parameter.
+* `Nfield` — base, then add `obj^.adr`. Field offsets are **cell counts** from
+  `OPT.TypSize` and can exceed `imm4`, so they go through `R3` rather than an
+  immediate `ADD`.
+* `Nindex` — evaluate the index **first**, push it, compute the base, pop the
+  index, scale it by the element size in cells (`MUL` only when that is not 1),
+  then add. The index has to be evaluated first because `Addr(base)` clobbers
+  `R0`.
+
+### 14.2 An aggregate is not a value
+
+`IsScalar` gates both expression loads and assignment targets. A record or
+array cannot live in `R0`, and loading its first cell would produce a number
+that looks plausible forever. `r1 := r2` for records is refused for the same
+reason — it needs a copy loop, not a `ST`.
+
+### 14.3 Two things the fixtures taught
+
+**Variable addresses follow name order, not declaration order.** The scope is
+a binary tree and `AdrAndSize` walks it in order, so in `Arrays.Mod` the cells
+are `a` (0–4), `big` (5–25), `i` (26), `s` (27) — declaration order was
+`a, i, s, big`. Anything that correlates a variable with a cell has to know
+this; nothing in the emitted code depends on it, because every reference is
+resolved by name.
+
+**The harness had `DS = 0`.** Data then overlapped the program text (the
+simulator has no MMU), so a program with a handful of cells passed for the
+wrong reason and a program with an array silently corrupted its own code.
+`ood16/run-asm.mjs` now runs with `DS = 0x1000`, `SS = 0x2000`, which also
+makes DS-relative addressing a real test rather than a coincidence.
+
+### 14.4 Verified
+
+| Fixture | Covers | Data cells |
+|---|---|---|
+| `Records.Mod` | `p.x`, `p.y`, sum | `3 4 7` |
+| `Arrays.Mod` | `a[i] := i*i`, `a[2]+a[4]`, `big.n` at offset 20 | `0 1 4 9 16 … 9 5 29` |
+
+All ten fixtures pass with `SP = 0x0400` afterwards.
