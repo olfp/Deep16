@@ -5,7 +5,12 @@ MODULE Rt;
   BEGIN
   END SP;
 
-  (* one cell of the stack segment, for scanning roots *)
+  (* the bump pointer: the end of the live heap *)
+  PROCEDURE HeapTop*(): INTEGER;
+  BEGIN
+  END HeapTop;
+
+  (* one cell of the frame area, for scanning roots *)
   PROCEDURE StackGet*(off: INTEGER): INTEGER;
   BEGIN
   END StackGet;

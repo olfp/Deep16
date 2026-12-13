@@ -1087,3 +1087,60 @@ detail.
 
 Every earlier fixture is unchanged: `INTEGER` is one cell again, as it was
 before §24.2 accidentally made it two.
+
+## 25. A mark phase
+
+`ood16/rt/Gc.Mod` walks live objects. It is written in Oberon, compiled by
+`OPV16`, and linked like any library — no compiler change was needed for it,
+which is the point.
+
+### 25.1 How it marks
+
+* **Roots** — `Rt.SP()` upward to `0x0400`, reading each frame cell with
+  `Rt.StackGet` (§24.3: frames are in DS).
+* **Candidate check** — a cell is treated as a pointer only if it lands in
+  `[heapLo, heapHi)`; `heapLo` comes from `Heap.Alloc(0)` at module init,
+  which hands back the base without advancing, and `heapHi` from
+  `Rt.HeapTop()`, which is `R11`.
+* **Object check** — `Mem[p-1]` must hold a descriptor address, i.e. a value in
+  `[0x2000, heapLo)`. That is what stops an integer that merely looks like a
+  heap address from being followed into an object's middle.
+* **Mark bit** — the header's low bit. Descriptor addresses are word-aligned,
+  so the bit is free, and the collector sets it by storing `h + 1`.
+* **Children** — the descriptor's bitmap, word `k DIV 16`, bit `k MOD 16`.
+
+There is **no sweep**: nothing frees yet, so marking has nothing to reclaim.
+`Gc.Marked` reports how many objects the walk found.
+
+### 25.2 Two things the walk needed from the compiler
+
+Writing `k DIV 16` and `* 2` made the collector fail with "unsupported binary
+operator", and the reason is worth knowing: the frontend **rewrites `* 2` and
+`DIV 2` into `ASH`**. `ASH` was not implemented (only `LSH` was), and neither
+were `INC`/`DEC`. Both are now, in the same build — modelling "the operators
+the fixtures happened to use" rather than "the language" is what left the gap.
+
+The bit test also has to avoid what the ISA lacks: no variable shifts and no
+`AND`. Bit `i` of `w` is tested by doubling `w` until bit `i` reaches bit 15
+and reading the sign — at most fifteen multiplications.
+
+### 25.3 Verified
+
+`ood16/fixtures/GcTest.Mod` allocates one node in a local pointer, calls
+`Gc.Collect`, and reads the field back:
+
+```
+r = 7                        the object survived the walk
+Gc.Marked = 1                exactly one object was reachable
+header of the node = 0x2003  descriptor 0x2002, mark bit set
+```
+
+### 25.4 What is still missing
+
+* **Globals are not roots.** The scan covers the stack only, so an object
+  reachable only through a module variable would not be marked — and once
+  sweeping exists, would be freed while live.
+* **No sweep and no free list**, so nothing is reclaimed.
+* A pointer into an object's middle is not recognised; the language does not
+  produce one, but the conservative scan could encounter an integer that looks
+  like one and is rejected by the header check rather than followed.

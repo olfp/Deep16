@@ -45,6 +45,16 @@ in declaration order.
 | `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x400` `v:100` `w:50` |
 | `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x3FD` `sp:0x400` `v:1234` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
+
+`GcTest.Mod` needs the collector and the two stubs:
+
+```sh
+~/voc-ood16/install/bin/voc -OD ood16/rt/Gc.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/GcTest.Mod
+node ood16/link-asm.mjs linked.asm GcTest.asm Gc.asm \
+     ood16/stubs/HeapStub.asm ood16/stubs/RtStub.asm
+node ood16/run-asm.mjs linked.asm     # r = 7, Gc.Marked() = 1
+```
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the

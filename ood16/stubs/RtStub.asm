@@ -36,3 +36,9 @@ Rt_StackGet:
         ADD R13, 1              ; drop the one parameter
         JMP R14
         NOP
+
+; Rt_HeapTop returns the bump pointer, which is the end of the live heap.
+Rt_HeapTop:
+        MOV R0, R11
+        JMP R14
+        NOP
