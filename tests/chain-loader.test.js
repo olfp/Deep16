@@ -66,3 +66,21 @@ test('a slice may need another slice and keep running', () => {
   const missing = h.type('chain-c-word');
   assert.match(missing, /undefined word: chain-c-word/);
 });
+
+test('load is need with the same re-entrant chain path', () => {
+  // LOAD is only NEED without the boot-loaded shortcut. Typed at the console,
+  // it must take the same CHAIN path so the nested NEED inside chain-a keeps
+  // the outer text alive.
+  const h = bootConsole(image.bytes);
+  const out = h.type('load chain-a', 900_000_000);
+
+  assert.match(out, /Loading chain-a/);
+  assert.match(out, /Loading chain-b/);
+  assert.match(out, /outer after/);
+  assert.match(out, /inner after/);
+  assert.match(out, /chain: too deep/);
+
+  // Both words exist after the LOAD-driven nested load.
+  const sum = h.type('chain-b-word chain-a-word + .');
+  assert.match(sum, /26796\s+ok/);
+});
