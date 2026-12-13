@@ -43,6 +43,8 @@ in declaration order.
 | `HeapProbe.Mod` | three allocations, one cell each | `0:0x2005 1:0x2007 2:0x2009`, descriptor `0x2003:1` |
 | `DescMap.Mod` | pointer map of `RECORD next: Node; tag: INTEGER` | descriptor `[2, 1]` |
 | `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x400` `v:100` `w:50` |
+| `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x3FD` `sp:0x400` `v:1234` |
+| `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the

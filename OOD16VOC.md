@@ -565,10 +565,11 @@ A pair convention runs through the whole expression model:
   two-cell one — at an assignment, and at each operand of a binary operator
   at the operation's width.
 
-One property of voc worth knowing before writing tests: **it rejects 32-bit
-literals.** `l := 100000` is err 113 and `LONGINT(100000)` is err 121, so a
-fixture has to *compute* a value above 16 bits. `l := 30000; x := l + l; x := x + l`
-reaches 90000 and forces the carry, which is the better test anyway.
+**Correction.** This section first claimed voc rejects 32-bit literals, because
+`l := 100000` was err 113. That was our model, not voc: `IntType` chose the
+literal's type by comparing bytes-needed against each type's *cell* size, so
+anything above 127 became a `LONGINT`. After the fix in §24, `l := 100000`
+compiles and the carry test below is a choice rather than a necessity.
 
 ### 15.3 Refused
 
@@ -1010,9 +1011,79 @@ w := w + SYSTEM.LSH(1, 3)  w = 50
 sp := Rt.SP()            sp = 0x0400
 ```
 
-### 23.2 The gap that remains for scanning roots
+### 23.2 Reading frames
 
-`GET` reads through **DS**. Stack frames live in **SS**, so a collector can
-read object fields and globals but still cannot walk its own stack: it needs an
-SS-relative read, or a way to temporarily point `DS` at the stack segment.
-That is the one remaining intrinsic-shaped hole before a mark phase can start.
+This section first said frames live in **SS** and that a `GET` (DS-relative)
+therefore could not reach them. That was wrong, and the error was worth the
+correction: generated code reaches locals and parameters with `LD`/`ST`
+**through DS**, and only *counts* frames down with `SP`. That is deliberate —
+it is what lets a pointer to a local be a plain 16-bit DS offset, so a `VAR`
+parameter needs no `segment:offset` pair. SS carries nothing of ours.
+
+So the frame area is in DS below the statics: SP starts high, module data
+begins at `0x2000`. `Rt.StackGet` therefore reads DS (`OOD16VOC.md` §24.3), and
+a collector scanning from `SP` upward walks exactly the frames.
+
+## 24. The cell model's reach: three byte assumptions, and where frames live
+
+Two bugs from one root, plus a correction to a premise in §23.
+
+### 24.1 Literals
+
+`OPT.IntType` picks a literal's type by comparing the **bytes it needs**
+against each type's size:
+
+```
+IF size <= int8typ.size  THEN int8typ
+IF size <= int16typ.size THEN int16typ
+```
+
+In the cell model `ShortintSize`, `IntegerSize` and `AddressSize` are all `1`,
+so `1234` needed 2 "bytes", no type claimed it until `int32typ` (size 2), and
+it became a `LONGINT`. Assigning a `LONGINT` to an `INTEGER` is then err 113 —
+with the caret on the literal, which reads as "this number is wrong".
+
+Under model D `IntType` compares against the **widths** 8/16/32 instead, since
+those are what the types mean regardless of how many cells they occupy.
+
+### 24.2 Type selection and struct sizes
+
+`Compiler.PropagateElementaryTypeSizes` had the same shape of mistake:
+
+```
+OPT.inttyp := OPT.IntType(OPM.IntegerSize)   (* IntType(1) -> the 8-bit type *)
+```
+
+so `INTEGER` *was* `INT8` — 127 worked and 128 did not. Model D now selects by
+name. And because `INT8/16/32/64` are created in `OPT` with byte sizes
+(`EnterTyp("INT16", Int, 2, int16typ)`), their sizes are set from the model:
+`INTEGER` 1 cell, `LONGINT` 2, and a `SET` of 2 cells is `SET32`.
+
+The two fixes have to land together. Either alone gives a compiler that
+compiles and produces wrong layouts: the first alone made `INTEGER` two cells,
+the second alone left it 8-bit.
+
+### 24.3 Where frames actually live
+
+§23 assumed frames were in SS because `SP` counts them. They are not:
+generated code reaches locals and parameters with `LD`/`ST` through **DS**, and
+`SP` is only an offset that walks down. Keeping frames in DS is what makes a
+pointer to a local a plain 16-bit DS offset — a `VAR` parameter would otherwise
+need a `segment:offset` pair, which the single-segment model does not have.
+
+`Rt.StackGet` therefore reads DS, not SS. The first version read SS and
+returned 0 for a local that had just been written to `DS:0x3FD` — a good
+demonstration of why the segment in a stack accessor is a decision, not a
+detail.
+
+### 24.4 Verified
+
+| Fixture | Result |
+|---|---|
+| `B127` / `B128` / `B1234` | all compile; `INTEGER` holds 1234 |
+| `Big2.Mod` — `l := 100000` | `l = (34464, 1)`, `r = 1` |
+| `SysMod.Mod` | `a = 0x2002`, `sp = 0x400`, `v = 100`, `w = 50` |
+| `StackProbe.Mod` — `Rt.StackGet(ADR(local))` | `1234`, read from `DS:FP-1` |
+
+Every earlier fixture is unchanged: `INTEGER` is one cell again, as it was
+before §24.2 accidentally made it two.

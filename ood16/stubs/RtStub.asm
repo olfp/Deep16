@@ -7,3 +7,32 @@ Rt_SP:
         MOV R0, R13
         JMP R14
         NOP
+
+; Rt_StackGet(off): one cell of the frame area.
+;
+; The segment is DS, not SS, and that is deliberate: generated code reaches
+; locals and parameters with LD/ST through DS and only *counts* frames down
+; with SP. Keeping frames in DS is what makes a pointer to a local a plain
+; 16-bit DS offset, so a VAR parameter works without a segment:offset pair.
+; The stack therefore lives in DS below the statics (SP starts high, statics
+; begin at 0x2000), and SS carries nothing of ours.
+;
+; The epilogue drops the one parameter like every framed call.
+Rt_StackGet:
+        SUB R13, 1
+        ST R14, R13, 0
+        SUB R13, 1
+        ST R12, R13, 0
+        MOV R12, R13
+        MOV R2, R12
+        ADD R2, 2
+        LD R2, R2, 0            ; R2 = SS-relative offset
+        LDS R0, DS, R2
+        MOV R13, R12
+        LD R12, R13, 0
+        ADD R13, 1
+        LD R14, R13, 0
+        ADD R13, 1
+        ADD R13, 1              ; drop the one parameter
+        JMP R14
+        NOP

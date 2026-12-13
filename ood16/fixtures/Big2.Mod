@@ -1,0 +1,6 @@
+MODULE Big2;
+  VAR l: LONGINT; r: INTEGER;
+BEGIN
+  l := 100000;
+  IF l > 0 THEN r := 1 END
+END Big2.
