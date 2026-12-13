@@ -1,16 +1,22 @@
 // Link compiled ood16 modules into one image.
 //
 // OPV16 qualifies every label with its module name (Out_Char, ImportOutL3), so
-// linking is plain concatenation: only the .org lines have to go, or the second
-// module would restart the image at 0. The first module is the entry point.
+// code links by concatenation. What is not concatenation is data and startup:
 //
-//   node ood16/link-asm.mjs linked.asm ImportOut.asm OutStub.asm
+//   * each module names its static data through <Module>_D, and this linker
+//     assigns the bases, so two modules no longer share DS offset 0;
+//   * every non-entry module's body is called before the entry body runs,
+//     because a library module's body is its initialisation;
+//   * the heap starts after every module's statics.
 //
-// Module data is NOT relocated: each module numbers its globals from DS offset
-// 0, so two modules that both declare globals would share cells. That is a
-// silent corruption, so this linker refuses it instead - one module may declare
-// globals until the data relocation exists.
+// Bases stay below 0x4000 on purpose: that is the range one LDI can encode
+// under both the current sign-extending encoding and the zero-extending one
+// planned for 2026-12-14.
+//
+//   node ood16/link-asm.mjs linked.asm Main.asm Library.asm
 import fs from 'node:fs';
+
+const DATA_BEGIN = /^;\s*ood16 data begin\s*$([\s\S]*?)^;\s*ood16 data end\s*$/m;
 
 const args = process.argv.slice(2);
 if (args.length < 2) {
@@ -19,28 +25,56 @@ if (args.length < 2) {
 }
 
 const out = args[0];
-const inputs = args.slice(1);
-const withData = [];
+const modules = [];
 
-let text = '.org 0\n';
-for (const file of inputs) {
+for (const file of args.slice(1)) {
   const source = fs.readFileSync(file, 'utf8');
+  // a hand-written stub has no module header: it has no data, no body and no
+  // initialisation, it is only code to resolve references against
+  const name = (source.match(/^;\s*ood16 module\s+(\S+)/m) ?? [])[1] ?? null;
   const cells = Number((source.match(/^;\s*ood16 datacells\s+(\d+)/m) ?? [])[1] ?? 0);
-  if (cells > 0) withData.push(`${file} (${cells})`);
-
-  const body = source
+  const dataMatch = source.match(DATA_BEGIN);
+  const data = dataMatch ? dataMatch[1].trim() : '';
+  const code = source
+    .replace(DATA_BEGIN, '')
     .split('\n')
-    .filter((line) => !/^\s*\.org\b/i.test(line))
+    .filter((line) => !/^\s*\.org\b/i.test(line) && !/^;\s*ood16 (module|datacells)\b/.test(line))
     .join('\n')
     .trimEnd();
-  text += `\n; ---- ${file} ----\n${body}\n`;
+  modules.push({ file, name, stub: name === null, cells, data, code });
 }
 
-if (withData.length > 1) {
-  console.error('module data is not relocated yet: ' + withData.join(', ')
-    + ' all declare globals, and each numbers them from DS offset 0, so they'
-    + ' would share cells. Only one linked module may declare globals.');
+let cursor = 0x2000;
+for (const m of modules) {
+  m.base = cursor;
+  cursor += m.cells;
+}
+if (modules[0].stub) {
+  console.error(`${modules[0].file}: the first input must be the entry module (it has a module header)`);
   process.exit(1);
+}
+const heap = cursor;
+const hex = (n) => '0x' + n.toString(16);
+
+let text = '';
+for (const m of modules) {
+  if (!m.stub) text += `.equ ${m.name}_D, ${hex(m.base)}\n`;
+}
+text += `.equ ood16_HEAP, ${hex(heap)}\n`;
+text += '.org 0\n';
+text += "; the heap starts after every module's statics\n";
+text += 'LWI ood16_HEAP\nMOV R11, R0\n';
+for (const m of modules.slice(1)) {
+  if (m.stub) continue;
+  // LINK must sit immediately before the delayed JMP: LINK is MOV LR,PC,2 and
+  // yields own+3, which is only the instruction after the slot when nothing
+  // sits between them.
+  text += `; initialise ${m.name}\nLDI ${m.name}_body\nMOV R4, R0\nLINK\nJMP R4\nNOP\n`;
+}
+for (const m of modules) text += `\n; ---- ${m.file} ----\n${m.code}\n`;
+for (const m of modules) {
+  if (!m.data) continue;
+  text += `\n.org ${hex(m.base)}\n; ---- ${m.file} data ----\n${m.data}\n`;
 }
 
 fs.writeFileSync(out, text);

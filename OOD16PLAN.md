@@ -195,6 +195,35 @@ If the fix instead makes ALU→R15 a trap or a no-op, nothing changes: the
 refusal stays, and this section moves from "not implemented" to "deliberately
 unused".
 
+#### 2.8.2 Pending change: LDI zero-extends
+
+**Announced 2026-12-13:** `LDI` is planned to zero-extend its 15-bit field
+instead of sign-extending it, expected 2026-12-14. Today the reachable set is
+`0x0000-0x3FFF` ∪ `0xC000-0xFFFF`; afterwards it is `0x0000-0x7FFF`.
+
+What flips, in the order it will bite:
+
+* **Constants in `0x8000-0xFFFF` become the expensive ones.** Negative values
+  and MMIO segments (`0xF000`) can no longer be loaded by one `LDI`; they need
+  composition. `LoadConst` in `OPV16` and `lwi()` in `js/ood16_emitter.js`
+  both test the reachable set and must change together, and the low field
+  can grow from 14 to 15 bits (`LDI x MOD 8000H`, then `OR R0, 15`).
+* **The hand-written stubs break silently-wrongly.** `OutStub.asm` loads the
+  UART segment with `LWI 0xF000`; under zero-extend that is unrepresentable and
+  has to become `LWI 0x7000` + `OR R0, 15`.
+* **`LWI` itself changes meaning.** The assembler's `b15()` and its error
+  recipe ("put 0x0000-0x3FFF or 0xC000-0xFFFF in R0") describe sign extension.
+* **Address budgets move in our favour.** Procedure targets stop being capped
+  at `0x4000` (`LDI <symbol>` reaches `0x7FFF`), and the linker's data bases
+  could move from `0x2000` up to `0x7FFF`. Keeping them at `0x2000` means the
+  relocation work already done needs no change either way.
+* **The ISA document is the authority.** `doc/Deep16-Arch.md` §3.4 states the
+  reachable set and the `LWI` definition; the compiler follows it rather than
+  the other way round.
+
+Nothing in `OPV16` depends on sign extension *except* `LoadConst` and the
+`Norm` helper, both in one place by design.
+
 ## 3. Decision: D16nano, plus the simulation IDE
 
 **Target:** the D16nano board for execution, and the 1 M-word screen simulator
@@ -310,6 +339,13 @@ modules alias their globals (each numbers them from DS offset 0) and that
 non-entry module bodies never run; the linker now refuses two modules with
 data instead of corrupting them silently (`OOD16VOC.md` §18). Data relocation
 and module initialisation are the prerequisites for a stateful runtime.
+
+**Both are now done** (fork `5e0c2f1`): statics are addressed as
+`<module>_D+offset` and the linker assigns bases and places the data; a
+library body is framed, returns through `LR` and is called by the linker before
+the entry body, so its initialisation runs. `A` importing `B` now gives `49`
+instead of `14` (`OOD16VOC.md` §19). A stateful runtime module is no longer
+blocked.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler

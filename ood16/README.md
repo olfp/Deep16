@@ -7,9 +7,15 @@ Inputs for the Deep16 backend. The backend lives in the voc fork
 Compile and run one fixture:
 
 ```sh
-~/voc-ood16/install/bin/voc -OD ood16/fixtures/Tiny.Mod
-node ood16/run-asm.mjs Tiny.asm
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/Tiny.Mod
+node ood16/link-asm.mjs linked.asm Tiny.asm
+node ood16/run-asm.mjs linked.asm
 ```
+
+`-m` marks the entry module: its body ends in `HLT`, while a module compiled
+without `-m` is a library whose body runs first, as its initialisation. Every
+fixture needs the link step, because static data is addressed as
+`<module>_D+offset` and the linker owns the bases.
 
 `ood16/run-asm.mjs` assembles the emitted `.asm` with this repo's assembler and runs
 it in the JS core (`tests/helpers.js`), so a fixture is checked against the
@@ -35,19 +41,19 @@ in declaration order.
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 | `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:4 1:6 2:0 3:110`, records at `4` and `6` |
 
-Two fixtures need a link step. `Pointers.Mod` because `NEW` calls `Heap_Alloc`:
+`Pointers.Mod` needs `HeapStub` because `NEW` calls `Heap_Alloc`:
 
 ```sh
-~/voc-ood16/install/bin/voc -OD ood16/fixtures/Pointers.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/Pointers.Mod
 node ood16/link-asm.mjs linked.asm Pointers.asm ood16/stubs/HeapStub.asm
 node ood16/run-asm.mjs linked.asm
 ```
 
-`ImportOut.Mod` because it imports `Out`:
+`ImportOut.Mod` needs `OutStub` because it imports `Out`:
 
 ```sh
 ~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Out.Mod     # symbol file only
-~/voc-ood16/install/bin/voc -OD ood16/fixtures/ImportOut.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/ImportOut.Mod
 node ood16/link-asm.mjs linked.asm ImportOut.asm ood16/stubs/OutStub.asm
 node ood16/run-asm.mjs linked.asm                          # uart = Hi\x0a
 ```

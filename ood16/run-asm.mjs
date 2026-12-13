@@ -12,6 +12,9 @@ loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 const DS = 0x1000;
 const SS = 0x2000;
 const spTop = 0x0400;
+// Where the linker puts the first module's statics. Everything below reads
+// cells from here, so the printed offsets are the module's own offsets.
+const DATA = 0x2000;
 
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const res = assemble(src);
@@ -31,7 +34,7 @@ sim.running = true;
 let steps = 0;
 while (sim.running && steps < 100000) { sim.step(); steps++; }
 
-const base = DS << 4;
+const base = (DS << 4) + DATA;
 const cells = [];
 for (let i = 0; i < 32; i++) cells.push(sim.memory[base + i]);
 console.log(`steps=${steps} halted=${!sim.running} words=${res.memoryChanges.length}`);

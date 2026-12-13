@@ -769,3 +769,59 @@ waits for the relocation work.
 * `Pointers.Mod` linked with `HeapStub.asm` still gives `4 6 0 110 3 · 7`.
 * `A` + `B` are refused with the message above.
 * The thirteen single-module fixtures and `ImportOut` are unchanged.
+
+## 19. Relocatable module data and module initialisation
+
+Fork `5e0c2f1`. This closes both holes §18 found: linked modules no longer
+alias their globals, and a library module's body runs.
+
+### 19.1 How data is addressed now
+
+* The compiler emits `<module>_D+‹offset›` for every static reference.
+* The linker assigns each module a base, emits `.equ ‹module›_D, ‹base›`, and
+  places each module's `.word` block at that base.
+* The heap starts **after every module's statics**, not after the entry
+  module's, so allocations cannot land on a library's data.
+
+Bases begin at `0x2000` and stay below `0x4000` **on purpose**: that range is
+encodable by one `LDI` under both the current sign-extending encoding and the
+zero-extending one planned for 2026-12-14 (`OOD16PLAN.md` §2.8.2). The
+relocation needs no change when that lands.
+
+### 19.2 Module bodies
+
+A module compiles to a labelled body, `<module>_body`:
+
+* with `-m` it is the **entry**: the body runs and ends in `HLT`;
+* without `-m` it is a **library**: the body gets a frame and returns through
+  `LR`, and the linker calls it before the entry body.
+
+So the compile line now carries meaning: `-OD -m` for the program, `-OD` for
+each library.
+
+### 19.3 The mistake in the init sequence
+
+The linker's first init call was wrong in a way that produced an infinite loop
+rather than an error: it emitted `LINK` *before* the address load.
+
+```
+LINK          ; LR = own+3 = the JMP itself
+LDI B_body
+MOV R4, R0
+JMP R4
+NOP
+```
+
+`LINK` is `MOV LR,PC,2` and yields `own+3`, which is only the instruction after
+the delay slot when nothing sits between it and the delayed jump. The sequence
+has to be `LDI …; MOV R4,R0; LINK; JMP R4; NOP` — the same shape `Call` emits.
+The symptom was B's body returning to the `JMP` and re-entering itself forever.
+
+### 19.4 Verified
+
+| Case | Result |
+|---|---|
+| `A` importing `B`, `a := 7; a := a + B.Get()` | `a = 49`, `b = 42` (was `14` before the fix) |
+| Thirteen single-module fixtures | unchanged through `-m` + link |
+| `Pointers` + `HeapStub` | heap at `0x2004`, allocations `0x2004` and `0x2006` |
+| `ImportOut` + `OutStub` | `uart = Hi\x0a` |
