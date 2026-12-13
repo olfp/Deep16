@@ -47,6 +47,7 @@ in declaration order.
 | `GcTest2.Mod` | a **global** pointer is a root | `m:1` `r:9` |
 | `GcSweep.Mod` | a dropped block is freed and reused | `m:1`, second allocation at the dropped address |
 | `GcSweep2.Mod` | a pointer that only passed through a temporary | `m:1`, `reused:TRUE` (heap top unchanged) |
+| `GcStale.Mod` | an unassigned local in a reused frame | `nilAtEntry:1`, `m:0` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:

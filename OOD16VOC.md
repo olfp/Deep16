@@ -1349,3 +1349,56 @@ register value always came from somewhere the program also holds.
 The measure is the heap top: if the freed block is reused, `Heap.Top()` does not
 move when the next object is allocated. That is a fact about the allocator
 rather than about an address the test has to guess.
+
+## 30. Zeroed locals, and a correction about stack maps
+
+### 30.1 Why stack maps were not the next step
+
+§28 and §29 both ended by pointing at per-frame stack maps. Reading the problem
+again, they would buy less than that suggested:
+
+* the collector is already **safe** — a conservative scan never frees a live
+  object, only fails to free a dead one;
+* a map says which cells are *pointer-typed*, so a stale value in a
+  pointer-typed local is scanned and retained exactly as before;
+* a pointer held only in a register is invisible either way, which is safe
+  because the program also holds it somewhere the scan can see.
+
+So maps would remove false retention from *integer* cells that happen to look
+like addresses — real, but not the case that bites. The case that bites is an
+**unassigned local in a reused frame**.
+
+### 30.2 The fix
+
+The prologue now writes zero over every local slot it reserves:
+
+```
+SUB SP, locals
+ST  R6, [FP-1] … ST R6, [FP-n]     ; at most fifteen, since frames are capped
+```
+
+The cost is bounded by the existing frame limit. A language-level benefit comes
+with it: an unassigned local now reads `NIL` rather than whatever the previous
+occupant of that cell left behind.
+
+### 30.3 Verified
+
+`GcStale.Mod` calls one procedure twice — the first call allocates into a local,
+the second call assigns nothing in the same cell:
+
+```
+nilAtEntry = 1     the second call's local reads NIL
+Marked()   = 0     the object abandoned by the first call is not retained
+```
+
+The other collector fixtures and a sample of the suite (`Tiny`, `Rec`,
+`Locals`, `VarPar`, `GcTest`, `GcTest2`, `GcSweep`, `GcSweep2`) are unchanged.
+
+### 30.4 What is actually left
+
+* **Long branches.** Still the only thing that stops a user program of a few
+  thousand words from assembling. The collector was kept under 255 words per
+  branch by splitting; a user cannot be asked to do that.
+* **Sweep quality**: no splitting, no coalescing, and blocks under three cells
+  are dropped. Fine for a first collector, wasteful for a long-running program.
+* **A 32-bit heap pointer**, to lift the `0x7F00` ceiling.
