@@ -282,14 +282,15 @@ follows the 16-bit address width instead of `AddressSize` — verified by
 `ARRAY 40000` being rejected with err 63 under `-OD` and accepted under the
 default model (`OOD16VOC.md` §11.4).
 
-**`OPV16` (fork `014f546`, `b4605a9`):** `voc -OD` emits Deep16 assembly for a
-module body with INTEGER variables, assignment, `+ - *`, signed comparisons,
-`NOT`, and `IF`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`. Four fixtures in
-`ood16/fixtures/` compile and run in the JS core — `Tiny` leaves `x=3, y=11`,
-`Control` `i=1, s=10`, `Loops` `i=6, s=3`, and `Sign` crosses the sign
-boundary (`a=-5`) with `r1=1, r2=2, r3=7` (`OOD16VOC.md` §12). The seam is
-proven end to end; what remains is breadth — procedures and frames, then the
-runtime macros.
+**`OPV16` (fork `014f546`, `b4605a9`, `dfd8e58`):** `voc -OD` emits Deep16
+assembly for a module body with INTEGER variables, assignment, `+ - *`, signed
+comparisons, `NOT`, `IF`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`, and procedures and
+functions with value and `VAR` parameters including recursion. Eight fixtures
+in `ood16/fixtures/` compile and run in the JS core — `Tiny` `x=3, y=11`,
+`Control` `i=1, s=10`, `Loops` `i=6, s=3`, `Sign` across the sign boundary,
+`Calls` `6`, `Rec` `Fact(5)=120`, `Locals` `10`, `VarPar` `42`
+(`OOD16VOC.md` §12–§13). What remains is breadth: arrays and records,
+`DIV`/`MOD` (an `ILL` trap on core3), imports, then the runtime macros.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler

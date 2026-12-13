@@ -24,6 +24,10 @@ in declaration order.
 | `Control.Mod` | `WHILE`, `<`, `=`, `IF`/`ELSE` | `0:1` `1:10` |
 | `Loops.Mod` | `REPEAT`, `>=`, `LOOP`, `EXIT`, `>` | `0:6` `1:3` |
 | `Sign.Mod` | `-5` through `<`/`>`, `NOT` | `0:65531` `1:3` `2:1` `3:2` `4:7` `5:1` |
+| `Calls.Mod` | two parameters, function result, nested call | `0:6` |
+| `Rec.Mod` | `Fact(5)`, recursion | `0:120` |
+| `Locals.Mod` | locals and a loop inside a frame | `0:10` |
+| `VarPar.Mod` | `VAR` parameter written through | `0:42` |
 
 `Sign` is the one to keep: it compares across the sign boundary in both
 directions, which is where the `Less` sequence in `OOD16VOC.md` §12.3 would

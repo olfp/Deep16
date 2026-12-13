@@ -1,0 +1,9 @@
+MODULE Rec;
+  VAR r: INTEGER;
+  PROCEDURE Fact(n: INTEGER): INTEGER;
+  BEGIN
+    IF n <= 1 THEN RETURN 1 ELSE RETURN n * Fact(n - 1) END
+  END Fact;
+BEGIN
+  r := Fact(5)
+END Rec.

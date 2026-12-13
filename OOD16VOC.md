@@ -295,7 +295,9 @@ Fork commits `014f546` (first slice) and `b4605a9` (control flow).
 * the module body, INTEGER variables, assignment;
 * `+`, `-`, `*`, unary `-`, integer and BOOLEAN constants;
 * `=`, `#`, `<`, `<=`, `>`, `>=` and `NOT`;
-* `IF` / `ELSIF` / `ELSE`, `WHILE`, `REPEAT`, `LOOP` / `EXIT`.
+* `IF` / `ELSIF` / `ELSE`, `WHILE`, `REPEAT`, `LOOP` / `EXIT`;
+* procedures and functions, INTEGER value parameters, `VAR` parameters,
+  `RETURN` with and without a value, recursion.
 
 Everything else is refused by name (`OPV16: unsupported …`) and fails the
 compile, so a construct cannot half-emit.
@@ -391,11 +393,83 @@ directions, so a wrong `Less` cannot pass it by accident.
 
 ### 12.4 What it does not cover
 
-Procedures and calls, arrays, records, pointers, `DIV`/`MOD`, imports, sets,
-`LONGINT`, strings. Each is a named refusal, not a wrong answer.
+Arrays, records, pointers, `DIV`/`MOD`, imports, sets, `LONGINT`, strings, and
+procedures nested inside procedures. Each is a named refusal, not a wrong
+answer.
 
-Next increments, in the order §3's 79 macros demand them: procedures and
-frames (`LINK`, `R12`/`R13`, the stack discipline the slices already exercise),
-then `DIV`/`MOD` — which on core3 is an `ILL` trap, so the runtime matters
-before the operator does.
+Procedures and frames now land in §13.
+
+## 13. Procedures and frames
+
+Fork `dfd8e58`. Covered: module-level procedures and functions, INTEGER value
+parameters, `VAR` parameters by reference, calls, `RETURN` with and without a
+value, and recursion.
+
+### 13.1 The convention
+
+```
+FP + 2 + (n-k)   parameter k of n     caller pushes the actuals left to right
+FP + 1           saved LR
+FP               saved FP
+FP - 1 .. -m     locals
+SP ->            next free cell
+```
+
+Call sequence: evaluate each actual and push it (a `VAR` actual pushes its
+address), load the target, `LINK`, `JMP R4`, slot. `LINK` before the delayed
+`JMP` yields the return address past the slot.
+
+**The callee drops its parameters.** The caller pushes them; the epilogue
+restores `SP` to `FP`, unwinds the saved `FP` and `LR`, then adds `n` to skip
+the arguments. Having both sides pop leaked a cell per argument — the first
+version did exactly that, and the fixtures caught it as a wrong value rather
+than a crash.
+
+**`LR` is saved in every frame**, not just in leaf procedures. Without it,
+the first nested call overwrites the return address and the procedure returns
+into its own body; with it, `Fact(5)` recurses five deep and unwinds correctly.
+
+**Parameters are a `.link` chain in declaration order** (`OPV.ActualPar` walks
+actuals and formals in parallel). That is what makes positional passing
+possible: the scope tree is ordered by name, so offsets taken from it would
+not match the caller's push order.
+
+### 13.2 Three tree facts, one build each
+
+* **A call's designator is an `OPT.Nproc` node, not an `Nvar`.** Checking the
+  node class to recognise a direct call rejected every call; the check is on
+  `n^.left^.obj` and its `mode`.
+* **Parameters appear in the procedure's scope tree** as well as in
+  `proc^.link`, so a naive "walk the scope, assign locals" pass re-assigned
+  every parameter and each procedure read them from `FP-1` onwards. The guard
+  is the `FP+` marker `AssignFrame` sets: `WalkLocals` skips objects that
+  already have it.
+* **`OPT.Nvarpar` is a distinct node class from `OPT.Nvar`.** A `VAR`
+  parameter is not an `Nvar`, so both `Expr` and `Addr` have to accept it.
+  The dereference itself is driven by `obj^.mode`, not by the node class,
+  which is what makes forwarding one `VAR` parameter into another work.
+
+### 13.3 Limits, all refusals
+
+* 14 parameters and 15 locals: parameter `k` sits at `FP + 2 + (n-k)` and the
+  frame adjusts with `imm4`, so 15 parameters would emit `ADD FP, 16`.
+* Module code must stay below `0x4000`: a procedure's address is emitted as
+  `LDI <name>` and the assembler refuses a symbol it cannot encode.
+* No procedures nested inside procedures, and no imported modules.
+
+A procedure whose body ends in `RETURN` gets a second, unreachable epilogue.
+It costs eight words per procedure and is harmless; removing it needs a
+"all paths return" analysis that is not worth writing yet.
+
+### 13.4 Verified
+
+| Fixture | Covers | Cells after the run |
+|---|---|---|
+| `Calls.Mod` | two parameters, function result, nested call | `0:6` |
+| `Rec.Mod` | `Fact(5)` — recursion, frame per call | `0:120` |
+| `Locals.Mod` | locals, `WHILE` inside a frame | `0:10` |
+| `VarPar.Mod` | `VAR` parameter, write through it | `0:42` |
+
+All eight fixtures still pass with `SP` back at `0x0400`, so the frame
+accounting is symmetric on every path these programs take.
 
