@@ -19,6 +19,7 @@ const spritePixel = (group, row, col) => {
 test('the image lists chessui and its art', () => {
   assert.ok(manifest.objects.chessui, 'manifest.objects.chessui');
   assert.ok(manifest.objects['chessui-art'], 'manifest.objects.chessui-art');
+  assert.ok(manifest.objects['chess-sound'], 'manifest.objects.chess-sound');
   assert.ok(manifest.objects.chessui.chars > 3000,
             `chessui chars ${manifest.objects.chessui.chars}`);
   assert.ok(manifest.objects['chessui-art'].chars > 50000,
@@ -94,6 +95,7 @@ test('cui-draw keeps the chrome after the first frame', () => {
 test('a human move E2-E4 updates the board, move number and transcript', () => {
   const drawn = h.type('chessui-draw', 800_000_000);
   assert.match(drawn, /ok/);
+  h.type('0 sound-on? !', 100_000_000);
 
   const out = runKeys(h, 'person', 'e2e4');
   assert.match(out, /ok/);
@@ -126,10 +128,13 @@ test('a human move E2-E4 updates the board, move number and transcript', () => {
   assert.equal(h.number('move# @ .'), 1, 'one move played');
   assert.equal(h.number('cui-total @ .'), 1, 'one ply in the transcript');
   assert.equal(h.number('cui-pending @ .'), 0, 'the move was accepted');
+  assert.equal(h.number('sfx-move-count @ .'), 1, 'move cue fired once');
+  assert.equal(h.number('sfx-error-count @ .'), 0, 'no error cue');
 });
 
 test('an illegal move leaves the board unchanged and a later move applies', () => {
   h.type('chessui-draw', 800_000_000);
+  h.type('0 sound-on? !', 100_000_000);
 
   // E2-E5 is rejected inside PERSON, which asks again; D2-D4 then applies.
   const out = runKeys(h, 'person', 'e2e5d2d4');
@@ -154,6 +159,8 @@ test('an illegal move leaves the board unchanged and a later move applies', () =
   assert.equal(h.number('bp0 0x66 + c@ .'), 0, 'e4 was never occupied');
   assert.equal(h.number('bp0 0x85 + c@ .'), 0, 'd2 is empty after D2-D4');
   assert.equal(h.number('bp0 0x65 + c@ .'), 0x81, 'd4 holds the white pawn');
+  assert.equal(h.number('sfx-error-count @ .'), 1, 'illegal move buzzed once');
+  assert.equal(h.number('sfx-move-count @ .'), 1, 'only the legal move clicked');
 });
 
 test('Enter on the sprite selects the source and plays E2-E4', () => {
@@ -173,6 +180,7 @@ test('Enter on the sprite selects the source and plays E2-E4', () => {
 
 test('the computer replies after a human move', () => {
   h.type('chessui-draw', 800_000_000);
+  h.type('0 sound-on? !', 100_000_000);
   runKeys(h, 'person', 'e2e4', 200_000_000);
 
   const out = h.type('setmove', 2_000_000_000);
@@ -186,6 +194,7 @@ test('the computer replies after a human move', () => {
 });
 
 test('the promotion strip returns Q and clears', () => {
+  h.type('0 sound-on? !', 100_000_000);
   const out = runKeys(h, 'cui-ask-promotion .', 'q', 200_000_000);
   assert.match(out, /81\s+ok/);
   assert.equal(cell(2, 44), 0x8000, 'promotion strip cleared');
@@ -207,6 +216,7 @@ test('a promotion is written as E2-E4=Q', () => {
 
 test('showing a move hides the source marker', () => {
   h.type('chessui-draw', 800_000_000);
+  h.type('0 sound-on? !', 100_000_000);
   h.type('cui-pick', 100_000_000);
   assert.equal(h.sim.memory[0xF6002], 0x08A0, 'source marker shown');
   h.type('0x86 0x66 cui-show-move', 100_000_000);
@@ -295,6 +305,16 @@ test('the palette and scene are restored', () => {
          100_000_000);
   assert.equal(h.number('0x6080 gfx@ .'), pal, 'text palette restored');
   assert.equal(h.number('0x200A gfx@ .'), scene, 'scene restored');
+});
+
+test('checkmate fires tata once', () => {
+  h.type('chessui-draw', 800_000_000);
+  h.type('0 sound-on? !', 100_000_000);
+  h.type('-1 check c! -1 endf ! cui-game-over', 100_000_000);
+  assert.equal(h.number('sfx-tata-count @ .'), 1, 'tata fired');
+  h.type('cui-game-over', 100_000_000);
+  assert.equal(h.number('sfx-tata-count @ .'), 1, 'tata did not repeat');
+  h.type('0 check c! 0 endf !', 100_000_000);
 });
 
 test('the setup can choose Black and flips the board', () => {

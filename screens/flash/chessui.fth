@@ -9,6 +9,7 @@
 \ the nested loads put this slice's text back before the next line runs.
 s" chess" need
 s" chessui-art" need
+s" chess-sound" need
 
 variable cui-file   variable cui-rank   variable cui-tone   variable cui-table
 variable cui-row    variable cui-col    variable cui-r      variable cui-c
@@ -541,10 +542,10 @@ variable cui-scene-save
 : cui-pick ( -- )
   cui-cfile @ cui-crank @ cui-square-off
   dup bp0 + c@
-  dup 0= if drop drop exit then
+  dup 0= if drop drop sfx-error exit then
   0x80 and start c@ = if
     cui-msrc ! cui-show-src cui-ants
-  else drop then ;
+  else drop sfx-error then ;
 
 : cui-enter ( -- )
   cui-focus @ if exit then
@@ -568,6 +569,8 @@ variable cui-scene-save
   cui-hide-thinking
   cui-hide-cursor
   sprites-off
+  0 sound-on? !
+  sfx-off
   cui-restore-state
   quit ;
 
@@ -619,13 +622,13 @@ variable cui-scene-save
   s" Q R B N" 2 44 1 cui-type!
   begin key upc dup cui-promo? until
   2 44 51 0 cui-fill-text
-  dup 0x1b = if drop 0 cui-pending ! 0 then ;
+  dup 0x1b = if drop 0 cui-pending ! 0 sfx-error then ;
 
 : cui-promotion-prompt ( -- ) ;
 : cui-promotion-echo ( c -- ) drop ;
 
 : cui-ask-move ( -- )
-  cui-pending @ if s" Invalid move" cui-message else cui-clear-message then
+  cui-pending @ if s" Invalid move" cui-message sfx-error else cui-clear-message then
   0 cui-focus !
   0 cui-msrc !
   0 0 1 cui-oam!
@@ -713,7 +716,8 @@ variable cui-scene-save
   2dup cui-lastto ! cui-lastfrom !
   cui-hist!
   1 cui-total +!
-  cui-transcript ;
+  cui-transcript
+  sfx-move ;
 
 : cui-thinking ( -- )
   cui-hide-cursor
@@ -745,6 +749,7 @@ variable cui-scene-save
   then
   check c@ if
     start c@ if s" Checkmate - Black wins" else s" Checkmate - White wins" then
+    sfx-done @ 0= if -1 sfx-done ! sfx-tata then
   else
     s" Stalemate"
   then
@@ -781,6 +786,9 @@ variable cui-scene-save
   300 clockw !  300 clockb !
   0 cui-frame-last !  0 cui-frame-count !  0 cui-timeout !
   0 cui-attract? !
+  0 sfx-done !
+  0 sound-on? !
+  0 sfx-move-count !  0 sfx-error-count !  0 sfx-tata-count !
   0 0 2 cui-oam!
   0 cui-drawn? !
   0 cui-lastfrom !
@@ -800,6 +808,7 @@ variable cui-scene-save
   cui-spr-install
   cui-hourglass-install
   cui-hide-cursor
+  -1 sound-on? !
   init
   cui-draw ;
 
@@ -807,6 +816,7 @@ variable cui-scene-save
   -1 cui-attract? !
   cui-reset
   -1 cui-attract? !
+  0 sound-on? !
   init
   2 playlevel !
   cui-draw
@@ -833,6 +843,8 @@ variable cui-scene-save
       repeat
       game-over
       begin key dup [char] q = swap [char] Q = or until
+      0 sound-on? !
+      sfx-off
       cui-restore-state
       cui-cursor-on
       exit

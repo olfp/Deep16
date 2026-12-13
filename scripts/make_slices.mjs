@@ -315,6 +315,9 @@ export function buildSlices(options = {}) {
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
       'screens/flash/chess.fth',
+      'screens/flash/chessui.fth',
+      'screens/flash/chessui-art.fth',
+      'screens/flash/chess-sound.fth',
       'screens/flash/bootmenu.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
@@ -361,6 +364,7 @@ export function buildSlices(options = {}) {
   const chess = read('screens/flash/chess.fth');
   const chessUiArt = read('screens/flash/chessui-art.fth');
   const chessUi = read('screens/flash/chessui.fth');
+  const chessSound = read('screens/flash/chess-sound.fth');
   const bootmenu = read('screens/flash/bootmenu.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   if (start.length > SLICE_PAYLOAD) {
@@ -515,11 +519,13 @@ export function buildSlices(options = {}) {
   const chessUiArtSlices = sourceSlices(chessUiArt, chessUiArtFirst, 'chessui-art');
   const chessUiFirst = chessUiArtFirst + chessUiArtSlices.length;
   const chessUiSlices = sourceSlices(chessUi, chessUiFirst, 'chessui');
+  const chessSoundFirst = chessUiFirst + chessUiSlices.length;
+  const chessSoundSlices = sourceSlices(chessSound, chessSoundFirst, 'chess-sound');
   // Test fixtures: callers may append small TEXT objects (the chain-loader
   // test builds two slices that load each other). They follow chessui so no
   // shipped slice number moves.
   const extra = options.extra ?? [];
-  let extraFirst = chessUiFirst + chessUiSlices.length;
+  let extraFirst = chessSoundFirst + chessSoundSlices.length;
   const extraSlices = [];
   const extraEntries = [];
   const extraInfo = {};
@@ -575,6 +581,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: chessFirst, name: 'chess' }),
     entry({ type: TYPES.TEXT, first: chessUiArtFirst, name: 'chessui-art' }),
     entry({ type: TYPES.TEXT, first: chessUiFirst, name: 'chessui' }),
+    entry({ type: TYPES.TEXT, first: chessSoundFirst, name: 'chess-sound' }),
     ...extraEntries,
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
   ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
@@ -584,7 +591,7 @@ export function buildSlices(options = {}) {
      ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
      ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
      ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
-     ...chessSlices, ...chessUiArtSlices, ...chessUiSlices, ...extraSlices, ...heapSlices];
+     ...chessSlices, ...chessUiArtSlices, ...chessUiSlices, ...chessSoundSlices, ...extraSlices, ...heapSlices];
   const imageEnd = SCREEN_BASE + slices.length * SLICE_BYTES;
   if (imageEnd > ASSET_BASE) {
     throw new Error(`slice image ends at 0x${imageEnd.toString(16)}, ` +
@@ -644,6 +651,7 @@ export function buildSlices(options = {}) {
       chess: { first: chessFirst, count: chessSlices.length, chars: chess.length },
       'chessui-art': { first: chessUiArtFirst, count: chessUiArtSlices.length, chars: chessUiArt.length },
       chessui: { first: chessUiFirst, count: chessUiSlices.length, chars: chessUi.length },
+      'chess-sound': { first: chessSoundFirst, count: chessSoundSlices.length, chars: chessSound.length },
       ...extraInfo,
       ...(heapSlices.length ? {
         'lila-heap': { first: heapFirst, count: heapSlices.length,

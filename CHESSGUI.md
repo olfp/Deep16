@@ -585,7 +585,8 @@ Deep16 Chess                         W 04:32   B 05:00
   Use text pair 1 cells; hide the title and clocks while the banner is shown.
 * The demo loop calls `compmove`, draws board/transcript/status, and polls
   `key?` between moves.  **v1:** a key pressed during a search is buffered and
-  handled after the reply; attract uses level 1 to bound that delay.  **M6
+  handled after the reply; attract uses level 2 (DEEPER adds a level before the
+  bound) to keep that delay finite.  **M6
   option:** add a `search-abort` cell checked at `deeper` entry and in the
   `allmoves` loop, so any key unwinds the search and exits immediately.
 * `A` from setup or the idle board enters attract.  While a source/destination
@@ -612,18 +613,24 @@ cannot hide input or timing bugs during bring-up.
 
 Implementation:
 
-* `screens/flash/chess-sound.fth` defines `sfx-move`, `sfx-error`,
-  `sfx-tata`, plus `sound-on?` and `sfx-off`.  Use the Snake tone-loop shape:
-  `2 sfx-ctl!`, push samples with `sfx!`, then `0 sfx-ctl!`.
-* `show-move` calls `sfx-move` after the transcript entry (skip in attract
-  mode).
-* The cursor state machine calls `sfx-error` on a rejected source or
-  destination; promotion cancel uses the same cue.
-* `show-status`/`game-over` calls `sfx-tata` once when the game ends in mate;
-  a `sfx-done` flag prevents a repeat on every redraw.
+* `screens/flash/chess-sound.fth` is its own TEXT slice, loaded by `chessui`
+  with `need`.  It defines `sfx-move`, `sfx-error`, `sfx-tata`, `sfx-off`,
+  `sound-on?` and the `sfx-*-count` trigger counters.  Tones use a 16-bit
+  phase accumulator and `sfx!`; the FIFO back-pressure makes the sample count
+  the duration (`2 sfx-ctl!`, push, `0 sfx-ctl!`).  Volume is low
+  (`0x1800`/`-0x1800`).
+* `cui-show-move` calls `sfx-move` after the transcript entry; attract sets
+  `sound-on?` false, so the counters advance but no tone plays.
+* `cui-pick` calls `sfx-error` for an empty or wrong-colour source; a rejected
+  destination is detected by `cui-pending` at the next `cui-ask-move`, and
+  promotion Esc uses the same cue.
+* `cui-game-over` calls `sfx-tata` once for checkmate; `sfx-done` prevents a
+  repeat when the loop calls it again.
 * Attract mode is silent (`sound-on?` off or the cue words no-op) so a demo
   loop does not chirp continuously.
-* Exit and menu return call `sfx-off`; the next app must not inherit a tone.
+* `cui-exit` and the final q call `sfx-off` and clear `sound-on?`; the next app
+  does not inherit a tone.  The simulator tests set `sound-on?` false and check
+  the counters; audible verification is on the board.
 * Tones block for their length.  Keep them short; the clock ISR keeps running
   because interrupts stay enabled.  If the search or clock proves sensitive,
   use the `audio` module's μ-law player and a tiny sample slice instead of
@@ -636,7 +643,7 @@ Proposed new files:
 | File | Purpose |
 |---|---|
 | `screens/flash/chessui.fth` | GUI front end, hook overrides, input, transcript |
-| `screens/flash/chess-sound.fth` | final-stage move/error/tata cues |
+| `screens/flash/chess-sound.fth` | M6 move/error/tata cues, `sound-on?`, `sfx-off` |
 | `screens/flash/chess-gui-art.fth` or `chessart` binary | 206 static tile records + loader |
 | `tests/chessui.test.js` | load chess + chessui, static screen, start board |
 | `scripts/make_chess_art.mjs`/`.py` | promote `tmp/make_chess_48x45.py`, emit the pack and manifest |
@@ -741,7 +748,7 @@ stay comfortable; use the binary-pack loader.
 | **M3** | Computer reply, thinking status + turning hourglass sprite, check/mate status |
 | **M4** | Current-move pair highlight, scrollbar, promotion menu, setup side choice and board flip |
 | **M5** | Clock, attract mode, setup side choice/flip, text palette/scene and italic-tile restore |
-| **M6** | **Final stage:** move/error/checkmate cues, silent attract mode, `sfx-off` on exit, audible board test |
+| **M6** | **Done:** move/error/checkmate cues, silent attract mode, `sfx-off` on exit, trigger counters; audible check on the board |
 
 ## 13. Risks and open questions
 
@@ -853,4 +860,6 @@ Status after M4:
 * The setup screen offers White/Black/Random and flips the board for Black.
 * Marching ants still advance on input/tick polls, not the 60 Hz frame ISR.
 * The board's 30 s idle timer is not implemented; attract starts from setup.
-* Sound and the final cues remain M6.
+* M6 sound is in: `chess-sound` slice, move/error/tata cues, silent attract,
+  `sfx-off` on exit; the simulator checks the trigger counters, the board the
+  audible result.
