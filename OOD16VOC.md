@@ -866,3 +866,55 @@ There is no free and no collection. A collector is not a small addition: it has
 to find the roots, which means reading the stack and the registers, and that
 needs `SYSTEM` intrinsics the compiler does not have yet, plus type descriptors
 the allocator would have to write. `Heap_Alloc` stays the seam for it.
+
+## 21. Type descriptors and object headers
+
+Fork `ce566b4`. `NEW` now allocates one extra cell in front of the object and
+writes the address of the record type's descriptor into it. The pointer refers
+to the object, so field offsets, array indexing and everything above are
+unchanged — the header is invisible to the language.
+
+```
+        header cell   descriptor address
+p ->    object cell 0 fields ...
+        object cell n
+```
+
+Each distinct allocated record type gets one descriptor cell in the module's
+data, holding the object's size in cells. That is deliberately small: it is the
+hook a collector needs, and the place a pointer bitmap will go.
+
+**The registry is filled during `AdrAndSize`, not during codegen.** The data
+layout has to be fixed before any code is emitted, but a type may only be
+discovered when `NEW` is reached. `ScanTypes` therefore walks module variables
+*and* procedure scopes up front, registering `POINTER TO RECORD` base types.
+Sixteen distinct types is the limit, refused beyond that.
+
+### 21.1 What the descriptor exposed in the harness
+
+The descriptor is the first data cell whose **initial value is not zero**, and
+that turned a latent harness bug into a visible one: the assembler places the
+data image at physical `0x2000`, while the harness ran with `DS = 0x1000`, so
+the program read `0x12000`. Every earlier read of that area happened to work
+because the program wrote the cell before reading it, and the fill value
+(`0xFFFF`) never reached a comparison.
+
+The fix is the honest model: the linked image *is* the address space, code
+below `0x2000`, module data from `0x2000` up, so `ood16/run-asm.mjs` runs with
+`DS = 0`. A side effect worth having: globals are now zero-initialised by the
+data block instead of inheriting the simulator's `0xFFFF` fill.
+
+### 21.2 Verified
+
+| Fixture | Layout |
+|---|---|
+| `HeapProbe.Mod` — one-cell record, three `NEW`s | objects `0x2005`, `0x2007`, `0x2009`; descriptor at `0x2003` = `1`; each header = `0x2003` |
+| `Pointers.Mod` — two-cell record | objects `0x2006`, `0x2009`; descriptor = `2`; header `0x2004` |
+
+### 21.3 Still missing before a collector
+
+* The descriptor carries the size but **not the pointer layout**, so a tracer
+  cannot tell an integer field from a pointer field yet.
+* The roots are unknown: reading the stack and registers needs `SYSTEM`
+  intrinsics this compiler does not have.
+* Nothing ever frees, so marking has nothing to sweep yet.

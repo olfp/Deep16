@@ -43,6 +43,10 @@ in declaration order.
 | `HeapProbe.Mod` | three allocations, one cell each | `0:0x2003 1:0x2004 2:0x2005` |
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
+Allocation now writes a header cell in front of each object, holding the
+address of its record type's descriptor; the descriptor cell lives in the
+module data and carries the object's size in cells (`OOD16VOC.md` §21).
+
 `Pointers.Mod` needs `HeapStub` because `NEW` calls `Heap_Alloc`:
 
 ```sh

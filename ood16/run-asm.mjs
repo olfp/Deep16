@@ -9,11 +9,14 @@ import { assemble, buildMemory, loadBrowserScripts } from '../tests/helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
-const DS = 0x1000;
+// DS = 0 because the linked image IS the flat address space: code below 0x2000,
+// the linker places module data from 0x2000 up. A non-zero DS would put the
+// data segment somewhere the assembled image is not, which stays invisible
+// until a data cell has a non-zero initial value (a descriptor, for instance).
+const DS = 0x0000;
 const SS = 0x2000;
 const spTop = 0x0400;
-// Where the linker puts the first module's statics. Everything below reads
-// cells from here, so the printed offsets are the module's own offsets.
+// Where the linker puts the first module's statics.
 const DATA = 0x2000;
 
 const src = fs.readFileSync(process.argv[2], 'utf8');
