@@ -30,6 +30,9 @@ in declaration order.
 | `VarPar.Mod` | `VAR` parameter written through | `0:42` |
 | `Records.Mod` | `p.x`, `p.y`, field sum | `0:3` `1:4` `2:7` |
 | `Arrays.Mod` | `a[i] := i*i`, `a[2]+a[4]`, `big.n` at offset 20 | `0..4:0 1 4 9 16`, `25:9`, `26:5`, `27:29` |
+| `DivMod.Mod` | `DIV`/`MOD`, truncation and remainder sign | `0:17 1:5 2:-3 3:-2 4:3 5:2` |
+| `Long.Mod` | `LONGINT` add, carry into the high half | `0:8`, `1:30000 2:0`, `3:1`, `4:24464 5:1` |
+| `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.

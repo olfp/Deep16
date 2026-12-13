@@ -393,11 +393,12 @@ directions, so a wrong `Less` cannot pass it by accident.
 
 ### 12.4 What it does not cover
 
-Pointers and `NEW`, `DIV`/`MOD`, imports, sets, `LONGINT`, strings, records
-copied as values, open arrays, and procedures nested inside procedures. Each
-is a named refusal, not a wrong answer.
+Pointers and `NEW`, imports, sets, strings, records copied as values, open
+arrays, and procedures nested inside procedures. Each is a named refusal, not
+a wrong answer.
 
-Procedures and frames are in §13; records and arrays in §14.
+Procedures and frames are in §13, records and arrays in §14, `DIV`/`MOD` and
+`LONGINT` in §15.
 
 ## 13. Procedures and frames
 
@@ -521,3 +522,67 @@ makes DS-relative addressing a real test rather than a coincidence.
 | `Arrays.Mod` | `a[i] := i*i`, `a[2]+a[4]`, `big.n` at offset 20 | `0 1 4 9 16 … 9 5 29` |
 
 All ten fixtures pass with `SP = 0x0400` afterwards.
+
+## 15. DIV, MOD and LONGINT
+
+Fork `4177b3e`.
+
+### 15.1 `DIV` and `MOD`
+
+`DIV` is one instruction. `MOD` has none, so it is `a - (a DIV b) * b`. That
+cannot overflow: Oberon truncates toward zero, so the remainder carries the
+dividend's sign and `q*b = a - r` stays closer to zero than `a`.
+
+**`DIV` is an `ILL` trap on core3 / D16nano.** The fixtures run the full core
+(`d16nano` off) where the divider exists; on the board the BIOS handler
+supplies it. This is the first operator that depends on the runtime rather
+than only on the ISA, and it is a preview of what M1 is for.
+
+### 15.2 `LONGINT`
+
+A pair convention runs through the whole expression model:
+
+| role | registers |
+|---|---|
+| value / result | `R0` low, `R1` high |
+| left operand after the pop | `R2` low, `R3` high |
+| scratch | `R4`, `R5` (moved off `R3`, which now holds a high half) |
+
+* **No `ADC`.** 32-bit add and subtract carry through the high half with a
+  branch on `C`: `ADD R0,R2; JC carry; …; ADD R1,R3`, with `+1` inserted when
+  the carry is set. Subtraction uses the borrow in `C` the same way, in the
+  other direction.
+* **Constants use floor division, not truncation.** `-1` has to become
+  `0xFFFF:0xFFFF`; truncating the high half would give `0x0000:0xFFFF`, a
+  perfectly valid `+65535`.
+* **Comparison only looks at the lows when the highs are equal.** Differing
+  highs decide on their own, and the signed 16-bit compare cannot overflow
+  when the signs differ. Equal highs fall through to an unsigned `CMP` of the
+  low halves, where `C` is the borrow.
+* **The frontend does not widen.** voc leaves implicit conversions to the C
+  compiler, so `l := 1` for a `LONGINT l` arrives as a one-cell value.
+  `ExprWide` applies `MOV R1,R0; SRA R1,15` wherever a one-cell value meets a
+  two-cell one — at an assignment, and at each operand of a binary operator
+  at the operation's width.
+
+One property of voc worth knowing before writing tests: **it rejects 32-bit
+literals.** `l := 100000` is err 113 and `LONGINT(100000)` is err 121, so a
+fixture has to *compute* a value above 16 bits. `l := 30000; x := l + l; x := x + l`
+reaches 90000 and forces the carry, which is the better test anyway.
+
+### 15.3 Refused
+
+`LONGINT` multiply (32×32 with a 32-bit result needs `MUL32` pairs), `LONGINT`
+`DIV`/`MOD` (the ISA divides 32/16 only), and `LONGINT` value parameters (the
+frame gives each parameter one cell). A `LONGINT` function result works — the
+value already sits in `R0:R1` — but `RETURN` does not widen it.
+
+### 15.4 Verified
+
+| Fixture | Covers | Data cells |
+|---|---|---|
+| `DivMod.Mod` | `17 DIV 5`, `17 MOD 5`, `-17 DIV 5`, `-17 MOD 5` | `17 5 65533 65534 3 2` |
+| `Long.Mod` | `30000+30000+30000`, carry into the high half, `x > l` | `8 30000 0 1 24464 1` |
+| `LongNeg.Mod` | `-1` as a pair, `a < b`, `-1 + 1 = 0` | `65535 65535 0 0 11` |
+
+Thirteen fixtures pass.

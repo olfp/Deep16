@@ -286,11 +286,12 @@ default model (`OOD16VOC.md` §11.4).
 emits Deep16 assembly for a module body with INTEGER variables, assignment,
 `+ - *`, signed comparisons, `NOT`, `IF`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`,
 procedures and functions with value and `VAR` parameters including recursion,
-record field selection, and static array indexing. Ten fixtures in
-`ood16/fixtures/` compile and run in the JS core, all verified with
-`DS = 0x1000` so data cannot overlap code (`OOD16VOC.md` §12–§14). What
-remains is breadth: pointers and `NEW`, `DIV`/`MOD` (an `ILL` trap on core3),
-imports, sets, `LONGINT`, strings.
+record field selection, static array indexing, `DIV`/`MOD`, and `LONGINT`
+arithmetic and comparison. Thirteen fixtures in `ood16/fixtures/` compile and
+run in the JS core, all verified with `DS = 0x1000` so data cannot overlap code
+(`OOD16VOC.md` §12–§15). `DIV` is the first operator that needs the runtime on
+core3, where it is an `ILL` trap — a preview of M1. What remains is breadth:
+pointers and `NEW`, imports, sets, strings.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
