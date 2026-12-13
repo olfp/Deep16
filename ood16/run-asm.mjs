@@ -15,7 +15,10 @@ loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 // until a data cell has a non-zero initial value (a descriptor, for instance).
 const DS = 0x0000;
 const SS = 0x2000;
-const spTop = 0x0400;
+// The stack grows down from here, and the code grows up from 0. A program
+// larger than the gap would have its frames overwrite its own instructions -
+// 0x0400 was enough until the collector pushed the linked image past it.
+const spTop = 0x1800;
 // Where the linker puts the first module's statics.
 const DATA = 0x2000;
 

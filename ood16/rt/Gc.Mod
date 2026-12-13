@@ -10,7 +10,7 @@ MODULE Gc;
 
   CONST
     DataLo = 2000H;   (* the linker's first module data base *)
-    StackTop = 400H;  (* where the stack starts *)
+    StackTop = 1800H; (* where the stack starts, clear of the code *)
 
   VAR
     heapLo, heapHi: INTEGER;

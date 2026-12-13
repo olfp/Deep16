@@ -1144,3 +1144,34 @@ header of the node = 0x2003  descriptor 0x2002, mark bit set
 * A pointer into an object's middle is not recognised; the language does not
   produce one, but the conservative scan could encounter an integer that looks
   like one and is rejected by the header check rather than followed.
+
+## 26. The stack and the code overlapped
+
+Adding the collector pushed the linked image to 1447 words and the program
+started executing *stack bytes*: the harness put `SP` at `0x0400` and the code
+ran to `0x05A7`, so every frame overwrote instructions behind it. The
+symptom was a PC walking `0x3F0`–`0x3F9` forever, which reads like a
+collector loop and is not one.
+
+Every earlier fixture was under 0x400 words, so the collision had been
+invisible since frames moved into DS. Fixed properly enough for now:
+
+* the frame area starts at `0x1800`, below the statics at `0x2000`
+  (`ood16/run-asm.mjs`), and `Gc.StackTop` follows it;
+* the real fix is for the **linker** to derive the stack top from the code
+  end, which it knows and the runtime does not.
+
+### 26.1 Globals as roots: attempted, not landed
+
+Scanning `[0x2000, heapLo)` with the same header validation is three lines and
+is in place locally, but the fixture that exercises it (`GcTest2.Mod`, a global
+pointer plus two collections) would not settle: with the collector linked,
+`Rt.HeapTop()` once returned `0x2008` for a heap whose register was `0x200A`,
+and a second variant reported the heap end past the allocations. One real bug
+was found and fixed on the way — `Clear` stored `d - parity`, which is the
+*bit*, not the descriptor with the bit cleared, so a swept header became `1`.
+
+Rather than commit a half-verified change, the collector is left as §25
+describes (stack roots, no clear pass), and the global scan waits for a
+session that can watch the register and the heap end together. Recorded here
+so it is not rediscovered: **the scan is not the hard part; the heap end is.**
