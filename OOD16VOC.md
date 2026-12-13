@@ -970,3 +970,49 @@ frames and registers that hold the live pointers. That needs `SYSTEM`
 intrinsics — reading `SP`, and reading memory at an address the type system
 does not know — which the compiler does not have yet. Until then, marking has
 a map and nothing to start from.
+
+## 23. SYSTEM: addressing, memory and the stack pointer
+
+Fork `ed6ddb2`. Four intrinsics, which is what a collector needs to reach
+anything the type system does not name:
+
+| Intrinsic | Emission |
+|---|---|
+| `SYSTEM.ADR(x)` | the designator walk's address, into `R0` — reuses `Addr`, so it costs nothing extra |
+| `SYSTEM.GET(adr, v)` | `v := Mem[DS:adr]` |
+| `SYSTEM.PUT(adr, x)` | `Mem[DS:adr] := x` |
+| `SYSTEM.LSH(x, n)` | `SL R0, n`, with `n` a constant |
+
+Two facts the tree had to supply:
+
+* **`LSH` is a two-operand node**, not a unary one, even though it reads like a
+  function call — it appears as `Ndop` with the count on the right. The count is
+  never evaluated as an expression: `SL` takes a 4-bit immediate, so a variable
+  count is refused rather than mis-lowered.
+* **`ADDRESS` is `SYSTEM.ADDRESS`.** A bare `ADDRESS` is not a type name, and
+  the error it produces ("err 0") says nothing useful.
+
+The stack pointer comes from `ood16/stubs/RtStub.asm` rather than from an
+intrinsic, because the language has no name for `R13`. `Rt.Mod` supplies the
+symbol file, the stub is frameless and returns `R13` — the same
+declarations-plus-stub pattern as `Out`, and the first place a runtime value is
+exposed to Oberon code.
+
+### 23.1 Verified
+
+`ood16/fixtures/SysMod.Mod`:
+
+```
+a := SYSTEM.ADR(v);      a = 0x2002, which is where v lives
+SYSTEM.GET(a, w);        w = 42
+SYSTEM.PUT(a, 100);      v = 100
+w := w + SYSTEM.LSH(1, 3)  w = 50
+sp := Rt.SP()            sp = 0x0400
+```
+
+### 23.2 The gap that remains for scanning roots
+
+`GET` reads through **DS**. Stack frames live in **SS**, so a collector can
+read object fields and globals but still cannot walk its own stack: it needs an
+SS-relative read, or a way to temporarily point `DS` at the stack segment.
+That is the one remaining intrinsic-shaped hole before a mark phase can start.

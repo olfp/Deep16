@@ -42,6 +42,7 @@ in declaration order.
 | `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:0x2004 1:0x2006 2:0 3:110`, records there |
 | `HeapProbe.Mod` | three allocations, one cell each | `0:0x2005 1:0x2007 2:0x2009`, descriptor `0x2003:1` |
 | `DescMap.Mod` | pointer map of `RECORD next: Node; tag: INTEGER` | descriptor `[2, 1]` |
+| `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x400` `v:100` `w:50` |
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the
