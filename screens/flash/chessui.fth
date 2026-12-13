@@ -227,6 +227,11 @@ create cui-mvbuf 6 allot
   cui-transcript
   cui-text ;
 
+\ The tile console's block cursor is a hardware overlay; the game draws its
+\ own cursor, so keep the text cursor off while chessui runs.
+: cui-cursor-off ( -- ) 0x2000 gfx@ 0xFFFE and 0x2000 gfx! ;
+: cui-cursor-on  ( -- ) 0x2000 gfx@ 1 or     0x2000 gfx! ;
+
 : cui-draw ( -- )
   0xF000 seg-base!
   cui-drawn? @ 0= if
@@ -245,7 +250,8 @@ create cui-mvbuf 6 allot
       0 cui-lastfrom !  0 cui-lastto !
     then
     cui-status
-  then ;
+  then
+  cui-cursor-off ;
 
 \ ---- sprite cursor -------------------------------------------------------
 \ Groups 0..2 hold a solid border and two dashed (ants) borders.  A sprite
@@ -412,6 +418,7 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   then ;
 
 : cui-exit ( -- )
+  cui-cursor-on
   cui-hide-cursor
   sprites-off
   quit ;
@@ -562,4 +569,5 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
     then
   repeat
   game-over
+  cui-cursor-on
   begin key dup [char] q = swap [char] Q = or until ;

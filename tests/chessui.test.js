@@ -76,6 +76,13 @@ test('the cursor sprite is one 32x32 border', () => {
   assert.equal(spritePixel(0, 31, 31), 0, 'row 31 transparent');
 });
 
+test('cui-draw turns the text cursor off', () => {
+  assert.equal(h.number('cui-draw 0x2000 gfx@ 1 and .'), 0,
+               'hardware cursor disabled');
+  assert.equal(h.number('cui-cursor-on 0x2000 gfx@ 1 and .'), 1,
+               'cursor can be restored');
+});
+
 test('cui-draw keeps the chrome after the first frame', () => {
   h.type('chessui-draw', 800_000_000);
   // Scribble over the header; an incremental draw must leave it alone.

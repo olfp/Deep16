@@ -660,6 +660,9 @@ The text app remains `s" chess" need` + `chess`.  The GUI is the single
   the text palette pair entries before overwriting them; it clears OAM,
   installs the art palette and the pair 0/1 text palette, and draws the
   static chrome.
+* **Text cursor:** `chessui` clears the hardware block cursor while the GUI
+  runs (the board has its own sprite cursor) and turns it back on in
+  `cui-exit`/after `game-over`.
 * **Exit:** a single `gui-exit` restores 25..40, the text palette pair, the
   scene/palette set, `sprites-off`, `sfx-off`, clears OAM and returns.  The
   chess art slots 49..226 need not be restored; other apps/games load their
