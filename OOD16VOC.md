@@ -1,7 +1,8 @@
 # OOD16VOC — where a Deep16 backend lives inside voc
 
 Status: spike note, 2026-12-13. Answers the fork in `OOD16PLAN.md` §4 (M0).
-Scope: read voc's compiler, build it, name the seam. **No port code written.**
+Scope: read voc's compiler, build it, name the seam, and land the first
+Deep16-specific code — the `OPM` cell model (§11). No traversal written yet.
 
 Upstream: `vishaps/voc`, cloned at `src/compiler/`. Line counts below are from
 that tree.
@@ -204,3 +205,83 @@ Two practical notes for the next session:
 * `-version` is not a voc option; the transcript's `voc -version` check prints
   warnings and exits 0, which reads like success. The build's own output is the
   real check.
+
+## 11. The fork and the cell model
+
+**Location:** `~/voc-ood16`, branch `deep16`, pinned to upstream
+`61d12d7` — "choosing include flags for the selected C compiler",
+2026-12-05. `origin` is `https://github.com/vishaps/voc.git` so the branch can
+be pushed and offered upstream.
+
+### 11.1 voc already had the hooks
+
+The first read of `OPM` missed two options that exist for exactly this:
+
+* `-O<ch>` selects the size model (`OPM.Mod:302-307`);
+* `-A<as><al>` sets `AddressSize` and `Alignment` from two digits
+  (`OPM.Mod:311-315`).
+
+So the cell model is a new model character plus the `MaxIndex` correction from
+§5 — not new plumbing.
+
+### 11.2 Model `D`
+
+`OPM.Mod:471-491`, selected with `-OD`:
+
+| Constant | Value | Why |
+|---|---|---|
+| `ShortintSize` | 1 | a cell holds 8, 16 or 32 bits equally well |
+| `IntegerSize` | 1 | one cell |
+| `LongintSize` | 2 | two cells |
+| `SetSize` | 2 | 32-bit set, no byte |
+| `AddressSize` | 1 | one cell, 16-bit word offset |
+| `Alignment` | 1 | every cell is aligned |
+| `MaxIndex` | `SignedMaximum(2)` | 32767, **not** derived from `AddressSize` (§5) |
+
+The accepted model letters were widened at `OPM.Mod:305`.
+
+### 11.3 `-OD` is for the Deep16 traversal only
+
+Model `D` changes the sizes that `OPV` and `OPC` use to compute record offsets
+and array strides, while the C they print still declares host types (`INTEGER`
+= `INT16`, and the host lays a `LONGINT` at its own alignment). Compiling with
+`-OD` through the **C backend** therefore produces offsets the C compiler does
+not reproduce — silently. Until `OPV16` exists, `-OD` has no valid use; after
+it exists, the C backend should refuse it rather than emit wrong code.
+
+### 11.4 Verified
+
+`make` in `~/voc-ood16` succeeds and the model behaves:
+
+| Compile | `-OD -S` | default `-S` |
+|---|---|---|
+| `ARRAY 300 OF INTEGER` | compiles | compiles |
+| `ARRAY 40000 OF INTEGER` | **err 63** | compiles |
+
+The right-hand column is the point: the rejection is model D's `MaxIndex`
+(32767), not the host's limit. Reproduce with
+
+```
+~/voc-ood16/install/bin/voc -OD -S Big.Mod      # 300: accepted
+~/voc-ood16/install/bin/voc -OD -S TooBig.Mod   # 40000: err 63
+```
+
+`Hello.Mod` still compiles and runs under the default model, so the C path is
+untouched.
+
+Two notes:
+
+* `-S` suppresses the C compiler. Without it, `-OD` reaches gcc, which looks for
+  `install/D/include` — a model-D library tree that does not exist and should
+  not, since the C backend is not the Deep16 target.
+* Type **sizes** remain unverified by observation. Nothing in the C backend
+  exposes `OPM`'s sizes, so the first real check is `OPV16`'s first record
+  offset, not a symbol-file dump.
+
+### 11.5 State
+
+* Fork commit `c6b808b` on `deep16`: model `D` in `OPM`, `MaxIndex` corrected.
+* Deep16 side: `ADDRESS` is a 16-bit word offset (`OOD16PLAN.md` §1, this §5).
+* Next: `OPV16` — an integer-only traversal that emits Deep16 assembly, driven
+  by the same `-O` selection, so `voc -OD` stops meaning "C with cell sizes".
+

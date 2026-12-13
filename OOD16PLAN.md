@@ -239,6 +239,12 @@ is a 16-bit word offset and every size is a cell count, which no existing voc
 model letter expresses; the traversal reads every size from it, so it lands
 first and is verified by the symbol-file sizes of a two-field record.
 
+**Landed (2026-12-13):** `~/voc-ood16` on branch `deep16`, commit `c6b808b`,
+pinned to upstream `61d12d7`. Model `D` sets the cell sizes, and `MaxIndex`
+follows the 16-bit address width instead of `AddressSize` — verified by
+`ARRAY 40000` being rejected with err 63 under `-OD` and accepted under the
+default model (`OOD16VOC.md` §11.4).
+
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
 diagnostics, and a fixture suite under `tests/ood16-*.test.js` runs the result
