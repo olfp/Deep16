@@ -1175,3 +1175,75 @@ Rather than commit a half-verified change, the collector is left as §25
 describes (stack roots, no clear pass), and the global scan waits for a
 session that can watch the register and the heap end together. Recorded here
 so it is not rediscovered: **the scan is not the hard part; the heap end is.**
+
+## 27. The heap as a variable, and globals as roots
+
+### 27.1 The allocator moved into Oberon
+
+`ood16/rt/Heap.Mod` owns the bump pointer as a module variable instead of
+`R11`:
+
+```oberon
+PROCEDURE Alloc*(size: INTEGER): INTEGER;
+BEGIN
+  IF top = 0 THEN top := Rt.HeapBase() END;
+  p := top; top := top + size;
+  IF top > Limit THEN Rt.Fail END;
+  RETURN p
+END Alloc;
+```
+
+A register is **scratch** in this calling convention — nothing saves it across
+a call — so a collector that read `R11` was relying on luck, which is exactly
+what went wrong in §26. Being a variable, the pointer is also *readable* as the
+heap's end, so `Gc` asks `Heap.Top()` and the heap end becomes a fact.
+
+Two details that are not incidental:
+
+* **`top = 0` means "not yet initialised".** The base is link-time data, so it
+  is taken from `Rt.HeapBase()` (which reads the linker's `R11` once, before
+  any allocation). Doing it lazily removes any dependence on module
+  initialisation order.
+* **The limit is `0x7F00`, not `0xF000`.** The pointer is a 16-bit signed
+  `INTEGER`: past `0x7FFF` it wraps negative, and `0F000H` is a `LONGINT`
+  literal, so a wrapped value still compares as "below the limit" and the check
+  silently never fires. A 32-bit top would lift the ceiling; until then the
+  heap ends at `0x7F00`.
+
+`ood16/stubs/HeapStub.asm` is gone; `NEW` resolves to `Heap.Alloc` in the
+module.
+
+### 27.2 Globals are roots
+
+`Collect` now scans two ranges with the same header check:
+
+```
+for i := SP to 0x1800        do Mark(StackGet(i))    (* frames *)
+for i := 0x2000 to heapLo-1  do Mark(MemAt(i))       (* statics *)
+```
+
+### 27.3 The mark bit had to move
+
+The first version marked with bit 0 of the header. **Descriptors are not
+aligned** — `0x2003` is an ordinary descriptor address — so every object looked
+pre-marked and nothing was ever marked. The mark is now **bit 14 (`0x4000`)**,
+which no descriptor or header in `0x2000`–`0x3FFF` carries; `0x8000` was
+tempting but is a `LONGINT` literal and cannot be added to an `INTEGER`.
+
+`Clear` walks the contiguous heap and masks the flag back off, which is also
+the skeleton a sweep will use.
+
+### 27.4 Verified
+
+| Fixture | Result |
+|---|---|
+| `GcTest.Mod` — pointer in a **local** | `r = 7`, `Gc.Marked() = 1` |
+| `GcTest2.Mod` — pointer in a **global** | `r = 9`, `Gc.Marked() = 1` |
+| `Pointers.Mod` | objects at `0x2008` and `0x200B`, three cells apart |
+| `HeapRun.Mod` — 400 allocations of 200 cells | `uart = HEAP!`, halted |
+
+### 27.5 Still missing
+
+A **sweep**: nothing frees, so `Clear` only resets flags. And the 16-bit top
+caps the heap at `0x7F00`, which a 32-bit pointer would fix — the same change
+that would let the limit check be honest without the wrap caveat.

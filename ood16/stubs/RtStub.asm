@@ -42,3 +42,30 @@ Rt_HeapTop:
         MOV R0, R11
         JMP R14
         NOP
+
+; Rt_HeapBase: the linker sets R11 to the heap base before any module runs, so
+; reading it here is reading that constant. Called once, lazily, by Heap.Alloc.
+Rt_HeapBase:
+        MOV R0, R11
+        JMP R14
+        NOP
+
+; Rt_Fail: say so on the console, then stop.
+Rt_Fail:
+        LWI 0xF000
+        MVS ES, R0
+        LDI 0x0042
+        MOV R1, R0
+        LDI 'H'
+        STS R0, ES, R1
+        LDI 'E'
+        STS R0, ES, R1
+        LDI 'A'
+        STS R0, ES, R1
+        LDI 'P'
+        STS R0, ES, R1
+        LDI '!'
+        STS R0, ES, R1
+        LDI 10
+        STS R0, ES, R1
+        HLT

@@ -43,7 +43,8 @@ in declaration order.
 | `HeapProbe.Mod` | three allocations, one cell each | `0:0x2005 1:0x2007 2:0x2009`, descriptor `0x2003:1` |
 | `DescMap.Mod` | pointer map of `RECORD next: Node; tag: INTEGER` | descriptor `[2, 1]` |
 | `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x400` `v:100` `w:50` |
-| `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x3FD` `sp:0x400` `v:1234` |
+| `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x17FD` `sp:0x1800` `v:1234` |
+| `GcTest2.Mod` | a **global** pointer is a root | `m:1` `r:9` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:
@@ -61,11 +62,12 @@ Allocation now writes a header cell in front of each object, holding the
 address of its record type's descriptor; the descriptor cell lives in the
 module data and carries the object's size in cells (`OOD16VOC.md` §21).
 
-`Pointers.Mod` needs `HeapStub` because `NEW` calls `Heap_Alloc`:
+`Pointers.Mod` needs the heap module, because `NEW` calls `Heap_Alloc`:
 
 ```sh
 ~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/Pointers.Mod
-node ood16/link-asm.mjs linked.asm Pointers.asm ood16/stubs/HeapStub.asm
+node ood16/link-asm.mjs linked.asm Pointers.asm ood16/rt/Heap.asm \\
+     ood16/stubs/RtStub.asm
 node ood16/run-asm.mjs linked.asm
 ```
 
