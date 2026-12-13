@@ -1247,3 +1247,59 @@ the skeleton a sweep will use.
 A **sweep**: nothing frees, so `Clear` only resets flags. And the 16-bit top
 caps the heap at `0x7F00`, which a 32-bit pointer would fix — the same change
 that would let the limit check be honest without the wrap caveat.
+
+## 28. Sweep: designed, attempted, blocked
+
+The design is settled and written down here so it does not have to be
+rediscovered. It was **not landed**: the collector outgrew the instruction set's
+conditional branch range, and the fix for that is its own piece of work.
+
+### 28.1 The design
+
+A freed block is an ordinary object whose header word is `0`:
+
+```
+header 0            free marker (a live header holds a descriptor address)
+cell 0              block size in cells
+cell 1              next free block, or 0
+```
+
+`Sweep` walks the heap once, as `Clear` does: a marked object has its mark
+cleared, an unmarked one is chained into a free list. `Heap.Alloc` serves that
+list first (first fit) and bumps only when nothing fits.
+
+Two deliberate simplifications: **no splitting** (a block larger than the
+request is handed over whole) and **no coalescing** (adjacent free blocks stay
+separate). Blocks of one cell cannot hold the two fields and are dropped.
+
+### 28.2 The blocker
+
+`JZ` and its siblings reach **9 bits, ±255 words**. The collector is about
+1400 words and its `Mark`/`Sweep` bodies carry conditional branches spanning
+~300 words, so the assembler refused the program outright:
+
+```
+Line 1546: Jump target too far: 306 words from current position
+```
+
+The obvious fix — every conditional branch as an inverted short branch over a
+16-bit register jump — was implemented and **corrupted data**: code words
+appeared in the data segment and the program ran without halting. That means
+the trampoline's delay-slot or register use is wrong somewhere, and it was
+reverted rather than guessed at.
+
+Three ways forward, in order of preference:
+
+1. **Split the collector** so no conditional branch spans 255 words — no
+   compiler change, and the collector is the only procedure that large.
+2. **Implement long branches properly**, with the trampoline's slot and `R4`
+   obligations worked out and tested against a small case first.
+3. **A branch relaxation pass** in the assembler, which is the general answer
+   and the largest of the three.
+
+### 28.3 State
+
+Everything in §27 is verified and unchanged: `GcTest2` still marks a
+global-rooted object (`m = 1`, `r = 9`), `GcTest` a local one (`m = 1`,
+`r = 7`), and `Pointers` allocates three cells apart. The heap has no free
+list, so nothing is reclaimed yet.
