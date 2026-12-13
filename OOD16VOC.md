@@ -918,3 +918,55 @@ data block instead of inheriting the simulator's `0xFFFF` fill.
 * The roots are unknown: reading the stack and registers needs `SYSTEM`
   intrinsics this compiler does not have.
 * Nothing ever frees, so marking has nothing to sweep yet.
+
+## 22. Pointer maps in the descriptor
+
+Fork `41bfabc`. The descriptor is no longer just a size:
+
+| word | contents |
+|---|---|
+| 0 | object size in cells |
+| 1 … n | bitmap, one bit per cell: bit `i` of word `k` describes cell `k*16 + i` |
+
+So a collector can ask of any cell "may this hold a pointer?" without knowing
+the type's name or layout.
+
+`MarkType` walks the record recursively: pointer fields, nested records,
+arrays of pointers (every element marked), and arrays of records (each element
+recursed into at its own offset). Offsets come from the same `OPT.TypSize` the
+address arithmetic already uses, so the map cannot disagree with the code.
+
+Two limits, both refusals: **16 distinct record types** and **16 bitmap words
+(256 cells)** per type. A larger object is rejected rather than given a map
+that stops halfway and says nothing about the rest.
+
+### 22.1 Details worth keeping
+
+* **`OR` is Boolean in Oberon.** The bitmap bit is *added*, which is
+  equivalent because a layout never marks the same cell twice — but the
+  compiler said "operand of OR is not of type BOOLEAN" first, which is a
+  better error than a wrong map.
+* **The map is cleared per type when it is registered.** Compiling two modules
+  in one `voc` invocation would otherwise OR the second type's bits onto the
+  first type's, and the first module would describe pointers that are not
+  there.
+
+### 22.2 Verified
+
+| Fixture | Descriptor |
+|---|---|
+| `DescMap.Mod` — `RECORD next: Node; tag: INTEGER` | `[2, 1]` — size 2, cell 0 is a pointer, cell 1 is not |
+| `Pointers.Mod` — `RECORD x, y: INTEGER` | `[2, 0]` — two cells, no pointers |
+| `HeapRun.Mod` — `ARRAY 200 OF INTEGER` | `[200, 0 × 13]` — the whole span is integers |
+
+Object layout follows: in `Pointers` the allocations are three cells apart
+(one header plus two cells), at `0x2007` and `0x200A`, with the header at
+`0x2006` pointing at the descriptor at `0x2004`.
+
+### 22.3 The last missing piece
+
+A tracer can now walk an object, but it cannot find the **roots**: the stack
+frames and registers that hold the live pointers. That needs `SYSTEM`
+intrinsics — reading `SP`, and reading memory at an address the type system
+does not know — which the compiler does not have yet. Until then, marking has
+a map and nothing to start from.

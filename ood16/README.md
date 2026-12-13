@@ -40,7 +40,8 @@ in declaration order.
 | `Long.Mod` | `LONGINT` add, carry into the high half | `0:8`, `1:30000 2:0`, `3:1`, `4:24464 5:1` |
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 | `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:0x2004 1:0x2006 2:0 3:110`, records there |
-| `HeapProbe.Mod` | three allocations, one cell each | `0:0x2003 1:0x2004 2:0x2005` |
+| `HeapProbe.Mod` | three allocations, one cell each | `0:0x2005 1:0x2007 2:0x2009`, descriptor `0x2003:1` |
+| `DescMap.Mod` | pointer map of `RECORD next: Node; tag: INTEGER` | descriptor `[2, 1]` |
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the
