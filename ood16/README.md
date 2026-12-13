@@ -34,6 +34,15 @@ in declaration order.
 | `Long.Mod` | `LONGINT` add, carry into the high half | `0:8`, `1:30000 2:0`, `3:1`, `4:24464 5:1` |
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 
+`ImportOut.Mod` is the exception that needs a link step:
+
+```sh
+~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Out.Mod     # symbol file only
+~/voc-ood16/install/bin/voc -OD ood16/fixtures/ImportOut.Mod
+node ood16/link-asm.mjs linked.asm ImportOut.asm ood16/stubs/OutStub.asm
+node ood16/run-asm.mjs linked.asm                          # uart = Hi\x0a
+```
+
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.
 

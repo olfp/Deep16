@@ -290,8 +290,14 @@ record field selection, static array indexing, `DIV`/`MOD`, and `LONGINT`
 arithmetic and comparison. Thirteen fixtures in `ood16/fixtures/` compile and
 run in the JS core, all verified with `DS = 0x1000` so data cannot overlap code
 (`OOD16VOC.md` §12–§15). `DIV` is the first operator that needs the runtime on
-core3, where it is an `ILL` trap — a preview of M1. What remains is breadth:
-pointers and `NEW`, imports, sets, strings.
+core3, where it is an `ILL` trap — a preview of M1.
+
+**Imports and linking (fork `387c996`):** labels are module-qualified
+(`Out_Char`), `ood16/link-asm.mjs` combines separately compiled modules by
+concatenation, and a fixture imports `Out`, links against a hand-written
+console stub and prints `Hi` through the simulator's UART queue
+(`OOD16VOC.md` §16). What remains is breadth: pointers and `NEW`, sets,
+strings, and the standard library's real bodies.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler

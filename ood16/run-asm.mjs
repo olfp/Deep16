@@ -37,3 +37,11 @@ for (let i = 0; i < 32; i++) cells.push(sim.memory[base + i]);
 console.log(`steps=${steps} halted=${!sim.running} words=${res.memoryChanges.length}`);
 console.log('data[0..31] =', cells.join(' '));
 console.log('sp=0x' + (sim.registers[13] & 0xFFFF).toString(16));
+
+// Anything the program sent to the UART, read back the way the host does.
+const uart = sim.uartTxTake ? sim.uartTxTake() : [];
+if (uart.length) {
+  const shown = uart.map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b)
+    : '\\x' + b.toString(16).padStart(2, '0'))).join('');
+  console.log('uart =', shown);
+}

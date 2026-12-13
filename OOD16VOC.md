@@ -586,3 +586,68 @@ value already sits in `R0:R1` — but `RETURN` does not widen it.
 | `LongNeg.Mod` | `-1` as a pair, `a < b`, `-1 + 1 = 0` | `65535 65535 0 0 11` |
 
 Thirteen fixtures pass.
+
+## 16. Imports and linking
+
+Fork `387c996`. A program can now `IMPORT` a module and call its procedures,
+and the result prints to the console.
+
+### 16.1 Module-qualified names
+
+voc already had the naming rule, in `OPC.Ident`: `‹module›_‹name›`, where the
+module is `OPT.GlbMod[-mnolev]` for an imported object and the module being
+compiled otherwise. `OPV16` matches it — procedure labels for definition and
+for call, and every local label as `‹module›L‹n›`, because two modules are
+linked by concatenation and an unqualified `L3` would collide.
+
+A call to an imported procedure needed nothing else: `Call` already accepted
+mode `XProc`; only the target name was wrong.
+
+### 16.2 The linker
+
+`ood16/link-asm.mjs` concatenates compiled modules into one image, dropping
+their `.org` lines and keeping the first module at 0 as the entry point.
+Because names are qualified, nothing has to be relocated — this is the
+smallest thing that makes imports real, and it is the shape the M4 linker will
+grow from, not a throwaway.
+
+### 16.3 The console stub
+
+There is no model-D symbol file for the standard library, and the real `Out`
+body uses strings and arrays this traversal does not compile. So:
+
+* `ood16/stubs/Out.Mod` declares `Char*` and `Ln*` with empty bodies and is
+  compiled with `-OD -S`: it exists **only** to produce `Out.sym` with
+  model-D sizes, and its generated `.asm` is never linked.
+* `ood16/stubs/OutStub.asm` is the hand-written body. It follows the same
+  frame ABI `OPV16` emits — the parameter is at `FP+2` — and writes to the
+  UART transmit data register.
+
+### 16.4 Two mistakes worth keeping
+
+* **`LDI`'s operand is the 15-bit field, not the value.** `LDI 0xF000` is
+  rejected ("out of range 0..0x7FFF"); the pattern has to go through
+  `LWI 0xF000`. `LoadConst` already respects this; the hand-written stub did
+  not.
+* **The UART data register is `0xF0042`.** `0xF0040` is the status cell. A
+  store to `0xF0040` is silently accepted by the simulator as ordinary memory,
+  which is exactly how a console that prints nothing looks.
+
+### 16.5 Verified
+
+```oberon
+MODULE ImportOut; IMPORT Out;
+BEGIN Out.Char("H"); Out.Char("i"); Out.Ln END ImportOut.
+```
+
+```
+voc -OD -S Out.Mod            -> Out.sym   (symbols only)
+voc -OD ImportOut.Mod         -> ImportOut.asm, calls LDI Out_Char / Out_Ln
+node ood16/link-asm.mjs linked.asm ImportOut.asm OutStub.asm
+node ood16/run-asm.mjs linked.asm
+  uart = Hi\x0a
+```
+
+The bytes are read back the way the host reads them, from the simulator's own
+transmit queue, so this is the console and not a memory buffer that stands in
+for one.
