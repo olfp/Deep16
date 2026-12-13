@@ -12,16 +12,13 @@ defer ask-level
 : off 0 swap ! ;
 : at-xy ( x y -- ) 2drop ;
 : scroll ;
-variable e-adr
+variable e-adr  variable e-cnt  variable e-max
 : upc ( c -- c ) dup 0x61 0x7b within if 0x20 - then ;
-: expect ( addr n -- )
-  \ ACCEPT reads through the console, so the browser's Return (10) ends the
-  \ line as well as a CR and the keys echo. F-PC took the square letters as
-  \ upper case (INPOS subtracts [CHAR] A), so fold the line before the
-  \ program parses it: e2-e4 and E2-E4 are the same move.
-  over e-adr !
-  accept drop
-  e-adr @ 5 0 do dup i + dup c@ upc swap c! loop drop ;
+: expect ( addr n -- ) e-max ! e-adr ! 0 e-cnt !
+  begin key dup 13 <> while
+    upc
+    e-cnt @ e-max @ < if e-adr @ 1+ e-cnt @ + c! 1 e-cnt +! else drop then
+  repeat drop e-cnt @ e-adr c! ;
 \ chess.f windowing and machine forth removed to get back to basic ans forth
 \ f21chess v1.k sped up several times
 \ f21chess program v1.4 for t21f and ansi forth by jeff fox ok
