@@ -81,20 +81,55 @@ allocates. Deep16 has sixteen registers and an `LDI` that always writes `R0`
 
 This is the single largest piece of the port that has no precedent in voc.
 
-## 5. The type model already matches; the address model does not
+## 5. The widths match; the size unit has to change
 
-`OPM`'s default model is `"2"`: `SHORTINT` 8, `INTEGER` 16, `LONGINT` 32,
-`SET` 32 (`src/compiler/OPM.Mod:470-475`). That is exactly Deep16.
+`OPM`'s models size everything in **bytes**. Deep16 is **word-addressed**, so
+no existing voc model is usable as-is — even though model `"2"` has the right
+*widths*: `SHORTINT` 8, `INTEGER` 16, `LONGINT` 32, `SET` 32
+(`src/compiler/OPM.Mod:470-475`).
 
-What does not match:
+**Decided 2026-12-13: `ADDRESS` is a 16-bit word offset, and every size is a
+cell count.**
 
-* `AddressSize := SIZE(SYSTEM.ADDRESS)` (`OPM.Mod:399`) is the **host's**
-  64-bit pointer. Deep16 needs either 2 (a 16-bit word offset in a segment) or
-  4 (a 20-bit physical address in a `LONGINT`). This choice is the same
-  single-segment question as `OOD16PLAN.md` §1 and should be settled once.
-* `Alignment` must become one word.
-* `SET` is 32 bits in the model and Deep16 has no 32-bit set instruction, so
-  every set operation becomes a register-pair sequence.
+| Type | voc model `"2"` (bytes) | Deep16 (cells) |
+|---|---|---|
+| `SHORTINT` | 1 | 1 |
+| `INTEGER` | 2 | 1 |
+| `LONGINT` | 4 | 2 |
+| `SET` | 4 | 2 |
+| `ADDRESS` | host pointer (8 here) | 1 |
+| alignment | host | 1 |
+
+The **unit** has to change with the address, not only the pointer width.
+`OPV` computes every element address as `base + index*size`; bytes in and words
+out would break every array whose element is larger than one cell, and it would
+break silently. This corrects §5 as first written: "model 2 already matches"
+holds for widths only.
+
+What the decision settles, and what it forbids:
+
+* A pointer is one cell, so the **single-segment data model is now the only
+  representable one** (`OOD16PLAN.md` §1). A `segment:offset` far pointer does
+  not fit in a pointer, so modules needing more than 64 K cells of data are out
+  of scope rather than deferred.
+* User data is segment `0xD000`, one 64 K-cell window, holding globals, heap and
+  stack (`OOD16MEM.md` §0). The stack/heap guard is therefore load-bearing from
+  M1, not a hardening pass.
+* `LONGINT` and `SET` are two cells, so both become register-pair values and
+  every `__DIV`/`__MOD`/`__ASH*`/`__SETRNG` macro in §3 is a pair sequence.
+* Code offsets are also 16 bits, so each code chapter is capped at 64 K cells —
+  ample at `0xC000`, but a linker rule to state rather than discover.
+* `OPM.AddressSize` must be **1**, not 2: with cell sizes, the address unit and
+  the size unit agree. Setting it to 2 while sizes are in cells would
+  reintroduce the same mismatch in the other direction.
+* **`MaxIndex` must not be derived from `AddressSize`.** `OPM.Mod:470` does
+  `MaxIndex := SignedMaximum(AddressSize)`, which turns a *byte count* into the
+  addressable range. With `AddressSize = 1` that yields **127**, and array
+  lengths or constants above 127 would be rejected with err 63
+  (`OPP.Mod:164`, `OPB.Mod:1189`). Deep16's range is 32767 from a 16-bit cell,
+  so the model sets `MaxIndex := SignedMaximum(2)` explicitly. The size unit and
+  the width of an address are no longer the same number, and this is the first
+  place that shows.
 
 ## 6. Where the JS emitter now stands
 
@@ -122,9 +157,11 @@ own M4 self-hosting tests.
 
 * Whether `OPV16` can be selected without a fork of `Compiler.Mod`'s option
   parsing — expected to be a small change, not verified.
-* The address-model decision in §5.
 * Any emitted Deep16 code from a real `.Mod`. The M0 emitter is still driven by
   TAC. The toolchain itself is confirmed working (§10).
+
+The address model is no longer open: §5 decides a 16-bit word offset and cell
+sizes.
 
 ## 9. Recommendation
 
@@ -133,6 +170,12 @@ The next concrete step is the smallest end-to-end slice through that seam:
 `OPV16` emitting only integer expressions and `Out.Int`-free modules, driven by
 `voc -16 Hello.Mod`, with the output assembled by `js/deep16_assembler.js`.
 That proves the seam before the 79 macros are filled in.
+
+The first thing `OPV16` needs is not code but an **`OPM` model**: the cell-sized
+table in §5 has no existing letter. Whichever shape it takes (a new model
+character, or a compile-time branch selected by the `-16` option), every
+subsequent size in the traversal reads from it, so it goes in first and is
+verified by the symbol-file sizes of a two-field record.
 
 The alternative — owning a frontend — is now clearly the more expensive one:
 it costs the 5,150 frontend lines to save 1,500–2,000 lines of traversal, and

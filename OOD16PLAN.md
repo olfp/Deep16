@@ -39,7 +39,9 @@ implementation spec; each milestone gets its own note when it starts.
   correct and is the cheapest compliance available.
 * **Single-segment data model.** Heap, globals and stack in one DS; 16-bit
   word offsets for pointers; far calls (`JML`) across code chapters. Right
-  answer for a 16-bit word-addressed machine.
+  answer for a 16-bit word-addressed machine — and now the only representable
+  one: `ADDRESS` is one 16-bit cell, so far pointers cannot exist as a type
+  (`OOD16VOC.md` §5).
 * **Chapters, not a flat image.** `MEMFIXPLAN.md` already establishes that a
   monolithic binary is what produced COL-01…COL-08; a code generator must
   emit chapters from day one, not be retrofitted.
@@ -231,6 +233,11 @@ unchanged. voc's backend is a C printer — 373 emission sites and 79 `__NAME`
 runtime macros — so the port is a new traversal, not a new emitter module, and
 the 79 macros are the M1/M2 checklist. The JS emitter remains the spec and
 oracle; the shipped backend will re-implement its contracts in Oberon.
+
+**First task for `OPV16`:** the `OPM` cell model (`OOD16VOC.md` §5). `ADDRESS`
+is a 16-bit word offset and every size is a cell count, which no existing voc
+model letter expresses; the traversal reads every size from it, so it lands
+first and is verified by the symbol-file sizes of a two-field record.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
