@@ -347,6 +347,11 @@ the entry body, so its initialisation runs. `A` importing `B` now gives `49`
 instead of `14` (`OOD16VOC.md` §19). A stateful runtime module is no longer
 blocked.
 
+**Heap limit (M1 groundwork):** the allocator stops at `0xF000`, prints
+`HEAP!` and halts instead of walking off the segment (`OOD16VOC.md` §20). The
+next M1 item is collection, which needs `SYSTEM` intrinsics (to read the stack
+and registers) and type descriptors — neither exists yet.
+
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
 diagnostics, and a fixture suite under `tests/ood16-*.test.js` runs the result

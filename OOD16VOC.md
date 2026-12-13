@@ -825,3 +825,44 @@ The symptom was B's body returning to the `JMP` and re-entering itself forever.
 | Thirteen single-module fixtures | unchanged through `-m` + link |
 | `Pointers` + `HeapStub` | heap at `0x2004`, allocations `0x2004` and `0x2006` |
 | `ImportOut` + `OutStub` | `uart = Hi\x0a` |
+
+## 20. A heap that refuses to walk off the segment
+
+The bump allocator now has a limit: `0xF000`, with the heap still starting after
+every module's statics. An allocation whose end would cross the limit prints
+`HEAP!` on the console and halts. That is the first runtime failure in this
+project that is loud rather than silent.
+
+### 20.1 Two bugs, both this project's favourite class
+
+**`LWI` writes `R0`.** The obvious order
+
+```
+MOV R0, R11     ; the cell being returned
+ADD R11, R2
+LWI 0xF000      ; ... and R0 is the limit now
+```
+
+hands every caller `0xF000`. The limit has to be loaded *before* the result is
+moved into `R0`.
+
+**The branch's delay slot.** With the order fixed, `JC heap_ok` still returned
+the limit, because the instruction after `JC` is the fail path's `LWI 0xF000`
+and it executes before the transfer. `OPV16` always writes a slot for this
+reason; hand-written assembly has to do the same, and the symptom here was a
+correct-looking allocator returning a constant.
+
+### 20.2 Verified
+
+| Fixture | Result |
+|---|---|
+| `HeapProbe.Mod` — three `NEW`s of a one-cell record | `0x2003`, `0x2004`, `0x2005` |
+| `Pointers.Mod` | allocations at `0x2004` and `0x2006`, fields `3` and `7` |
+| `HeapRun.Mod` — twenty `NEW`s of a 4000-cell record | `uart = HEAP!`, halted |
+
+### 20.3 Still missing
+
+There is no free and no collection. A collector is not a small addition: it has
+to find the roots, which means reading the stack and the registers, and that
+needs `SYSTEM` intrinsics the compiler does not have yet, plus type descriptors
+the allocator would have to write. `Heap_Alloc` stays the seam for it.

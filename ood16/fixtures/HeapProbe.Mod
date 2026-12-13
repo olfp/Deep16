@@ -1,0 +1,6 @@
+MODULE HeapProbe;
+  TYPE P = POINTER TO RECORD a: INTEGER END;
+  VAR p0, p1, p2: P;
+BEGIN
+  NEW(p0); NEW(p1); NEW(p2)
+END HeapProbe.
