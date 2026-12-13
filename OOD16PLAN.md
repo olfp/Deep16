@@ -117,6 +117,39 @@ between "a compiler" and "a language". On device they sit on BDOS
 (`CS=0x4000`, entry by `JML R2`, `R0`=fn, `R1`=arg, return `R10:R11`) — an
 interface with 30 functions and no Oberon binding today.
 
+### 2.8 An ALU write to R15 is not a jump
+
+`ADD R15, Rs` assembles, and in the JS core it behaves as an unconditional,
+non-delayed relative jump with a 16-bit range — which is exactly the
+"unconditional branch" the ISA otherwise lacks. It is a simulator artifact, not
+a feature.
+
+Both RTL cores keep the PC in the pipeline's state bundle and redirect only two
+writes to it: a **load** into R15 and the SWI vector
+(`rtl/deep16_core.sv:1201-1203`, `rtl/deep16_core3.sv:1005-1010`). The register
+file says so at the top of the file: "index 15 of this array is unused and the
+core maps R15 onto the bundle" (`rtl/deep16_regfile.sv`). An ALU result aimed
+at R15 lands in a slot nothing reads, and no redirect fires, so the PC does not
+move.
+
+The JS core's `executeALUOp` ends with `writeGPR(rd, result)` unconditionally
+(`js/deep16_simulator.js:1118`), so it turns the same word into a jump. A
+compiler that used `ADD PC, Rx` for its back edges would pass every simulator
+test and hang on the board.
+
+Consequences recorded here:
+
+* `Ood16Emitter.requireGpr()` refuses any helper or TAC op that would write
+  R15, so generated code cannot express the trap.
+* The real 16-bit-range jump is `JMP Rs` with the target in a register — it is
+  delayed, which is why `jmpReg()` still demands a slot. There is no
+  non-delayed register jump except the supported `LD R15, Rb, off`, which
+  sources the target from memory.
+* The JS core should be aligned to the RTL (drop the R15 write in
+  `executeALUOp` and in the `MUL32`/`DIV32` pair write when `rd+1 == 15`). Not
+  done yet; no assembly in the tree uses an ALU destination of R15, so the
+  suite would not notice either way.
+
 ## 3. Decision: D16nano, plus the simulation IDE
 
 **Target:** the D16nano board for execution, and the 1 M-word screen simulator
@@ -173,6 +206,23 @@ from Oberon-2 source before anything device-specific is built.
 an emitter that satisfies §2.2–§2.4 by construction; coverage for integers,
 `IF`/`ELSIF`/`WHILE`/`REPEAT`, `CASE`, procedure calls, and constant
 materialisation across the `LDI` hole.
+
+**Landed (2026-12-13):** `js/ood16_emitter.js` — `Ood16Emitter` and
+`Ood16Codegen`, the backend half. The three contracts are enforced by the API
+rather than by comment: `lwi()` is the only constant path and documents the R0
+clobber, `branch()`/`jmpReg()`/`callReg()` require a delay-slot argument, and
+`jmp` lowers to `CMP R0,R0; JZ` because the ISA has no unconditional relative
+branch. `tests/ood16-emit.test.js` proves the contracts in the simulator:
+constant synthesis on both sides of the `LDI` hole, taken and not-taken delay
+slots whose slot instruction must run, `LINK` returning past the slot, a frame
+that restores SP, flags surviving a load between `CMP` and the branch, and a
+TAC counted loop.
+
+**Not yet landed:** the `voc` adapter. `voc` is not installed on the
+development host, and it emits C, so the adapter is a new backend target, not a
+flag (OOD16PLAN.md §2.5). The emitter is therefore driven by TAC today. That
+is the right order: the backend is the risky half and its interface is now
+fixed, so the adapter has something stable to target.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
