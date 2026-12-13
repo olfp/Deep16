@@ -1300,3 +1300,52 @@ is a compiler feature, and the honest next step for the collector.
 | `GcTest.Mod` / `GcTest2.Mod` | `m = 1` with `r = 7` / `r = 9` |
 | `Pointers.Mod` | unchanged, three cells apart |
 | `HeapRun.Mod` | `uart = HEAP!`, halted |
+
+## 29. Clearing popped cells: the cheap half of precise roots
+
+§28 ended with a precise collector needing per-frame stack maps. This is not
+that, but it removes the case that actually bit: **dead temporaries**.
+
+### 29.1 The problem, concretely
+
+```oberon
+b := Make();     (* the address passes through a pushed temporary *)
+b := NIL;
+Gc.Collect;      (* b stayed alive anyway *)
+```
+
+A conservative scan reads every cell from `SP` upward. Popping a value moves
+`SP` past it but leaves the value in the cell, so the collector still finds a
+"pointer" there and keeps the object. The object is then unreachable by the
+program and unreclaimable by the collector.
+
+### 29.2 The fix
+
+`R6` is reserved as a permanent zero — set once at the start of each module
+body — and `Pop` writes it into the cell it releases:
+
+```
+LD  R0, [SP]
+ST  R6, [SP]     ; the released cell no longer reads as a pointer
+ADD SP, 1
+```
+
+Two instructions per pop, one register spent. **This is not stack maps.** Live
+temporaries, parameters and locals are still scanned conservatively, so a value
+that is merely *stale in a local* still retains its object; and a pointer held
+only in a register is invisible to the scan, which is safe because a live
+register value always came from somewhere the program also holds.
+
+### 29.3 Verified
+
+| Fixture | Result |
+|---|---|
+| `GcSweep2.Mod` — pointer returned through a temporary, then `NIL` | `Marked() = 1`, and the next allocation **does not move the heap top**: `reused = TRUE` |
+| `GcSweep.Mod` — pointer dropped inside a callee | unchanged, reuse by address |
+| `GcTest` / `GcTest2` | `m = 1`, `r = 7` / `r = 9` |
+| `Pointers`, `HeapProbe` | unchanged |
+| `HeapRun` | `uart = HEAP!`, halted |
+
+The measure is the heap top: if the freed block is reused, `Heap.Top()` does not
+move when the next object is allocated. That is a fact about the allocator
+rather than about an address the test has to guess.
