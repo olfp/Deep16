@@ -1402,3 +1402,68 @@ The other collector fixtures and a sample of the suite (`Tiny`, `Rec`,
 * **Sweep quality**: no splitting, no coalescing, and blocks under three cells
   are dropped. Fine for a first collector, wasteful for a long-running program.
 * **A 32-bit heap pointer**, to lift the `0x7F00` ceiling.
+
+## 31. The branch limit is measurable, and it stops the sweep work here
+
+Adding splitting and coalescing to the allocator pushed `Heap.Take` to a
+**352-word** procedure, and `JZ` reaches ±255. What matters is not that one
+procedure but the ratio behind it: this codegen produces roughly **15
+instructions per source statement**, so a procedure of about twenty statements
+is already out of range. That is ordinary code, not an outlier.
+
+The collector has been kept assemblable by splitting it into five small
+procedures. That trick is now at its limit — the sweep work needs a `Take` and a
+`Sweep` that are each over the line, and further splitting shreds the code
+without addressing the cause.
+
+### 31.1 The fix, when it is taken
+
+Not the trampoline tried in §28 (it corrupted data). The structural form makes
+every *conditional* branch a short hop and routes every long transfer through
+the register jump, which reaches 16 bits. For an `IF`:
+
+```
+        <condition>
+        J<inverse> Lelse     ; short: hops over two instructions
+        NOP
+        LDI Lthen            ; long transfer, 16-bit
+        MOV R4, R0
+        JMP R4
+        NOP
+Lelse:  <else body>
+        LDI Lend
+        MOV R4, R0
+        JMP R4
+        NOP
+Lthen:  <then body>
+Lend:
+```
+
+and a `WHILE` in the same shape:
+
+```
+Ltop:   <condition>
+        JNZ Lbody            ; short
+        NOP
+        LDI Lend
+        MOV R4, R0
+        JMP R4
+        NOP
+Lbody:  <body>
+        LDI Ltop
+        MOV R4, R0
+        JMP R4
+        NOP
+Lend:
+```
+
+The difference from the reverted attempt is that the then/else blocks are
+*reordered* rather than one being reached through a nested transfer, so no
+branch ever needs to span a body. It should be proven on a program with a single
+long `IF` before the collector sees it.
+
+### 31.2 State
+
+Reverted to the last verified collector (repo `270b84d`): `GcTest` marks its one
+object (`m = 1`, `r = 7`), and no heap code is left half-changed. Splitting and
+coalescing are specified above and in §28, and wait on the branch work.
