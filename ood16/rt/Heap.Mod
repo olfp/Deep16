@@ -52,6 +52,14 @@ MODULE Heap;
       IF bsize >= size THEN
         next := MemAt(p + 2);
         IF prev = 0 THEN free := next ELSE MemPut(prev + 2, next) END;
+        (* split off the remainder, so a large block serves small requests
+           instead of being spent whole on the first one *)
+        IF bsize - size >= 3 THEN
+          MemPut(p + size, 0);
+          MemPut(p + size + 1, bsize - size);
+          MemPut(p + size + 2, free);
+          free := p + size
+        END;
         RETURN p
       END;
       prev := p; p := MemAt(p + 2)

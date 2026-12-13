@@ -49,6 +49,7 @@ in declaration order.
 | `GcSweep2.Mod` | a pointer that only passed through a temporary | `m:1`, `reused:TRUE` (heap top unchanged) |
 | `GcStale.Mod` | an unassigned local in a reused frame | `nilAtEntry:1`, `m:0` |
 | `GcCoalesce.Mod` | two adjacent frees merge into one block | `merged:TRUE` |
+| `GcSplit.Mod` | one 6-cell hole serves two 2-cell requests | `split:TRUE` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:

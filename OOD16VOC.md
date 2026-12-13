@@ -1498,3 +1498,54 @@ land before the branch work.
 | `GcSweep` / `GcSweep2` | reuse unchanged |
 | `GcTest` / `GcTest2` / `GcStale` | `m = 1`, `m = 1`, `m = 0` as before |
 | `Pointers`, `HeapRun` | unchanged |
+
+## 33. Long branches
+
+§31 measured the problem: about fifteen instructions per source statement, so a
+twenty-statement procedure exceeds the 255-word conditional branch. It is fixed
+now, and the fix is the structural one sketched there — no trampoline.
+
+### 33.1 The shapes
+
+A conditional branch only ever hops over a few instructions; every long transfer
+goes through `R4`, which reaches 16 bits. `IF` puts the then-block inline and
+reaches the false path with a long jump; `WHILE` and `REPEAT` do the same for
+their exits and back edges.
+
+### 33.2 The subtlety that sank the first attempt
+
+`LDI` writes **R0**, and building a 16-bit target means `LDI`. So a long jump
+*destroys whatever is in R0* — and `BoolOf`, `Less`, `AddPair`, `SubPair` and
+`NegPair` all have a result sitting there when they jump. The first trampoline
+corrupted data because of it.
+
+There are now two jumps with different obligations:
+
+| jump | cost | reaches | preserves R0 |
+|---|---|---|---|
+| `ShortJump` — `CMP R0,R0` + `JZ` | 2 words | 9 bits | **yes** |
+| `LongJump` — `LDI` + `MOV R4,R0` + `JMP R4` | 4 words | 16 bits | no |
+
+Expression helpers use `ShortJump`; statement transfers use `LongJump`. The
+distinction is the whole fix.
+
+### 33.3 What it unlocked
+
+* The allocator's `Take` with splitting — 352 words — assembles and works.
+* `GcSplit`: one 6-cell hole serves two 2-cell requests, heap top unmoved.
+* Splitting is now in, so sweep quality is complete: free blocks merge
+  (§32) and large blocks split.
+
+### 33.4 Verified
+
+All fourteen plain fixtures and all nine heap/collector fixtures pass, including
+`GcSplit` (`split = TRUE`) and `GcCoalesce` (`merged = TRUE`).
+
+### 33.5 What is left
+
+* **Code density**: ~15 instructions per statement is why the range was tight.
+  A peephole pass (the expensive-integer path, redundant moves, direct `LDI`
+  into a target) would buy more room than any further branch work.
+* A **32-bit heap pointer**, to lift the `0x7F00` ceiling.
+* The sweep's free list is still unsorted and uncounted; a size-class or
+  best-fit variant is a later refinement.
