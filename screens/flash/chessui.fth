@@ -34,6 +34,7 @@ variable cui-mfrom variable cui-mto
 variable cui-ant-phase      \ 1 or 2: which ants group the cursor shows
 variable cui-ant-count
 variable cui-spr-g
+variable cui-thinking? variable cui-think-frame variable cui-think-count
 variable cui-pair variable cui-ptop variable cui-mvply
 variable cui-nnum variable cui-nrow
 create cui-hist 1024 allot   \ 512 plies x (from,to)
@@ -283,7 +284,7 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   cui-bw @ ;
 
 : cui-spr-clear ( -- )
-  3 0 do
+  8 0 do
     256 0 do
       0 j 256 * i + 0x4000 + gfx!
     loop
@@ -308,10 +309,25 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
     loop
   loop ;
 
+variable cui-hg-src variable cui-hg-dst
+: cui-hourglass-install ( -- )
+  \ The four frames are packed in CHESS-HOURGLASS (chessui-art), one 256-word
+  \ sprite group each, so this is a straight copy into groups 4..7.
+  4 0 do
+    i 4 + 256 * 0x4000 + cui-hg-dst !
+    chess-hourglass 1 cells + i 256 * cells + cui-hg-src !
+    256 0 do
+      cui-hg-src @ i cells + @
+      cui-hg-dst @ i + gfx!
+    loop
+  loop ;
+
 : cui-sprite-palette ( -- )
   0x00 0x60A0 gfx!
   \ Solid red border: RGB332 0xE0 is red.  Index 0 stays transparent.
-  0xE0 0x60A1 gfx! ;
+  0xE0 0x60A1 gfx!
+  \ The hourglass uses sprite index 2, a warm white.
+  0xFF 0x60A2 gfx! ;
 
 : cui-scene ( -- )
   \ OAM base and palette set 0; preserve the other control-5 fields.
@@ -323,6 +339,18 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   r@ 1+ es!
   r> es!
   0xF000 seg-base! ;
+
+: cui-show-thinking ( -- )
+  584 0x0800 or
+  cui-think-frame @ 4 + 11 lshift 32 or
+  2 cui-oam! ;
+
+: cui-hide-thinking ( -- )
+  cui-thinking? @ if
+    0 0 2 cui-oam!
+    0 cui-thinking? !
+  then ;
+
 
 : cui-hide-cursor ( -- )
   0 0 0 cui-oam!
@@ -495,6 +523,7 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
 : cui-level ( -- ) 2 playlevel ! ;
 
 : cui-show-move ( from to -- )
+  cui-hide-thinking
   0 cui-pending !
   cui-clear-message
   2dup cui-lastto ! cui-lastfrom !
@@ -503,10 +532,25 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   cui-transcript ;
 
 : cui-thinking ( -- )
+  cui-hide-cursor
+  -1 cui-thinking? !
+  0 cui-think-frame !
+  0 cui-think-count !
   s" Thinking..." cui-message
-  cui-status ;
+  cui-status
+  cui-show-thinking ;
+
+: cui-thinking-tick ( -- )
+  cui-thinking? @ if
+    1 cui-think-count +!
+    cui-think-count @ 0x0F and 0= if
+      cui-think-frame @ 1+ 3 and cui-think-frame !
+      cui-show-thinking
+    then
+  then ;
 
 : cui-game-over ( -- )
+  cui-hide-thinking
   cui-hide-cursor
   check c@ if
     start c@ if s" Checkmate - Black wins" else s" Checkmate - White wins" then
@@ -521,6 +565,7 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
 ' cui-status is show-status
 ' cui-ask-move is ask-move
 ' cui-thinking is thinking
+' cui-thinking-tick is search-tick
 ' cui-game-over is game-over
 ' cui-color is ask-color
 ' cui-level is ask-level
@@ -536,6 +581,10 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   0 cui-msg-u !
   0 cui-ant-phase !
   0 cui-ant-count !
+  0 cui-thinking? !
+  0 cui-think-frame !
+  0 cui-think-count !
+  0 0 2 cui-oam!
   0 cui-drawn? !
   0 cui-lastfrom !
   0 cui-lastto !
@@ -551,6 +600,7 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   cui-sprite-palette
   chess-art-install
   cui-spr-install
+  cui-hourglass-install
   cui-hide-cursor
   init
   cui-draw ;
@@ -559,14 +609,9 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
   chessui-draw
   begin
     endf @ 0= while
-    start c@ compcolor @ <> if
-      person
-    else
-      \ M3 replaces this wait with COMPMOVE and the thinking sprite.
-      key
-      dup [char] q = swap [char] Q = or
-      if cui-exit else drop then
-    then
+    \ SETMOVE picks PERSON or COMPMOVE from START and COMPCOLOR; the engine's
+    \ own dispatcher is the single source of truth for whose turn it is.
+    setmove
   repeat
   game-over
   cui-cursor-on

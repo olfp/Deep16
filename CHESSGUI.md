@@ -479,15 +479,9 @@ cursor keys and Tab cover all selection and transcript actions.
   init                    \ board + ask-color/ask-level hooks = GUI setup
   begin
     endf @ 0= while
-    start c@ compcolor @ = if
-      thinking
-      compmove
-    else
-      person
-    then
-    draw-board
-    show-status
-    clock-refresh
+    \ SETMOVE is the engine's own dispatcher: it compares COMPCOLOR with
+    \ START and picks COMPMOVE or PERSON.
+    setmove
   repeat
   game-over
 ;
@@ -503,8 +497,9 @@ app keeps the text prompts through the same hooks.  A rematch calls `init`
 again (or a thin `gui-new-game` that clears the transcript and calls the two
 hooks before `init-board`).
 
-Search is synchronous: `compmove` blocks, the screen shows “Thinking…”, and
-input is ignored until it returns.  Level 2 is the default.
+Search is synchronous: `compmove` blocks, the screen shows “Thinking…” and
+input is ignored until it returns.  Level 2 is the default.  The GUI loop uses
+`setmove`, so `PERSON` and `COMPMOVE` share the engine's turn logic.
 
 ### 8.1.1 Thinking animation
 
@@ -519,14 +514,14 @@ A small **hourglass sprite** turns while the engine searches:
   or the scrollbar.
 * `thinking` enables the sprite, sets a `thinking?` flag and frame 0;
   `show-status`/the post-`compmove` path hides it and clears the flag.
-* The main loop is inside `compmove`, so only the **60 Hz timer/frame IRQ**
-  can advance it.  The same ISR as the clock keeps a frame counter; every 10
-  frames (~6 fps) it writes the next group into OAM descriptor 2.  The clock
-  cells are updated only every 60 frames.  The ISR saves ES and registers,
-  touches only OAM word 1 and the clock cells, and changes no tilemap bank or
-  palette.
-* If no timer IRQ is available in a build, the hourglass freezes; that is a
-  visible reason to require the timer for M3.
+* The main loop is inside `compmove`, so the engine calls a new
+  `search-tick` hook from `allmoves`; the GUI advances the frame every 1024
+  calls.  This is the cooperative fallback, and it works without a timer IRQ.
+  A later revision can move the same tick to the 60 Hz ISR when the clock
+  lands.
+* `show-move` (the selected move) and `game-over` hide the sprite and clear
+  the thinking flag; the four frames live in the art pack (`chess-hourglass`)
+  and are copied into sprite groups 4..7 at startup.
 * No tile-bank cost: the four frames live in the sprite bank.
 
 ### 8.2 Chess clock

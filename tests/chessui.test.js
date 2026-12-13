@@ -167,6 +167,20 @@ test('Enter on the sprite selects the source and plays E2-E4', () => {
   assert.equal(h.number('cui-total @ .'), 1, 'one ply in the transcript');
 });
 
+test('the computer replies after a human move', () => {
+  h.type('chessui-draw', 800_000_000);
+  runKeys(h, 'person', 'e2e4', 200_000_000);
+
+  const out = h.type('setmove', 2_000_000_000);
+  assert.match(out, /ok/);
+  assert.equal(h.number('cui-total @ .'), 2, 'human and computer plies');
+  assert.equal(h.number('endf @ .'), 0, 'game still running');
+  assert.equal(h.number('cui-thinking? @ .'), 0, 'thinking flag cleared');
+  assert.equal(h.sim.memory[0xF6004], 0, 'thinking sprite hidden');
+  assert.ok(h.number('cui-think-frame @ .') > 0,
+            'the search advanced the hourglass');
+});
+
 test('the cursor selects a source, animates and Tab moves focus', () => {
   h.type('chessui-draw', 800_000_000);
 

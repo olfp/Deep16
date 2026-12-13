@@ -30,6 +30,48 @@ for value in values:
         assert len(rows) == 2 and all(len(row) == 4 for row in rows)
         cells += [x for row in rows for x in row]
 
+
+# The thinking hourglass: one 32x32 shape in four 90-degree rotations.  Each
+# frame is packed the way the tile engine reads a sprite group: 4x4 tiles of
+# 8x8 pixels, 16 words per tile, four 4-bit pixels per word.  Pixel index 2
+# uses sprite palette entry 2 (see cui-sprite-palette).
+def hg_base(r, c):
+    if 4 <= r <= 5 and 8 <= c <= 22:
+        return True
+    if 25 <= r <= 26 and 8 <= c <= 22:
+        return True
+    if 7 <= r <= 14:
+        left = 8 + (r - 7)
+        right = 23 - (r - 7)
+        return c in (left, left + 1, right - 1, right)
+    if 16 <= r <= 23:
+        left = 32 - r
+        right = 15 + (r - 16)
+        return c in (left, left + 1, right - 1, right)
+    return False
+
+def hg_rot(r, c, frame):
+    if frame == 0:
+        return r, c
+    if frame == 1:
+        return c, 31 - r
+    if frame == 2:
+        return 31 - r, 31 - c
+    return 31 - c, r
+
+hourglass = []
+for frame in range(4):
+    frame_words = [0] * 256
+    for r in range(32):
+        for c in range(32):
+            if not hg_base(r, c):
+                continue
+            rr, cc = hg_rot(r, c, frame)
+            tile = (rr >> 3) * 4 + (cc >> 3)
+            idx = tile * 16 + (rr & 7) * 2 + ((cc & 7) >> 2)
+            frame_words[idx] |= 2 << ((cc & 3) * 4)
+    hourglass += frame_words
+
 def table(values, fmt, per=16):
     lines = []
     for i in range(0, len(values), per):
@@ -59,6 +101,10 @@ out = [
     'create chess-cells',
     '  0 ,',
     table(cells, fmtb),
+    '',
+    'create chess-hourglass',
+    '  0 ,',
+    table(hourglass, fmtw, per=12),
     '',
     ': cui-sa! ( v off -- )',
     '  dup 0x1000 and if',

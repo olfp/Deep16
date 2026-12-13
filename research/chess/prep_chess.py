@@ -39,6 +39,7 @@ defer ask-promotion ( -- c )
 defer show-move ( from to -- )
 defer show-status
 defer thinking
+defer search-tick
 defer game-over
 : noop ;
 : on -1 swap ! ;
@@ -79,6 +80,7 @@ POSTLUDE = r'''variable status-shown
 ' text-ask-move is ask-move
 ' text-promotion is ask-promotion
 ' text-thinking is thinking
+' noop is search-tick
 ' text-game-over is game-over
 ' askcolor is ask-color
 ' asklevel is ask-level
@@ -161,6 +163,16 @@ def replace_call_sites(text):
         '  ?check  check  c@ if ."  check" then\n',
         '  start c@ if 1 move# +! then\n'
         '  show-status\n')
+    # The move generator is the search's inner loop: let the GUI tick the
+    # thinking sprite from here, because COMPMOVE blocks.
+    text = replace_once(
+        text,
+        ': allmoves ( -- ) \\ generate all moves on the board.',
+        ': allmoves ( -- ) search-tick \\ generate all moves on the board.')
+    # One allmoves call is seconds of work on this CPU, so tick inside the
+    # square scan as well: the hourglass needs enough ticks to turn.
+    text = text.replace('\\ eight columns\n',
+                        '\\ eight columns\n     search-tick\n')
     # compmove: tell the GUI a search is starting, then draw the status again
     # after the opponent's possible moves (text prints only the check part).
     text = replace_once(

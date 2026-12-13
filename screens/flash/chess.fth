@@ -12,6 +12,7 @@ defer ask-promotion ( -- c )
 defer show-move ( from to -- )
 defer show-status
 defer thinking
+defer search-tick
 defer game-over
 : noop ;
 : on -1 swap ! ;
@@ -300,11 +301,12 @@ create pieces \ table with actions for move generator for each piece
    piecemove
   else drop then ;
 
-: allmoves ( -- ) \ generate all moves on the board.
+: allmoves ( -- ) search-tick \ generate all moves on the board.
   start c@ 0= if \ is it black's move?
    22 starting c!  \ start at field a8 at the left top
    8 0 do       \ eight rows
     8 0 do      \ eight columns
+     search-tick
      ?piecemove starting c@ 1 + starting c! \ go to next field
     loop
     starting c@ 8 + starting c! \ go to next row
@@ -313,6 +315,7 @@ create pieces \ table with actions for move generator for each piece
    92 starting c! \ start at field a1 left bottom. attack
    8 0 do         \ eight rows
     8 0 do        \ eight columns
+     search-tick
      ?piecemove starting c@ 1 + starting c! \ go to next field
     loop
     starting c@ 18 - starting c! \ goto next row
@@ -708,6 +711,7 @@ variable status-shown
 ' text-ask-move is ask-move
 ' text-promotion is ask-promotion
 ' text-thinking is thinking
+' noop is search-tick
 ' text-game-over is game-over
 ' askcolor is ask-color
 ' asklevel is ask-level
