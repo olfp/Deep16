@@ -113,6 +113,9 @@ test('a human move E2-E4 updates the board, move number and transcript', () => {
   assert.equal(cell(3, 52), 0x9025, 'E');
   assert.equal(cell(3, 53), 0x9014, '4');
   assert.equal(cell(3, 78), 0x9000, 'scrollbar thumb');
+  // Black is to move, so the B clock is the inverse pair and W is idle.
+  assert.equal(cell(0, 56), 0x8037, 'W clock idle');
+  assert.equal(cell(0, 65), 0x9022, 'B clock active');
 
   // Status follows the side to move.
   assert.equal(cell(21, 2), 0x9022, 'status starts with B for Black to move');
@@ -249,6 +252,49 @@ test('the cursor selects a source, animates and Tab moves focus', () => {
   assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor still visible');
   assert.equal(h.sim.memory[0xF6001], 0x00E1, 'solid group 0');
   assert.equal(h.number('cui-msrc @ .'), 0, 'source cleared');
+});
+
+test('the clock counts down and times out', () => {
+  h.type('chessui-draw', 800_000_000);
+  assert.equal(cell(0, 56), 0x9037, 'W clock active');
+  assert.equal(cell(0, 58), 0x9010, 'W 0');
+  assert.equal(cell(0, 59), 0x9015, 'W 5');
+  assert.equal(cell(0, 60), 0x901a, 'colon');
+  assert.equal(cell(0, 67), 0x8010, 'B clock idle 0');
+
+  h.type('59 cui-frame-count ! 0 cui-frame-last ! 300 clockw ! cui-clock-tick',
+         100_000_000);
+  assert.equal(h.number('clockw @ .'), 299, 'one second off the active clock');
+  assert.equal(h.number('cui-frame-count @ .'), 0, 'frame counter wrapped');
+
+  h.type('1 clockw ! 59 cui-frame-count ! 0 cui-frame-last ! cui-clock-tick',
+         100_000_000);
+  assert.equal(h.number('clockw @ .'), 0, 'clock reached zero');
+  assert.equal(h.number('cui-timeout @ .'), 1, 'Black wins on time');
+  assert.equal(h.number('endf @ .'), -1, 'game over');
+  h.type('cui-game-over', 100_000_000);
+  assert.equal(cell(21, 2), 0x9034, 'Time - Black wins');
+
+  // A timeout during the human turn makes CUI-KEY return instead of waiting.
+  const keyout = h.type('cui-key .', 100_000_000);
+  assert.match(keyout, /0\s+ok/);
+});
+
+test('the attract banner hides the title and clock', () => {
+  h.type('chessui-draw', 800_000_000);
+  h.type('-1 cui-attract? ! 0 cui-drawn? ! cui-draw', 100_000_000);
+  assert.equal(cell(0, 22), 0x9021, 'banner starts with A');
+  assert.equal(cell(0, 56), 0x8000, 'clock hidden in attract');
+  h.type('0 cui-attract? !', 100_000_000);
+});
+
+test('the palette and scene are restored', () => {
+  const pal = h.number('0x6080 gfx@ .');
+  const scene = h.number('0x200A gfx@ .');
+  h.type('cui-save-state 0x1234 0x6080 gfx! 0x5678 0x200A gfx! cui-restore-state',
+         100_000_000);
+  assert.equal(h.number('0x6080 gfx@ .'), pal, 'text palette restored');
+  assert.equal(h.number('0x200A gfx@ .'), scene, 'scene restored');
 });
 
 test('the setup can choose Black and flips the board', () => {

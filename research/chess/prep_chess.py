@@ -219,6 +219,11 @@ def replace_call_sites(text):
         text,
         '     starting c@ .pos ." -" best c@ .pos space \\ print it out\n',
         '     starting c@ best c@ show-move\n')
+    # person: a GUI time forfeit may set ENDF while ASK-MOVE is waiting.
+    text = replace_once(
+        text,
+        ' begin\n   draw-board\n',
+        ' begin\n   endf @ if exit then\n   draw-board\n')
     # person: move prompt and status.
     text = replace_once(
         text,

@@ -551,17 +551,18 @@ Deep16 Chess                         W 04:32   B 05:00
 * The side to move (`start c@`) is the running clock; its cells use text pair
   1 (dark paper/light ink), the idle clock pair 0.
 * Format `W mm:ss` / `B mm:ss`; the active side can also use bold.
-* A 1 Hz tick decrements the active clock.  Derive it from the 60 Hz
-  frame/SIC counter (60 frames), not from an interpreter loop.  The same
-  counter advances the thinking hourglass every 10 frames.
-* The clock ISR saves/restores ES and every register it uses, changes neither
-  the tilemap bank (control 4), palette set nor scene, and writes only the two
-  clock cell runs in the visible bank.  Chess uses a single tilemap bank, so
-  there is no back-buffer copy to keep in sync.  If the main code changes ES
-  for a slice copy, the ISR's saved/restored ES is what makes this safe.
-* If the ISR cannot be made reentrant on the target, fall back to updating the
-  clock at move boundaries and after the search; document that the clock
-  freezes during “Thinking…”.
+* A 1 Hz tick decrements the active clock.  The GUI reads the 60 Hz frame
+  toggle at `0xF0066` bit 1 from `CUI-KEY` (human turn) and `SEARCH-TICK`
+  (computer search); every 60 toggles is one second.  This is the cooperative
+  fallback: no ISR is installed.  If the status word is absent (raw
+  simulator/old board), the clock freezes and the setup skips its 30 s idle
+  timer.
+* The clock draws only the two header runs at row 0, cols 56..71; the active
+  side uses text pair 1 and the idle side pair 0.  The tick writes those cells,
+  not the tilemap bank or palette.
+* At 0:00 the GUI sets `endf`, `cui-timeout` and the result message; `PERSON`
+  checks `endf` at its loop top and `CUI-ASK-MOVE` returns when it is set, so
+  a timeout during the human turn leaves the engine cleanly.
 * At 0:00 the GUI shows a time forfeit result and ends the game.  The engine
   has no time-control rule; this is a GUI result.  If a time control is not
   wanted, the clocks can be display-only.
@@ -569,10 +570,11 @@ Deep16 Chess                         W 04:32   B 05:00
 
 ### 8.3 Attract / auto-play mode
 
-* A 30 s inactivity timer starts the demo.  Any key, cursor move, Tab, Enter
-  or clock-affecting event resets the timer.
-* Pressing `A` (`0x41`/`0x61`) enters attract mode immediately, from setup or
-  a running game.
+* The setup screen starts the demo after 30 s without a key (`CUI-SETUP-WAIT`
+  counts frame toggles), or immediately on `A`.  The board's own 30 s idle
+  timer is not implemented yet; `A` from setup is the entry point.
+* The demo uses level 2: the engine's `DEEPER` adds a level before comparing
+  with `PLAYLEVEL`, so level 1 would recurse without a bound.
 * Attract mode resets to the start position, sets both sides to computer
   (`compcolor = -1` or call `compmove` directly), and uses a fast level (1 by
   default).
@@ -673,10 +675,12 @@ The text app remains `s" chess" need` + `chess`.  The GUI is the single
 * **Text cursor:** `chessui` clears the hardware block cursor while the GUI
   runs (the board has its own sprite cursor) and turns it back on in
   `cui-exit`/after `game-over`.
-* **Exit:** a single `gui-exit` restores 25..40, the text palette pair, the
-  scene/palette set, `sprites-off`, `sfx-off`, clears OAM and returns.  The
-  chess art slots 49..226 need not be restored; other apps/games load their
-  own art.  The text console's italic page and colours are restored.
+* **Exit:** `cui-exit` restores the text palette pair and scene/palette set,
+  copies the original italic tiles 25..40 back from `chess-italic` (generated
+  from `rtl/dvi/ttyp0-8x15-italic.hex`, 512 words), turns the text cursor on,
+  hides the sprites and OAM and returns.  The chess art slots 49..226 need not
+  be restored; other apps/games load their own art.  `CUI-SAVE-STATE` reads
+  only the five palette/scene cells; the tile bank read was too slow.
 * **Error path:** `ask-move`'s `gui-exit` throw is caught by the top-level
   `catch`; the same `gui-exit` runs, so a menu key cannot leave the screen or
   sound half-installed.
@@ -736,7 +740,7 @@ stay comfortable; use the binary-pack loader.
 | **M2** | Human coordinate input, legal move applies, transcript appends |
 | **M3** | Computer reply, thinking status + turning hourglass sprite, check/mate status |
 | **M4** | Current-move pair highlight, scrollbar, promotion menu, setup side choice and board flip |
-| **M5** | Sprite cursor/ants, Tab transcript focus, clock, attract mode, setup screen, credit/header polish, menu return with font/tile-bank and palette restore |
+| **M5** | Clock, attract mode, setup side choice/flip, text palette/scene and italic-tile restore |
 | **M6** | **Final stage:** move/error/checkmate cues, silent attract mode, `sfx-off` on exit, audible board test |
 
 ## 13. Risks and open questions
@@ -848,4 +852,5 @@ Status after M4:
   drawn.
 * The setup screen offers White/Black/Random and flips the board for Black.
 * Marching ants still advance on input/tick polls, not the 60 Hz frame ISR.
-* Clock, attract mode, palette/tile-bank restore and sound remain M5/M6.
+* The board's 30 s idle timer is not implemented; attract starts from setup.
+* Sound and the final cues remain M6.

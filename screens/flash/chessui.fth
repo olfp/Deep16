@@ -23,6 +23,10 @@ variable cui-lastfrom variable cui-lastto variable cui-drawn?
 variable cui-rpair variable cui-sbthumb variable cui-sbtop variable cui-sbmax
 variable cui-flip? variable cui-setup-done?
 variable cui-efile variable cui-erank
+variable clockw variable clockb
+variable cui-frame-last variable cui-frame-count variable cui-timeout
+variable cui-ct-min variable cui-ct-sec variable cui-clock-col variable cui-clock-pair
+variable cui-attract? variable cui-attract-req variable cui-setup-key
 
 \ ---- input, transcript and sprite state -----------------------------------
 variable cui-focus          \ 0 = board, 1 = transcript
@@ -249,8 +253,54 @@ create cui-mvbuf 8 allot
   21 2 1 cui-type!
   check c@ if s"  Check!" 21 16 1 cui-type! then ;
 
+\ ---- clock ---------------------------------------------------------------
+: cui-frame ( -- n )
+  0xF000 seg-base!
+  0xF0066 es@ 2 and ;
+
+: cui-clock-time ( clock col pair -- )
+  cui-clock-pair ! cui-clock-col !
+  dup 60 / cui-ct-min !  60 mod cui-ct-sec !
+  cui-ct-min @ 10 /     0 cui-clock-col @     cui-clock-pair @ cui-digit!
+  cui-ct-min @ 10 mod   0 cui-clock-col @ 1+  cui-clock-pair @ cui-digit!
+  [char] : 32 -        0 cui-clock-col @ 2 + cui-clock-pair @ cui-text!
+  cui-ct-sec @ 10 /     0 cui-clock-col @ 3 + cui-clock-pair @ cui-digit!
+  cui-ct-sec @ 10 mod   0 cui-clock-col @ 4 + cui-clock-pair @ cui-digit! ;
+
+: cui-clock ( -- )
+  cui-attract? @ if exit then
+  0 56 71 0 cui-fill-text
+  start c@ if
+    s" W " 0 56 1 cui-type!  clockw @ 58 1 cui-clock-time
+    s" B " 0 65 0 cui-type!  clockb @ 67 0 cui-clock-time
+  else
+    s" W " 0 56 0 cui-type!  clockw @ 58 0 cui-clock-time
+    s" B " 0 65 1 cui-type!  clockb @ 67 1 cui-clock-time
+  then ;
+
+: cui-clock-tick ( -- )
+  cui-attract? @ if exit then
+  endf @ 0= if
+    cui-frame
+    dup cui-frame-last @ <> if
+      cui-frame-last !  1 cui-frame-count +!
+      cui-frame-count @ 60 < 0= if
+        0 cui-frame-count !
+        start c@ if clockw @ 1- 0 max clockw ! else clockb @ 1- 0 max clockb ! then
+        cui-clock
+        clockw @ 0= if 1 cui-timeout ! -1 endf ! then
+        clockb @ 0= if 2 cui-timeout ! -1 endf ! then
+      then
+    else drop then
+  then ;
+
 : cui-text ( -- )
-  s" Deep16 Chess" 0 2 0 cui-type!
+  cui-attract? @ if
+    s" Auto play - press any key to start" 0 22 1 cui-type!
+  else
+    s" Deep16 Chess" 0 2 0 cui-type!
+    cui-clock
+  then
   s" MOVE TRANSCRIPT" 1 44 1 cui-type!
   cui-status
   cui-credit ;
@@ -295,6 +345,7 @@ create cui-mvbuf 8 allot
     then
     cui-status
   then
+  cui-clock
   cui-cursor-off ;
 
 \ ---- sprite cursor -------------------------------------------------------
@@ -364,6 +415,29 @@ variable cui-hg-src variable cui-hg-dst
       cui-hg-dst @ i + gfx!
     loop
   loop ;
+
+\ ---- save/restore the text tiles and palette ------------------------------
+\ The chess art overwrites the italic text tiles 25..40, the pair 0/1 text
+\ palette and the scene/palette set.  Save them before installing the GUI and
+\ put them back on exit so the prompt is not left with chess glyphs.
+create cui-pal 4 allot
+variable cui-scene-save
+
+: cui-save-state ( -- )
+  0xF000 seg-base!
+  4 0 do 0x6080 i + gfx@ i cells cui-pal + ! loop
+  0x200A gfx@ cui-scene-save ! ;
+
+: cui-restore-state ( -- )
+  0xF000 seg-base!
+  16 0 do
+    32 0 do
+      chess-italic 1 cells + i 32 * j + cells + @
+      25 i + 32 * j + 0x3000 + gfx!
+    loop
+  loop
+  4 0 do i cells cui-pal + @ 0x6080 i + gfx! loop
+  cui-scene-save @ 0x200A gfx! ;
 
 : cui-sprite-palette ( -- )
   0x00 0x60A0 gfx!
@@ -491,13 +565,17 @@ variable cui-hg-src variable cui-hg-dst
 
 : cui-exit ( -- )
   cui-cursor-on
+  cui-hide-thinking
   cui-hide-cursor
   sprites-off
+  cui-restore-state
   quit ;
 
 : cui-key ( -- c )
   begin
     key? if key exit then
+    cui-clock-tick
+    endf @ if 0 exit then
     cui-msrc @ if cui-focus @ 0= if cui-ant-tick then then
   again ;
 
@@ -571,6 +649,7 @@ variable cui-hg-src variable cui-hg-dst
       [char] Q of cui-exit endof
       cui-typed 0
     endcase
+    endf @ if exit then
     cui-len @ 4 =
   until
   cui-hide-cursor
@@ -579,6 +658,28 @@ variable cui-hg-src variable cui-hg-dst
 \ ---- engine hooks --------------------------------------------------------
 : cui-color ( -- ) cui-setup-done? @ 0= if 1 compcolor ! then ;
 : cui-level ( -- ) 2 playlevel ! ;
+
+: cui-status-word? ( -- f )
+  0xF000 seg-base!
+  0xF0066 es@ dup 0= swap 0xFFFF = or 0= ;
+
+: cui-setup-wait ( -- )
+  \ 30 s of frame toggles, or a key.  A board without the status word (the
+  \ raw simulator) just waits for a key.
+  0 cui-frame-last !  0 cui-frame-count !
+  begin
+    key? if key upc cui-setup-key ! exit then
+    cui-status-word? 0= if
+      key upc cui-setup-key ! exit
+    then
+    cui-frame
+    dup cui-frame-last @ <> if
+      cui-frame-last !  1 cui-frame-count +!
+    else drop then
+    cui-frame-count @ 1800 < 0= if
+      [char] A cui-setup-key ! exit
+    then
+  again ;
 
 : cui-setup ( -- )
   cls
@@ -589,9 +690,12 @@ variable cui-hg-src variable cui-hg-dst
   s" W   White" 12 32 0 cui-type!
   s" B   Black" 13 32 0 cui-type!
   s" R   Random" 14 32 0 cui-type!
+  s" A   Attract" 15 32 0 cui-type!
   s" Q   Quit" 16 32 0 cui-type!
-  begin key upc dup [char] W = over [char] B = or over [char] R = or over [char] Q = or until
+  cui-setup-wait
+  cui-setup-key @
   dup [char] Q = if cui-cursor-on quit then
+  dup [char] A = if -1 cui-attract-req ! -1 cui-setup-done? ! then
   dup [char] W = if 1 compcolor ! 0 cui-flip? ! then
   dup [char] B = if -1 compcolor ! -1 cui-flip? ! then
   dup [char] R = if
@@ -621,6 +725,7 @@ variable cui-hg-src variable cui-hg-dst
   cui-show-thinking ;
 
 : cui-thinking-tick ( -- )
+  cui-clock-tick
   cui-thinking? @ if
     1 cui-think-count +!
     cui-think-count @ 0x0F and 0= if
@@ -632,6 +737,12 @@ variable cui-hg-src variable cui-hg-dst
 : cui-game-over ( -- )
   cui-hide-thinking
   cui-hide-cursor
+  cui-timeout @ if
+    cui-timeout @ 1 = if s" Time - Black wins" else s" Time - White wins" then
+    cui-message
+    cui-status
+    exit
+  then
   check c@ if
     start c@ if s" Checkmate - Black wins" else s" Checkmate - White wins" then
   else
@@ -667,6 +778,9 @@ variable cui-hg-src variable cui-hg-dst
   0 cui-thinking? !
   0 cui-think-frame !
   0 cui-think-count !
+  300 clockw !  300 clockb !
+  0 cui-frame-last !  0 cui-frame-count !  0 cui-timeout !
+  0 cui-attract? !
   0 0 2 cui-oam!
   0 cui-drawn? !
   0 cui-lastfrom !
@@ -677,6 +791,7 @@ variable cui-hg-src variable cui-hg-dst
 : chessui-draw ( -- )
   cls
   cui-reset
+  cui-save-state
   sprites-off
   cui-scene
   chess-palette
@@ -688,15 +803,38 @@ variable cui-hg-src variable cui-hg-dst
   init
   cui-draw ;
 
-: chessui ( -- )
-  cui-setup
-  chessui-draw
+: cui-attract ( -- )
+  -1 cui-attract? !
+  cui-reset
+  -1 cui-attract? !
+  init
+  2 playlevel !
+  cui-draw
   begin
     endf @ 0= while
-    \ SETMOVE picks PERSON or COMPMOVE from START and COMPCOLOR; the engine's
-    \ own dispatcher is the single source of truth for whose turn it is.
-    setmove
+    compmove
+    key? if key drop 0 cui-attract? ! exit then
   repeat
-  game-over
-  cui-cursor-on
-  begin key dup [char] q = swap [char] Q = or until ;
+  0 cui-attract? ! ;
+
+: chessui ( -- )
+  begin
+    cui-setup
+    chessui-draw
+    cui-attract-req @ if
+      0 cui-attract-req !
+      cui-attract
+    else
+      begin
+        endf @ 0= while
+        \ SETMOVE picks PERSON or COMPMOVE from START and COMPCOLOR; the
+        \ engine's own dispatcher is the single source of truth.
+        setmove
+      repeat
+      game-over
+      begin key dup [char] q = swap [char] Q = or until
+      cui-restore-state
+      cui-cursor-on
+      exit
+    then
+  again ;

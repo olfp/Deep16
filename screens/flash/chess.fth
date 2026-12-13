@@ -586,6 +586,7 @@ create inputbuf 6 allot      \ buffer for human input.
 
 : person ( -- ) \ accept human move and carry it out.
  begin
+   endf @ if exit then
    draw-board
 
 \  0 18 at-xy cr     \ force scrolling
