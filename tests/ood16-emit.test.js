@@ -141,6 +141,10 @@ test('an ALU write to R15 is refused, because it is not a jump on the board', ()
   // the SWI vector; the register file's index 15 is unused. The JS core's
   // executeALUOp writes R15 through writeGPR, so `ADD R15, R4` looks like an
   // unconditional jump there and does nothing in hardware.
+  //
+  // PENDING: an RTL fix for ADD R15 is expected (announced 2026-12-13). If it
+  // makes ALU writes to R15 a real jump, this test must be replaced by one
+  // that pins down the new form (delayed or not) - see OOD16PLAN.md 2.8.1.
   const e = new Ood16Emitter({ org: 0x0000 });
   const cg = new Ood16Codegen(e);
   assert.throws(() => e.lwi(15, 0x1234), /cannot write R15/);

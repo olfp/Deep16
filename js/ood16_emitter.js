@@ -74,6 +74,11 @@ class Ood16Emitter {
   // the JS core's executeALUOp writes it through writeGPR and turns it into a
   // jump. Code that "works" in the simulator that way does nothing on the
   // board, so no emitter helper may produce it.
+  //
+  // PENDING: an RTL fix for ADD R15 is expected (announced 2026-12-13). If
+  // ALU writes to R15 become a supported jump, add a deliberate jmpRel() and
+  // keep this refusal for every other op - and settle delayed-vs-not first.
+  // See OOD16PLAN.md 2.8.1 before changing this.
   requireGpr(reg, what = 'instruction') {
     if ((reg & 0xF) === 15) {
       throw new Error(`${what} cannot write R15: an ALU write to PC is not `

@@ -374,7 +374,9 @@ Three decisions came with it:
    argument swap or an inversion.
 3. **Every branch pays its slot.** `Branch()` always writes the following
    `NOP`; `Jump()` is `CMP R0,R0` + `JZ`, because all eight `type3` codes are
-   conditional.
+   conditional. If the pending `ADD R15` RTL fix lands (`OOD16PLAN.md` §2.8.1),
+   an unconditional jump could become one non-delayed instruction with a 16-bit
+   range, and the ±255 ceiling would then apply only to conditional branches.
 
 Verified in the JS core, `DS = 0`:
 

@@ -158,6 +158,43 @@ Consequences recorded here:
   done yet; no assembly in the tree uses an ALU destination of R15, so the
   suite would not notice either way.
 
+#### 2.8.1 Pending change: the RTL fix
+
+**Announced 2026-12-13:** the `ADD R15` behaviour is expected to be fixed once
+the board is available. This note exists so the places that depend on today's
+behaviour are found rather than rediscovered.
+
+Three questions decide what follows:
+
+1. **Which ops?** Only `ADD`, or any ALU result aimed at `R15` (`SUB`, `AND`,
+   `SHR`, …)? A single-op fix gives one jump form; a general one gives computed
+   branches.
+2. **Delayed or not?** A PC write from EX plus a pipeline flush is **not** a
+   delay slot: the following instruction does not execute. Treating it like
+   `JZ` would be wrong by exactly one instruction, in a way that looks like a
+   working program that misbehaves on one path.
+3. **What happens to the pair write?** `MUL32`/`DIV32` with `Rd = 14` write
+   `R15` as the second half. If ALU writes to `R15` become jumps, a multiply
+   becomes a jump. That one should trap, not branch.
+
+If `ADD PC, Rx` becomes a supported non-delayed 16-bit relative jump:
+
+* `Ood16Emitter.requireGpr()` keeps refusing every *other* write to `R15`;
+  a deliberate `jmpRel()` takes over the sanctioned form.
+* The JS core and the RTL must agree on delayed-vs-not **before** any generated
+  code uses it.
+* `OPV16`'s `Jump()` collapses from `CMP R0,R0` + `JZ` + `NOP` to one
+  instruction, and unconditional jumps stop being limited to ±255 — the
+  branch-range ceiling in `OOD16VOC.md` §12.3 then applies only to conditional
+  branches.
+* Two places quote the old behaviour and must change with it: the comment on
+  `requireGpr` in `js/ood16_emitter.js`, and the test "an ALU write to R15 is
+  refused, because it is not a jump on the board".
+
+If the fix instead makes ALU→R15 a trap or a no-op, nothing changes: the
+refusal stays, and this section moves from "not implemented" to "deliberately
+unused".
+
 ## 3. Decision: D16nano, plus the simulation IDE
 
 **Target:** the D16nano board for execution, and the 1 M-word screen simulator
