@@ -1,0 +1,163 @@
+# OOD16VOC — where a Deep16 backend lives inside voc
+
+Status: spike note, 2026-12-13. Answers the fork in `OOD16PLAN.md` §4 (M0).
+Scope: read voc's compiler, build it, name the seam. **No port code written.**
+
+Upstream: `vishaps/voc`, cloned at `src/compiler/`. Line counts below are from
+that tree.
+
+## 0. The answer
+
+**The backend is a new traverser inside voc, alongside the C one — not a new
+`OPC`, and not a frontend we own.**
+
+voc's frontend is target-neutral and reusable: scanner, parser, symbol table and
+the "portable build" tree (`OPS`, `OPP`, `OPT`, `OPB`). Its backend is a **C
+source printer**: `OPV` walks the tree and emits C text through `OPM.Write`,
+with `OPC` providing C-dialect helpers. Replacing `OPC` alone changes nothing,
+because the target decisions live in the traversal, not in a separate emitter
+module.
+
+The shape of the port is therefore: **add a second traversal (`OPV16`) plus its
+helpers, selected by an option — leave `OPV`/`OPC` in place so voc still builds
+itself with gcc.** voc remains a cross-compiler: it compiles on the host and
+emits Deep16. Self-hosting on the device is ood16's own M4, not voc's.
+
+Upstream's own porting guide confirms there is no CPU-backend seam to reuse:
+`doc/Porting.md` defines "porting to a new platform" entirely as the *host*
+(`configure.c`, `Platform.Mod`). voc has one target, so it never needed a
+target abstraction.
+
+## 1. The modules, and what survives
+
+| Module | Lines | Role | Verdict |
+|---|---|---|---|
+| `OPS` | 399 | scanner | **keep** |
+| `OPP` | 1,522 | parser | **keep** |
+| `OPT` | 1,717 | symbol table, types, constants | **keep** |
+| `OPB` | 1,512 | portable build tree (target-neutral) | **keep** |
+| `OPM` | 1,026 | target constants, options, output plumbing | **adjust** |
+| `OPV` | 1,691 | tree traversal that prints C | **sibling**, not replacement |
+| `OPC` | 1,581 | C-dialect helpers used by `OPV` | **sibling** |
+| `Compiler` | 246 | driver, option parsing | **rewire** |
+
+Roughly 5,150 lines of frontend survive untouched. The ~3,300 lines of `OPV` +
+`OPC` are the model for the new traversal, not code that transfers.
+
+## 2. Why `OPC` alone is not the seam
+
+`OPV` calls the output layer **373 times** and the text is C: casts
+(`(ADDRESS)`, `(int)`), macro invocations (`__NEW(`, `__GUARDP(`), and C
+control syntax. A Deep16 traverser has to make different decisions at each of
+those sites — a register instead of an expression, a trap instead of a macro —
+so the work sits in the traversal.
+
+## 3. The real backend surface: 79 runtime macros
+
+`OPV`/`OPC` emit 79 distinct `__NAME` forms. They are the specification of what
+the Deep16 backend must implement, and they map onto the plan's milestones
+rather than onto "expression codegen":
+
+| Macros | What they demand | Milestone |
+|---|---|---|
+| `__NEW`, `__NEWARR`, `__SYSNEW`, `__NIL`, `__NIL_AT` | allocation, GC, NIL checks | M1 |
+| `__GUARD*`, `__IS`, `__ISP`, `__WITHCHK` | type tests, type guards, WITH | M1 |
+| `__ASSERT`, `__HALT`, `__CASECHK` | trap reporting through the ILL vector | M1 |
+| `__SETRNG`, `__SETOF`, `__IN`, `__MASK`, `__BIT` | 32-bit sets | M1 |
+| `__DIV`, `__MOD`, `__DIVF`, `__MODF`, `__ASH*`, `__LSH*`, `__ROT*` | 32-bit and variable-count shifts; `DIV` is an ILL trap on core3 | M1/M2 |
+| `__STRCMP`, `__COPY`, `__MOVE`, `__DUP`, `__DUPARR` | string and array runtime | M2 |
+| `__ENTIER`, `__CHR`, `__ABS*`, `__ODD`, `__SHORT`, `__VAL`, `__TYPEOF` | conversions and type inquiry | M1/M2 |
+| `__DEFMOD`, `__INIT`, `__FINI`, `__REGMOD`, `__MODULE_IMPORT` | module init/fini order | M2 |
+
+That table, not the emitter, is the honest size of "the backend".
+
+## 4. Register allocation is new work, not a port
+
+`OPM` states it outright: `MaxRegNr = -1`, `MaxCC = -1`, commented "not
+implementable in C backend". The C backend has no register model — gcc
+allocates. Deep16 has sixteen registers and an `LDI` that always writes `R0`
+(`doc/Deep16-Arch.md:57`), so the allocator is both new and ISA-constrained:
+`R0` must be reserved across every constant materialisation.
+
+This is the single largest piece of the port that has no precedent in voc.
+
+## 5. The type model already matches; the address model does not
+
+`OPM`'s default model is `"2"`: `SHORTINT` 8, `INTEGER` 16, `LONGINT` 32,
+`SET` 32 (`src/compiler/OPM.Mod:470-475`). That is exactly Deep16.
+
+What does not match:
+
+* `AddressSize := SIZE(SYSTEM.ADDRESS)` (`OPM.Mod:399`) is the **host's**
+  64-bit pointer. Deep16 needs either 2 (a 16-bit word offset in a segment) or
+  4 (a 20-bit physical address in a `LONGINT`). This choice is the same
+  single-segment question as `OOD16PLAN.md` §1 and should be settled once.
+* `Alignment` must become one word.
+* `SET` is 32 bits in the model and Deep16 has no 32-bit set instruction, so
+  every set operation becomes a register-pair sequence.
+
+## 6. Where the JS emitter now stands
+
+`js/ood16_emitter.js` is the **spec and the oracle**, not the seed of the
+shipped compiler. The real backend re-implements its contracts in Oberon.
+
+That is still the right order. Writing it first found two things before any
+Oberon existed: the branch/delay-slot obligation, and that an ALU write to
+`R15` looks like a jump in the JS core and does nothing in hardware
+(`OOD16PLAN.md` §2.8). Both would otherwise have been discovered inside a
+voc traversal, where they are much harder to see.
+
+## 7. Cost shape (deliberately not hours)
+
+* New traversal + helpers: on the order of `OPV`+`OPC`, ~1,500–2,000 lines of
+  Oberon, because the tree walk transfers and the emission does not.
+* Runtime for §3: the M1/M2 milestones, not a separate project.
+* Frontend: zero.
+
+One side benefit worth naming: the traverser is written in Oberon-2, so it is
+itself a large, real Oberon-2 program — the best possible input for ood16's
+own M4 self-hosting tests.
+
+## 8. What the spike did not establish
+
+* Whether `OPV16` can be selected without a fork of `Compiler.Mod`'s option
+  parsing — expected to be a small change, not verified.
+* The address-model decision in §5.
+* Any emitted Deep16 code from a real `.Mod`. The M0 emitter is still driven by
+  TAC. The toolchain itself is confirmed working (§10).
+
+## 9. Recommendation
+
+Adopt "inside voc, as a sibling traversal" and record it as the M0 decision.
+The next concrete step is the smallest end-to-end slice through that seam:
+`OPV16` emitting only integer expressions and `Out.Int`-free modules, driven by
+`voc -16 Hello.Mod`, with the output assembled by `js/deep16_assembler.js`.
+That proves the seam before the 79 macros are filled in.
+
+The alternative — owning a frontend — is now clearly the more expensive one:
+it costs the 5,150 frontend lines to save 1,500–2,000 lines of traversal, and
+it gives up Oberon-2 compliance that already exists.
+
+## 10. Spike log
+
+Measured on 2026-12-13, out of tree in `/tmp/opencode/voc`:
+
+* `git clone --depth 1 https://github.com/vishaps/voc.git`, then `make`:
+  **succeeds**, exit 0, `install/` populated with `voc`, `install/lib/libvoc-O2.{a,so}`.
+* `install/bin/voc -m Hello.Mod` where
+  `Hello.Mod = MODULE Hello; IMPORT Out; BEGIN Out.String("hello from voc"); Out.Ln END Hello.`
+  → `Compiling Hello. Main program. 409 chars.` and a runnable `Hello`.
+* `Hello` prints `hello from voc` (needs `LD_LIBRARY_PATH=install/lib`).
+* The emitted `Hello.c` opens with
+  `/* voc 5.4.3 [2026/12/13] for gcc LP64 on ubuntu xntspa */` and
+  `#define INTEGER INT16`, `#define SET UINT32`, `__DEFMOD`,
+  `__MODULE_IMPORT(Out)` — §3's macro surface and §5's type model, visible in
+  the first twenty lines.
+
+Two practical notes for the next session:
+
+* Use `install/bin/voc`, not the `./voc` at the repository root: the root binary
+  has no symbol-file path and fails every `IMPORT` with err 152.
+* `-version` is not a voc option; the transcript's `voc -version` check prints
+  warnings and exits 0, which reads like success. The build's own output is the
+  real check.

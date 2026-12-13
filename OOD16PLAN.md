@@ -4,9 +4,9 @@ Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
 and service-base decisions. Supersedes the schedule in §§6–8 of the shared
 planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
 goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
-`MEMFIXPLAN.md` (chapters, thin linker), `MEMLAYOUT.md` (audit), `LUAHEAP.md`
-(heap design), `LILADEVFULL.md` (the on-device compiler that exists today),
-`doc/Deep16-Arch.md` (ISA).
+`OOD16VOC.md` (the voc backend decision), `MEMFIXPLAN.md` (chapters, thin
+linker), `MEMLAYOUT.md` (audit), `LUAHEAP.md` (heap design), `LILADEVFULL.md`
+(the on-device compiler that exists today), `doc/Deep16-Arch.md` (ISA).
 
 ## 0. Goal, scope, non-goals
 
@@ -102,6 +102,12 @@ hole, delayed branches, segmented far calls, flags untouched by loads. The
 transcript's split — 5,000 LOC of 22,000 for codegen — reverses the real
 distribution. The frontend is the part that transfers cleanly; the backend and
 the runtime library are the project.
+
+Confirmed by reading voc (`OOD16VOC.md`): `OPS`/`OPP`/`OPT`/`OPB` are
+target-neutral and transfer; `OPV`+`OPC` are a C source printer with 373
+emission sites and 79 runtime macros, and the C backend has no register model
+at all (`MaxRegNr = -1`), so allocation is new work rather than something
+inherited.
 
 ### 2.6 The estimates are not measurements
 
@@ -218,11 +224,13 @@ slots whose slot instruction must run, `LINK` returning past the slot, a frame
 that restores SP, flags surviving a load between `CMP` and the branch, and a
 TAC counted loop.
 
-**Not yet landed:** the `voc` adapter. `voc` is not installed on the
-development host, and it emits C, so the adapter is a new backend target, not a
-flag (OOD16PLAN.md §2.5). The emitter is therefore driven by TAC today. That
-is the right order: the backend is the risky half and its interface is now
-fixed, so the adapter has something stable to target.
+**Not yet landed:** the `voc` adapter. The spike that settles its shape is
+`OOD16VOC.md`: the Deep16 backend is a **sibling traversal inside voc**
+(`OPV16` + helpers) beside the C one, reusing `OPS`/`OPP`/`OPT`/`OPB`
+unchanged. voc's backend is a C printer — 373 emission sites and 79 `__NAME`
+runtime macros — so the port is a new traversal, not a new emitter module, and
+the 79 macros are the M1/M2 checklist. The JS emitter remains the spec and
+oracle; the shipped backend will re-implement its contracts in Oberon.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
