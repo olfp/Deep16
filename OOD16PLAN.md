@@ -1,10 +1,12 @@
 # OOD16PLAN — Oberon-2 on Deep16, ordered by risk
 
-Status: plan of record, 2026-12-12. Supersedes the schedule in §§6–8 of the
-shared planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps
-its goal and its research. Companions: `MEMFIXPLAN.md` (chapters, thin linker),
-`MEMLAYOUT.md` (audit), `LUAHEAP.md` (the shipped heap), `LILADEVFULL.md` (the
-on-device compiler that exists today), `doc/Deep16-Arch.md` (ISA).
+Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
+and service-base decisions. Supersedes the schedule in §§6–8 of the shared
+planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
+goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
+`MEMFIXPLAN.md` (chapters, thin linker), `MEMLAYOUT.md` (audit), `LUAHEAP.md`
+(heap design), `LILADEVFULL.md` (the on-device compiler that exists today),
+`doc/Deep16-Arch.md` (ISA).
 
 ## 0. Goal, scope, non-goals
 
@@ -48,24 +50,26 @@ implementation spec; each milestone gets its own note when it starts.
 ## 2. Corrections the tree forces
 
 The transcript's §§6–8 were written without checking the current tree. Each
-row below is a hard conflict, not a preference.
+row below is a conflict the tree exposes, not a preference.
 
 | Transcript | The tree |
 |---|---|
 | Target is **D16MINI 1.1** (1 M-word PSRAM) | `MEMLAYOUT.md` and `MEMFIXPLAN.md` list D16MINI as **archived and ignored**; the live board is **D16nano** (§3) |
-| IDE code at `CS=0x9000` | `MEMFIXPLAN.md:94` already earmarks `CS=0x9000` as the future home of the **ILL handler** |
-| User target at `CS=0xB000` | LILA's heap owns **all of segment `0xB000`**, physical `0xB0000`–`0xBFFFF` (`LUAHEAP.md:377`) |
+| IDE code at `CS=0x9000` | ted owns it in the Forth image (`asm/ted.asm:10`; `MEMFIXPLAN.md:94`'s ILL earmark was already taken). Free in ood16's own image (`OOD16MEM.md` §5) |
+| User target at `CS=0xB000` | LILA's heap owns the whole segment in the Forth image (`LUAHEAP.md:377`); free in ood16's. The real ceiling is `0xE000` — the sound window — not `0xBFFF` |
 | `Emit.LoadImmediate(reg, val)` | `LDI` **always writes `R0`** (`doc/Deep16-Arch.md:57`); every constant load into another register is `LDI` + `MOV` |
 | "Adapt ETH OP2 modules (OPB, OPM, OPS)" | OP2 targets the NS32032: 32-bit, byte-addressed, flat, no delay slots, flags set by every load. Only the frontend transfers (§2.5) |
 | Seven subsystems, no library column | Oberon-2 without `Out`/`Files`/`Strings` is not a language; the target library over BDOS is a subsystem and is missing (§2.7) |
-| IDE shell is subsystem 2 of 7 | The editor is the one thing the device already has twice (`lila/native`, `screens/`) and teaches nothing about codegen (§4) |
+| IDE shell is subsystem 2 of 7 | It teaches nothing about code generation, and it is the largest non-compiler work item. Ordering it first puts the schedule's biggest fixed cost ahead of its biggest risk (§4) |
 
 ### 2.1 `CS` and `DS` are the same address space
 
-Both are 16-bit values fed to the same `(segment << 4) + offset`. `CS=0xB000`
-and `DS=0xB000` name the **same 64 K-word window**. A segment map that assigns
-`0xB000` to a compiler target while the collector owns `0xB000` is not a
-mapping bug that shows up at link time — it silently corrupts the heap.
+Both are 16-bit values fed to the same `(segment << 4) + offset`, so
+`CS=0xC000` and `DS=0xC000` name the **same 64 K-word window**, and a segment
+number alone never proves a window is free. This is why `OOD16MEM.md` works in
+physical ranges: the usable space ends at `0xDFFFF` because `0xE000` is the
+sound window and `0xF000` is MMIO, and a map that runs past that does not fail
+at link time — it silently writes into something that is not memory.
 
 ### 2.2 `LDI` is R0-only, and that shapes the register allocator
 
@@ -113,27 +117,47 @@ between "a compiler" and "a language". On device they sit on BDOS
 (`CS=0x4000`, entry by `JML R2`, `R0`=fn, `R1`=arg, return `R10:R11`) — an
 interface with 30 functions and no Oberon binding today.
 
-## 3. Blocking decision: which board
+## 3. Decision: D16nano, plus the simulation IDE
 
-Nothing below is worth starting until this is settled, because M1–M2's
-feasibility is a memory question.
+**Target:** the D16nano board for execution, and the 1 M-word screen simulator
+(`D16SIM`) as the development and debugging surface. Committed 2026-12-13.
 
-* **D16nano** — live, flashed, and where LILA's heap already owns segment
-  `0xB000` (`LUAHEAP.md`). Segment `0xB000` is consequently unavailable to the
-  compiler, and several other segments are already claimed: Frogger `0x0600`,
-  Flappy `0x5000`, Pole `0x7000`, BDOS directory buffer `0x8000`, sound
-  `0xE000`, plus `CS=0x0000`, `DS=0x1000`, `CS=0x3000`, `CS=0x4000` from
-  `MEMFIXPLAN.md` §4.
-* **D16MINI 1.1** — the board the transcript budgeted for, with 1 M words of
-  PSRAM, but marked archived in two planning documents and not built by any
-  current script.
+The two are consistent, because the simulator translates
+`(segment << 4) + offset` for every access (`js/deep16_simulator.js:633`) and
+allocates the full 1 M-word window (`:375`). The same segmented image runs in
+both; only the console differs.
 
-**Required before M1:** a free-segment audit on the chosen board that names
-four non-overlapping windows — compiler code, compiler workspace, user target
-code, user heap — and proves each is unclaimed by the kernel, BDOS, BIOS,
-FloatLib, LILA and the game slices. `0x9000` and `0xA000` are candidates;
-`0x9000` is spoken for if ILL moves there. This audit is a document, not a
-guess in a plan.
+**ood16 is its own image.** When it runs, the Forth kernel, the LILA heap, ted
+and the game slices are not resident (D16MINI is out of scope as archived).
+That removes every runtime claim on `0x0600`–`0xD000` and makes the segment
+question answerable now rather than after a redesign: **`OOD16MEM.md`** carries
+the audit and the map. In short:
+
+| Use | Segment |
+|---|---|
+| ood16 compiler + IDE code | `0x9000` |
+| ood16 workspace (gap buffer, AST, symbols) | `0xA000` |
+| spare workspace | `0xB000` |
+| user target code | `0xC000` |
+| user data, `DS = SS` (heap up, stack down) | `0xD000` |
+
+`0x0000` (boot stub, entry `0x0100`, vectors), `0x3000` (BIOS/ILL/FloatLib) and
+`0x4000` (BDOS) are kept; `0xE000` (sound) and `0xF000` (MMIO, boot ROM) are
+hardware. `OOD16MEM.md` also records the Forth-image claims — ted on `0x9000`,
+LILA on `0xB000` — so they are not reclaimed in any build where that system is
+still resident.
+
+**ood16 builds on BIOS and BDOS.** Decided 2026-12-13. The BIOS chapter
+supplies console, keyboard, the ILL/soft-FP trap path and FloatLib; the BDOS
+chapter supplies the file and slice services. ood16 supplies the language, the
+runtime, the compiler and the IDE — it does not re-implement the operating
+system. Consequence: M2 is a *binding* layer over the `JML R2` ABI, not a
+driver-writing milestone, and any Oberon-2 library module that needs a service
+BDOS does not expose is out of scope rather than a reason to grow a driver.
+
+**Required before M1:** the linker must learn the segment table in
+`OOD16MEM.md` §0, because `MEMFIXPLAN.md:686` claims an overlap check that
+`js/deep16_linker.js` does not implement.
 
 ## 4. Milestones
 
@@ -173,10 +197,14 @@ with type descriptors; type-guard checks; NIL and bounds traps routed to the
 collections, and finishes with the collector's accounting matching the
 allocator's — asserted in the simulator, not observed on a screen.
 
-**Dependency:** §3 (the heap segment).
+**Dependency:** `DS = 0xD000`, heap up from the base, stack down from `0xFFFF`
+(`OOD16MEM.md` §0, §4). The collector is ood16's own: LILA's heap is not
+resident when ood16 runs, so `LUAHEAP.md` is a design reference — layout,
+segment discipline, access pattern — not code that can be called.
 
 **Reuse:** the collector design and segment discipline in `LUAHEAP.md`; the
-trap reporting shape in the existing ILL handler.
+`ILL` vector is kept with the BIOS chapter, so NIL and bounds traps report
+through the handler that already exists.
 
 ### M2 — Target library
 
@@ -190,8 +218,10 @@ emits.
 fixture from the transcript's §8 tree compile and run in the simulator, and the
 same three run on hardware over the serial console.
 
-**Dependency:** §2.7's BDOS binding; a list of the exact BDOS functions used,
-written down.
+**Dependency:** the BDOS base decided in §3; the exact BDOS functions used are
+written down in the milestone note. `Files` binds to BDOS, not to FAT — if a
+call is missing from the chapter, the module drops the feature rather than
+adding a driver.
 
 ### M3 — On the device, compiler still hosted
 
@@ -206,7 +236,9 @@ baud without a debugger.
 **Done when:** a non-author edits a program on the device, compiles it, runs it
 and fixes a deliberate error, with no workstation step beyond transfer.
 
-**Reuse:** `screens/flash/` and the LILA editor rather than a new TUI.
+**Design reference:** `asm/ted.asm` (gap buffer, tile-map drawing, status line)
+and `lila/native/` (compiler-shaped working sets). Neither is resident when
+ood16 runs; the console and keyboard come from the BIOS chapter.
 
 ### M4 — Self-host
 
@@ -240,42 +272,58 @@ for this reason.
   fixture cannot be reduced to an assembly listing that reproduces it, the
   fixture is not finished.
 
-## 6. What we reuse rather than rewrite
+## 6. Substrate versus reference
 
 The transcript's `src/rt/{Trap,Heap,Ide}.Mod` presume an empty device. It is
-not:
+empty of the *Forth system*, but not of the *operating system* — and that
+distinction decides what can be called and what must be written:
 
-| Transcript module | Already on the device |
+**Substrate — resident, callable:**
+
+| Use | Provided by |
 |---|---|
-| `Heap.Mod` | the segment-`0xB000` heap and collector (`LUAHEAP.md`, `lila/native/`) |
-| `Ide.Mod` | the LILA editor, ANSI console and line discipline (`lila/native`, `screens/flash/`) |
-| `Trap.Mod` | the `ILL` handler and its save area (`asm/forth_nano.asm`, `tests/ill-trap.test.js`) |
-| cross-compiler harness | the simulator, assembler, disassembler and 92 test files |
+| console, keyboard, PS/2 | BIOS chapter, `CS=0x3000` |
+| ILL trap, soft-FP divide, FloatLib | BIOS chapter, vector 0 |
+| file, slice, FAT, flash services | BDOS chapter, `CS=0x4000`, `JML R2` |
+| simulator, assembler, disassembler, 92 tests | `js/`, `tests/` (host tools) |
+
+**Reference — not resident, design only:**
+
+| Transcript module | Reference |
+|---|---|
+| `Heap.Mod` | `LUAHEAP.md` §5.4: whole-segment heap, up-growing, down-growing stack, access layer |
+| `Ide.Mod` | `asm/ted.asm`: 32 K-word gap buffer, tile-map drawing, status line; and `lila/native/` for compiler-shaped working sets |
+| `Trap.Mod` | the `ILL` handler's save and decode pattern in `asm/forth_nano.asm` — the handler is kept, the reporting layer is ood16's |
 
 The on-device compiler that already exists is `lila/native/lila-native.fth`
-(4,875 lines, 31,387 dictionary cells). It is not Oberon-2, but it is proof
-that a compiler of the required shape fits and runs, and its heap, console and
-error reporting are the substrate M1–M3 should stand on.
+(4,875 lines, 31,387 dictionary cells). It is not Oberon-2 and it will not be
+resident, so it is evidence that a compiler of the required shape fits and
+runs, not a component to link against.
 
 ## 7. Open questions
 
-1. **Board** (§3) — the one blocking decision.
-2. **Free segments** — which four windows are provably unclaimed (§3).
-3. **Where does the compiler's own working set live?** Gap buffer, AST and
-   symbol tables for a 16 K-word source in a 64 K-word segment is tight; the
-   answer may be a second workspace segment, which changes §3's count.
-4. **Real numbers** — `LONGINT` and IEEE-754 single via `MUL32`/`DIV32` pairs
+1. **Where does the compiler's own working set land?** `0xA000` is the chosen
+   workspace and `0xB000` the spare (`OOD16MEM.md` §0). Whether a 16 K-word
+   source, its AST and its symbol tables fit one 64 K-word segment is a
+   measurement M3 owes; if they do not, the spare becomes the fallback rather
+   than a redesign.
+2. **Real numbers** — `LONGINT` and IEEE-754 single via `MUL32`/`DIV32` pairs
    and the soft-FPU at vector 0. Is the soft-FPU fast enough for a compiler's
    own constant folding, or does the frontend stay integer-only in M4?
-5. **Source format** — does the on-device toolchain read `.Mod` text or a
+3. **Source format** — does the on-device toolchain read `.Mod` text or a
    tokenised form? This decides whether `Files` in M2 needs a text stream at
    all.
+4. **What ood16's stub must install** — vectors 0–2 point at the dropped
+   kernel today. `OOD16MEM.md` §2.1 fixes vector 0 at `0x3000:0x0600`; the IRQ
+   and SWI routes are still to be written down.
 
 ## 8. Not adopted from the transcript
 
 Recorded so the next reader does not re-litigate them:
 
-* The `0x9000/0xA000/0xB000/0xC000` segment map (§2.1, §3).
+* The specific segment slots of the `0x9000/0xA000/0xB000/0xC000` map — the
+  shape survives (`OOD16MEM.md` §1), but the user program moves up to
+  `0xC000`/`0xD000` and `0xE000` is hardware, not free.
 * The seven-subsystem table and its LOC/hour split (§2.6).
 * The `Scan`/`Emit` module interfaces in its §8 — `Emit.LoadImmediate(reg, …)`
   contradicts `LDI` (§2.2), and `EmitBranch` without a delay-slot obligation
