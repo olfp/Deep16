@@ -1,8 +1,10 @@
 \ chessui.fth - tile GUI front end for the chess slice.
 \ Load with:  s" chessui" need   then run: chessui
 \
-\ First cut: art install + static chrome + the engine's start board.
-\ The cursor sprite, transcript, clock and sound follow in later stages.
+\ M2: the engine hooks own all console I/O; this slice draws the board,
+\ transcript and status, and asks for a move with a typed coordinate or a
+\ sprite cursor (Enter selects source then destination, Tab scrolls the
+\ transcript).  The computer reply, clock and sound follow in later stages.
 \ NEED is re-entrant now, so this slice pulls in its own engine and art pack;
 \ the nested loads put this slice's text back before the next line runs.
 s" chess" need
@@ -17,6 +19,24 @@ variable cui-fr     variable cui-fc0    variable cui-fc1    variable cui-fp
 variable cui-ar     variable cui-ac0    variable cui-ac1    variable cui-at
 variable cui-hl     variable cui-hr     variable cui-hc
 variable cui-dtop   variable cui-dbot
+
+\ ---- input, transcript and sprite state -----------------------------------
+variable cui-focus          \ 0 = board, 1 = transcript
+variable cui-cfile variable cui-crank  \ cursor square (drawing reuses file/rank)
+variable cui-scroll         \ transcript rows scrolled back from the newest
+variable cui-total          \ plies recorded
+variable cui-msrc            \ selected source square offset, 0 = none
+variable cui-len            \ coordinate characters entered
+variable cui-pending        \ a move was handed to PERSON and not yet accepted
+variable cui-msg-a variable cui-msg-u
+variable cui-mfrom variable cui-mto
+variable cui-ant-phase      \ 1 or 2: which ants group the cursor shows
+variable cui-ant-count
+variable cui-spr-g
+variable cui-pair variable cui-ptop variable cui-mvply
+variable cui-nnum variable cui-nrow
+create cui-hist 1024 allot   \ 512 plies x (from,to)
+create cui-mvbuf 6 allot
 
 \ ---- tilemap / text helpers ---------------------------------------------
 : cui-cell! ( tile row col -- ) swap 82 * + 0x1000 + es! ;
@@ -99,6 +119,70 @@ variable cui-dtop   variable cui-dbot
     cui-dbot @ cui-row @ 1+ 36 cui-cell!
   loop ;
 
+\ ---- transcript ----------------------------------------------------------
+: cui-pairs ( -- n ) cui-total @ 1+ 2 / ;
+
+: cui-digit! ( d row col pair -- )
+  >r rot 16 + rot rot r> cui-text! ;
+
+: cui-movenum ( n row -- )
+  cui-nrow ! cui-nnum !
+  cui-nnum @ 10 < if
+    0 cui-nrow @ 44 0 cui-text!
+    0 cui-nrow @ 45 0 cui-text!
+    cui-nnum @ cui-nrow @ 46 0 cui-digit!
+  else
+    cui-nnum @ 100 < if
+      0 cui-nrow @ 44 0 cui-text!
+      cui-nnum @ 10 / cui-nrow @ 45 0 cui-digit!
+      cui-nnum @ 10 mod cui-nrow @ 46 0 cui-digit!
+    else
+      cui-nnum @ 100 / cui-nrow @ 44 0 cui-digit!
+      cui-nnum @ 10 / 10 mod cui-nrow @ 45 0 cui-digit!
+      cui-nnum @ 10 mod cui-nrow @ 46 0 cui-digit!
+    then
+  then
+  [char] . 32 - cui-nrow @ 47 0 cui-text! ;
+
+: cui-coord ( off a -- )
+  >r
+  dup 0x0f and 2 - [char] A + r@ c!
+  dup 4 rshift 2 - [char] 8 swap - r> 1+ c!
+  drop ;
+
+: cui-mv! ( ply -- a u )
+  cui-mvply !
+  cui-mvply @ 512 mod 2* cui-hist +
+  dup c@ cui-mvbuf cui-coord
+  dup 1+ c@ cui-mvbuf 3 + cui-coord
+  drop
+  [char] - cui-mvbuf 2 + c!
+  cui-mvbuf 5 ;
+
+: cui-hist! ( from to -- )
+  cui-total @ 512 mod 2* cui-hist +
+  >r
+  r@ 1+ c!
+  r> c! ;
+
+: cui-transcript ( -- )
+  19 0 do i 3 + 44 77 0 cui-fill-text loop
+  cui-pairs 19 - 0 max
+  cui-scroll @ 0 max min cui-scroll !
+  cui-pairs 19 - cui-scroll @ - 0 max cui-ptop !
+  19 0 do
+    cui-ptop @ i + cui-pair !
+    cui-pair @ 0< 0= cui-pair @ cui-pairs < and if
+      cui-pair @ 1+ 3 i + cui-movenum
+      cui-pair @ 2* cui-total @ < if
+        cui-pair @ 2* cui-mv! 3 i + 49 0 cui-type!
+      then
+      cui-pair @ 2* 1+ cui-total @ < if
+        cui-pair @ 2* 1+ cui-mv! 3 i + 55 0 cui-type!
+      then
+    then
+  loop ;
+
 \ ---- chrome --------------------------------------------------------------
 : cui-credit ( -- )
   s" Chess: Lennart Benschop & Jeff Fox / DeepForth port and GUI: DeepSeek"
@@ -108,9 +192,17 @@ variable cui-dtop   variable cui-dbot
   0 cui-tp !
   cui-ta @ cui-tu @ cui-tr @ cui-tc @ cui-tp @ cui-type! ;
 
+: cui-message ( a u -- ) cui-msg-u ! cui-msg-a ! ;
+: cui-clear-message ( -- ) 0 cui-msg-u ! ;
+
 : cui-status ( -- )
+  21 2 37 1 cui-fill-text
+  cui-msg-u @ if
+    cui-msg-a @ cui-msg-u @ 21 2 1 cui-type! exit
+  then
   start c@ if s" White to move" else s" Black to move" then
-  21 2 1 cui-type! ;
+  21 2 1 cui-type!
+  check c@ if s"  Check!" 21 16 1 cui-type! then ;
 
 : cui-text ( -- )
   s" Deep16 Chess" 0 2 0 cui-type!
@@ -131,6 +223,7 @@ variable cui-dtop   variable cui-dbot
   cui-headers 2
   cui-headers 19
   cui-ranks
+  cui-transcript
   cui-text ;
 
 : cui-draw ( -- )
@@ -142,24 +235,312 @@ variable cui-dtop   variable cui-dbot
   cui-ranks
   cui-text ;
 
+\ ---- sprite cursor -------------------------------------------------------
+\ Groups 0..2 hold a solid border and two dashed (ants) borders.  A sprite
+\ pixel index of 0 is transparent; index 1 uses the sprite palette's entry 1.
+variable cui-pr variable cui-pc variable cui-bw
+variable cui-srow variable cui-sword variable cui-sg variable cui-sst
+
+: cui-border? ( row col -- f )
+  cui-pc ! cui-pr !
+  cui-pr @ 30 < 0= if 0 exit then
+  cui-pr @ 2 <
+  cui-pr @ 28 < 0= or
+  cui-pc @ 2 < or
+  cui-pc @ 30 < 0= or ;
+
+: cui-on? ( row col -- f )
+  cui-border? 0= if 0 exit then
+  cui-sst @ 0= if 1 exit then
+  cui-pr @ cui-pc @ + cui-sst @ + 7 and 4 < ;
+
+: cui-border-word ( base row -- w )
+  cui-srow ! cui-sword !
+  0 cui-bw !
+  4 0 do
+    cui-srow @ cui-sword @ 4 * i + cui-on? if
+      1 i 4 * lshift cui-bw @ or cui-bw !
+    then
+  loop
+  cui-bw @ ;
+
+: cui-spr-clear ( -- )
+  3 0 do
+    256 0 do
+      0 j 256 * i + 0x4000 + gfx!
+    loop
+  loop ;
+
+: cui-spr-install ( -- )
+  cui-spr-clear
+  3 0 do
+    i cui-sg !  i cui-sst !
+    30 0 do
+      i cui-srow !
+      8 0 do
+        i cui-sword !
+        cui-sword @ 4 * cui-srow @ cui-border-word
+        cui-sg @ 256 *
+        cui-srow @ 3 rshift 64 *
+        cui-sword @ 1 rshift 16 * +
+        cui-srow @ 7 and 2* +
+        cui-sword @ 1 and +
+        + 0x4000 + gfx!
+      loop
+    loop
+  loop ;
+
+: cui-sprite-palette ( -- )
+  0x00 0x60A0 gfx!
+  0xFF 0x60A1 gfx! ;
+
+: cui-scene ( -- )
+  \ OAM base and palette set 0; preserve the other control-5 fields.
+  0x200A gfx@ 0xF803 and 0x200A gfx! ;
+
+: cui-oam! ( w0 w1 slot -- )
+  oam-seg seg-base!
+  2* >r
+  r@ 1+ es!
+  r> es!
+  0xF000 seg-base! ;
+
+: cui-hide-cursor ( -- )
+  0 0 0 cui-oam!
+  0 0 1 cui-oam! ;
+
+: cui-show-cursor ( group -- )
+  cui-spr-g !
+  cui-cfile @ 32 * 32 + 0x0800 or
+  cui-spr-g @ 11 lshift
+  cui-crank @ 30 * 45 + or
+  0 cui-oam! ;
+
+: cui-show-src ( -- )
+  cui-msrc @ if
+    cui-msrc @ 0x0f and 2 - 32 * 32 + 0x0800 or
+    cui-msrc @ 4 rshift 2 - 30 * 45 +
+    1 cui-oam!
+  then ;
+
+: cui-ants ( -- )
+  cui-ant-phase @ 0= if 1 else 2 then
+  dup cui-ant-phase ! cui-show-cursor ;
+
+: cui-ant-tick ( -- )
+  1 cui-ant-count +!
+  cui-ant-count @ 1023 and 0= if cui-ants then ;
+
+\ ---- move entry ----------------------------------------------------------
+: cui-refresh-cursor ( -- )
+  cui-msrc @ if cui-ants else 0 cui-show-cursor then ;
+
+: cui-left ( -- )
+  cui-focus @ 0= if
+    cui-cfile @ 0> if -1 cui-cfile +! then
+    cui-refresh-cursor
+  then ;
+
+: cui-right ( -- )
+  cui-focus @ 0= if
+    cui-cfile @ 7 < if 1 cui-cfile +! then
+    cui-refresh-cursor
+  then ;
+
+: cui-up ( -- )
+  cui-focus @ if
+    cui-scroll @ 1+ cui-scroll ! cui-transcript
+  else
+    cui-crank @ 0> if -1 cui-crank +! then
+    cui-refresh-cursor
+  then ;
+
+: cui-down ( -- )
+  cui-focus @ if
+    cui-scroll @ 0> if -1 cui-scroll +! then cui-transcript
+  else
+    cui-crank @ 7 < if 1 cui-crank +! then
+    cui-refresh-cursor
+  then ;
+
+: cui-tab ( -- )
+  cui-focus @ 0= if
+    1 cui-focus !  0 0 0 cui-oam!  cui-transcript
+  else
+    0 cui-focus !  cui-refresh-cursor  cui-transcript
+  then ;
+
+: cui-square-off ( file rank -- off ) 0x10 * swap + 0x22 + ;
+
+: cui-pick ( -- )
+  cui-cfile @ cui-crank @ cui-square-off
+  dup bp0 + c@
+  dup 0= if drop drop exit then
+  0x80 and start c@ = if
+    cui-msrc ! cui-show-src cui-ants
+  else drop then ;
+
+: cui-enter ( -- )
+  cui-focus @ if exit then
+  cui-msrc @ 0= if cui-pick exit then
+  \ Destination selected: format the coordinate for PERSON and return.
+  cui-msrc @
+  cui-cfile @ cui-crank @ cui-square-off
+  cui-mto ! cui-mfrom !
+  cui-mfrom @ inputbuf cui-coord
+  [char] - inputbuf 2 + c!
+  cui-mto @ inputbuf 3 + cui-coord
+  4 cui-len ! ;
+
+: cui-esc ( -- )
+  cui-msrc @ if
+    0 cui-msrc !  0 0 1 cui-oam!  0 cui-show-cursor
+  then ;
+
+: cui-exit ( -- )
+  cui-hide-cursor
+  sprites-off
+  quit ;
+
+: cui-key ( -- c )
+  begin
+    key? if key exit then
+    cui-msrc @ if cui-focus @ 0= if cui-ant-tick then then
+  again ;
+
+: cui-clear-buf ( -- )
+  bl inputbuf c!
+  bl inputbuf 1+ c!
+  [char] - inputbuf 2 + c!
+  bl inputbuf 3 + c!
+  bl inputbuf 4 + c! ;
+
+: cui-show-typing ( -- )
+  cui-clear-message
+  21 2 37 1 cui-fill-text
+  inputbuf 5 21 2 1 cui-type! ;
+
+: cui-bufpos ( -- pos )
+  cui-len @ 2 < if cui-len @ else cui-len @ 1+ then ;
+
+: cui-put ( c -- )
+  cui-bufpos inputbuf + c!
+  1 cui-len +!
+  cui-show-typing ;
+
+: cui-typed ( c -- )
+  cui-focus @ if drop exit then
+  dup [char] - = if drop exit then
+  upc
+  dup [char] A [char] H 1+ within if
+    cui-len @ dup 0= swap 2 = or if cui-put else drop then exit
+  then
+  dup [char] 1 [char] 8 1+ within if
+    cui-len @ dup 1 = swap 3 = or if cui-put else drop then exit
+  then
+  drop ;
+
+: cui-ask-move ( -- )
+  cui-pending @ if s" Invalid move" cui-message else cui-clear-message then
+  0 cui-focus !
+  0 cui-msrc !
+  0 cui-len !
+  0 cui-ant-phase !
+  cui-clear-buf
+  cui-status
+  0 cui-show-cursor
+  begin
+    cui-key
+    case
+      0x02 of cui-left endof
+      0x06 of cui-right endof
+      0x10 of cui-up endof
+      0x0e of cui-down endof
+      0x09 of cui-tab endof
+      0x0d of cui-enter endof
+      0x1b of cui-esc endof
+      [char] q of cui-exit endof
+      [char] Q of cui-exit endof
+      cui-typed 0
+    endcase
+    cui-len @ 4 =
+  until
+  cui-hide-cursor
+  cui-pending on ;
+
 \ ---- engine hooks --------------------------------------------------------
 : cui-color ( -- ) 1 compcolor ! ;
 : cui-level ( -- ) 2 playlevel ! ;
 
+: cui-show-move ( from to -- )
+  0 cui-pending !
+  cui-clear-message
+  cui-hist!
+  1 cui-total +!
+  cui-transcript ;
+
+: cui-thinking ( -- )
+  s" Thinking..." cui-message
+  cui-status ;
+
+: cui-game-over ( -- )
+  cui-hide-cursor
+  check c@ if
+    start c@ if s" Checkmate - Black wins" else s" Checkmate - White wins" then
+  else
+    s" Stalemate"
+  then
+  cui-message
+  cui-status ;
+
 ' cui-draw is draw-board
+' cui-show-move is show-move
+' cui-status is show-status
+' cui-ask-move is ask-move
+' cui-thinking is thinking
+' cui-game-over is game-over
 ' cui-color is ask-color
 ' cui-level is ask-level
 
+\ ---- launch --------------------------------------------------------------
+: cui-reset ( -- )
+  0 cui-focus !
+  0 cui-scroll !
+  0 cui-total !
+  0 cui-msrc !
+  0 cui-len !
+  0 cui-pending !
+  0 cui-msg-u !
+  0 cui-ant-phase !
+  0 cui-ant-count !
+  4 cui-cfile !
+  6 cui-crank ! ;
+
 : chessui-draw ( -- )
   cls
+  cui-reset
+  sprites-off
+  cui-scene
   chess-palette
+  cui-sprite-palette
   chess-art-install
+  cui-spr-install
+  cui-hide-cursor
   init
   cui-draw ;
 
 : chessui ( -- )
   chessui-draw
   begin
-    key
-    dup [char] q = swap [char] Q = or
-  until drop ;
+    endf @ 0= while
+    start c@ compcolor @ <> if
+      person
+    else
+      \ M3 replaces this wait with COMPMOVE and the thinking sprite.
+      key
+      dup [char] q = swap [char] Q = or
+      if cui-exit else drop then
+    then
+  repeat
+  game-over
+  begin key dup [char] q = swap [char] Q = or until ;

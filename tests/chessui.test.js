@@ -43,3 +43,109 @@ test('chessui-draw builds the static screen and start board', () => {
   // An empty square (e4) is the light board tile.
   assert.equal(cell(11, 20), 49, 'e4 is the light board tile');
 });
+
+// The human path reads keys after the line's final CR, the way the kernel's
+// line editor leaves them: `person` then blocks in ASK-MOVE.
+function runKeys(h, line, keys, cap = 2_000_000_000) {
+  const from = h.out().length;
+  for (const ch of `${line}\n`) h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  for (const ch of keys) h.sim.kbdBuffer.push(ch.charCodeAt(0));
+  const done = h.pump(cap, () => h.out().slice(from).includes('\r\n> '));
+  assert.ok(done, `${line} did not return to the prompt`);
+  return h.out().slice(from);
+}
+
+test('a human move E2-E4 updates the board, move number and transcript', () => {
+  const drawn = h.type('chessui-draw', 800_000_000);
+  assert.match(drawn, /ok/);
+
+  const out = runKeys(h, 'person', 'e2e4');
+  assert.match(out, /ok/);
+
+  // Read the tilemap before further console lines can paint over it.  The
+  // top-left tile of a white pawn on light is the board tile, so look one
+  // cell into the piece: 125 is the pawn's top-middle tile.
+  assert.equal(cell(11, 21), 125, 'e4 carries the white-pawn art');
+  assert.equal(cell(15, 21), 49, 'e2 is the empty light tile again');
+
+  // Transcript row 3: "  1. E2-E4".
+  assert.equal(cell(3, 46), 0x8011, 'move number 1');
+  assert.equal(cell(3, 47), 0x800e, 'the dot');
+  assert.equal(cell(3, 49), 0x8025, 'E');
+  assert.equal(cell(3, 50), 0x8012, '2');
+  assert.equal(cell(3, 51), 0x800d, '-');
+  assert.equal(cell(3, 52), 0x8025, 'E');
+  assert.equal(cell(3, 53), 0x8014, '4');
+
+  // Status follows the side to move.
+  assert.equal(cell(21, 2), 0x9022, 'status starts with B for Black to move');
+
+  // Engine state: e2 empty, e4 holds the white pawn (0x81).
+  assert.equal(h.number('bp0 0x86 + c@ .'), 0, 'e2 is empty');
+  assert.equal(h.number('bp0 0x66 + c@ .'), 0x81, 'e4 holds the white pawn');
+  assert.equal(h.number('move# @ .'), 1, 'one move played');
+  assert.equal(h.number('cui-total @ .'), 1, 'one ply in the transcript');
+  assert.equal(h.number('cui-pending @ .'), 0, 'the move was accepted');
+});
+
+test('an illegal move leaves the board unchanged and a later move applies', () => {
+  h.type('chessui-draw', 800_000_000);
+
+  // E2-E5 is rejected inside PERSON, which asks again; D2-D4 then applies.
+  const out = runKeys(h, 'person', 'e2e5d2d4');
+  assert.match(out, /ok/);
+
+  // d4 is dark: the white pawn's top-middle tile is 135 there.  e4 and e5
+  // never received the rejected E2-E5 pawn (empty light 49, empty dark 50).
+  assert.equal(cell(11, 17), 135, 'd4 carries the white-pawn art');
+  assert.equal(cell(11, 21), 49, 'e4 is still empty');
+  assert.equal(cell(9, 21), 50, 'e5 is still empty');
+
+  // The transcript names D2-D4, not the rejected E2-E5.
+  assert.equal(cell(3, 49), 0x8024, 'D');
+  assert.equal(cell(3, 50), 0x8012, '2');
+  assert.equal(cell(3, 52), 0x8024, 'D');
+  assert.equal(cell(3, 53), 0x8014, '4');
+
+  assert.equal(h.number('move# @ .'), 1, 'only the legal move counted');
+  assert.equal(h.number('cui-total @ .'), 1, 'only the legal move is recorded');
+  assert.equal(h.number('bp0 0x86 + c@ .'), 0x81, 'e2 kept its pawn');
+  assert.equal(h.number('bp0 0x56 + c@ .'), 0, 'e5 was never occupied');
+  assert.equal(h.number('bp0 0x66 + c@ .'), 0, 'e4 was never occupied');
+  assert.equal(h.number('bp0 0x85 + c@ .'), 0, 'd2 is empty after D2-D4');
+  assert.equal(h.number('bp0 0x65 + c@ .'), 0x81, 'd4 holds the white pawn');
+});
+
+test('the cursor selects a source, animates and Tab moves focus', () => {
+  h.type('chessui-draw', 800_000_000);
+
+  // The cursor starts on e2.
+  assert.equal(h.number('cui-cfile @ .'), 4, 'cursor file e');
+  assert.equal(h.number('cui-crank @ .'), 6, 'cursor rank 2');
+
+  h.type('cui-right');
+  assert.equal(h.number('cui-cfile @ .'), 5, 'right moves one file');
+  h.type('cui-left');
+  assert.equal(h.number('cui-cfile @ .'), 4, 'left moves back');
+
+  // First Enter selects e2: source marker (slot 1) and ants (group 1) show.
+  h.type('cui-pick');
+  assert.equal(h.number('cui-msrc @ .'), 0x86, 'e2 selected');
+  assert.equal(h.sim.memory[0xF6002], 0x08A0, 'source sprite enabled at e2');
+  assert.equal(h.sim.memory[0xF6003], 0x00E1, 'source marker uses group 0');
+  assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor sprite enabled at e2');
+  assert.equal(h.sim.memory[0xF6001], 0x08E1, 'ants start on group 1');
+
+  // A marching-ants step switches the cursor to the other dash group.
+  h.type('cui-ants');
+  assert.equal(h.sim.memory[0xF6001], 0x10E1, 'ants advanced to group 2');
+
+  // Tab hides the board border and gives the transcript focus; Tab back
+  // restores the cursor at the source selection.
+  h.type('cui-tab');
+  assert.equal(h.number('cui-focus @ .'), 1, 'transcript has focus');
+  assert.equal(h.sim.memory[0xF6000], 0, 'board cursor hidden with focus off');
+  h.type('cui-tab');
+  assert.equal(h.number('cui-focus @ .'), 0, 'board has focus again');
+  assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor is visible again');
+});

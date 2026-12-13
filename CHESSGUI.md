@@ -805,3 +805,35 @@ Known M1 details:
 
 Next milestones are the M2 input state machine (coordinate entry first, then
 the sprite cursor/ants), the M4 transcript/clock and the M6 sound cues.
+
+## 15. Implementation status — M2
+
+M2 adds the engine hooks and a playable human move path.  The text app keeps
+the same defers and text defaults; the GUI overrides them after loading.
+
+| Item | State |
+|---|---|
+| Engine hooks | `ask-move`, `ask-promotion`, `show-move`, `show-status`, `thinking`, `game-over` added in `prep_chess.py`; the call sites in `compmove`, `select` and `person` go through them |
+| `expect` | fixed to the standard ADDR..ADDR+N-1 placement that `inpos` reads; the old prelude offset every character by one, so the text human path had never worked |
+| Coordinate entry | `cui-ask-move` reads keys directly; A..H / 1..8 build `E2-E4` in `inputbuf` (the dash is inserted), and the status row shows the partial coordinate as it is typed |
+| Cursor | 32×32 border sprites in groups 0..2 (solid + two ants phases), OAM slots 0/1; first Enter selects a source, second formats the destination, Esc cancels |
+| Transcript | 512-ply ring, two plies per row ` 1. E2-E4      E7-E5`, top-aligned, scrolled view; `show-move` appends |
+| Status | `show-status` draws turn, check, invalid move and game-over text in the status row |
+| Launch | `chessui` clears the screen, installs the art/sprites, runs the human side and returns to the prompt on q/Q after clearing OAM |
+
+Tests: `node --test tests/chessui.test.js tests/chess-slice.test.js`
+(5 + 2 pass).  The loader change has its own test in
+`tests/chain-loader.test.js`.
+
+Known M2 gaps, all deliberately left to later milestones:
+
+* There is no computer reply yet: after the human move `chessui` waits for
+  q/Q.  `compmove` and the thinking hourglass are M3.
+* `ask-promotion` still uses the text default, so a promotion would print the
+  text prompt into the console while the GUI is up.  The Q/R/B/N strip and
+  Esc cancellation are M4.
+* The current-move pair highlight and the scrollbar are M4.
+* Marching ants advance on input/tick polls, not the 60 Hz frame ISR; the
+  frame-timed toggle is M5.
+* Clock, attract mode, setup screen, palette/tile-bank restore and sound are
+  M5/M6.
