@@ -105,13 +105,14 @@ test('a human move E2-E4 updates the board, move number and transcript', () => {
   assert.equal(cell(15, 21), 49, 'e2 is the empty light tile again');
 
   // Transcript row 3: "  1. E2-E4".
-  assert.equal(cell(3, 46), 0x8011, 'move number 1');
-  assert.equal(cell(3, 47), 0x800e, 'the dot');
-  assert.equal(cell(3, 49), 0x8025, 'E');
-  assert.equal(cell(3, 50), 0x8012, '2');
-  assert.equal(cell(3, 51), 0x800d, '-');
-  assert.equal(cell(3, 52), 0x8025, 'E');
-  assert.equal(cell(3, 53), 0x8014, '4');
+  assert.equal(cell(3, 46), 0x9011, 'move number 1, highlighted');
+  assert.equal(cell(3, 47), 0x900e, 'the dot, highlighted');
+  assert.equal(cell(3, 49), 0x9025, 'E');
+  assert.equal(cell(3, 50), 0x9012, '2');
+  assert.equal(cell(3, 51), 0x900d, '-');
+  assert.equal(cell(3, 52), 0x9025, 'E');
+  assert.equal(cell(3, 53), 0x9014, '4');
+  assert.equal(cell(3, 78), 0x9000, 'scrollbar thumb');
 
   // Status follows the side to move.
   assert.equal(cell(21, 2), 0x9022, 'status starts with B for Black to move');
@@ -138,10 +139,10 @@ test('an illegal move leaves the board unchanged and a later move applies', () =
   assert.equal(cell(9, 21), 50, 'e5 is still empty');
 
   // The transcript names D2-D4, not the rejected E2-E5.
-  assert.equal(cell(3, 49), 0x8024, 'D');
-  assert.equal(cell(3, 50), 0x8012, '2');
-  assert.equal(cell(3, 52), 0x8024, 'D');
-  assert.equal(cell(3, 53), 0x8014, '4');
+  assert.equal(cell(3, 49), 0x9024, 'D');
+  assert.equal(cell(3, 50), 0x9012, '2');
+  assert.equal(cell(3, 52), 0x9024, 'D');
+  assert.equal(cell(3, 53), 0x9014, '4');
 
   assert.equal(h.number('move# @ .'), 1, 'only the legal move counted');
   assert.equal(h.number('cui-total @ .'), 1, 'only the legal move is recorded');
@@ -179,6 +180,34 @@ test('the computer replies after a human move', () => {
   assert.equal(h.sim.memory[0xF6004], 0, 'thinking sprite hidden');
   assert.ok(h.number('cui-think-frame @ .') > 0,
             'the search advanced the hourglass');
+});
+
+test('the promotion strip returns Q and clears', () => {
+  const out = runKeys(h, 'cui-ask-promotion .', 'q', 200_000_000);
+  assert.match(out, /81\s+ok/);
+  assert.equal(cell(2, 44), 0x8000, 'promotion strip cleared');
+
+  // Esc returns 0 and clears the pending move, so the next ask is not
+  // labelled "Invalid move".
+  h.type('-1 cui-pending !', 100_000_000);
+  const esc = runKeys(h, 'cui-ask-promotion .', '\x1b', 200_000_000);
+  assert.match(esc, /0\s+ok/);
+  assert.equal(h.number('cui-pending @ .'), 0, 'pending move cleared');
+});
+
+test('a promotion is written as E2-E4=Q', () => {
+  const out = h.type(
+    '0 cui-total ! 5 advance c! 0x86 0x66 cui-hist! 0 cui-mv! type',
+    100_000_000);
+  assert.match(out, /E2-E4=Q/);
+});
+
+test('showing a move hides the source marker', () => {
+  h.type('chessui-draw', 800_000_000);
+  h.type('cui-pick', 100_000_000);
+  assert.equal(h.sim.memory[0xF6002], 0x08A0, 'source marker shown');
+  h.type('0x86 0x66 cui-show-move', 100_000_000);
+  assert.equal(h.sim.memory[0xF6002], 0, 'source marker hidden after the move');
 });
 
 test('the cursor selects a source, animates and Tab moves focus', () => {
@@ -220,4 +249,19 @@ test('the cursor selects a source, animates and Tab moves focus', () => {
   assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor still visible');
   assert.equal(h.sim.memory[0xF6001], 0x00E1, 'solid group 0');
   assert.equal(h.number('cui-msrc @ .'), 0, 'source cleared');
+});
+
+test('the setup can choose Black and flips the board', () => {
+  const out = runKeys(h, 'cui-setup', 'b', 200_000_000);
+  assert.match(out, /ok/);
+  assert.equal(h.number('compcolor @ .'), -1, 'computer is White');
+  assert.equal(h.number('cui-flip? @ .'), -1, 'board flipped');
+
+  h.type('chessui-draw', 800_000_000);
+  // Read the tilemap before more console lines can paint over it.
+  assert.equal(cell(17, 32), 0xac, 'black rook at display h8');
+  assert.equal(cell(2, 5), 39, 'header starts with H');
+  assert.equal(cell(3, 3), 243, 'rank 1 at the top');
+  assert.equal(h.number('cui-cfile @ .'), 3, 'cursor starts on the e-file');
+  assert.equal(h.number('4 6 cui-square-off .'), 0x35, 'display d7 is engine d7');
 });

@@ -36,6 +36,8 @@ defer ask-color
 defer ask-level
 defer ask-move
 defer ask-promotion ( -- c )
+defer promotion-prompt
+defer promotion-echo
 defer show-move ( from to -- )
 defer show-status
 defer thinking
@@ -79,6 +81,10 @@ POSTLUDE = r'''variable status-shown
 ' text-status is show-status
 ' text-ask-move is ask-move
 ' text-promotion is ask-promotion
+: text-promotion-prompt ." what piece? " ;
+: text-promotion-echo emit ;
+' text-promotion-prompt is promotion-prompt
+' text-promotion-echo is promotion-echo
 ' text-thinking is thinking
 ' noop is search-tick
 ' text-game-over is game-over
@@ -228,7 +234,7 @@ def replace_call_sites(text):
         text,
         '    ." what piece? " 0 0 begin drop drop key promote dup until\n'
         '    personmove ! emit\n',
-        '    ." what piece? " ask-promotion promote personmove ! emit\n')
+        '    promotion-prompt ask-promotion promote personmove ! promotion-echo\n')
     # person: announce the human move after it has been accepted.
     text = replace_once(
         text,

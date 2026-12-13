@@ -344,7 +344,12 @@ changing the game.
 Current-move highlight: write the current move's text cells with **pair 1**
 (dark paper, light ink); the rest of the row uses pair 0.  This is a per-cell
 attribute, not a tile, so no art slots are consumed.  The transcript is pure
-text cells.
+text cells.  `cui-transcript` sets `cui-rpair` per visible row; `cui-movenum`
+and the move text both take that pair.
+
+The scrollbar is one text column at col 78, rows 3..21: pair 0 track, pair 1
+thumb.  The thumb is full when the transcript fits, otherwise its height is
+`19*19/total` and its top follows `cui-scroll` (newest at the bottom).
 
 ### 6.3 Chrome
 
@@ -458,11 +463,16 @@ does not alter the game.
 
 ### 7.3 Promotion
 
-When a pawn reaches the last rank, `ask-promotion` draws `Q R B N` in the
-status line or a small panel and waits for one of those keys.  It returns the
-chosen character to `person`, which sets `personmove`/`advance`; the rest of
-the engine path is unchanged.  Esc cancels the move and returns to source
-selection.
+When a pawn reaches the last rank, `ask-promotion` draws `Q R B N` in a
+four-cell strip at row 2, cols 44..51, and waits for one of those keys.  It
+returns the chosen character to `person`, which sets `personmove`/`advance`;
+the rest of the engine path is unchanged.  Esc returns 0, so `PERSON` rejects
+the move and asks for the source again.  The engine's `." what piece? "` and
+`emit` are routed through `promotion-prompt`/`promotion-echo`, which the GUI
+leaves empty so nothing prints over the tiles.
+
+The transcript stores the promotion piece in `cui-phist`; `cui-mv!` appends
+`=Q`, `=R`, `=B` or `=N`, e.g. `E7-E8=Q`.
 
 ### 7.4 Input summary
 
@@ -490,12 +500,17 @@ cursor keys and Tab cover all selection and transcript actions.
 `setmove`/`play` can be reused if the hooks are right; the explicit loop above
 makes the drawing points clear.
 
-**One setup path only:** `init` calls `askcolor`/`asklevel`; the GUI overrides
-`ask-color`/`ask-level` to draw the setup screen and set `compcolor` /
-`playlevel`.  There is no separate `gui-setup` that also sets them.  The text
-app keeps the text prompts through the same hooks.  A rematch calls `init`
-again (or a thin `gui-new-game` that clears the transcript and calls the two
-hooks before `init-board`).
+**One setup path:** `chessui` calls `cui-setup` before `chessui-draw`.  The
+setup offers `W` (human White, computer Black), `B` (human Black, computer
+White), `R` (random) and `Q` (quit), sets `compcolor`, and sets `cui-flip?`
+for Black.  `chessui-draw` is the test/no-setup path: `cui-color` then leaves
+`compcolor` at its default White.  `cui-level` keeps level 2.
+
+The flipped board is a 180-degree rotation: `cui-flip-coord` maps display
+file/rank to engine file/rank with `7-n` on both axes.  `cui-square` draws at
+the display position but reads the engine square; `cui-headers`/`cui-ranks`
+reverse their labels; `cui-square-off`, the source marker and the cursor start
+use the same mapping.
 
 Search is synchronous: `compmove` blocks, the screen shows “Thinking…” and
 input is ignored until it returns.  Level 2 is the default.  The GUI loop uses
@@ -720,7 +735,7 @@ stay comfortable; use the binary-pack loader.
 | **M1** | Load chess, draw the start board at `bp0`, text-default hooks |
 | **M2** | Human coordinate input, legal move applies, transcript appends |
 | **M3** | Computer reply, thinking status + turning hourglass sprite, check/mate status |
-| **M4** | Current-move pair highlight, scrollbar, promotion menu |
+| **M4** | Current-move pair highlight, scrollbar, promotion menu, setup side choice and board flip |
 | **M5** | Sprite cursor/ants, Tab transcript focus, clock, attract mode, setup screen, credit/header polish, menu return with font/tile-bank and palette restore |
 | **M6** | **Final stage:** move/error/checkmate cues, silent attract mode, `sfx-off` on exit, audible board test |
 
@@ -824,15 +839,13 @@ Tests: `node --test tests/chessui.test.js tests/chess-slice.test.js`
 (5 + 2 pass).  The loader change has its own test in
 `tests/chain-loader.test.js`.
 
-Known M2 gaps, all deliberately left to later milestones:
+Status after M4:
 
-* There is no computer reply yet: after the human move `chessui` waits for
-  q/Q.  `compmove` and the thinking hourglass are M3.
-* `ask-promotion` still uses the text default, so a promotion would print the
-  text prompt into the console while the GUI is up.  The Q/R/B/N strip and
-  Esc cancellation are M4.
-* The current-move pair highlight and the scrollbar are M4.
-* Marching ants advance on input/tick polls, not the 60 Hz frame ISR; the
-  frame-timed toggle is M5.
-* Clock, attract mode, setup screen, palette/tile-bank restore and sound are
-  M5/M6.
+* Computer reply, thinking status and the cooperative hourglass are in (M3).
+* Promotion uses the Q/R/B/N strip; the text prompt and echo are suppressed
+  through `promotion-prompt`/`promotion-echo`; notation appends `=Q` etc.
+* The current move is pair-1 highlighted and the transcript scrollbar is
+  drawn.
+* The setup screen offers White/Black/Random and flips the board for Black.
+* Marching ants still advance on input/tick polls, not the 60 Hz frame ISR.
+* Clock, attract mode, palette/tile-bank restore and sound remain M5/M6.

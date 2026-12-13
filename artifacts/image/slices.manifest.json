@@ -1,8 +1,8 @@
 {
-  "build_id": "261213-0205 7e6c12c7",
+  "build_id": "261213-1027 55a02bb2",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 329,
+  "slices": 330,
   "objects": {
     "start": {
       "first": 1,
@@ -151,7 +151,7 @@
     "chess": {
       "first": 257,
       "count": 13,
-      "chars": 25872
+      "chars": 26082
     },
     "chessui-art": {
       "first": 270,
@@ -160,11 +160,11 @@
     },
     "chessui": {
       "first": 308,
-      "count": 9,
-      "chars": 16191
+      "count": 10,
+      "chars": 19087
     },
     "lila-heap": {
-      "first": 317,
+      "first": 318,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -185,8 +185,8 @@
       "end": 25624,
       "build": -1539737933,
       "check": [
-        48866,
-        4392
+        48854,
+        62887
       ]
     },
     {
@@ -274,7 +274,7 @@
       }
     ],
     "libheap": {
-      "first": 317,
+      "first": 318,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

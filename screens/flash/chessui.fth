@@ -20,6 +20,9 @@ variable cui-ar     variable cui-ac0    variable cui-ac1    variable cui-at
 variable cui-hl     variable cui-hr     variable cui-hc
 variable cui-dtop   variable cui-dbot
 variable cui-lastfrom variable cui-lastto variable cui-drawn?
+variable cui-rpair variable cui-sbthumb variable cui-sbtop variable cui-sbmax
+variable cui-flip? variable cui-setup-done?
+variable cui-efile variable cui-erank
 
 \ ---- input, transcript and sprite state -----------------------------------
 variable cui-focus          \ 0 = board, 1 = transcript
@@ -38,7 +41,8 @@ variable cui-thinking? variable cui-think-frame variable cui-think-count
 variable cui-pair variable cui-ptop variable cui-mvply
 variable cui-nnum variable cui-nrow
 create cui-hist 1024 allot   \ 512 plies x (from,to)
-create cui-mvbuf 6 allot
+create cui-phist 512 allot    \ 512 promotion pieces
+create cui-mvbuf 8 allot
 
 \ ---- tilemap / text helpers ---------------------------------------------
 : cui-cell! ( tile row col -- ) swap 82 * + 0x1000 + es! ;
@@ -68,15 +72,21 @@ create cui-mvbuf 6 allot
 \ ---- board ---------------------------------------------------------------
 : cui-dark? ( file rank -- f ) 7 swap - + 1 and 0= ;
 
+\ A flipped board is a 180-degree rotation: display file/rank map to the
+\ engine's file/rank with 7-n on both axes.  The mapping is its own inverse.
+: cui-flip-coord ( n -- n' ) cui-flip? @ if 7 swap - then ;
+
 : cui-value# ( v -- n )
   dup 0= if drop 0 exit then
   dup 0x80 and if 0x7f and 6 + then ;
 
 : cui-square ( file rank -- )
   cui-rank ! cui-file !
-  cui-rank @ 0x10 * cui-file @ + 0x22 + bp0 + c@
+  cui-file @ cui-flip-coord cui-efile !
+  cui-rank @ cui-flip-coord cui-erank !
+  cui-erank @ 0x10 * cui-efile @ + 0x22 + bp0 + c@
   cui-value#
-  cui-file @ cui-rank @ cui-dark? if 1 else 0 then
+  cui-efile @ cui-erank @ cui-dark? if 1 else 0 then
   swap 2* + 8 * cells chess-cells 1 cells + + cui-table !
   2 0 do
     i cui-r !
@@ -102,7 +112,8 @@ create cui-mvbuf 6 allot
 : cui-headers ( row -- )
   cui-row !
   8 0 do
-    25 i 2* + cui-hl !
+    i cui-flip? @ if 7 i - then
+    25 swap 2* + cui-hl !
     cui-hl @ 1+ cui-hr !
     i 4 * 5 + cui-hc !
     cui-hl @ cui-row @ cui-hc @ cui-cell!
@@ -111,7 +122,7 @@ create cui-mvbuf 6 allot
 
 : cui-ranks ( -- )
   8 0 do
-    8 i -
+    cui-flip? @ if i 1+ else 8 i - then
     dup 242 + cui-dtop !
     234 + cui-dbot !
     i 2* 3 + cui-row !
@@ -130,27 +141,33 @@ create cui-mvbuf 6 allot
 : cui-movenum ( n row -- )
   cui-nrow ! cui-nnum !
   cui-nnum @ 10 < if
-    0 cui-nrow @ 44 0 cui-text!
-    0 cui-nrow @ 45 0 cui-text!
-    cui-nnum @ cui-nrow @ 46 0 cui-digit!
+    0 cui-nrow @ 44 cui-rpair @ cui-text!
+    0 cui-nrow @ 45 cui-rpair @ cui-text!
+    cui-nnum @ cui-nrow @ 46 cui-rpair @ cui-digit!
   else
     cui-nnum @ 100 < if
-      0 cui-nrow @ 44 0 cui-text!
-      cui-nnum @ 10 / cui-nrow @ 45 0 cui-digit!
-      cui-nnum @ 10 mod cui-nrow @ 46 0 cui-digit!
+      0 cui-nrow @ 44 cui-rpair @ cui-text!
+      cui-nnum @ 10 / cui-nrow @ 45 cui-rpair @ cui-digit!
+      cui-nnum @ 10 mod cui-nrow @ 46 cui-rpair @ cui-digit!
     else
-      cui-nnum @ 100 / cui-nrow @ 44 0 cui-digit!
-      cui-nnum @ 10 / 10 mod cui-nrow @ 45 0 cui-digit!
-      cui-nnum @ 10 mod cui-nrow @ 46 0 cui-digit!
+      cui-nnum @ 100 / cui-nrow @ 44 cui-rpair @ cui-digit!
+      cui-nnum @ 10 / 10 mod cui-nrow @ 45 cui-rpair @ cui-digit!
+      cui-nnum @ 10 mod cui-nrow @ 46 cui-rpair @ cui-digit!
     then
   then
-  [char] . 32 - cui-nrow @ 47 0 cui-text! ;
+  [char] . 32 - cui-nrow @ 47 cui-rpair @ cui-text! ;
 
 : cui-coord ( off a -- )
   >r
   dup 0x0f and 2 - [char] A + r@ c!
   dup 4 rshift 2 - [char] 8 swap - r> 1+ c!
   drop ;
+
+: cui-mv-letter ( piece -- c )
+  dup 2 = if drop [char] N exit then
+  dup 3 = if drop [char] B exit then
+  dup 4 = if drop [char] R exit then
+  drop [char] Q ;
 
 : cui-mv! ( ply -- a u )
   cui-mvply !
@@ -159,13 +176,37 @@ create cui-mvbuf 6 allot
   dup 1+ c@ cui-mvbuf 3 + cui-coord
   drop
   [char] - cui-mvbuf 2 + c!
-  cui-mvbuf 5 ;
+  cui-mvply @ 512 mod cui-phist + c@
+  dup if
+    [char] = cui-mvbuf 5 + c!
+    cui-mv-letter cui-mvbuf 6 + c!
+    cui-mvbuf 7
+  else drop cui-mvbuf 5 then ;
 
 : cui-hist! ( from to -- )
   cui-total @ 512 mod 2* cui-hist +
   >r
   r@ 1+ c!
-  r> c! ;
+  r> c!
+  advance c@ cui-total @ 512 mod cui-phist + c! ;
+
+: cui-scrollbar ( -- )
+  19 0 do 0 i 3 + 78 0 cui-text! loop
+  cui-pairs 0> if
+    cui-pairs 19 > if
+      cui-pairs 19 - cui-sbmax !
+      19 19 * cui-pairs / 1 max cui-sbthumb !
+      cui-scroll @ 0 max cui-sbmax min
+      cui-sbmax @ swap -
+      19 cui-sbthumb @ - *
+      cui-sbmax @ / cui-sbtop !
+      cui-sbthumb @ 0 do
+        0 i cui-sbtop @ + 3 + 78 1 cui-text!
+      loop
+    else
+      19 0 do 0 i 3 + 78 1 cui-text! loop
+    then
+  then ;
 
 : cui-transcript ( -- )
   19 0 do i 3 + 44 77 0 cui-fill-text loop
@@ -174,16 +215,18 @@ create cui-mvbuf 6 allot
   cui-pairs 19 - cui-scroll @ - 0 max cui-ptop !
   19 0 do
     cui-ptop @ i + cui-pair !
+    cui-pair @ cui-pairs 1- = if 1 else 0 then cui-rpair !
     cui-pair @ 0< 0= cui-pair @ cui-pairs < and if
       cui-pair @ 1+ 3 i + cui-movenum
       cui-pair @ 2* cui-total @ < if
-        cui-pair @ 2* cui-mv! 3 i + 49 0 cui-type!
+        cui-pair @ 2* cui-mv! 3 i + 49 cui-rpair @ cui-type!
       then
       cui-pair @ 2* 1+ cui-total @ < if
-        cui-pair @ 2* 1+ cui-mv! 3 i + 55 0 cui-type!
+        cui-pair @ 2* 1+ cui-mv! 3 i + 55 cui-rpair @ cui-type!
       then
     then
-  loop ;
+  loop
+  cui-scrollbar ;
 
 \ ---- chrome --------------------------------------------------------------
 : cui-credit ( -- )
@@ -365,8 +408,8 @@ variable cui-hg-src variable cui-hg-dst
 
 : cui-show-src ( -- )
   cui-msrc @ if
-    cui-msrc @ 0x0f and 2 - 32 * 32 + 0x0800 or
-    cui-msrc @ 4 rshift 2 - 30 * 45 +
+    cui-msrc @ 0x0f and 2 - cui-flip-coord 32 * 32 + 0x0800 or
+    cui-msrc @ 4 rshift 2 - cui-flip-coord 30 * 45 +
     1 cui-oam!
   then ;
 
@@ -418,7 +461,8 @@ variable cui-hg-src variable cui-hg-dst
     0 cui-focus !  cui-refresh-cursor  cui-transcript
   then ;
 
-: cui-square-off ( file rank -- off ) 0x10 * swap + 0x22 + ;
+: cui-square-off ( file rank -- off )
+  cui-flip-coord 0x10 * swap cui-flip-coord + 0x22 + ;
 
 : cui-pick ( -- )
   cui-cfile @ cui-crank @ cui-square-off
@@ -489,10 +533,24 @@ variable cui-hg-src variable cui-hg-dst
   then
   drop ;
 
+: cui-promo? ( c -- f )
+  dup [char] Q = over [char] R = or over [char] B = or over [char] N = or
+  swap 0x1b = or ;
+
+: cui-ask-promotion ( -- c )
+  s" Q R B N" 2 44 1 cui-type!
+  begin key upc dup cui-promo? until
+  2 44 51 0 cui-fill-text
+  dup 0x1b = if drop 0 cui-pending ! 0 then ;
+
+: cui-promotion-prompt ( -- ) ;
+: cui-promotion-echo ( c -- ) drop ;
+
 : cui-ask-move ( -- )
   cui-pending @ if s" Invalid move" cui-message else cui-clear-message then
   0 cui-focus !
   0 cui-msrc !
+  0 0 1 cui-oam!
   0 cui-len !
   0 cui-ant-phase !
   cui-clear-buf
@@ -519,11 +577,33 @@ variable cui-hg-src variable cui-hg-dst
   cui-pending on ;
 
 \ ---- engine hooks --------------------------------------------------------
-: cui-color ( -- ) 1 compcolor ! ;
+: cui-color ( -- ) cui-setup-done? @ 0= if 1 compcolor ! then ;
 : cui-level ( -- ) 2 playlevel ! ;
+
+: cui-setup ( -- )
+  cls
+  0xF000 seg-base!
+  cui-cursor-off
+  s" DEEP16 CHESS" 8 34 1 cui-type!
+  s" Choose your side" 10 31 0 cui-type!
+  s" W   White" 12 32 0 cui-type!
+  s" B   Black" 13 32 0 cui-type!
+  s" R   Random" 14 32 0 cui-type!
+  s" Q   Quit" 16 32 0 cui-type!
+  begin key upc dup [char] W = over [char] B = or over [char] R = or over [char] Q = or until
+  dup [char] Q = if cui-cursor-on quit then
+  dup [char] W = if 1 compcolor ! 0 cui-flip? ! then
+  dup [char] B = if -1 compcolor ! -1 cui-flip? ! then
+  dup [char] R = if
+    rnd 1 and if 1 compcolor ! 0 cui-flip? ! else -1 compcolor ! -1 cui-flip? ! then
+  then
+  drop
+  -1 cui-setup-done? !
+  cui-cursor-off ;
 
 : cui-show-move ( from to -- )
   cui-hide-thinking
+  0 0 1 cui-oam!
   0 cui-pending !
   cui-clear-message
   2dup cui-lastto ! cui-lastfrom !
@@ -564,6 +644,9 @@ variable cui-hg-src variable cui-hg-dst
 ' cui-show-move is show-move
 ' cui-status is show-status
 ' cui-ask-move is ask-move
+' cui-ask-promotion is ask-promotion
+' cui-promotion-prompt is promotion-prompt
+' cui-promotion-echo is promotion-echo
 ' cui-thinking is thinking
 ' cui-thinking-tick is search-tick
 ' cui-game-over is game-over
@@ -588,7 +671,7 @@ variable cui-hg-src variable cui-hg-dst
   0 cui-drawn? !
   0 cui-lastfrom !
   0 cui-lastto !
-  4 cui-cfile !
+  cui-flip? @ if 3 else 4 then cui-cfile !
   6 cui-crank ! ;
 
 : chessui-draw ( -- )
@@ -606,6 +689,7 @@ variable cui-hg-src variable cui-hg-dst
   cui-draw ;
 
 : chessui ( -- )
+  cui-setup
   chessui-draw
   begin
     endf @ 0= while

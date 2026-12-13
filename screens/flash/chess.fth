@@ -9,6 +9,8 @@ defer ask-color
 defer ask-level
 defer ask-move
 defer ask-promotion ( -- c )
+defer promotion-prompt
+defer promotion-echo
 defer show-move ( from to -- )
 defer show-status
 defer thinking
@@ -601,7 +603,7 @@ create inputbuf 6 allot      \ buffer for human input.
    bestm @ f0 and start c@ if 20 else 90 then =
    startingm b@ 07 and 1 =  and \ is it a promotion move
    if
-    ." what piece? " ask-promotion promote personmove ! emit
+    promotion-prompt ask-promotion promote personmove ! promotion-echo
    else
     0 personmove !
    then
@@ -710,6 +712,10 @@ variable status-shown
 ' text-status is show-status
 ' text-ask-move is ask-move
 ' text-promotion is ask-promotion
+: text-promotion-prompt ." what piece? " ;
+: text-promotion-echo emit ;
+' text-promotion-prompt is promotion-prompt
+' text-promotion-echo is promotion-echo
 ' text-thinking is thinking
 ' noop is search-tick
 ' text-game-over is game-over
