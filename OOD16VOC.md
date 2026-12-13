@@ -1467,3 +1467,34 @@ long `IF` before the collector sees it.
 Reverted to the last verified collector (repo `270b84d`): `GcTest` marks its one
 object (`m = 1`, `r = 7`), and no heap code is left half-changed. Splitting and
 coalescing are specified above and in §28, and wait on the branch work.
+
+## 32. Coalescing adjacent free blocks
+
+Sweep now merges runs. Without it a long-lived program fills the heap with
+single-object holes that no larger request can ever use — the failure mode that
+looks like "the collector isn't collecting".
+
+The merge bookkeeping (`runP`, `runLen`, `inList`) lives in **module variables**
+and the decision is in `Extend`, because putting it inline made the sweep loop
+body 272 words and its back-edge unreachable (§31). With the split the loop body
+is a few instructions and every branch fits.
+
+* A run is chained by its **first** block as soon as the accumulated length can
+  hold a length and a link (three cells); its recorded length grows as the run
+  does.
+* Merging is what makes `GcCoalesce` pass: two 3-cell blocks freed adjacently,
+  one 6-cell block afterwards, and a 5-cell request fits without moving the heap
+  top.
+
+**Splitting is not in**: serving a small request from a large block still wastes
+the rest. That change lives in `Heap.Take`, which reached 352 words and cannot
+land before the branch work.
+
+### 32.1 Verified
+
+| Fixture | Result |
+|---|---|
+| `GcCoalesce.Mod` | `merged = TRUE` — the heap top does not move |
+| `GcSweep` / `GcSweep2` | reuse unchanged |
+| `GcTest` / `GcTest2` / `GcStale` | `m = 1`, `m = 1`, `m = 0` as before |
+| `Pointers`, `HeapRun` | unchanged |

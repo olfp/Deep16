@@ -19,6 +19,8 @@ MODULE Gc;
   VAR
     heapLo, heapHi: INTEGER;
     marked: INTEGER;
+    runP, runLen: INTEGER;
+    inList: BOOLEAN;
 
   PROCEDURE MemAt(a: INTEGER): INTEGER;
     VAR v: INTEGER;
@@ -72,40 +74,60 @@ MODULE Gc;
   (* One block: clear a live mark, or chain an unreachable block. A free block
      is an ordinary object with a zero header, its size in the first cell and
      the next free block in the second. *)
-  (* One block. `len` counts the header cell as well, because that is what
-     Heap.Alloc is asked for. A free block is an object with a zero header, its
-     length in the first cell and the next free block in the second, so blocks
-     of fewer than three cells cannot be chained and are dropped. *)
-  PROCEDURE SweepOne(p: INTEGER; VAR len, list: INTEGER);
+  (* One block. `len` counts the header cell. Whether a block gets chained is
+     left to Sweep, which can see its neighbours. *)
+  PROCEDURE SweepOne(p: INTEGER; VAR len: INTEGER; VAR isFree: BOOLEAN);
     VAR d: INTEGER;
   BEGIN
     d := MemAt(p);
     IF d = 0 THEN
-      len := MemAt(p + 1)
+      len := MemAt(p + 1);
+      isFree := TRUE
     ELSIF d >= MarkBit THEN
       MemPut(p, d - MarkBit);
-      len := MemAt(d - MarkBit) + 1
+      len := MemAt(d - MarkBit) + 1;
+      isFree := FALSE
     ELSE
       len := MemAt(d) + 1;
-      IF len >= 3 THEN
-        MemPut(p + 1, len);
-        MemPut(p + 2, list);
-        MemPut(p, 0);
-        list := p
-      ELSE
-        MemPut(p, 0)
-      END
+      MemPut(p, 0);
+      isFree := TRUE
     END
   END SweepOne;
 
-  PROCEDURE Sweep;
-    VAR p, len, list: INTEGER;
+  (* Merge bookkeeping lives in module variables so the loop body that uses it
+     stays short: a conditional branch reaches 255 words, and this loop's body
+     was 272 before the split (§31). *)
+  PROCEDURE Extend(p, len: INTEGER; isFree: BOOLEAN; VAR list: INTEGER);
   BEGIN
-    list := 0; p := heapLo;
+    IF isFree THEN
+      IF runLen = 0 THEN runP := p END;
+      runLen := runLen + len;
+      IF ~inList THEN
+        IF runLen >= 3 THEN
+          MemPut(runP + 2, list);
+          list := runP;
+          inList := TRUE
+        END
+      END
+    ELSE
+      IF inList THEN MemPut(runP + 1, runLen) END;
+      runLen := 0; inList := FALSE
+    END
+  END Extend;
+
+  (* Walk once, merging runs of adjacent free blocks. Without this a long-lived
+     program fills the heap with single-object holes that no larger request can
+     ever use. *)
+  PROCEDURE Sweep;
+    VAR p, len, list: INTEGER; isFree: BOOLEAN;
+  BEGIN
+    list := 0; p := heapLo; runLen := 0; inList := FALSE;
     WHILE p < heapHi DO
-      SweepOne(p, len, list);
+      SweepOne(p, len, isFree);
+      Extend(p, len, isFree, list);
       p := p + len
     END;
+    IF inList THEN MemPut(runP + 1, runLen) END;
     Heap.SetFree(list)
   END Sweep;
 
