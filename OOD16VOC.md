@@ -651,3 +651,61 @@ node ood16/run-asm.mjs linked.asm
 The bytes are read back the way the host reads them, from the simulator's own
 transmit queue, so this is the console and not a memory buffer that stands in
 for one.
+
+## 17. Pointers and NEW
+
+Fork `13c7424`. A program can declare `POINTER TO RECORD`, allocate with `NEW`,
+dereference with `^`, select fields through the pointer, assign `NIL` and
+compare against it.
+
+### 17.1 The allocation is a bump
+
+`R11` holds the first free cell in `DS`. It starts at `dataEnd` — the number of
+cells `AdrAndSize` gave the statics — so the heap begins exactly where the
+statics stop, and each `NEW` adds the record's size in cells.
+
+That is the whole allocator. **There is no free, no collection and no overflow
+check**, which is the honest statement of where this sits: M1 exists to replace
+it, and until then a long-running program walks the heap into the top of the
+data segment and then off it.
+
+### 17.2 `p^` is the designator whose address is its value
+
+Every other designator computes an address from a base plus an offset. A
+dereference does not: the *value* of the pointer is the address, so
+`Addr(Nderef)` evaluates the pointer expression. Field selection through a
+pointer (`p^.x`) then falls out of the existing `Nfield` walk, because
+`Nfield` was already "base address plus offset" and the base is the dereference.
+
+### 17.3 Points that reuse existing paths
+
+Pointers and `NIL` are scalar values, so pointer assignment, `NIL` assignment
+and `p = NIL` reuse the integer comparison and assignment machinery rather than
+growing their own. A dereference of `NIL` is not checked — that needs the trap
+path, i.e. the `ILL` runtime M1 brings.
+
+`NEW` for a dynamic array is refused; open arrays are still outside the slice.
+
+### 17.4 Verified
+
+`ood16/fixtures/Pointers.Mod`:
+
+```oberon
+TYPE Node = POINTER TO RECORD x, y: INTEGER END;
+VAR a, b, d: Node; r: INTEGER;
+NEW(a); NEW(b); a.x := 3; b.x := 7; r := a.x + b.x;
+d := NIL; IF d = NIL THEN r := r + 100 END
+```
+
+```
+data = 4 6 0 110 3 · 7
+       | | |  |  |   └ b.x, at the second allocation
+       | | |  |  └ a.x, at the first
+       | | |  └ r = 3 + 7 + 100
+       | | └ d, NIL
+       | └ b = 6, two cells after a
+       └ a = 4, the first cell after the three statics
+```
+
+The two allocations differ by exactly the record size, which is what shows that
+`NEW` advances by cells and not by bytes.

@@ -296,8 +296,13 @@ core3, where it is an `ILL` trap — a preview of M1.
 (`Out_Char`), `ood16/link-asm.mjs` combines separately compiled modules by
 concatenation, and a fixture imports `Out`, links against a hand-written
 console stub and prints `Hi` through the simulator's UART queue
-(`OOD16VOC.md` §16). What remains is breadth: pointers and `NEW`, sets,
-strings, and the standard library's real bodies.
+(`OOD16VOC.md` §16).
+
+**Pointers and `NEW` (fork `13c7424`):** `POINTER TO RECORD`, `p^`, field
+selection through a pointer, `NIL`, and a bump allocator whose base is
+`dataEnd` (`OOD16VOC.md` §17). There is no free, no collection and no overflow
+check — that gap is M1, and it is now the largest thing standing between this
+backend and a program that can run for more than a moment.
 
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler

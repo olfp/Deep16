@@ -33,6 +33,7 @@ in declaration order.
 | `DivMod.Mod` | `DIV`/`MOD`, truncation and remainder sign | `0:17 1:5 2:-3 3:-2 4:3 5:2` |
 | `Long.Mod` | `LONGINT` add, carry into the high half | `0:8`, `1:30000 2:0`, `3:1`, `4:24464 5:1` |
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
+| `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:4 1:6 2:0 3:110`, records at `4` and `6` |
 
 `ImportOut.Mod` is the exception that needs a link step:
 
