@@ -15,12 +15,19 @@ node /tmp/opencode/voc16/run-asm.mjs Tiny.asm
 it in the JS core (`tests/helpers.js`), so a fixture is checked against the
 hardware semantics, not against a reading of the listing.
 
-What the current slice produces for `Tiny.Mod`, with `DS = 0`:
+All fixtures run with `DS = 0` and `SP = 0x0400`; variables are assigned cells
+in declaration order.
 
-| Cell | Value | Source |
+| Fixture | Covers | Cells after the run |
 |---|---|---|
-| `0` | `3` | `x := 3` |
-| `1` | `11` | `y := x + 4 * 2`, folded to `x + 8` |
+| `Tiny.Mod` | assignment, `+`, `*`, constants | `0:3` `1:11` |
+| `Control.Mod` | `WHILE`, `<`, `=`, `IF`/`ELSE` | `0:1` `1:10` |
+| `Loops.Mod` | `REPEAT`, `>=`, `LOOP`, `EXIT`, `>` | `0:6` `1:3` |
+| `Sign.Mod` | `-5` through `<`/`>`, `NOT` | `0:65531` `1:3` `2:1` `3:2` `4:7` `5:1` |
+
+`Sign` is the one to keep: it compares across the sign boundary in both
+directions, which is where the `Less` sequence in `OOD16VOC.md` §12.3 would
+break first.
 
 Fixtures are kept here rather than in the voc fork because they are ood16's
 test inputs; the fork carries only the compiler.

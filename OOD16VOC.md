@@ -286,14 +286,16 @@ Two notes:
   by the same `-O` selection, so `voc -OD` stops meaning "C with cell sizes".
   **Landed in §12.**
 
-## 12. OPV16, the first slice
+## 12. OPV16
 
-Fork commit `014f546`. `src/compiler/OPV16.Mod` exports the three procedures
-the compiler calls — `Init`, `AdrAndSize`, `Module` — and emits Deep16
-assembly for exactly:
+Fork commits `014f546` (first slice) and `b4605a9` (control flow).
+`src/compiler/OPV16.Mod` exports the three procedures the compiler calls —
+`Init`, `AdrAndSize`, `Module` — and emits Deep16 assembly for exactly:
 
 * the module body, INTEGER variables, assignment;
-* `+`, `-`, `*`, unary `-`, integer and BOOLEAN constants.
+* `+`, `-`, `*`, unary `-`, integer and BOOLEAN constants;
+* `=`, `#`, `<`, `<=`, `>`, `>=` and `NOT`;
+* `IF` / `ELSIF` / `ELSE`, `WHILE`, `REPEAT`, `LOOP` / `EXIT`.
 
 Everything else is refused by name (`OPV16: unsupported …`) and fails the
 compile, so a construct cannot half-emit.
@@ -355,12 +357,43 @@ LWI 1      MOV R2,R0   LD R0,R13,0   ADD R13,1   ST R0,R2,0
 HLT                                   ; y := that
 ```
 
-### 12.3 What it does not cover
+### 12.3 Control flow
 
-Procedures and calls, arrays, records, pointers, comparisons, `DIV`/`MOD`,
-imports, sets, `LONGINT`, strings. Each is a named refusal, not a wrong
-answer. The next increments, in the order the 79 macros in §3 demand them, are
-comparisons and `IF`/`WHILE` (they need only the flags the ISA already sets),
-then procedures and frames (which need `LINK` and the stack discipline the
-first slice already exercises).
+Three decisions came with it:
+
+1. **Booleans are 0/1.** `OPT.Mod:1534` says so explicitly ("0 and 1 are
+   compiler internal representation only"), so comparisons materialise 0 or 1
+   and `NOT` is a single instruction. It has to be `XOR R0, 0`, not `XOR R0, 1`:
+   for `OR`/`XOR`/`TBC`/`TBS` the immediate is a **bit index**, while for
+   `ADD`/`SUB`/`CMP` it is a value (`doc/Deep16-Arch.md` Table 6). `INV` would
+   be wrong too — it maps `TRUE` to `0xFFFE`, which is still "true".
+2. **Ordering comparisons cannot read `N XOR V`.** No branch tests that
+   combination. When the operands share a sign the difference cannot overflow,
+   so `N` is the answer directly; when they differ, the negative operand is the
+   smaller one. `Less()` is that fork, and `<=`/`>=`/`>` reuse it with an
+   argument swap or an inversion.
+3. **Every branch pays its slot.** `Branch()` always writes the following
+   `NOP`; `Jump()` is `CMP R0,R0` + `JZ`, because all eight `type3` codes are
+   conditional.
+
+Verified in the JS core, `DS = 0`:
+
+| Fixture | Leaves | Words | Steps |
+|---|---|---|---|
+| `Control.Mod` — `WHILE`, `IF`/`ELSE` | `i=1`, `s=10` | 121 | 348 |
+| `Loops.Mod` — `REPEAT`, `LOOP`/`EXIT` | `i=6`, `s=3` | 133 | 305 |
+| `Sign.Mod` — `a := -5`, three comparisons, `NOT` | `r1=1`, `r2=2`, `r3=7`, `t=1` | 178 | 127 |
+
+`Sign` is the one that matters: it crosses the sign boundary in both
+directions, so a wrong `Less` cannot pass it by accident.
+
+### 12.4 What it does not cover
+
+Procedures and calls, arrays, records, pointers, `DIV`/`MOD`, imports, sets,
+`LONGINT`, strings. Each is a named refusal, not a wrong answer.
+
+Next increments, in the order §3's 79 macros demand them: procedures and
+frames (`LINK`, `R12`/`R13`, the stack discipline the slices already exercise),
+then `DIV`/`MOD` — which on core3 is an `ILL` trap, so the runtime matters
+before the operator does.
 
