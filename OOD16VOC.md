@@ -284,4 +284,83 @@ Two notes:
 * Deep16 side: `ADDRESS` is a 16-bit word offset (`OOD16PLAN.md` §1, this §5).
 * Next: `OPV16` — an integer-only traversal that emits Deep16 assembly, driven
   by the same `-O` selection, so `voc -OD` stops meaning "C with cell sizes".
+  **Landed in §12.**
+
+## 12. OPV16, the first slice
+
+Fork commit `014f546`. `src/compiler/OPV16.Mod` exports the three procedures
+the compiler calls — `Init`, `AdrAndSize`, `Module` — and emits Deep16
+assembly for exactly:
+
+* the module body, INTEGER variables, assignment;
+* `+`, `-`, `*`, unary `-`, integer and BOOLEAN constants.
+
+Everything else is refused by name (`OPV16: unsupported …`) and fails the
+compile, so a construct cannot half-emit.
+
+Code shape: an accumulator in `R0` with the evaluation stack on the hardware
+stack (`R13`). Binary operators evaluate left into `R0`, push, evaluate right
+into `R0`, pop left into `R1`, then use the two-operand ALU form. `SUB` needs
+the extra `MOV` back because the result lands in `R1`.
+
+### 12.1 Three things the slice had to settle
+
+1. **Who places module-level variables.** voc's C backend leaves `obj^.adr` at
+   0 for them and lets the C compiler decide (`OPP.Mod:52`). `AdrAndSize`
+   walks the declaration tree in order and assigns one cell per variable from
+   DS offset 0 — the C model's blind spot, and the reason `AdrAndSize` is not
+   empty for this target.
+2. **`OPM.currFile`.** `OPM.Write*` targets `R[currFile]`, and `OPC.Init` is
+   what used to select the body file. With `OPC.Init` skipped for model D,
+   every instruction went to the header stream: `.asm` stayed empty, the
+   summary said `0 chars`, and nothing reported an error. `Init` now sets
+   `OPM.currFile := OPM.BodyFile`. This was the only real bug in the slice,
+   and it is the kind that a "did it emit anything" assertion catches and a
+   careful reading does not.
+3. **The bootstrap phase.** `OPV16.c` exists only after `translate`, so the
+   makefile resolves `OPV16.o` at shell runtime and links it only when present
+   — the same recipe builds the bootstrap compiler, which knows nothing about
+   `OPV16`.
+
+### 12.2 Verified
+
+`ood16/fixtures/Tiny.Mod`:
+
+```oberon
+MODULE Tiny; VAR x, y: INTEGER;
+BEGIN x := 3; y := x + 4 * 2 END Tiny.
+```
+
+```
+~/voc-ood16/install/bin/voc -OD Tiny.Mod      ->  Tiny.asm, 25 words
+node run-asm.mjs Tiny.asm
+steps=25 halted=true words=25
+memory[0..3] = [ 3, 11, 41376, 0 ]
+sp=0x400
+```
+
+`x = 3`, `y = 11`, stack pointer back where it started. The frontend had
+already folded `4 * 2` to `8`, so the slice is exercising the constant path
+without having to fold anything itself.
+
+The emitted sequence, which is short enough to check by eye:
+
+```
+LWI 3      SUB R13,1   ST R0,R13,0   LWI 0   MOV R2,R0   LD R0,R13,0
+ADD R13,1  ST R0,R2,0                  ; x := 3
+LWI 0      MOV R2,R0   LD R0,R2,0      ; load x
+SUB R13,1  ST R0,R13,0   LWI 8         ; push x, load 8
+LD R1,R13,0  ADD R13,1   ADD R0,R1     ; 8 + x
+LWI 1      MOV R2,R0   LD R0,R13,0   ADD R13,1   ST R0,R2,0
+HLT                                   ; y := that
+```
+
+### 12.3 What it does not cover
+
+Procedures and calls, arrays, records, pointers, comparisons, `DIV`/`MOD`,
+imports, sets, `LONGINT`, strings. Each is a named refusal, not a wrong
+answer. The next increments, in the order the 79 macros in §3 demand them, are
+comparisons and `IF`/`WHILE` (they need only the flags the ISA already sets),
+then procedures and frames (which need `LINK` and the stack discipline the
+first slice already exercises).
 
