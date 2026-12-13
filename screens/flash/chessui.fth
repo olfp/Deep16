@@ -244,10 +244,10 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
 : cui-border? ( row col -- f )
   cui-pc ! cui-pr !
   cui-pr @ 30 < 0= if 0 exit then
-  cui-pr @ 2 <
-  cui-pr @ 28 < 0= or
-  cui-pc @ 2 < or
-  cui-pc @ 30 < 0= or ;
+  cui-pr @ 3 <
+  cui-pr @ 27 < 0= or
+  cui-pc @ 3 < or
+  cui-pc @ 29 < 0= or ;
 
 : cui-on? ( row col -- f )
   cui-border? 0= if 0 exit then
@@ -292,7 +292,8 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
 
 : cui-sprite-palette ( -- )
   0x00 0x60A0 gfx!
-  0xFF 0x60A1 gfx! ;
+  \ Solid red border: RGB332 0xE0 is red.  Index 0 stays transparent.
+  0xE0 0x60A1 gfx! ;
 
 : cui-scene ( -- )
   \ OAM base and palette set 0; preserve the other control-5 fields.
@@ -458,6 +459,7 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
       0x0e of cui-down endof
       0x09 of cui-tab endof
       0x0d of cui-enter endof
+      0x0a of cui-enter endof
       0x1b of cui-esc endof
       [char] q of cui-exit endof
       [char] Q of cui-exit endof

@@ -116,6 +116,21 @@ test('an illegal move leaves the board unchanged and a later move applies', () =
   assert.equal(h.number('bp0 0x65 + c@ .'), 0x81, 'd4 holds the white pawn');
 });
 
+test('Enter on the sprite selects the source and plays E2-E4', () => {
+  h.type('chessui-draw', 800_000_000);
+
+  // The browser maps Enter to 10 (LF), not 13.  The cursor starts on e2;
+  // Enter selects it, Up twice moves to e4, Enter plays the move.
+  const out = runKeys(h, 'person', '\n\x10\x10\n', 50_000_000);
+  assert.match(out, /ok/);
+
+  assert.equal(cell(11, 21), 125, 'e4 carries the white-pawn art');
+  assert.equal(cell(15, 21), 49, 'e2 is the empty light tile again');
+  assert.equal(h.number('bp0 0x86 + c@ .'), 0, 'e2 is empty');
+  assert.equal(h.number('bp0 0x66 + c@ .'), 0x81, 'e4 holds the white pawn');
+  assert.equal(h.number('cui-total @ .'), 1, 'one ply in the transcript');
+});
+
 test('the cursor selects a source, animates and Tab moves focus', () => {
   h.type('chessui-draw', 800_000_000);
 

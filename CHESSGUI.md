@@ -402,8 +402,9 @@ of one 32×32 4bpp image each; sprite pixels with index 0 are transparent.
   field.  The bottom two rows are transparent.
 * Sprite 1 is the optional static source marker, shown while choosing the
   destination.
-* Sprite palette bank 2, entry 1 = bright border colour (white or yellow);
-  entry 0 is transparent.  The board art palette is untouched.
+* Sprite palette bank 2, entry 1 = solid red border (`0xE0` in RGB332);
+  entry 0 is transparent.  The border is three pixels thick.  The board art
+  palette is untouched.
 * OAM descriptor 0/1 is written at `0xF600`: word 0 = enable, x sign/x;
   word 1 = group/y.  This is the same descriptor format the showcase uses.
 
@@ -415,7 +416,7 @@ Cursor movement:
 | Right | `0x06` | file + 1 |
 | Up | `0x10` | rank − 1 (towards rank 8) |
 | Down | `0x0E` | rank + 1 (towards rank 1) |
-| Enter | `0x0D` | select source / destination |
+| Enter | `0x0D` / `0x0A` | select source / destination (CR or LF; the browser sends LF) |
 | Tab | `0x09` | toggle board ↔ transcript focus |
 | A | `0x41`/`0x61` | enter attract/auto-play |
 
