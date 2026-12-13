@@ -2,7 +2,7 @@
   "build_id": "261213-0205 c8ff2672",
   "base": "0x200000",
   "slice_bytes": 4096,
-  "slices": 322,
+  "slices": 323,
   "objects": {
     "start": {
       "first": 1,
@@ -160,11 +160,11 @@
     },
     "chessui": {
       "first": 303,
-      "count": 7,
-      "chars": 14075
+      "count": 8,
+      "chars": 14689
     },
     "lila-heap": {
-      "first": 310,
+      "first": 311,
       "count": 12,
       "words": 23851,
       "segment": "0xb000"
@@ -274,7 +274,7 @@
       }
     ],
     "libheap": {
-      "first": 310,
+      "first": 311,
       "count": 12,
       "words": 23851,
       "segment": "0xb000",

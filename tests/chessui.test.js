@@ -9,6 +9,12 @@ import { bootConsole, shipped, manifest } from './dict-harness.js';
 
 const h = bootConsole(shipped);
 const cell = (row, col) => h.sim.memory[0xF1000 + row * 82 + col] & 0xFFFF;
+const spritePixel = (group, row, col) => {
+  const tile = (row >> 3) * 4 + (col >> 3);
+  const word = h.sim.memory[0xF4000 + group * 256 + tile * 16 +
+                            (row & 7) * 2 + ((col & 7) >> 2)] || 0;
+  return (word >> (((col & 7) & 3) * 4)) & 0xF;
+};
 
 test('the image lists chessui and its art', () => {
   assert.ok(manifest.objects.chessui, 'manifest.objects.chessui');
@@ -54,6 +60,29 @@ function runKeys(h, line, keys, cap = 2_000_000_000) {
   assert.ok(done, `${line} did not return to the prompt`);
   return h.out().slice(from);
 }
+
+test('the cursor sprite is one 32x32 border', () => {
+  h.type('chessui-draw', 800_000_000);
+  // A full top border, both side borders, an empty interior, and the bottom
+  // two rows transparent.  This catches the word-packing bug that turned the
+  // border into two vertical strips.
+  assert.equal(spritePixel(0, 0, 0), 1, 'top-left');
+  assert.equal(spritePixel(0, 0, 16), 1, 'top-middle');
+  assert.equal(spritePixel(0, 10, 0), 1, 'left edge');
+  assert.equal(spritePixel(0, 10, 31), 1, 'right edge');
+  assert.equal(spritePixel(0, 10, 16), 0, 'interior');
+  assert.equal(spritePixel(0, 29, 31), 1, 'bottom-right');
+  assert.equal(spritePixel(0, 30, 0), 0, 'row 30 transparent');
+  assert.equal(spritePixel(0, 31, 31), 0, 'row 31 transparent');
+});
+
+test('cui-draw keeps the chrome after the first frame', () => {
+  h.type('chessui-draw', 800_000_000);
+  // Scribble over the header; an incremental draw must leave it alone.
+  h.sim.memory[0xF1000 + 2] = 0x1234;
+  h.type('cui-draw', 100_000_000);
+  assert.equal(cell(0, 2), 0x1234, 'header was not repainted');
+});
 
 test('a human move E2-E4 updates the board, move number and transcript', () => {
   const drawn = h.type('chessui-draw', 800_000_000);
@@ -163,4 +192,11 @@ test('the cursor selects a source, animates and Tab moves focus', () => {
   h.type('cui-tab');
   assert.equal(h.number('cui-focus @ .'), 0, 'board has focus again');
   assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor is visible again');
+
+  // Esc cancels the source selection and returns to the solid cursor.
+  h.type('cui-esc');
+  assert.equal(h.sim.memory[0xF6002], 0, 'source marker hidden');
+  assert.equal(h.sim.memory[0xF6000], 0x08A0, 'cursor still visible');
+  assert.equal(h.sim.memory[0xF6001], 0x00E1, 'solid group 0');
+  assert.equal(h.number('cui-msrc @ .'), 0, 'source cleared');
 });

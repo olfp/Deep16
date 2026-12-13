@@ -1915,6 +1915,11 @@ class Deep16Simulator {
         else if (e.key === 'Backspace') code = 8;
         else if (e.key.length === 1) code = e.key.charCodeAt(0);
         else if (e.key === 'Tab') code = 9;
+        else if (e.key === 'Escape') code = 0x1b;
+        else if (e.key === 'ArrowUp') code = 0x10;
+        else if (e.key === 'ArrowDown') code = 0x0e;
+        else if (e.key === 'ArrowLeft') code = 0x02;
+        else if (e.key === 'ArrowRight') code = 0x06;
         if (code) this.enqueueKeyCode(code);
     }
 

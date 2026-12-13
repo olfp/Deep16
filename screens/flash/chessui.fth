@@ -19,6 +19,7 @@ variable cui-fr     variable cui-fc0    variable cui-fc1    variable cui-fp
 variable cui-ar     variable cui-ac0    variable cui-ac1    variable cui-at
 variable cui-hl     variable cui-hr     variable cui-hc
 variable cui-dtop   variable cui-dbot
+variable cui-lastfrom variable cui-lastto variable cui-drawn?
 
 \ ---- input, transcript and sprite state -----------------------------------
 variable cui-focus          \ 0 = board, 1 = transcript
@@ -228,18 +229,29 @@ create cui-mvbuf 6 allot
 
 : cui-draw ( -- )
   0xF000 seg-base!
-  cui-chrome
-  cui-board
-  cui-headers 2
-  cui-headers 19
-  cui-ranks
-  cui-text ;
+  cui-drawn? @ 0= if
+    cui-chrome
+    cui-board
+    cui-headers 2
+    cui-headers 19
+    cui-ranks
+    cui-text
+    -1 cui-drawn? !
+  else
+    \ After the first frame only the two squares of the last move change.
+    cui-lastfrom @ if
+      cui-lastfrom @ 0x0f and 2 -  cui-lastfrom @ 4 rshift 2 -  cui-square
+      cui-lastto @ 0x0f and 2 -    cui-lastto @ 4 rshift 2 -    cui-square
+      0 cui-lastfrom !  0 cui-lastto !
+    then
+    cui-status
+  then ;
 
 \ ---- sprite cursor -------------------------------------------------------
 \ Groups 0..2 hold a solid border and two dashed (ants) borders.  A sprite
 \ pixel index of 0 is transparent; index 1 uses the sprite palette's entry 1.
 variable cui-pr variable cui-pc variable cui-bw
-variable cui-srow variable cui-sword variable cui-sg variable cui-sst
+variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable cui-sst
 
 : cui-border? ( row col -- f )
   cui-pc ! cui-pr !
@@ -254,11 +266,11 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
   cui-sst @ 0= if 1 exit then
   cui-pr @ cui-pc @ + cui-sst @ + 7 and 4 < ;
 
-: cui-border-word ( base row -- w )
-  cui-srow ! cui-sword !
+: cui-border-word ( col0 row -- w )
+  cui-srow ! cui-scol !
   0 cui-bw !
   4 0 do
-    cui-srow @ cui-sword @ 4 * i + cui-on? if
+    cui-srow @ cui-scol @ i + cui-on? if
       1 i 4 * lshift cui-bw @ or cui-bw !
     then
   loop
@@ -330,7 +342,8 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
 
 : cui-ant-tick ( -- )
   1 cui-ant-count +!
-  cui-ant-count @ 1023 and 0= if cui-ants then ;
+  \ The key poll is much faster than a frame; 16K polls is a visible step.
+  cui-ant-count @ 16383 and 0= if cui-ants then ;
 
 \ ---- move entry ----------------------------------------------------------
 : cui-refresh-cursor ( -- )
@@ -477,6 +490,7 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
 : cui-show-move ( from to -- )
   0 cui-pending !
   cui-clear-message
+  2dup cui-lastto ! cui-lastfrom !
   cui-hist!
   1 cui-total +!
   cui-transcript ;
@@ -515,6 +529,9 @@ variable cui-srow variable cui-sword variable cui-sg variable cui-sst
   0 cui-msg-u !
   0 cui-ant-phase !
   0 cui-ant-count !
+  0 cui-drawn? !
+  0 cui-lastfrom !
+  0 cui-lastto !
   4 cui-cfile !
   6 cui-crank ! ;
 

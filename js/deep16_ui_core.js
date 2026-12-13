@@ -2708,6 +2708,7 @@ class DeepWebUI {
         if (e.key === 'ArrowDown') return 0x0E;  // Ctrl-N / PS/2 decoded down
         if (e.key === 'ArrowLeft') return 0x02;  // Ctrl-B / PS/2 decoded left
         if (e.key === 'ArrowRight') return 0x06; // Ctrl-F / PS/2 decoded right
+        if (e.key === 'Escape') return 0x1b;
         if (e.key.length === 1) return e.key.charCodeAt(0);
         return 0;
     }
