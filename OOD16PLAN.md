@@ -304,6 +304,13 @@ selection through a pointer, `NIL`, and a bump allocator whose base is
 check — that gap is M1, and it is now the largest thing standing between this
 backend and a program that can run for more than a moment.
 
+**Allocation seam and linker guard:** `NEW` calls `Heap_Alloc` so M1 can
+replace the allocator without touching codegen. Doing so exposed that linked
+modules alias their globals (each numbers them from DS offset 0) and that
+non-entry module bodies never run; the linker now refuses two modules with
+data instead of corrupting them silently (`OOD16VOC.md` §18). Data relocation
+and module initialisation are the prerequisites for a stateful runtime.
+
 **Done when:** the emitted assembly round-trips through
 `js/deep16_assembler.js` and `js/deep16_disassembler.js` with no assembler
 diagnostics, and a fixture suite under `tests/ood16-*.test.js` runs the result

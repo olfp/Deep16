@@ -35,7 +35,15 @@ in declaration order.
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 | `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:4 1:6 2:0 3:110`, records at `4` and `6` |
 
-`ImportOut.Mod` is the exception that needs a link step:
+Two fixtures need a link step. `Pointers.Mod` because `NEW` calls `Heap_Alloc`:
+
+```sh
+~/voc-ood16/install/bin/voc -OD ood16/fixtures/Pointers.Mod
+node ood16/link-asm.mjs linked.asm Pointers.asm ood16/stubs/HeapStub.asm
+node ood16/run-asm.mjs linked.asm
+```
+
+`ImportOut.Mod` because it imports `Out`:
 
 ```sh
 ~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Out.Mod     # symbol file only
@@ -43,6 +51,10 @@ in declaration order.
 node ood16/link-asm.mjs linked.asm ImportOut.asm ood16/stubs/OutStub.asm
 node ood16/run-asm.mjs linked.asm                          # uart = Hi\x0a
 ```
+
+The linker refuses to combine two modules that both declare globals: module
+data is not relocated yet, so they would share cells. One linked module may
+declare them.
 
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.

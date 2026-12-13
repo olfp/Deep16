@@ -709,3 +709,63 @@ data = 4 6 0 110 3 · 7
 
 The two allocations differ by exactly the record size, which is what shows that
 `NEW` advances by cells and not by bytes.
+
+## 18. The allocation seam, and a linker guard
+
+### 18.1 `NEW` is a runtime call
+
+`NEW` no longer inlines the bump. It evaluates the size, calls
+`Heap_Alloc(size)`, and stores the returned cell into the pointer. The stub
+(`ood16/stubs/HeapStub.asm`) keeps the bump pointer in `R11`, which is shared
+across modules, and the main module starts it at its `dataEnd`.
+
+The point is the seam, not the indirection: M1 replaces this one file with a
+real heap and the code generator does not change.
+
+### 18.2 What the seam immediately exposed
+
+Two modules compiled separately both number their globals from DS offset 0.
+Linking them by concatenation therefore **aliases their data**:
+
+```oberon
+MODULE B; VAR b: INTEGER;
+  PROCEDURE Get*(): INTEGER; BEGIN RETURN b END Get;
+BEGIN b := 42 END B.
+MODULE A; IMPORT B; VAR a: INTEGER;
+BEGIN a := 7; a := a + B.Get() END A.
+```
+
+`a` came out as **14** — `A.a` and `B.b` were the same cell, so `B.Get()`
+returned 7. A second, quieter problem sits next to it: a non-entry module's
+body never runs, because nothing emits the module-initialisation call the C
+backend has (`__DEFMOD`/`__INIT`).
+
+Both are silent corruption, so the linker now refuses them. Each module emits
+`; ood16 datacells N`; `ood16/link-asm.mjs` reads those and will not link two
+modules that both declare globals:
+
+```
+module data is not relocated yet: A.asm (1), B.asm (1) all declare globals,
+and each numbers them from DS offset 0, so they would share cells.
+Only one linked module may declare globals.
+```
+
+### 18.3 Not fixed, and why it matters
+
+* **Data relocation.** Module bases have to be assigned at link time and the
+  code's data references adjusted. The `LDI` hole makes this awkward: a base
+  between `0x4000` and `0xBFFF` cannot be loaded with one instruction, so the
+  natural fix is a per-module data base register loaded at entry, not a
+  patched immediate.
+* **Module initialisation.** A library module's body has to run before the main
+  body uses it.
+
+Until both exist, a runtime module must hold **no globals** — which is exactly
+why `HeapStub` keeps its state in `R11` and why a real heap with a free list
+waits for the relocation work.
+
+### 18.4 Verified
+
+* `Pointers.Mod` linked with `HeapStub.asm` still gives `4 6 0 110 3 · 7`.
+* `A` + `B` are refused with the message above.
+* The thirteen single-module fixtures and `ImportOut` are unchanged.
