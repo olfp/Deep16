@@ -150,6 +150,7 @@ variable sd-col drop
 : sd-dir ( -- ) s" *" sd-dir-pattern ;
 
 \ ---- copy and rename ------------------------------------------------------
+: cp-select ( dev -- ) 2 = if use-if else use-sd then ;
 \ `rename` is copy + delete for now. `copy` handles SD->SD, BF->SD and
 \ SD->BF; BF->BF would overwrite both buffers, so it is refused. A BF source
 \ is exported up to its text payload; a BF destination is a new TEXT slice and
@@ -236,6 +237,7 @@ variable rn-u drop
 
 : bf-sd-copy ( -- )
   0 cp-ok !
+  cp-dst-d @ cp-select
   cp-src-a @ cp-src-u @ find dup 0xffff = if
     drop ." copy: slice not found" cr exit
   then
@@ -265,6 +267,7 @@ variable rn-u drop
 
 : sd-bf-copy ( -- )
   0 cp-ok !
+  cp-src-d @ cp-select
   cp-src-a @ cp-src-u @ find-out sfind 0<> if
     ." copy: file not found" cr exit
   then
@@ -311,12 +314,18 @@ variable rn-u drop
   0 cp-ok !
   cp-dst-d ! cp-dst-u ! cp-dst-a !
   cp-src-d ! cp-src-u ! cp-src-a !
+  \ A device change drops the open handles, so two FAT volumes cannot be
+  \ streamed at once. BF on either side is fine: it is not a FAT mount.
+  cp-src-d @ 0<> cp-dst-d @ 0<> and
+  cp-src-d @ cp-dst-d @ <> and if
+    ." copy: source and destination are on different FAT volumes" cr exit
+  then
   cp-src-d @ 0= if
     cp-dst-d @ 0= if
       ." copy: BF to BF is not supported" cr
     else bf-sd-copy then
   else
-    cp-dst-d @ 0= if sd-bf-copy else sd-sd-copy then
+    cp-dst-d @ 0= if sd-bf-copy else cp-src-d @ cp-select sd-sd-copy then
   then
   cp-ok @ if ." copied" cr then ;
 

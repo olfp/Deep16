@@ -44,8 +44,6 @@ variable sds drop
   2 pick 2 + c@ 0x3A = and
   if >r 3 + r> 3 - 2 exit then
   -1 ;
-: use-if ( -- ) 1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
-: use-sd ( -- ) 0 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
 : dev-fat ( dev -- dev' )
   dup 2 = if drop 1 use-if exit then
   dup 1 = if drop 1 use-sd exit then
@@ -329,6 +327,10 @@ create cp-src-buf 32 cells allot
   cp-save-src
   parse-one 0= if ." rename: missing new name" cr exit then
   tgt-d @ 0= if ." rename: BF: not supported" cr exit then
+  tgt-d @ cp-src-d @ <> if
+    ." rename: both names must be on one volume" cr exit
+  then
+  tgt-d @ 2 = if use-if else use-sd then
   cp-src-a @ cp-src-u @ tgt-a @ tgt-u @ rn-xt @ execute ;
 
 variable sv-a drop

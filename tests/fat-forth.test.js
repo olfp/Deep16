@@ -307,65 +307,22 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
-test.skip('Forth save and copy follow multi-slice BF chains (needs free BF slots)', () => {
+test('copy selects the FAT volume named by the target', () => {
   const h = bootWithSd(volume());
-  h.type('create big 4000 allot');
-  h.type('big 4000 65 fill');
-  h.type('big 4000 save BF:BIGSAVE');
+  // After an IF command the selected FAT device is IF; SD: must switch back.
+  h.type('dir if:');
+  assert.match(h.type('copy SD:HELLO.TXT SD:COPY2.TXT'), /copied/);
+  assert.match(h.type('list SD:COPY2.TXT'), /hello/);
 
-  const entry = bfEntry(h.sim, 'BIGSAVE');
-  assert.ok(entry, 'save created the BF directory entry');
-  const chain = bfChain(h.sim, entry.first);
-  assert.equal(chain.length, 2, '4000 characters need two BF slices');
-  assert.equal(chain[0].words[0] & 0xff, 3, 'the first slice is TEXT');
-  const name = chain[0].words.slice(2, 8);
-  for (let i = 1; i < chain.length; i++) {
-    assert.equal(chain[i].words[0] & 0xFF, 0x83, `continuation ${i} type`);
-    assert.deepEqual(chain[i].words.slice(2, 8), name, `continuation ${i} name`);
-  }
-  const bfText = [];
-  for (const c of chain) for (let j = 0; j < 2040; j++) bfText.push(c.words[8 + j]);
-  for (let i = 0; i < 4000; i++) assert.equal(bfText[i], 65, `BF byte ${i}`);
+  // And IF: must switch back after an SD operation.
+  h.type('list SD:COPY2.TXT');
+  assert.match(h.type('copy if:HELLO.FTH if:HCOPY.FTH'), /copied/);
+  assert.match(h.type('list if:HCOPY.FTH'), /hello from the user flash/);
 
-  h.type('delete BF:BIGSAVE');
-  assert.equal(bfEntry(h.sim, 'BIGSAVE'), null, 'delete removes the entry');
-  for (const c of chain) {
-    assert.equal(flashWord(h.sim, c.slice, 0), 0xFFFF, `slice ${c.slice} is free`);
-  }
-
-  h.type('big 5000 save SD:BIG.TXT');
-  let fat = fatEntry(h.sim.sdCard.sectors, 'BIG     TXT');
-  assert.ok(fat, 'SD save created the file');
-  assert.equal(fat.size, 5000);
-  assert.deepEqual(fatBytes(h.sim.sdCard.sectors, fat).slice(0, 8), Array(8).fill(65));
-
-  h.type('copy SD:BIG.TXT BF:BIGBF');
-  const copied = bfEntry(h.sim, 'BIGBF');
-  assert.ok(copied, 'SD to BF copy created the slice');
-  const copyChain = bfChain(h.sim, copied.first);
-  assert.equal(copyChain.length, 3);
-  const copiedText = [];
-  for (const c of copyChain) for (let j = 0; j < 2040; j++) copiedText.push(c.words[8 + j]);
-  for (let i = 0; i < 5000; i++) assert.equal(copiedText[i], 65, `copied byte ${i}`);
-
-  h.type('copy BF:BIGBF SD:BIG2.TXT');
-  fat = fatEntry(h.sim.sdCard.sectors, 'BIG2    TXT');
-  assert.ok(fat, 'BF to SD copy created the file');
-  assert.equal(fat.size, 5000);
-  assert.deepEqual(fatBytes(h.sim.sdCard.sectors, fat).slice(4990), Array(10).fill(65));
-
-  h.type('copy SD:BIG.TXT BF:BIGBF');
-  let duplicates = 0;
-  for (let i = 0; i < 255; i++) {
-    const at = SCREEN_BASE + 16 + i * 16;
-    let n = '';
-    for (let k = 0; k < 12 && h.sim.spiFlash.mem[at + 4 + k]; k++) {
-      n += String.fromCharCode(h.sim.spiFlash.mem[at + 4 + k]);
-    }
-    if (n === 'BIGBF') duplicates++;
-  }
-  assert.equal(duplicates, 1, 'overwriting a BF name leaves one entry');
-  assert.equal(h.number('depth . cr'), 0, 'the file tools leave the stack clean');
+  // A FAT-to-FAT copy across volumes would drop the open handles.
+  assert.match(h.type('copy if:HCOPY.FTH SD:NO.TXT'),
+               /different FAT volumes/);
+  assert.equal(h.number('depth . cr'), 0, 'the copy leaves the stack clean');
 });
 
 test('rename SD: moves the name and keeps the body', () => {

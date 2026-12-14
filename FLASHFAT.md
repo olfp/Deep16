@@ -159,6 +159,8 @@ formatter in the BDOS.
   `sd-load-word` cap.
 - Boot `need` stays BF-only; runtime `need` gets IF after the BDOS is up.
 - `run if:` uses the existing arbitrary-size binary streamer.
+- `copy`/`rename` select the volume from their targets. Copying between SD
+  and IF is refused: switching FAT devices drops the open handles.
 - `dir/list/save/delete/copy/rename/ted` accept IF.
 - Lila wrappers accept IF.
 - `l-load-heap` reads the HEAP file from IF/SD.
@@ -171,6 +173,8 @@ formatter in the BDOS.
 
 - Retire the games menu and `games.fth`; `run <dev>:<app>` is the only app path.
 - Retire `sd-inc` and the raw-sector `include` workflow.
+- The BF copies are gone. The IF volume still carries `GAMES.FTH`,
+  `SDINC.FTH` and the snake demos as legacy text; no boot path loads them.
 - Keep `sd-expansion` separate from `sd-base`; Lila does not load it.
 
 ## Phases
@@ -190,7 +194,7 @@ formatter in the BDOS.
 - [x] BF base `0x0A0000`, sector `0xA0`, 224 transition slots.
 - [x] RTL `boot_spi_read BASE = 24'h080000`; update testbenches.
 - [x] `SCREEN_BASE`, `sl_a`, `fd_cmd_b2`, `dict.fth`, tests.
-- [ ] Rebuild/reflash the bitstream; boot the current image. (host build next)
+- [x] Rebuild/reflash the bitstream; boot the current image (2026-12-14).
 
 ### Phase 2 — FAT core and IF block device
 - [x] FAT12/32 generalized core: FAT12 mount, fixed root directory, 12-bit FAT get, IF sector read.
@@ -232,18 +236,19 @@ formatter in the BDOS.
 ### Phase 5 — final cut
 - [x] BF to 64 slots (shipping image 60; `buildSlices` refuses >64).
 - [x] IF at `0x0E0000`–`0x3FFFFF` (unchanged geometry).
-- [ ] Rebuild/flash the bitstream and the IF image on the board.
-- [x] Full suite and docs; board boot still to do.
+- [x] Rebuild/flash the bitstream and the IF image on the board (2026-12-14).
+- [x] Full suite and docs; board boot verified.
 
 ## Progress
 
 Phase 0: complete. 1,206 tests pass.
-Phase 1: complete in code and tests; bitstream rebuild/flash pending.
+Phase 1: complete, including the bitstream rebuild and board boot (2026-12-14).
 Phase 2: complete.
 Phase 3: complete. Shipping BF is WP except the start chain; write tests use a writable image.
+Phase 4: complete; the content cut and the final 60-slice image boot on the board.
+Phase 5: complete.
 
-Phase 4 in progress. FAT12 read, create, overwrite, append, delete and `ted`
-work on `if:`. Two defects found on the way:
+Phase 4 work found two FAT defects:
 
 - The IF block cache changed `f_if_block` *before* flushing, so a dirty block
   was written to the next block's flash address. The flush now runs first and
@@ -293,4 +298,27 @@ is balanced after a load. `tests/fat-forth.test.js` now loads a definition
 whose `if` spans three 2040-byte chunks and checks both its result and a zero
 stack depth.
 
-The content cut can be switched on again with this reader.
+### Content cut and board boot (2026-12-14)
+
+The cut is on. The shipping image is **60 BF slices** (directory, start, bdos,
+the four dictionaries, base and the 12-slice Lila heap); every source, app,
+sample, `LILA.HEP` and the graphics asset words are FAT files on the 3.125 MiB
+IF volume (25 files). The bitstream was rebuilt with the boot copy at
+`0x080000` and flashed with the IF image; the board boots and the directed
+checks pass: boot banner, `dir`, `dir if:`, `run if:pacman.bin`.
+
+Two device-selection defects surfaced only after the cut, because boot now
+leaves the FAT device on IF:
+
+- `dev-fat` switched to IF for an `if:` target but never re-selected SD for an
+  `sd:` target, so `dir sd:`, `list sd:`, `run sd:`, `load sd:` and `save sd:`
+  read the IF volume after any IF command. `use-sd` now re-selects the card.
+- `copy`/`rename` used the selected volume for both FAT sides. They now select
+  the volume from their targets. A copy between two different FAT volumes is
+  refused with a clear message: BDOS 41 invalidates the open handles when the
+  device changes, so IF-to-SD streaming would need a buffered copy.
+
+`flash_slices.sh` now writes only the changed IF prefix (compare with a local
+copy of the bytes last written, round up to a 4 KB sector); a source edit near
+the start of the volume costs a few sectors instead of 3.1 MiB. `IF_FULL=1`
+forces a full rewrite.

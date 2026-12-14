@@ -64,6 +64,17 @@ create find-out 16 cells allot
 : sd-need ( -- f )
   sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
 
+\ ---- volume selection ---------------------------------------------------
+\ BDOS 41 selects the FAT device (0 SD, 1 IF). Changing it invalidates any
+\ open handle, so callers select once before a command, not mid-stream.
+: fat-dev@ ( -- dev ) -1 0 41 bdos ;
+: use-if ( -- )
+  fat-dev@ 1 = if exit then
+  1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
+: use-sd ( -- )
+  fat-dev@ 0 = if exit then
+  0 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
+
 \ ---- files --------------------------------------------------------------
 variable op-m drop
 : sopen ( addr len mode -- handle )
