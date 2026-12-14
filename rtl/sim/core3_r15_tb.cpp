@@ -33,8 +33,9 @@ int main(int argc, char** argv) {
   for (; cycles < 5000 && !top->o_halt; cycles++) tick();
 
   expect("ADD R15, R4 reached the marker", top->dbg_0300, 0x1111);
-  expect("ADD R3, R15 read PC + 1", top->dbg_0302, 0x0118);
-  expect("handler ADD R5, R15 read normal PC", top->dbg_0304, 0x011A);
+  expect("ADD R3, R15 read PC + 1", top->dbg_0302, 0x011A);
+  expect("handler ADD R5, R15 read normal PC", top->dbg_0304, 0x011C);
+  expect("ADD R15, R4 took no delay slot", top->dbg_0306, 0xFFFF);
   expect("the core reached the halt", top->o_halt, 1);
   if (cycles >= 5000) std::printf("FAIL cycle cap reached\n");
 

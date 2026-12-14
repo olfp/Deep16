@@ -22,7 +22,8 @@ module core3_r15_tb (
   output logic [15:0] mem_wdata,
   output logic [15:0] dbg_0300,
   output logic [15:0] dbg_0302,
-  output logic [15:0] dbg_0304
+  output logic [15:0] dbg_0304,
+  output logic [15:0] dbg_0306
 );
   logic [15:0] mem_rdata;
   logic [15:0] if_rdata;
@@ -86,31 +87,34 @@ module core3_r15_tb (
     mem[21'h00000] = 16'hFFFF;
     mem[21'h00002] = 16'h0200;
 
-    // Main at 0x0100: ADD R15, R4 jumps to 0x0110.
-    mem[21'h00100] = 16'h000D;   // LDI 13
-    mem[21'h00101] = 16'hF900;   // MOV R4, R0
-    mem[21'h00102] = 16'hC0F4;   // ADD R15, R4 -> 0x0103 + 13 = 0x0110
-    mem[21'h00103] = 16'h0BAD;   // skipped
-    mem[21'h00104] = 16'hFFFF;   // HLT
+    // Main at 0x0100: ADD R15, R4 jumps to 0x0112. The ST after the ADD is
+    // not a delay slot; if it ran it would write R4 to 0x0306.
+    mem[21'h00100] = 16'h0306;   // LDI 0x0306
+    mem[21'h00101] = 16'hF9C0;   // MOV R7, R0
+    mem[21'h00102] = 16'h000D;   // LDI 13
+    mem[21'h00103] = 16'hF900;   // MOV R4, R0
+    mem[21'h00104] = 16'hC0F4;   // ADD R15, R4 -> 0x0105 + 13 = 0x0112
+    mem[21'h00105] = 16'hA8E0;   // ST R4, R7, 0 (skipped)
+    mem[21'h00106] = 16'hFFFF;   // HLT
 
-    // Case 1 marker at 0x0110, then case 2 and the SWI.
-    mem[21'h00110] = 16'h1111;   // LDI 0x1111
-    mem[21'h00111] = 16'hF840;   // MOV R1, R0
-    mem[21'h00112] = 16'h0300;   // LDI 0x0300
-    mem[21'h00113] = 16'hF880;   // MOV R2, R0
-    mem[21'h00114] = 16'hA240;   // ST R1, R2, 0 -> [0x0300] = 0x1111
-    mem[21'h00115] = 16'h0302;   // LDI 0x0302
-    mem[21'h00116] = 16'hF880;   // MOV R2, R0
-    mem[21'h00117] = 16'hC03F;   // ADD R3, R15 -> 0x0118
-    mem[21'h00118] = 16'hA640;   // ST R3, R2, 0 -> [0x0302] = 0x0118
-    mem[21'h00119] = 16'hFFF2;   // SWI
-    mem[21'h0011A] = 16'hFFFF;   // HLT (return address)
+    // Case 1 marker at 0x0112, then case 2 and the SWI.
+    mem[21'h00112] = 16'h1111;   // LDI 0x1111
+    mem[21'h00113] = 16'hF840;   // MOV R1, R0
+    mem[21'h00114] = 16'h0300;   // LDI 0x0300
+    mem[21'h00115] = 16'hF880;   // MOV R2, R0
+    mem[21'h00116] = 16'hA240;   // ST R1, R2, 0 -> [0x0300] = 0x1111
+    mem[21'h00117] = 16'h0302;   // LDI 0x0302
+    mem[21'h00118] = 16'hF880;   // MOV R2, R0
+    mem[21'h00119] = 16'hC03F;   // ADD R3, R15 -> 0x011A
+    mem[21'h0011A] = 16'hA640;   // ST R3, R2, 0 -> [0x0302] = 0x011A
+    mem[21'h0011B] = 16'hFFF2;   // SWI
+    mem[21'h0011C] = 16'hFFFF;   // HLT (return address)
 
-    // SWI handler at 0x0200: ADD R5, R15 sees the normal-bank PC 0x011A.
+    // SWI handler at 0x0200: ADD R5, R15 sees the normal-bank PC 0x011C.
     mem[21'h00200] = 16'h0304;   // LDI 0x0304
     mem[21'h00201] = 16'hF880;   // MOV R2, R0
     mem[21'h00202] = 16'hC05F;   // ADD R5, R15
-    mem[21'h00203] = 16'hAA40;   // ST R5, R2, 0 -> [0x0304] = 0x011A
+    mem[21'h00203] = 16'hAA40;   // ST R5, R2, 0 -> [0x0304] = 0x011C
     mem[21'h00204] = 16'hFFF3;   // RETI
     mem[21'h00205] = 16'hFFF0;   // delay slot
   end
@@ -122,4 +126,5 @@ module core3_r15_tb (
   assign dbg_0300  = mem[21'h000300];
   assign dbg_0302  = mem[21'h000302];
   assign dbg_0304  = mem[21'h000304];
+  assign dbg_0306  = mem[21'h000306];
 endmodule
