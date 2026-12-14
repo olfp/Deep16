@@ -51,6 +51,8 @@ in declaration order.
 | `GcCoalesce.Mod` | two adjacent frees merge into one block | `merged:TRUE` |
 | `GcSplit.Mod` | one 6-cell hole serves two 2-cell requests | `split:TRUE` |
 | `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
+| `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
+| `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:

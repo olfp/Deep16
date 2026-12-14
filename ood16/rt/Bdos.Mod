@@ -8,4 +8,10 @@ MODULE Bdos;
   BEGIN
   END Call;
 
+  (* The file and graphics calls use R4 as a third input: type for fcreate,
+     destination for read-slice, value for gfx-write. *)
+  PROCEDURE Call4*(fn, arg, r4: INTEGER; VAR r1: INTEGER): INTEGER;
+  BEGIN
+  END Call4;
+
 END Bdos.

@@ -51,3 +51,45 @@ ret_bdos:
         ADD R13, 3              ; drop the three parameters
         JMP R14
         NOP
+
+; Bdos_Call4(fn, arg, r4, r1): R0 result, R1 through the pointer.
+; Actuals push left to right: FP+2 = r1, FP+3 = r4, FP+4 = arg, FP+5 = fn.
+; R6 is the zero register in this convention and is left alone; R5 carries the
+; fourth argument because R4 is the BDOS register itself.
+Bdos_Call4:
+        SUB R13, 1
+        ST R14, R13, 0
+        SUB R13, 1
+        ST R12, R13, 0
+        MOV R12, R13
+        LD R8, R12, 5           ; fn
+        LD R9, R12, 4           ; arg
+        LD R5, R12, 3           ; r4
+        LD R7, R12, 2           ; address of the r1 result
+
+        LDI ret_bdos4
+        MOV R11, R0
+        LDI 0
+        MOV R10, R0
+
+        LDI 0
+        MOV R3, R0
+        OR R0, 14               ; 0x4000, composed because of the LDI hole
+        MOV R2, R0
+
+        MOV R4, R5
+        MOV R0, R8
+        MOV R1, R9
+        JML R2
+        NOP
+
+ret_bdos4:
+        ST R1, R7, 0
+        MOV R13, R12
+        LD R12, R13, 0
+        ADD R13, 1
+        LD R14, R13, 0
+        ADD R13, 1
+        ADD R13, 4              ; drop the four parameters
+        JMP R14
+        NOP

@@ -1617,3 +1617,59 @@ Only the BDOS entry point is far-called, and the bridge hardcodes it. A
 segment — still waits for a linker that places code in more than one segment,
 which nothing needs yet. The mechanism (`JML` through an even pair, return
 through `R10:R11`) is now proven on the board's real interface.
+
+## 35. Files and Strings
+
+### 35.1 The `R4` bridge
+
+The file and graphics calls take a third input in `R4` (`fcreate`'s type,
+`read-slice`'s destination in DS, `gfx-write`'s value). `Bdos.Call4(fn, arg,
+r4, r1)` is the same far call with `R4` loaded from `R5` — `R5` because `R4` is
+the register being set and `R6` is the emitter's zero register.
+
+Verified with the one pair a simulator can answer without flash: `gfx-write`
+(25) to offset `0x200` with value `0x1234`, then `gfx-read` (24) back —
+
+```
+r = 4660 = 0x1234
+```
+
+### 35.2 `Files`
+
+`ood16/rt/Files.Mod` wraps the BDOS file services in the house style: names are
+DS offsets of NUL-terminated CHAR arrays, slices are slice numbers, and the
+BDOS `R1` comes back through the `VAR` parameter for its error codes.
+
+| Procedure | BDOS | Registers |
+|---|---|---|
+| `Files.Size(slice, r1)` | 29 `fsize` | `R1` slice → `R0` length |
+| `Files.Delete(name, r1)` | 28 `fdelete` | `R1` name → `R0` status |
+| `Files.Create(name, typ, r1)` | 27 `fcreate` | `R1` name, `R4` type → `R0` slice |
+| `Files.ReadSlice(slice, dest, r1)` | 11 `read-slice` | `R1` slice, `R4` destination → `R0` status |
+
+### 35.3 `Strings`
+
+`ood16/rt/Strings.Mod` works on NUL-terminated strings addressed by their **DS
+offset** — a plain `INTEGER`, which is what `SYSTEM.ADR` of a CHAR array yields
+and what BDOS expects for a file name. The compiler has no string type, so
+length is found by scanning with `SYSTEM.GET`.
+
+| Procedure | Behaviour |
+|---|---|
+| `Strings.Length(s)` | characters before the terminator |
+| `Strings.Copy(src, dst)` | copies including the terminator; the caller sizes `dst` |
+| `Strings.Compare(a, b)` | negative, zero or positive like `strcmp` |
+
+### 35.4 Verified
+
+`StringsTest.Mod` builds `"HI"` and `"HA"` in CHAR arrays and checks
+`Length = 2`, `Compare(equal) = 0`, and `Compare` after one character changes
+`= 8` (`'I' - 'A'`). `FilesTest.Mod` is the `R4` round trip above.
+
+### 35.5 What is not testable here yet
+
+`Files.Create`/`Delete`/`Size`/`ReadSlice` compile and link, but exercising them
+needs the simulator's **flash model** populated with slices, which the fixture
+runner does not do (`tests/bdos.test.js` does it for the kernel's own tests).
+That is the next step for `Files`: the same harness setup, then a file
+round-trip.
