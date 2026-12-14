@@ -53,6 +53,11 @@ in declaration order.
 | `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
 | `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
 | `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
+
+`FilesRoundTrip.Mod` is written for `--flash` (BDOS + BIOS + slice image) but
+blocked: BDOS reaches SPI through the kernel's SWI handler at `0x01F3`, which
+overlaps a flat ood16 image. It needs the app-slice layout (`CS=0x0800`) —
+see `OOD16VOC.md` §36.
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:

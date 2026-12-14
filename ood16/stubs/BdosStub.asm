@@ -9,8 +9,9 @@
 ;   Bdos.Call(fn, arg, r1) -> R0, with R1 stored through the r1 pointer
 ;
 ; Frame layout is OPV16's: actuals are pushed left to right, so FP+2 = r1,
-; FP+3 = arg, FP+4 = fn. The return segment is 0 because a linked ood16 image
-; runs in CS 0.
+; FP+3 = arg, FP+4 = fn. The return segment is read from CS rather than
+; assumed to be 0, so the same stub works when the program runs in its own
+; segment (CS=0x0800, the app-slice layout).
 
 Bdos_Call:
         SUB R13, 1
@@ -26,7 +27,7 @@ Bdos_Call:
         ; argument, because LDI writes R0.
         LDI ret_bdos
         MOV R11, R0
-        LDI 0
+        MVS R0, CS              ; return to the segment we were called from
         MOV R10, R0
 
         ; target pair R2:R3 = 0x4000 : 0. 0x4000 cannot come from one LDI
@@ -69,7 +70,7 @@ Bdos_Call4:
 
         LDI ret_bdos4
         MOV R11, R0
-        LDI 0
+        MVS R0, CS              ; return to the segment we were called from
         MOV R10, R0
 
         LDI 0

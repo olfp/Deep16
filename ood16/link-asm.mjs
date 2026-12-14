@@ -24,10 +24,18 @@ if (args.length < 2) {
   process.exit(2);
 }
 
+// --base <hex> starts the code somewhere other than 0. The flash harness needs
+// 0x100 because physical 0..2 are the ILL/IRQ/SWI vectors.
 const out = args[0];
+let base = 0;
+const inputs = [];
+for (let i = 1; i < args.length; i++) {
+  if (args[i] === '--base') base = Number(args[++i]);
+  else inputs.push(args[i]);
+}
 const modules = [];
 
-for (const file of args.slice(1)) {
+for (const file of inputs) {
   const source = fs.readFileSync(file, 'utf8');
   // a hand-written stub has no module header: it has no data, no body and no
   // initialisation, it is only code to resolve references against
@@ -61,7 +69,7 @@ for (const m of modules) {
   if (!m.stub) text += `.equ ${m.name}_D, ${hex(m.base)}\n`;
 }
 text += `.equ ood16_HEAP, ${hex(heap)}\n`;
-text += '.org 0\n';
+text += `.org 0x${base.toString(16)}\n`;
 text += "; the heap starts after every module's statics\n";
 text += 'LWI ood16_HEAP\nMOV R11, R0\n';
 for (const m of modules.slice(1)) {

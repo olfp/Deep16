@@ -1673,3 +1673,49 @@ needs the simulator's **flash model** populated with slices, which the fixture
 runner does not do (`tests/bdos.test.js` does it for the kernel's own tests).
 That is the next step for `Files`: the same harness setup, then a file
 round-trip.
+
+## 36. The flash harness, and why the file round-trip needs the kernel beside it
+
+The harness now has the pieces the file calls need (`run-asm.mjs --flash`):
+the slice image in the simulator's SPI flash, the BDOS chapter at `0x40000`,
+the BIOS block at `CS=0x3000`, the SWI vector, and `--base 0x100` so the
+program does not sit on physical `0..2`. `FilesRoundTrip.Mod` is written:
+Create, Size, ReadSlice, Delete — and a second Delete to see the not-found code.
+
+It does **not** work yet, and the reason is a memory-layout fact, not a bug in
+the wrapper:
+
+* BDOS reaches SPI through **BIOS via `SWI`**.
+* The SWI vector (physical `2`) must hold `swi_to_bios`, which lives at
+  **`0x01F3`** in the kernel's flat image.
+* Our program's own code occupies `0x0100`–`0x0500`. So the vector points
+  *into our program*, and the BDOS call executes our instructions as if they
+  were the kernel's handler. The symptom is the slice header (`0x5003`,
+  `"NEWF"`) written into `DS:0x2001` instead of flash, and `SP` left at
+  `0x5AC`.
+
+So a flat ood16 image at segment 0 cannot host the SWI path: the kernel needs
+`0x0000`–`0x5700` and our program needs the same space.
+
+### 36.1 The way forward: the app-slice layout
+
+The pattern already exists in the tree — `ted` runs as an **app slice** at
+`CS=0x0800` with `DS=SS=0x9000`, beside the full kernel. The same layout works
+for ood16:
+
+* link code at `CS=0x0800` (offsets unchanged — our labels are segment offsets);
+* put the data segment somewhere the kernel is not using (`DS=0x9000`);
+* let `BdosStub` return to the running segment — it now reads `CS` with
+  `MVS R0, CS` instead of assuming 0, which was the one real defect this
+  exercise found in the wrapper;
+* the harness boots the kernel image, loads the slice, and sets `CS`/`DS`/`SP`.
+
+That is a harness and linker change, not a `Files` change. Until it exists, the
+file calls are compilable and linked but not exercisable in the simulator.
+
+### 36.2 What is verified now
+
+* `BdosTest` still returns `version = 1`, `id = 0x4244` (flat, `--bdos`).
+* `FilesTest` still shows the `R4` round trip.
+* `run-asm.mjs --flash` boots and halts without crashing when the program does
+  not call BDOS; the pieces are in place for the round-trip.

@@ -1,10 +1,16 @@
 // Assemble a Deep16 .asm produced by OPV16 and run it in the JS core.
-// Usage: node ood16/run-asm.mjs [--bdos] <file.asm>
+// Usage: node ood16/run-asm.mjs [--bdos] [--flash] <file.asm>
 //
 // --bdos places the CS=0x4000 BDOS chapter at 0x40000, as the loader does, so a
 // program that far-calls BDOS has something to call.
+//
+// --flash adds what the file calls need: the slice image in the simulator's SPI
+// flash, and the BIOS block at CS=0x3000 together with the SWI vector that
+// BDOS reaches it through. It implies --bdos.
 import fs from 'node:fs';
-import { assemble, buildMemory, loadBrowserScripts, placeBdos } from '../tests/helpers.js';
+import path from 'node:path';
+import { assemble, buildMemory, loadBrowserScripts, placeBdos, ROOT } from '../tests/helpers.js';
+import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -22,7 +28,11 @@ const spTop = 0x1800;
 const DATA = 0x2000;
 
 const args = process.argv.slice(2);
-const withBdos = args.includes('--bdos');
+const withFlash = args.includes('--flash');
+const withBdos = args.includes('--bdos') || withFlash;
+// The flash harness writes the SWI vector at physical 2, so the program must
+// not start there: link with --base 0x100 and run from 0x100.
+const entryPc = withFlash ? 0x0100 : 0x0000;
 const file = args.find((a) => !a.startsWith('--'));
 
 const src = fs.readFileSync(file, 'utf8');
@@ -35,16 +45,34 @@ if (!res.success) {
 const image = buildMemory(res);
 if (withBdos) placeBdos(image);
 
+let slices = null;
+if (withFlash) {
+  // The same setup tests/bdos.test.js does: the kernel image supplies the BIOS
+  // block (0x4A00..) that the loader scatters to CS=0x3000, and its swi_to_bios
+  // goes into the SWI vector at physical 2.
+  const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
+    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+  });
+  if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
+  const kmem = buildMemory(kernel);
+  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = kmem[w];
+  image[2] = kernel.symbols.swi_to_bios;
+  slices = buildSlices();
+}
+
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);
+if (slices) sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
 Object.assign(sim.segmentRegisters, { CS: 0, DS, SS, ES: 0 });
 sim.registers.fill(0);
 sim.registers[13] = spTop;
+sim.registers[15] = entryPc;
 sim.psw = 0;
 sim.running = true;
 
 let steps = 0;
-while (sim.running && steps < 100000) { sim.step(); steps++; }
+const maxSteps = withFlash ? 8_000_000 : 200_000;
+while (sim.running && steps < maxSteps) { sim.step(); steps++; }
 
 const base = (DS << 4) + DATA;
 const cells = [];
