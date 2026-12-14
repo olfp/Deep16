@@ -137,14 +137,12 @@ test('a taken branch still executes its delay slot', () => {
 });
 
 test('an ALU write to R15 is refused, because it is not a jump on the board', () => {
-  // rtl/deep16_core.sv:1201-1203 patches the PC only for a load into R15 and
-  // the SWI vector; the register file's index 15 is unused. The JS core's
-  // executeALUOp writes R15 through writeGPR, so `ADD R15, R4` looks like an
-  // unconditional jump there and does nothing in hardware.
-  //
-  // PENDING: an RTL fix for ADD R15 is expected (announced 2026-12-13). If it
-  // makes ALU writes to R15 a real jump, this test must be replaced by one
-  // that pins down the new form (delayed or not) - see OOD16PLAN.md 2.8.1.
+  // `ADD R15, Rs` is meant to be the ISA's non-delayed register-relative jump
+  // and the JS core implements it. The five-stage RTL does too; only D16nano's
+  // core3 reads R15 as 0 and jumps to Rs instead (!!ADDFIXRTL.md). The refusal
+  // below is compatibility with the shipped board, not a statement about the
+  // ISA. When the core3 fix lands, replace this test with one that pins the
+  // real form down.
   const e = new Ood16Emitter({ org: 0x0000 });
   const cg = new Ood16Codegen(e);
   assert.throws(() => e.lwi(15, 0x1234), /cannot write R15/);

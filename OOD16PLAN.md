@@ -125,104 +125,34 @@ between "a compiler" and "a language". On device they sit on BDOS
 (`CS=0x4000`, entry by `JML R2`, `R0`=fn, `R1`=arg, return `R10:R11`) — an
 interface with 30 functions and no Oberon binding today.
 
-### 2.8 An ALU write to R15 is not a jump
+### 2.8 An ALU write to R15: the jump D16nano gets wrong
 
-`ADD R15, Rs` assembles, and in the JS core it behaves as an unconditional,
-non-delayed relative jump with a 16-bit range — which is exactly the
-"unconditional branch" the ISA otherwise lacks. It is a simulator artifact, not
-a feature.
+`ADD R15, Rs` is meant to be the ISA's **one non-delayed register-relative
+jump**: `PC ← PC + 1 + Rs`, 16 bits of range. The JS core does exactly that.
+The cores disagreed, and `!!ADDFIXRTL.md` (commit `70587cb`, which supersedes
+`RTLERR.md`) settles which side is right:
 
-Both RTL cores keep the PC in the pipeline's state bundle and redirect only two
-writes to it: a **load** into R15 and the SWI vector
-(`rtl/deep16_core.sv:1201-1203`, `rtl/deep16_core3.sv:1005-1010`). The register
-file says so at the top of the file: "index 15 of this array is unused and the
-core maps R15 onto the bundle" (`rtl/deep16_regfile.sv`). An ALU result aimed
-at R15 lands in a slot nothing reads, and no redirect fires, so the PC does not
-move.
+* `rtl/deep16_core.sv` (the five-stage D16) **already honours** any ALU write to
+  R15 — the EX write path patches the PC for every class of instruction, not
+  only for `LD R15` and SWI.
+* `rtl/deep16_core3.sv` (D16nano, the core the tile build uses) has the same
+  write path, but **reads R15 as 0**: the operand read uses the raw register
+  file, whose index 15 is unused. `ADD R15, Rs` therefore computes `0 + Rs` and
+  jumps to `Rs`.
+* The fix is specified and simulation-verified; Gowin P&R was still to run when
+  this was written.
 
-The JS core's `executeALUOp` ends with `writeGPR(rd, result)` unconditionally
-(`js/deep16_simulator.js:1118`), so it turns the same word into a jump. A
-compiler that used `ADD PC, Rx` for its back edges would pass every simulator
-test and hang on the board.
+**This corrects an earlier note in this file**, which concluded that both cores
+discard the write and that the simulator was the outlier. The reverse is true.
 
-Consequences recorded here:
+What it means here:
 
-* `Ood16Emitter.requireGpr()` refuses any helper or TAC op that would write
-  R15, so generated code cannot express the trap.
-* The real 16-bit-range jump is `JMP Rs` with the target in a register — it is
-  delayed, which is why `jmpReg()` still demands a slot. There is no
-  non-delayed register jump except the supported `LD R15, Rb, off`, which
-  sources the target from memory.
-* The JS core should be aligned to the RTL (drop the R15 write in
-  `executeALUOp` and in the `MUL32`/`DIV32` pair write when `rd+1 == 15`). Not
-  done yet; no assembly in the tree uses an ALU destination of R15, so the
-  suite would not notice either way.
-
-#### 2.8.1 Pending change: the RTL fix
-
-**Announced 2026-12-13:** the `ADD R15` behaviour is expected to be fixed once
-the board is available. This note exists so the places that depend on today's
-behaviour are found rather than rediscovered.
-
-Three questions decide what follows:
-
-1. **Which ops?** Only `ADD`, or any ALU result aimed at `R15` (`SUB`, `AND`,
-   `SHR`, …)? A single-op fix gives one jump form; a general one gives computed
-   branches.
-2. **Delayed or not?** A PC write from EX plus a pipeline flush is **not** a
-   delay slot: the following instruction does not execute. Treating it like
-   `JZ` would be wrong by exactly one instruction, in a way that looks like a
-   working program that misbehaves on one path.
-3. **What happens to the pair write?** `MUL32`/`DIV32` with `Rd = 14` write
-   `R15` as the second half. If ALU writes to `R15` become jumps, a multiply
-   becomes a jump. That one should trap, not branch.
-
-If `ADD PC, Rx` becomes a supported non-delayed 16-bit relative jump:
-
-* `Ood16Emitter.requireGpr()` keeps refusing every *other* write to `R15`;
-  a deliberate `jmpRel()` takes over the sanctioned form.
-* The JS core and the RTL must agree on delayed-vs-not **before** any generated
-  code uses it.
-* `OPV16`'s `Jump()` collapses from `CMP R0,R0` + `JZ` + `NOP` to one
-  instruction, and unconditional jumps stop being limited to ±255 — the
-  branch-range ceiling in `OOD16VOC.md` §12.3 then applies only to conditional
-  branches.
-* Two places quote the old behaviour and must change with it: the comment on
-  `requireGpr` in `js/ood16_emitter.js`, and the test "an ALU write to R15 is
-  refused, because it is not a jump on the board".
-
-If the fix instead makes ALU→R15 a trap or a no-op, nothing changes: the
-refusal stays, and this section moves from "not implemented" to "deliberately
-unused".
-
-#### 2.8.2 Pending change: LDI zero-extends
-
-**Announced 2026-12-13:** `LDI` is planned to zero-extend its 15-bit field
-instead of sign-extending it, expected 2026-12-14. Today the reachable set is
-`0x0000-0x3FFF` ∪ `0xC000-0xFFFF`; afterwards it is `0x0000-0x7FFF`.
-
-What flips, in the order it will bite:
-
-* **Constants in `0x8000-0xFFFF` become the expensive ones.** Negative values
-  and MMIO segments (`0xF000`) can no longer be loaded by one `LDI`; they need
-  composition. `LoadConst` in `OPV16` and `lwi()` in `js/ood16_emitter.js`
-  both test the reachable set and must change together, and the low field
-  can grow from 14 to 15 bits (`LDI x MOD 8000H`, then `OR R0, 15`).
-* **The hand-written stubs break silently-wrongly.** `OutStub.asm` loads the
-  UART segment with `LWI 0xF000`; under zero-extend that is unrepresentable and
-  has to become `LWI 0x7000` + `OR R0, 15`.
-* **`LWI` itself changes meaning.** The assembler's `b15()` and its error
-  recipe ("put 0x0000-0x3FFF or 0xC000-0xFFFF in R0") describe sign extension.
-* **Address budgets move in our favour.** Procedure targets stop being capped
-  at `0x4000` (`LDI <symbol>` reaches `0x7FFF`), and the linker's data bases
-  could move from `0x2000` up to `0x7FFF`. Keeping them at `0x2000` means the
-  relocation work already done needs no change either way.
-* **The ISA document is the authority.** `doc/Deep16-Arch.md` §3.4 states the
-  reachable set and the `LWI` definition; the compiler follows it rather than
-  the other way round.
-
-Nothing in `OPV16` depends on sign extension *except* `LoadConst` and the
-`Norm` helper, both in one place by design.
+* `Ood16Emitter.requireGpr()` **still refuses** ALU writes to R15, because the
+  board cannot run them yet. That is a compatibility decision, not a belief
+  about the ISA.
+* When the fix ships, `LongJump` (§33) can become **one instruction** —
+  `ADD R15, R4` — instead of `LDI` + `MOV` + `JMP`, and the code-density
+  pressure that shaped §31 and §33 drops with it.
 
 ## 3. Decision: D16nano, plus the simulation IDE
 

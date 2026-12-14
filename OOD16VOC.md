@@ -1541,7 +1541,15 @@ distinction is the whole fix.
 All fourteen plain fixtures and all nine heap/collector fixtures pass, including
 `GcSplit` (`split = TRUE`) and `GcCoalesce` (`merged = TRUE`).
 
-### 33.5 What is left
+### 33.5 A cheaper long jump is coming
+
+`!!ADDFIXRTL.md` in the Deep16 repo specifies the fix that makes
+`ADD R15, Rs` the ISA's non-delayed, 16-bit register-relative jump. When it
+ships, `LongJump` becomes **one instruction** instead of `LDI` + `MOV R4,R0` +
+`JMP R4`, and the pressure that produced §31 exists only for conditional
+branches.
+
+### 33.6 What is left
 
 * **Code density**: ~15 instructions per statement is why the range was tight.
   A peephole pass (the expensive-integer path, redundant moves, direct `LDI`

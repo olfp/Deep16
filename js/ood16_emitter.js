@@ -67,18 +67,15 @@ class Ood16Emitter {
 
   // ---- constant materialisation (contracts 1 and 2) -----------------------
 
-  // R15 is the PC and lives in the pipeline's state bundle, not in the register
-  // file (rtl/deep16_regfile.sv header). The cores redirect only two writes to
-  // it: a *load* into R15 and the SWI vector (rtl/deep16_core.sv:1201-1203).
-  // An ALU result aimed at R15 is therefore discarded by the hardware - while
-  // the JS core's executeALUOp writes it through writeGPR and turns it into a
-  // jump. Code that "works" in the simulator that way does nothing on the
-  // board, so no emitter helper may produce it.
+  // R15 is the PC. `ADD R15, Rs` is meant to be the ISA's one non-delayed
+  // register-relative jump, PC <- PC + 1 + Rs, and the JS core implements it.
+  // The five-stage RTL already honours it too; only D16nano's core3 reads R15
+  // as 0, so on the board the same word jumps to Rs instead (!!ADDFIXRTL.md).
   //
-  // PENDING: an RTL fix for ADD R15 is expected (announced 2026-12-13). If
-  // ALU writes to R15 become a supported jump, add a deliberate jmpRel() and
-  // keep this refusal for every other op - and settle delayed-vs-not first.
-  // See OOD16PLAN.md 2.8.1 before changing this.
+  // PENDING: the core3 fix is specified and simulation-verified, P&R to run.
+  // Until it ships, refuse ALU writes to R15 - this is compatibility, not a
+  // belief about the ISA. When it lands, add a deliberate jmpRel() (one
+  // instruction, no delay slot) and keep this refusal for every other op.
   requireGpr(reg, what = 'instruction') {
     if ((reg & 0xF) === 15) {
       throw new Error(`${what} cannot write R15: an ALU write to PC is not `
