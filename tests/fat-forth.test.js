@@ -307,6 +307,22 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
+test('the in-kernel r15-test reports the corrected R15', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('r15-test . cr'), /4660/,
+               'BDOS function 42 tests the R15 read and the ADD R15 jump');
+  assert.match(h.type('0 0 42 bdos . cr'), /4660/);
+  assert.equal(h.number('depth . cr'), 0);
+});
+
+test('the chess engine and the 78 KB art pack load from IF', () => {
+  const h = bootWithSd(volume());
+  assert.match(h.type('s" chess" need', 400_000_000), /ok/);
+  const h2 = bootWithSd(volume());
+  // CHESSART.FTH crosses the FAT sector boundary at cluster 342 (entry 341).
+  assert.match(h2.type('s" chessui-art" need', 900_000_000), /ok/);
+});
+
 test('IF files extend across clusters and copy byte-exact', () => {
   const h = bootWithSd(volume());
   h.type('dir if:');

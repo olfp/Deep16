@@ -207,6 +207,11 @@ create sd-tailb 128 cells allot
   2dup s" lila" compare 0= if 2drop s" LILA.FTH" exit then
   2dup s" lila-lib" compare 0= if 2drop s" LILALIB.FTH" exit then
   2dup s" asm" compare 0= if 2drop s" ASM.FTH" exit then
+  2dup s" chess" compare 0= if 2drop s" CHESS.FTH" exit then
+  2dup s" chessui-art" compare 0= if 2drop s" CHESSART.FTH" exit then
+  2dup s" chess-art" compare 0= if 2drop s" CHESSART.FTH" exit then
+  2dup s" chess-sound" compare 0= if 2drop s" CHESSSND.FTH" exit then
+  2dup s" chessui" compare 0= if 2drop s" CHESSUI.FTH" exit then
   2drop s" " ;
 : need-if ( a u -- )
   ." Loading " 2dup type cr

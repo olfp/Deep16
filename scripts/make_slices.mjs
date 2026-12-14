@@ -320,6 +320,10 @@ export function buildSlices(options = {}) {
       'screens/flash/hello.fth',
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
+      'screens/flash/chess.fth',
+      'screens/flash/chessui-art.fth',
+      'screens/flash/chess-sound.fth',
+      'screens/flash/chessui.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
@@ -361,6 +365,10 @@ export function buildSlices(options = {}) {
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
+  const chess = read('screens/flash/chess.fth');
+  const chessArt = read('screens/flash/chessui-art.fth');
+  const chessSound = read('screens/flash/chess-sound.fth');
+  const chessUi = read('screens/flash/chessui.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   const dictDefs = dictSource.slice(0, dictSource.indexOf('marker snapshot-marker'));
   if (!dictDefs) throw new Error('dict.fth: the snapshot marker is missing');
@@ -497,6 +505,10 @@ export function buildSlices(options = {}) {
     }
     addSource('lila-lib', lilaLib);
     addSource('asm', asmSource);
+    addSource('chess', chess);
+    addSource('chessui-art', chessArt);
+    addSource('chess-sound', chessSound);
+    addSource('chessui', chessUi);
   }
 
   const dictBuilt = [...boot.built, ...rest.built];
@@ -521,6 +533,10 @@ export function buildSlices(options = {}) {
     ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: firsts.polebench.first, name: 'polebench' })] : []),
     entry({ type: TYPES.TEXT, first: firsts['lila-lib'].first, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: firsts.asm.first, name: 'asm' }),
+    entry({ type: TYPES.TEXT, first: firsts.chess.first, name: 'chess' }),
+    entry({ type: TYPES.TEXT, first: firsts['chessui-art'].first, name: 'chessui-art' }),
+    entry({ type: TYPES.TEXT, first: firsts['chess-sound'].first, name: 'chess-sound' }),
+    entry({ type: TYPES.TEXT, first: firsts.chessui.first, name: 'chessui' }),
   ] : [];
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
@@ -587,6 +603,10 @@ export function buildSlices(options = {}) {
         lila: { ...firsts.lila, chars: lila.length },
         'lila-lib': { ...firsts['lila-lib'], chars: lilaLib.length },
         asm: { ...firsts.asm, chars: asmSource.length },
+        chess: { ...firsts.chess, chars: chess.length },
+        'chessui-art': { ...firsts['chessui-art'], chars: chessArt.length },
+        'chess-sound': { ...firsts['chess-sound'], chars: chessSound.length },
+        chessui: { ...firsts.chessui, chars: chessUi.length },
         ted: { ...firsts.ted, words: ted.max + 1,
                segment: `0x${ted.seg.toString(16)}` },
       } : {}),
@@ -605,6 +625,7 @@ export function buildSlices(options = {}) {
       'sd-inc': sdInc, dev, lilasd, hello, 'snake-simple': snakeSimple,
       'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
       lila, 'lila-lib': lilaLib, asm: asmSource,
+      chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,
     },
     apps: {
       ted: { words: denseWords(ted.words), segment: ted.seg },

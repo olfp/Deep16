@@ -340,3 +340,28 @@ shipped volume never needed a multi-cluster guest write:
 A 3 KB `copy if:...` and a 2 KB `save if:...` are byte-exact with a regression
 test. `ted if:` saved a file, it survived a reboot, and the SD copy fix was
 confirmed on the board.
+
+### Board follow-up: R15 probe, FAT12 straddle, chess content (2026-12-14)
+
+- The runtime-assembler `r15ok` probe hung on the board, so the R15 check is
+  now BDOS function 42 / the Forth word `r15-test`: `MOV/ADD` build the expected
+  PC + 1, `ADD R5, R15` compares the architectural read, and only then
+  `ADD R15, R4` jumps to a marker. It returns 0x1234 on success and 0x0BAD on a
+  wrong read without sending the PC anywhere. The BDOS chapter grew from
+  0x4000 to 0x4800 (nine slices); the shipping BF image still fits 64 slots.
+- FAT12 entries are 12 bits, so the entry for an odd cluster can start at byte
+  511 of a FAT sector and span the next sector. `fat12_get`/`fat12_set` read or
+  wrote the second byte past the sector buffer; files whose chain crosses
+  cluster 341 (the new 78 KB `CHESSART.FTH`) read zeros after cluster 341. Both
+  paths now load the next sector into `FAT_BUF_B` (DS:512, adjacent to
+  `FAT_BUF_A`) and write it back for both FAT copies.
+- `defer`/`is`/`[is]` from `main`'s `forth/start.fth` and the TO return fix
+  were added; the chess sources (`chess`, `chessui-art`, `chess-sound`,
+  `chessui`) are on IF as CHESS.FTH, CHESSART.FTH, CHESSSND.FTH, CHESSUI.FTH
+  with `if-file` aliases. `chess`, `chess-sound` and standalone `chessui-art`
+  load in the host harness; `chessui` after `chess` still fails with a
+  corrupted token (`\x04over`) because the chess tail's `is` stores leave 22
+  items on the data stack and the streamed IF loader interacts badly with that
+  state (main leaves 24 items too but its re-entrant BF loader copes). This
+  needs a proper `>IN`/stack fix in the IF loader or the `is`/`to` data-stack
+  cleanup.

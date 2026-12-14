@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 42          ; 0..29 slice FS, 30..40 SD/FAT
+.equ BDOS_FN_COUNT, 43          ; 0..29 slice FS, 30..40 SD/FAT, 42 r15-test
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -90,7 +90,9 @@ BDOS_JTABLE:
     .word bdos_fat_find
     .word bdos_media_check
     .word bdos_fat_dev
+    .word bdos_r15_test
 .endif
+
 
 bdos_unknown:
     LSI R0, -1
@@ -5957,6 +5959,31 @@ fat12_get:
     AND R0, R0
     JNZ fat_fat_get_err
     NOP
+    ; A 12-bit entry with x = 511 spans two 512-byte FAT sectors. FAT_BUF_B
+    ; sits at DS:512, right behind FAT_BUF_A, so loading the next sector there
+    ; makes the 16-bit word read below pick up byte 512 correctly.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_get_word
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_get_err
+    NOP
+fat12_get_word:
     LDI f_x
     MOV R2, R0
     LDS R6, CS, R2
@@ -6081,6 +6108,33 @@ fat12_set:
     NOP
 fat12_set_ok1:
     NOP
+    ; Same straddle rule as fat12_get: the low byte lives at x = 511 and the
+    ; high byte at byte 0 of the next FAT sector, i.e. FAT_BUF_B[0].
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_word
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_word
+    NOP
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_word:
     LDI f_x
     MOV R2, R0
     LDS R6, CS, R2
@@ -6154,7 +6208,40 @@ fat12_set_write:
     MOV PC, R0
     NOP
 fat12_set_ok2:
+    ; For a straddling entry the modified high byte is in FAT_BUF_B; write
+    ; sector S+1 of FAT1 before moving to FAT2.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_fat2
     NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_fat2_dec
+    NOP
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_fat2_dec:
+    ; f_lba is S+1; the shared FAT2 add below must land on S+fatsz.
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+fat12_set_fat2:
     ; second FAT
     LDI f_lba_lo
     MOV R2, R0
@@ -6171,6 +6258,32 @@ fat12_set_ok2:
     LINK
     JMP R5
     NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+    ; A straddling entry also needs sector S+fatsz+1 of FAT2.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_done
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+fat12_set_done:
     LSI R0, 0
     MOV R12, R0
     LDI fat_pop
@@ -12908,3 +13021,34 @@ f_h1:
     .word 0
     .word 0
     .word 0
+
+; ---- BDOS function 42: r15-test ( -- n ) ---------------------------------
+; A safe in-kernel probe for the core3 R15 read. MOV/ADD build the expected
+; PC + 1 from the MOV's own address, then ADD R5, R15 stores the architectural
+; R15 and is compared. Only when that matches does the word exercise
+; ADD R15, R4 as a jump to a known marker. Returns 0x1234 on success and
+; 0x0BAD on a wrong R15 read, so a broken core cannot send the PC anywhere.
+.org 0x3FC0
+.code
+bdos_r15_test:
+    LSI R5, 0
+    MOV R6, PC
+    ADD R6, 2                ; ADD is two words below MOV: expected = M+3
+    ADD R5, R15              ; R5 = 0 + R15 = ADD's address + 1
+    CMP R5, R6
+    JNZ r15_test_fail
+    NOP
+    LSI R4, 1
+    ADD R15, R4              ; PC <- PC + 1 + 1, skipping the next word
+    LDI 0x0BAD               ; skipped when R15 is right
+r15_test_ok:
+    LDI 0x1234
+    LSI R1, 0
+    JML R10
+    NOP
+r15_test_fail:
+    LDI 0x0BAD
+    LSI R1, 0
+    JML R10
+    NOP
+

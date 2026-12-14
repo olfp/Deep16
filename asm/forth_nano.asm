@@ -13506,7 +13506,10 @@ to_got_cell:
     ST R4, R3, 0          ; xt of `!`
     ADD R3, 1
     ST R3, R2, 0
-    LDI interpret_loop
+    ; Return through NEXT, not interpret_loop: TO also runs from the body of
+    ; an immediate word (IS is `postpone to`), and jumping straight back to
+    ; the interpreter would abandon that word's return address.
+    LDI next
     MOV PC, R0
     NOP
 to_store_now:
@@ -13523,7 +13526,7 @@ to_have:
     LD R4, SP, 0
     ADD SP, 1
     ST R4, R1, 0
-    LDI interpret_loop
+    LDI next                ; see the note above: keep the caller's frame
     MOV PC, R0
     NOP
 to_unknown:

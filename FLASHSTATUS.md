@@ -54,7 +54,7 @@ silently grow into the IF base.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0x9895`, build `1d515647b9cb24ff`.
+  `0x94a5`, build `f224d6439af02279`.
 - Slice image: build `261214-1518 6058e91b`, manifest
   `artifacts/image/slices.manifest.json`.
 - Tile fit (2026-12-14, with the R15 ALU-read fix): Logic 8,529/8,640

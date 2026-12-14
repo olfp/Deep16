@@ -179,6 +179,7 @@ create bd-sec 0 ,
   then
   bd ;
 \ The source boot needs the same top-level effects as a snapshot restore.
+: r15-test ( -- n ) 0 0 42 bdos ;
 : boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !
 
