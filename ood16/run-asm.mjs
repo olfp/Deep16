@@ -1,11 +1,10 @@
 // Assemble a Deep16 .asm produced by OPV16 and run it in the JS core.
-// Usage: node ood16/run-asm.mjs <file.asm>
+// Usage: node ood16/run-asm.mjs [--bdos] <file.asm>
 //
-// DS and SS are deliberately non-zero: with DS = 0 the data cells overlap the
-// program text (there is no MMU in the simulator), which silently makes a
-// program pass for the wrong reason as soon as it has more than a few cells.
+// --bdos places the CS=0x4000 BDOS chapter at 0x40000, as the loader does, so a
+// program that far-calls BDOS has something to call.
 import fs from 'node:fs';
-import { assemble, buildMemory, loadBrowserScripts } from '../tests/helpers.js';
+import { assemble, buildMemory, loadBrowserScripts, placeBdos } from '../tests/helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -22,15 +21,22 @@ const spTop = 0x1800;
 // Where the linker puts the first module's statics.
 const DATA = 0x2000;
 
-const src = fs.readFileSync(process.argv[2], 'utf8');
+const args = process.argv.slice(2);
+const withBdos = args.includes('--bdos');
+const file = args.find((a) => !a.startsWith('--'));
+
+const src = fs.readFileSync(file, 'utf8');
 const res = assemble(src);
 if (!res.success) {
   console.error('assembler rejected OPV16 output:\n' + res.errors.join('\n'));
   process.exit(1);
 }
 
+const image = buildMemory(res);
+if (withBdos) placeBdos(image);
+
 const sim = new globalThis.Deep16Simulator();
-sim.loadProgram(buildMemory(res));
+sim.loadProgram(image);
 Object.assign(sim.segmentRegisters, { CS: 0, DS, SS, ES: 0 });
 sim.registers.fill(0);
 sim.registers[13] = spTop;

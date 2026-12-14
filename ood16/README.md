@@ -50,6 +50,7 @@ in declaration order.
 | `GcStale.Mod` | an unassigned local in a reused frame | `nilAtEntry:1`, `m:0` |
 | `GcCoalesce.Mod` | two adjacent frees merge into one block | `merged:TRUE` |
 | `GcSplit.Mod` | one 6-cell hole serves two 2-cell requests | `split:TRUE` |
+| `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 
 `GcTest.Mod` needs the collector and the two stubs:

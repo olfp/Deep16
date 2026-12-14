@@ -1557,3 +1557,63 @@ branches.
 * A **32-bit heap pointer**, to lift the `0x7F00` ceiling.
 * The sweep's free list is still unsorted and uncounted; a size-class or
   best-fit variant is a later refinement.
+
+## 34. The BDOS bridge
+
+A BDOS call is a far call into the `CS=0x4000` chapter. The calling convention
+is the one the BDOS tests document:
+
+| register | meaning |
+|---|---|
+| `R0` | function |
+| `R1` | argument (`R4` is a fourth argument for the file calls) |
+| `R2:R3` | target `CS:PC` = `0x4000:0` |
+| `R10:R11` | return `CS:PC` |
+| `JML R2` | the far jump, delayed |
+
+The chapter returns with `JML R10`. None of that is expressible in Oberon
+here, so `ood16/stubs/BdosStub.asm` does it once:
+
+```oberon
+version := Bdos.Call(0, 0, id)     (* R0 -> result, R1 -> id *)
+```
+
+* `fn` and `arg` sit at `FP+4` and `FP+3` in the ood16 frame; their addresses
+  are read into `R8`/`R9` first, because building the jump pairs writes `R0`.
+* The target segment `0x4000` cannot come from one `LDI` (it is in the
+  `0x4000`–`0xBFFF` hole): `LDI 0` then `OR R0, 14`.
+* The return segment is `0` because a linked ood16 image runs in `CS 0`.
+* `R1` comes back through the third, `VAR` parameter — which is what proves the
+  whole register contract survives the round trip.
+
+`run-asm.mjs --bdos` places the chapter at `0x40000`, as the loader does.
+
+### 34.1 Verified
+
+`BdosTest.Mod`: `Bdos.Call(0, 0, id)` — function 0 returns `R0 = 1` and
+`R1 = 0x4244`:
+
+```
+version = 1        the far call happened and returned
+id      = 0x4244   R1 made it back through the VAR parameter
+```
+
+### 34.2 A model-D bug this exposed
+
+Writing the three-parameter declaration broke at compile time with err 123 on
+the `VAR` argument. Reproduced with two tiny modules: **importing a procedure
+with a `VAR INTEGER` parameter failed under `-OD`**, while it worked under the
+default model. The symbol file encoded an `Int` type by its **cell size**, and
+in the cell model `SHORTINT` and `INTEGER` both write `1` — so the formal came
+back as the 8-bit type and no longer matched `INTEGER`.
+
+Fixed in `OPT`: model D writes the **width in bytes** (`OPT.IntBytes`), which is
+what distinguishes `INT8/16/32/64` regardless of the cell model.
+
+### 34.3 Far calls, and what is still hand-written
+
+Only the BDOS entry point is far-called, and the bridge hardcodes it. A
+*general* far call in the compiler — a procedure living in another code
+segment — still waits for a linker that places code in more than one segment,
+which nothing needs yet. The mechanism (`JML` through an even pair, return
+through `R10:R11`) is now proven on the board's real interface.
