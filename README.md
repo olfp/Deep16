@@ -174,11 +174,11 @@ What is in it:
 - **Config-flash FiT graphics build (verified, persistent).** The tile layer is
   named **FiT** (*Frogger inspired tile-based*). `npm run synth:tile`
   builds the tile bitstream and the 24K boot image; the on-board 4 MB config
-  flash holds the bitstream at 0, the boot image at 1 MB and 4 KB source
-  slices at 2 MB (BP = `0x38` protects the first 2 MB). Run `cf-unprotect` on
-  the board first (`--unprotect-flash` does not clear this chip's BP), then
-  `npm run flash:tile` writes all three with openFPGALoader
-  (`-f` + `-o 0x100000` + `-o 0x200000`). See `USERFLASH.md`
+  flash holds the bitstream at 0, the boot image at 0x080000, up to 64
+  4 KB BF slices at 0x0A0000 and the 3.125 MiB IF volume at 0x0E0000. Run
+  `cf-unprotect` on the board first if the block protect is armed
+  (`--unprotect-flash` does not clear this chip's BP), then
+  `npm run flash:tile` writes all four with openFPGALoader. See `USERFLASH.md`
   and `ADVARCH.md`.
 
 Build and flash (vendor toolchain for the bitstream):

@@ -1,25 +1,24 @@
-# Config-flash boot (1 MB) and the installer fallback
+# Config-flash boot and the installer fallback
 
-Status: **the tile build boots the 24K image from the on-board config flash at
-`0x100000`.** The on-die 608 Kbit FLASH608K is no longer used by the tile
+Status: **the tile build boots the D16D image from the on-board config flash
+at `0x080000`.** The on-die 608 Kbit FLASH608K is no longer used by the tile
 build; it remains only for the one-time installer fallback below.
 
 ## Flash layout
 
 | Byte range | Contents | Protection |
 |---|---|---|
-| `0x000000`–`0x0FFFFF` | FPGA configuration (the `.fs` bitstream) | BP = `0x38` |
-| `0x080000`–`0x09FFFF` | boot image: 64-word header + the 24K flat image | writable |
-| `0x0A0000`–`0x0DFFFF` | BF slices, 4 KB each (`0x0A0000 + n*0x1000`) | writable |
-| `0x0E0000`–`0x3FFFFF` | IF FAT12 | writable |
+| `0x000000`–`0x07FFFF` | FPGA configuration (the parsed `.fs` is ~434 KiB) | BP = `0x38` |
+| `0x080000`–`0x09FFFF` | boot image: 64-word header + the flat image | writable |
+| `0x0A0000`–`0x0DFFFF` | BF slices, 4 KB each, 64 slots max | writable |
+| `0x0E0000`–`0x3FFFFF` | IF FAT12 volume (3.125 MiB) | writable |
 
-`BP = 0x38` protects the lower 2 MB (bitstream and boot image). The slices sit
-above it, so slice writes cannot corrupt the boot. On a protected
-board, run `cf-unprotect` first for the **full** `flash:tile` path (the host
-`--unprotect-flash` flag is a no-op on this P25Q32H, so the script does not
-use it). The development board normally stays unprotected: `flash:slices` and
-`flash:image` then need no unprotect. The boot script defines `cf-protect` but
-does not call it.
+The P25Q32H can protect the configuration area with `BP = 0x38`. The
+development board normally stays unprotected, so slices and the IF volume are
+writable; `cf-unprotect` is needed only before a full `flash:tile` on a
+protected chip (the host `--unprotect-flash` flag is a no-op on this part, so
+the script does not use it). The boot script defines `cf-protect` but does not
+call it.
 
 ## Boot image
 
@@ -36,13 +35,13 @@ does not call it.
 - `image.flash.hex`: the 14,400 32-bit words the installer writes (header +
   flat image), one 32-bit word per line.
 - `image.flash.bin`: the same words as the full 76 KB boot image, little-endian
-  and `0xFF`-padded. `npm run flash:tile` writes it at config-flash `0x100000`.
+  and `0xFF`-padded. `npm run flash:tile` writes it at config-flash `0x080000`.
   Format 2 is required for chapter staging; format 1 is the legacy flat/BIOS
   path only.
 
   The boot image stages only the BDOS read-slice core (entry, dispatch,
   `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
-  chapter is the write-protected SYSTEM `bdos` slice at 2; `bd` in essentials
+  chapter is the SYSTEM `bdos` slice at 2; `bd` in essentials
   reads it once after the editor source is consumed and copies it over
   segment `0x4000`. The core is
   replaced in place, so the flash header no longer grows when BDOS gains
@@ -195,8 +194,9 @@ The development board runs **unprotected** (`cf-status` reads 0); the boot
 script defines `cf-protect` but does not call it. If you do not re-arm the
 block protect, the fast flash paths below need no `cf-unprotect`. If you do
 call `cf-protect`, a later **full** `npm run flash:tile` (which rewrites the
-bitstream at 0 and the boot image at `0x100000`) needs `cf-unprotect` first;
-`npm run flash:slices` only touches the upper, unprotected half.
+bitstream at 0 and the boot image at `0x080000`) needs `cf-unprotect` first;
+`npm run flash:slices` only touches the unprotected region above the
+configuration area.
 
 ## Flash (tested)
 
@@ -204,8 +204,8 @@ bitstream at 0 and the boot image at `0x100000`) needs `cf-unprotect` first;
 cd /Users/olf/Projects/Trae/Deep16/Deep16
 
 # Fast paths (no bitstream, no cf-unprotect on an unprotected board):
-npm run flash:slices       # only the slice area at 0x200000
-npm run flash:image        # boot image at 0x100000 + slices
+npm run flash:slices       # slice area at 0x0A0000 + the IF volume
+npm run flash:image        # boot image at 0x080000 + slices + IF
 
 # Full path, only when the RTL/bitstream changed:
 npm run synth:tile         # .fs + image.flash.bin
@@ -222,17 +222,26 @@ What `flash:tile` runs:
 ```sh
 openFPGALoader -f fpga/gowin/impl/pnr/deep16_board_tile_flash.fs
 openFPGALoader -f --external-flash --file-type bin \
-  -o 0x100000 artifacts/image/image.flash.bin
-openFPGALoader -f --external-flash --file-type bin \
-  -o 0x200000 artifacts/image/slices.bin
+  -o 0x080000 artifacts/image/image.flash.bin
+bash scripts/flash_slices.sh        # slices at 0x0A0000, IF at 0x0E0000
 ```
+
+The IF volume is the slow part of a slice flash (3.1 MiB over BSCAN). The
+volume allocates files from the start and zero-fills the unused tail, so
+`flash_slices.sh` compares `if.bin` with a copy of the bytes last written
+(`artifacts/image/.if.flashed.bin`) and rewrites only the prefix up to the
+last change, rounded to a 4 KB sector. An identical image is skipped, and an
+edit near the start of the volume costs one or two sectors instead of the
+whole volume. Set `IF_FULL=1` to force a complete rewrite after a failed or
+interrupted flash.
 
 | Flag | Region | Persistent |
 |---|---|---|
 | `-m` | FPGA SRAM | no (runs until power-off) |
 | `-f <build>.fs` | FPGA configuration at 0 | **yes** |
-| `-o 0x100000 image.flash.bin` | boot image | **yes** |
-| `-o 0x200000 slices.bin` | source slices | **yes** |
+| `-o 0x080000 image.flash.bin` | boot image | **yes** |
+| `-o 0x0A0000 slices.bin` | source slices (64 slots) | **yes** |
+| `-o 0x0E0000 if.bin` | IF FAT12 volume | **yes** |
 | `programmer_cli --run 13` | external config flash (Gowin CLI path) | yes, but openFPGALoader is the tested route |
 
 ## Installer fallback (on-die FLASH608K)
@@ -291,7 +300,8 @@ rtl/sim/flash_boot_tb.sv         full loader + PSRAM write model
 rtl/sim/boot_spi_tb.sv           reader + SPI master + flash model
 scripts/flash_gowin_tile_flash.sh config + boot image + slices
 artifacts/image/image.flash.hex  installer ROM, 12,352 32-bit words
-artifacts/image/image.flash.bin  76 KB boot image for 0x100000
+artifacts/image/image.flash.bin  76 KB boot image for 0x080000
+artifacts/image/if.bin          3.125 MiB IF FAT12 volume
 ```
 
 ## If the board looks dead

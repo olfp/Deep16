@@ -4,12 +4,13 @@
 # One command writes the whole config flash:
 #   -f <tile .fs>             FPGA configuration at 0
 #   -o 0x080000 <boot .bin>   the D16D kernel + showcase boot image
-#   -o 0x0A0000 <slices.bin>  the source slices (writable BF region)
+#   -o 0x0A0000 <slices.bin>  the source slices (writable BF region, 64 max)
+#   -o 0x0E0000 <if.bin>      the IF FAT12 volume (3.125 MiB)
 #
-# The boot image is at 1 MB, inside the 2 MB block protect, so a slice
-# writer cannot corrupt it. Both survive a power cycle. This is the tested
-# route on the Tang Nano 9K; the on-die 608 Kbit user flash is no longer used
-# by the tile build.
+# The boot image sits at 1 MB, inside the 2 MB block protect, so a slice
+# writer cannot corrupt it. All three survive a power cycle. This is the
+# tested route on the Tang Nano 9K; the on-die 608 Kbit user flash is no
+# longer used by the tile build.
 #
 # The .fs and the image.flash.bin must come from the same D16D build:
 #   npm run synth:tile
@@ -44,5 +45,5 @@ openFPGALoader -f --external-flash --file-type bin -o 0x080000 "$USER"
 bash "$ROOT/scripts/flash_slices.sh"
 
 echo
-echo "configuration + boot image (1 MB) + slices written."
+echo "configuration + boot image (1 MB) + slices + IF volume written."
 echo "power-cycle the board: it boots into the D16D menu (Flappy / Forth / autorun)."
