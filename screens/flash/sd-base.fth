@@ -178,6 +178,34 @@ create sd-tailb 128 cells allot
     then
   again ;
 
+: if-file ( a u -- a u' )
+  2dup s" base" compare 0= if 2drop s" BASE.FTH" exit then
+  2dup s" utilities" compare 0= if 2drop s" UTIL.FTH" exit then
+  2dup s" graphics" compare 0= if 2drop s" GFX.FTH" exit then
+  2dup s" audio" compare 0= if 2drop s" AUDIO.FTH" exit then
+  2dup s" games" compare 0= if 2drop s" GAMES.FTH" exit then
+  2dup s" sd-expansion" compare 0= if 2drop s" SDEXP.FTH" exit then
+  2dup s" sd-inc" compare 0= if 2drop s" SDINC.FTH" exit then
+  2dup s" dev" compare 0= if 2drop s" DEV.FTH" exit then
+  2dup s" lilasd" compare 0= if 2drop s" LILASD.FTH" exit then
+  2dup s" hello" compare 0= if 2drop s" HELLO.FTH" exit then
+  2dup s" snake-simple" compare 0= if 2drop s" SNAKESI.FTH" exit then
+  2dup s" snake-pretty" compare 0= if 2drop s" SNAKEPR.FTH" exit then
+  2dup s" snake-full" compare 0= if 2drop s" SNAKEFU.FTH" exit then
+  2dup s" snake-art" compare 0= if 2drop s" SNAKEAR.FTH" exit then
+  2dup s" lila" compare 0= if 2drop s" LILA.FTH" exit then
+  2dup s" lila-lib" compare 0= if 2drop s" LILALIB.FTH" exit then
+  2dup s" asm" compare 0= if 2drop s" ASM.FTH" exit then
+  2drop s" " ;
+: need-if ( a u -- )
+  ." Loading " 2dup type cr
+  if-file dup 0= if 2drop ." need: no IF source" cr exit then
+  -1 0 41 bdos >r
+  1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !
+  sd-load-word
+  r> 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
+' need-if need-if-xt2 !
+
 \ The save vector and the Forth `save` helper deliberately live in the
 \ expansion, so this core stays below the 2-slice base-dict headroom. Lila
 \ will call sopen/swrite/sclose directly; the Forth tool layer keeps sds.

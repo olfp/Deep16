@@ -217,18 +217,23 @@ formatter in the BDOS.
 - [x] Every source, app, sample, the Lila heap and the graphics asset words are
       written as FAT files by `build:slices` (`artifacts/if/`, then `if.bin`).
 - [x] The snake demo sources moved off BF (BF 180 slices); they are IF text.
-- [ ] `l-load-heap` still restores the BF HEAP chain: the FAT loader works but
-      the extra Lila source pushed the compiler dictionary over its budget.
-      The `LILA.HEP` file and the staging loader are ready for the final cut.
-- [ ] `need-file`, DICT/HEAP runtime, full ULAW/typed routing.
-- [ ] Move the remaining sources/apps/games/samples/assets to IF.
-- [ ] Retire `sd-inc` and the games menu.
+- [x] `l-load-heap` restores `LILA.HEP` from the IF volume (BF chain still
+      accepted as a fallback for older images).
+- [x] `need` reads a moved source from IF via `need-if`/`if-need-xt`; the
+      vector is reinstalled after a snapshot boot (`need-if-xt2`).
+- [x] Move the remaining sources/apps/games/samples/assets to IF; the shipping
+      BF image is 60 slices (start, bdos, dicts, base, heap).
+- [x] `run`/`ted` load apps from IF; `ted` selects the target volume from the
+      launcher's startup block.
+- [x] Retired the BF copies of `sd-inc` and the games menu.
+- [x] `sd-load-word` moved to `sd-base`; the FAT text reader is balanced and
+      handles definitions spanning chunks.
 
 ### Phase 5 — final cut
-- [ ] BF to 64 slots.
-- [ ] IF to `0x0E0000`–`0x3FFFFF`.
-- [ ] Rebuild/flash IF at the final base.
-- [ ] Full suite, board boot, docs.
+- [x] BF to 64 slots (shipping image 60; `buildSlices` refuses >64).
+- [x] IF at `0x0E0000`–`0x3FFFFF` (unchanged geometry).
+- [ ] Rebuild/flash the bitstream and the IF image on the board.
+- [x] Full suite and docs; board boot still to do.
 
 ## Progress
 

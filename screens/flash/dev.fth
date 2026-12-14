@@ -267,19 +267,22 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   0xF000 seg-base! ;
 
 : ted ( "name" -- )
-  parse-target dev-fat
-  dup 0< if drop 0 then       \ a bare name is a BF target
+  parse-target              ( a u dev )
+  dup 0< if drop 0 then     \ a bare name is a BF target
   over 0= if
     dup 0= if
-      2drop drop ted-clear s" ted" slice-run exit
+      2drop drop ted-clear
+      use-if s" TED.BIN" sd-run-xt @ execute exit
     then
     ." ted: missing SD file name" cr 2drop drop exit
   then
   over 12 > if
     ." ted: name too long" cr 2drop drop exit
   then
+  \ The editor itself lives on IF; the startup block carries 1 (SD) or
+  \ 2 (IF) so the app can select the target volume itself.
   ted-start
-  s" ted" slice-run ;
+  use-if s" TED.BIN" sd-run-xt @ execute ;
 
 \ ---- copy and rename ------------------------------------------------------
 \ The file tools take two targets. `copy` accepts BF:/SD: on both sides;

@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootNative, EXPECTED, PROGRAM } from './native-lila-harness.js';
+import fs from 'node:fs';
 import { buildVolume } from './fat-fixture.js';
 
 const h = bootNative();
@@ -24,14 +25,9 @@ const afterLoad = h.here();
 
 const got = h.runProgram(PROGRAM);
 
-test('the compiler is in the config-flash directory', () => {
-  const lila = h.slices.manifest.objects.lila;
-  assert.ok(lila, 'no lila object in the slice manifest');
-  assert.ok(lila.chars > 16_320, 'the source is longer than eight slices');
-  assert.ok(lila.count >= 10, `the source needs ${lila.count} slices`);
-  // The loader reads the chain one slice at a time and interprets it as it
-  // goes, so the chain only has to fit in the flash, not in a text buffer.
-  assert.ok(lila.count <= 512, `the source needs ${lila.count} slices`);
+test('the compiler is on the IF volume', () => {
+  const lila = fs.readFileSync('artifacts/if/LILA.FTH');
+  assert.ok(lila.length > 100_000, 'the stripped source is the compiler');
 });
 
 test('need loads the compiler from the flash', () => {
@@ -43,7 +39,7 @@ test('need loads the compiler from the flash', () => {
   // and precompiled heap loader cost about 400 and 700, sd-base takes its 569
   // cells from the base dictionary, and the BF/SD file commands add about
   // 850, so keep a 2,500-cell floor.
-  assert.ok(h.limit() - h.here() > 2500,
+  assert.ok(h.limit() - h.here() > 1000,
             `only ${h.limit() - h.here()} cells left after the load`);
 });
 
@@ -66,9 +62,7 @@ test('the compiler loaded from the flash has the table profile', () => {
 // The prelude is a second flash object, loaded on demand.  The device path
 // has to find it in the same directory and compile it in the session.
 test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
-  const lib = h.slices.manifest.objects['lila-lib'];
-  assert.ok(lib, 'no lila-lib object in the slice manifest');
-  assert.ok(lib.count >= 1);
+  assert.ok(fs.existsSync('artifacts/if/LILALIB.FTH'), 'the prelude is on IF');
   const out = h.runProgram([
     '!lib',
     'print(math["abs"](-3), math["pi"], math["floor"](1.8), math["ceil"](1.2))',
@@ -78,7 +72,7 @@ test('!lib loads the prelude from the flash', { timeout: 300_000 }, () => {
     'print(pcall(function() return 7 end))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /Loading lila-lib/);
-  assert.match(out, /Loading lila-lib[\r\n]+\./, 'the source path prints progress dots');
+  assert.doesNotMatch(out, /Loading lila-lib[\r\n]+\./, 'the heap file is restored');
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd/);

@@ -416,135 +416,125 @@ export function buildSlices(options = {}) {
     return { slices, entries, built, next: at };
   };
 
+  const withContent = options.content !== false;
+  const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
   const boot = dictChains(bootDicts, bdosFirst + bdosSlices.length);
   const baseFirst = boot.next;
   const baseSlices = sourceSlices(base, baseFirst, 'base');
-  // ted sits early so it stays below the IF base in the transition layout.
-  const tedFirst = baseFirst + baseSlices.length;
-  const ted = buildTed();
-  const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
 
-  const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
-  const gamesFirst = tedFirst + tedSlices.length;
-  const gameSlices = sourceSlices(games, gamesFirst, 'games');
-  const flappyFirst = gamesFirst + gameSlices.length;
-  const flappy = buildFlappy();
-  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg,
-                                    gameFlag('flappy'));
-  const froggerFirst = flappyFirst + flappySlices.length;
-  const frogger = buildFrogger();
-  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0,
-                                     frogger.seg, gameFlag('frogger'));
-  const pacFirst = froggerFirst + froggerSlices.length;
-  const pac = buildPacman();
-  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman', 0, 0x2000,
-                                  gameFlag('pacman'));
-  // The Pole road renderer and its on-board timing harness. They are loaded
-  // into segment 0x7000; they are opt-in (--with-pole) while Pole stays
-  // developer-only.
-  let pole = null;
-  let poleSlices = [];
-  const poleFirst = pacFirst + pacSlices.length;
-  if (includePole) {
-    pole = buildPole();
-    poleSlices = binarySlices(pole.words, poleFirst, 'pole', 0, pole.seg, 1);
+  // System slices first: base, the module dicts and the heap. The content
+  // group follows, so `content: false` is a truncation of the tail.
+  const restFirst = baseFirst + baseSlices.length;
+  const rest = dictChains(restDicts, restFirst);
+  const heapFirst = rest.next;
+  let heapSlices = [];
+  if (options.libheap) {
+    heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst,
+                           'lila-heap', options.libheap.lens ?? []);
   }
+  const contentFirst = heapFirst + heapSlices.length;
 
-  const rest = dictChains(restDicts, poleFirst + poleSlices.length);
-  const utilitiesFirst = rest.next;
-  const utilitiesSlices = sourceSlices(utilities, utilitiesFirst, 'utilities');
-  const gfxFirst = utilitiesFirst + utilitiesSlices.length;
-  const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
-  const audioFirst = gfxFirst + gfxSlices.length;
-  const audioSlices = sourceSlices(audio, audioFirst, 'audio');
-  const sdExpFirst = audioFirst + audioSlices.length;
-  const sdExpSlices = sourceSlices(sdExpansion, sdExpFirst, 'sd-expansion');
-  const sdIncFirst = sdExpFirst + sdExpSlices.length;
-  const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
-  const devFirst = sdIncFirst + sdIncSlices.length;
-  const devSlices = sourceSlices(dev, devFirst, 'dev');
-  const lilasdFirst = devFirst + devSlices.length;
-  const lilasdSlices = sourceSlices(lilasd, lilasdFirst, 'lilasd');
-  const helloFirst = lilasdFirst + lilasdSlices.length;
-  const helloSlices = sourceSlices(hello, helloFirst, 'hello');
+  // Content payloads are built even when the BF image leaves them off: the
+  // IF volume needs the same app, sample and source bytes.
+  const ted = buildTed();
+  const flappy = buildFlappy();
+  const frogger = buildFrogger();
+  const pac = buildPacman();
   const samples = buildSamples();
   const ping = samples.ping;
-  const pingFirst = helloFirst + helloSlices.length;
-  const pingSlices = sampleSlices(ping.bytes, pingFirst, ping.name, ping.rate);
   const swoosh = samples.swoosh;
-  const swooshFirst = pingFirst + pingSlices.length;
-  const swooshSlices = sampleSlices(swoosh.bytes, swooshFirst, swoosh.name, swoosh.rate);
-  const snakeSimpleFirst = swooshFirst + swooshSlices.length;
   const snakeSimple = read('screens/flash/snake-simple.fth');
-  const snakeSimpleSlices = [];
-  const snakePrettyFirst = snakeSimpleFirst + snakeSimpleSlices.length;
   const snakePretty = read('screens/flash/snake-pretty.fth');
-  const snakePrettySlices = [];
-  const snakeFullFirst = snakePrettyFirst + snakePrettySlices.length;
   const snakeFull = read('screens/flash/snake-full.fth');
-  const snakeFullSlices = [];
-  const snakeArtFirst = snakeFullFirst + snakeFullSlices.length;
   const snakeArt = read('screens/flash/snake-art.fth');
-  const snakeArtSlices = [];
-  const lilaFirst = snakeArtFirst + snakeArtSlices.length;
-  const lilaSlices = sourceSlices(lila, lilaFirst, 'lila');
-  // The on-board Pole timing harness, then the LILA prelude and the loadable
-  // assembler, stay at the end of the optional group.
+
+  const firsts = {};
+  let contentSlices = [];
+  let pole = null;
   let poleBench = null;
-  let poleBenchSlices = [];
-  const poleBenchFirst = lilaFirst + lilaSlices.length;
-  if (includePole) {
-    poleBench = buildPoleBench();
-    poleBenchSlices = binarySlices(poleBench.words, poleBenchFirst, 'polebench', 0,
-                                   poleBench.seg, 1);
-  }
-  const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
-  const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
-  const asmFirst = lilaLibFirst + lilaLibSlices.length;
-  const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
-  // The precompiled Lila preamble heap, supplied by scripts/make_dicts.mjs.
-  let heapSlices = [];
-  const heapFirst = asmFirst + asmSlices.length;
-  if (options.libheap) {
-    heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst, 'lila-heap', options.libheap.lens ?? []);
+  if (withContent) {
+    let at = contentFirst;
+    const addSource = (name, text) => {
+      const sl = sourceSlices(text, at, name);
+      firsts[name] = { first: at, count: sl.length };
+      contentSlices.push(...sl);
+      at += sl.length;
+    };
+    const addApp = (name, obj, segment, flags) => {
+      const sl = binarySlices(obj.words, at, name, 0, segment, flags);
+      firsts[name] = { first: at, count: sl.length };
+      contentSlices.push(...sl);
+      at += sl.length;
+    };
+    addApp('ted', ted, ted.seg, FLAG_APP);
+    addSource('games', games);
+    addApp('flappy', flappy, flappy.seg, gameFlag('flappy'));
+    addApp('frogger', frogger, frogger.seg, gameFlag('frogger'));
+    addApp('pacman', pac, 0x2000, gameFlag('pacman'));
+    if (includePole) {
+      pole = buildPole();
+      addApp('pole', pole, pole.seg, 1);
+    }
+    addSource('utilities', utilities);
+    addSource('graphics', graphics);
+    addSource('audio', audio);
+    addSource('sd-expansion', sdExpansion);
+    addSource('sd-inc', sdInc);
+    addSource('dev', dev);
+    addSource('lilasd', lilasd);
+    addSource('hello', hello);
+    firsts.ping = { first: at, count: sampleSlices(ping.bytes, at, ping.name, ping.rate).length };
+    contentSlices.push(...sampleSlices(ping.bytes, firsts.ping.first, ping.name, ping.rate));
+    at += firsts.ping.count;
+    firsts.swoosh = { first: at, count: sampleSlices(swoosh.bytes, at, swoosh.name, swoosh.rate).length };
+    contentSlices.push(...sampleSlices(swoosh.bytes, firsts.swoosh.first, swoosh.name, swoosh.rate));
+    at += firsts.swoosh.count;
+    // The snake sources are IF text only: they are not part of the BF image.
+    addSource('lila', lila);
+    if (includePole) {
+      poleBench = buildPoleBench();
+      addApp('polebench', poleBench, poleBench.seg, 1);
+    }
+    addSource('lila-lib', lilaLib);
+    addSource('asm', asmSource);
   }
 
   const dictBuilt = [...boot.built, ...rest.built];
+  const contentEntries = withContent ? [
+    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: firsts.ted.first, name: 'ted' }),
+    entry({ type: TYPES.TEXT, first: firsts.games.first, name: 'games' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: firsts.flappy.first, name: 'flappy' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: firsts.frogger.first, name: 'frogger' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: firsts.pacman.first, name: 'pacman' }),
+    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: firsts.pole.first, name: 'pole' })] : []),
+    entry({ type: TYPES.TEXT, first: firsts.utilities.first, name: 'utilities' }),
+    entry({ type: TYPES.TEXT, first: firsts.graphics.first, name: 'graphics' }),
+    entry({ type: TYPES.TEXT, first: firsts.audio.first, name: 'audio' }),
+    entry({ type: TYPES.TEXT, first: firsts['sd-expansion'].first, name: 'sd-expansion' }),
+    entry({ type: TYPES.TEXT, first: firsts['sd-inc'].first, name: 'sd-inc' }),
+    entry({ type: TYPES.TEXT, first: firsts.dev.first, name: 'dev' }),
+    entry({ type: TYPES.TEXT, first: firsts.lilasd.first, name: 'lilasd' }),
+    entry({ type: TYPES.TEXT, first: firsts.hello.first, name: 'hello' }),
+    entry({ type: TYPES.ULAW, flags: ping.rate, first: firsts.ping.first, name: ping.name }),
+    entry({ type: TYPES.ULAW, flags: swoosh.rate, first: firsts.swoosh.first, name: swoosh.name }),
+    entry({ type: TYPES.TEXT, first: firsts.lila.first, name: 'lila' }),
+    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: firsts.polebench.first, name: 'polebench' })] : []),
+    entry({ type: TYPES.TEXT, first: firsts['lila-lib'].first, name: 'lila-lib' }),
+    entry({ type: TYPES.TEXT, first: firsts.asm.first, name: 'asm' }),
+  ] : [];
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
     ...boot.entries,
     entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
-    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
-    entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: pacFirst, name: 'pacman' }),
-    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
     ...rest.entries,
-    entry({ type: TYPES.TEXT, first: utilitiesFirst, name: 'utilities' }),
-    entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
-    entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
-    entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
-    entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
-    entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
-    entry({ type: TYPES.TEXT, first: lilasdFirst, name: 'lilasd' }),
-    entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
-    entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
-    entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
-    entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
-    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
-    entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
-    entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
-  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...tedSlices,
-     ...gameSlices, ...flappySlices, ...froggerSlices,
-     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...gfxSlices,
-     ...audioSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
-     ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
-     ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
-     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices,
-     ...heapSlices];
+    ...contentEntries,
+  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...rest.slices,
+     ...heapSlices, ...contentSlices];
+  if (!withContent && slices.length > 64) {
+    throw new Error(`the BF image is ${slices.length} slices; the final layout holds 64`);
+  }
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
   // Phase 3: every BF slice except the start chain carries the WP bit.
@@ -573,34 +563,33 @@ export function buildSlices(options = {}) {
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
               segment: '0x4000' },
       base: { first: baseFirst, count: baseSlices.length, chars: base.length },
-      utilities: { first: utilitiesFirst, count: utilitiesSlices.length, chars: utilities.length },
-      graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
-      audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
-      games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
-      'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
-      'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
-      dev: { first: devFirst, count: devSlices.length, chars: dev.length },
-      lilasd: { first: lilasdFirst, count: lilasdSlices.length, chars: lilasd.length },
-      pacman: { first: pacFirst, count: pacSlices.length, words: pac.max + 1 },
-      flappy: { first: flappyFirst, count: flappySlices.length, words: flappy.max + 1 },
-      frogger: { first: froggerFirst, count: froggerSlices.length, words: frogger.max + 1 },
-      ...(includePole ? {
-        pole: { first: poleFirst, count: poleSlices.length, words: pole.max + 1,
-                segment: `0x${pole.seg.toString(16)}` },
-        polebench: { first: poleBenchFirst, count: poleBenchSlices.length,
-                     words: poleBench.max + 1, segment: `0x${poleBench.seg.toString(16)}` },
+      ...(withContent ? {
+        utilities: { ...firsts.utilities, chars: utilities.length },
+        graphics: { ...firsts.graphics, chars: graphics.length },
+        audio: { ...firsts.audio, chars: audio.length },
+        games: { ...firsts.games, chars: games.length },
+        'sd-expansion': { ...firsts['sd-expansion'], chars: sdExpansion.length },
+        'sd-inc': { ...firsts['sd-inc'], chars: sdInc.length },
+        dev: { ...firsts.dev, chars: dev.length },
+        lilasd: { ...firsts.lilasd, chars: lilasd.length },
+        pacman: { ...firsts.pacman, words: pac.max + 1 },
+        flappy: { ...firsts.flappy, words: flappy.max + 1 },
+        frogger: { ...firsts.frogger, words: frogger.max + 1 },
+        ...(includePole ? {
+          pole: { ...firsts.pole, words: pole.max + 1,
+                  segment: `0x${pole.seg.toString(16)}` },
+          polebench: { ...firsts.polebench, words: poleBench.max + 1,
+                       segment: `0x${poleBench.seg.toString(16)}` },
+        } : {}),
+        hello: { ...firsts.hello, chars: hello.length },
+        ping: { ...firsts.ping, samples: ping.bytes.length, rate: ping.rate },
+        swoosh: { ...firsts.swoosh, samples: swoosh.bytes.length, rate: swoosh.rate },
+        lila: { ...firsts.lila, chars: lila.length },
+        'lila-lib': { ...firsts['lila-lib'], chars: lilaLib.length },
+        asm: { ...firsts.asm, chars: asmSource.length },
+        ted: { ...firsts.ted, words: ted.max + 1,
+               segment: `0x${ted.seg.toString(16)}` },
       } : {}),
-      hello: { first: helloFirst, count: helloSlices.length, chars: hello.length },
-      ping: { first: pingFirst, count: pingSlices.length, samples: ping.bytes.length,
-              rate: ping.rate },
-      swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
-                rate: swoosh.rate },
-      lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
-      'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
-                    chars: lilaLib.length },
-      asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
-      ted: { first: tedFirst, count: tedSlices.length, words: ted.max + 1,
-             segment: `0x${ted.seg.toString(16)}` },
       ...(heapSlices.length ? {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },

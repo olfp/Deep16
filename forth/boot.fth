@@ -113,10 +113,14 @@ create slice-write-prim 0x4988 ,
 
 \ A missing module is silent; the banner still comes up without slices.
 \ A successful snapshot sets boot-loaded, so the source loads are no-ops.
+\ base installs an IF reader here when a source has moved off BF.
+create if-need-xt 0 ,
 : need ( a u -- )
   boot-loaded @ if 2drop exit then
-  slice-find dup 0xffff = if drop exit then
-  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
+  2dup slice-find dup 0xffff = if
+    drop if-need-xt @ ?dup if execute else 2drop then exit
+  then
+  >r 2drop ." Loading " sf-a @ sf-l @ type cr r> screen ;
 
 \ start replaces this; it keeps a slice-less boot quiet.
 : boot.msg ;

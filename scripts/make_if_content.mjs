@@ -69,11 +69,13 @@ export function typedFile({ type, flags = 0, words, segment = 0 }) {
   return buf;
 }
 
-// An app file has the same payload as a BINARY slice: the value in front of
-// the code is the header `sd-run-word` reads.
+// An app file has the same payload as a BINARY slice: the five cells in
+// front of the code are the 0xD16B header `sd-run-word` reads.
 export function appFile({ words, segment = 0x2000, entry = 0 }) {
-  return typedFile({ type: 4, flags: 1, words: [entry, words.length, segment, ...words],
-                     segment });
+  const cells = [APP_MAGIC, 1, entry, words.length, segment, ...words];
+  const buf = Buffer.alloc(cells.length * 2);
+  cells.forEach((w, i) => buf.writeUInt16LE(w & 0xffff, i * 2));
+  return buf;
 }
 
 export function textFile(text) {

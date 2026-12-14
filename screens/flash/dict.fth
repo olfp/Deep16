@@ -86,6 +86,7 @@ create sd-name-buf 12 cells allot
   loop ;
 
 : u-min ( a b -- min ) 2dup u< if drop else nip then ;
+: u-min ( a b -- min ) 2dup u< if drop else nip then ;
 : load-dict ( a u -- f )
   slice-find dup 0xffff = if drop 0 exit then
   dup 0xA0 + slice-buf cf-burst

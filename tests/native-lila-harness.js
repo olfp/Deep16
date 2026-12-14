@@ -13,6 +13,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { loadBrowserScripts, ROOT, bdosSource } from './helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
+const { buildImage } = await import('../scripts/make_image.mjs');
 
 const DS_SEG = 0x1000;
 
@@ -78,13 +79,23 @@ export function bootNative() {
     defines: { D16D: 1, CONSOLE_MIRROR: 1 },
   });
   const sym = image.result.symbols;
+  // The heap file on IF carries the build id it was captured with; stamp the
+  // same pair on this assembly-only image so the snapshot's guard accepts it.
+  const heapFile = path.join(ROOT, 'artifacts', 'if', 'LILA.HEP');
+  if (fs.existsSync(heapFile)) {
+    const hb = fs.readFileSync(heapFile);
+    image.words[sym.image_build_id] = hb.readUInt16LE(32);
+    image.words[sym.image_build_id + 1] = hb.readUInt16LE(34);
+  }
 
-  const slices = buildSlices({ startMode: 0 });
+  const slices = buildSlices({ startMode: 0, content: false });
   const sim = new globalThis.Deep16Simulator();
   // The same three copies the RTL flash loader makes: the flat image, the
   // kernel data in DS=0x1000 and the BIOS code in CS=0x3000.
   Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, memory: sim.memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+  if (fs.existsSync(ifPath)) sim.spiFlash.mem.set(fs.readFileSync(ifPath), 0x0E0000);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;

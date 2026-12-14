@@ -368,8 +368,13 @@ async function main() {
   const libheap = { meta: heapMeta, data: heapData, lens: heapLens };
 
   const profiles = [baseline, util, asm, lila];
-  const final = buildSlices({ includePole, dicts: profiles, libheap });
-  const finalBase = buildSlices({ includePole, startMode: 0, dicts: profiles, libheap });
+  // The capture builds keep the content slices so the profiles can compile
+  // utilities/lila from BF. The shipping image carries only the boot layer
+  // plus the heap; the content lives on IF.
+  const contentBuild = buildSlices({ includePole, dicts: profiles, libheap });
+  const final = buildSlices({ includePole, dicts: profiles, libheap, content: false });
+  const finalBase = buildSlices({ includePole, startMode: 0, dicts: profiles, libheap,
+                                  content: false });
 
   // Self-check: the generated slice words must carry the metadata and data
   // verbatim, or the loader's guard would reject a snapshot we just made.
@@ -488,7 +493,7 @@ async function main() {
     // keeps its copies until the final cut; the two are generated from the
     // same objects, so they cannot disagree.
     const assets = buildAssetWords();
-    const ifFiles = buildIfContentFiles(final.content, libheap, {
+    const ifFiles = buildIfContentFiles(contentBuild.content, libheap, {
       words: [...assets.tiles, ...assets.sprites, ...assets.palette],
       tileWords: assets.tiles.length,
       spriteWords: assets.sprites.length,

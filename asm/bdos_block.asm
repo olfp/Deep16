@@ -4666,6 +4666,18 @@ mount_keep_dev:
     MOV R2, R0
     LSI R1, 0
     STS R1, CS, R2
+    ; A remount may be a different volume: flush any dirty IF block first,
+    ; then drop the cache so the next read comes from the new flash contents.
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    LSI R1, 0
+    LDI f_if_valid
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_dev
     MOV R2, R0
     LDS R1, CS, R2

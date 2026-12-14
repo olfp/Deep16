@@ -117,6 +117,7 @@ variable sn-l drop
 \ from its binary slice. boot-once calls this before the menu, so save and
 \ restore the source slice link: slice-find and slice reuse slice-buf.
 variable bd-link drop
+create need-if-xt2 0 ,
 variable bd-left drop
 variable bd-src drop
 variable bd-dst drop
@@ -171,6 +172,7 @@ create bd-sec 0 ,
 \ bd would store the link of whatever DICT slice load-dict left in slice-buf.
 : boot-finish ( -- )
   boot.msg
+  need-if-xt2 @ if-need-xt !
   bd-sec @ ?dup if
     slice-sec !
     bd-link @ slice-buf 1 cells + !

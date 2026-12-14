@@ -40,7 +40,7 @@ const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
 export const ifImage = fs.existsSync(ifPath) ? fs.readFileSync(ifPath) : null;
 export const manifest = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json'), 'utf8'));
-export const source = buildSlices({ startMode: 0 });
+export const source = buildSlices({ startMode: 0, content: false });
 export { BASE, SLICE_WORDS, TYPES, SCREEN_BASE };
 
 // Rewrite the first line of the start slice so a test can choose a boot path
@@ -84,6 +84,7 @@ function machine(words, bytes, layout = image) {
     headerRanges: layout.headerRanges, dictFree: layout.dictFree,
   });
   sim.spiFlash.mem.set(bytes, SCREEN_BASE);
+  if (ifImage) sim.spiFlash.mem.set(ifImage, 0x0E0000);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
