@@ -16739,9 +16739,9 @@ bios_entry:
     ; A label resolves to a 20-bit address, but LDI takes a 15-bit signed
     ; immediate, so the delta is what fits. CS is already 0xF800, so the
     ; segment offset is also the jump target.
-    ; MOV PC, Rx is the jump form, not ADD PC, Rx: an ALU write to R15 is a
-    ; plain store - the PC is already post-incremented, so it would land short
-    ; of the target, and it takes no delay slot.
+    ; MOV PC, Rx is the delayed, absolute jump form. ADD R15, Rx is the
+    ; non-delayed, register-relative form (PC <- PC + 1 + Rx); this path uses
+    ; MOV because R0 holds a segment offset, not a delta.
     LDI bios_unknown - BIOS_BASE
     MOV PC, R0
     NOP

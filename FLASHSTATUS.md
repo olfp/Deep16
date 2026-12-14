@@ -54,12 +54,13 @@ silently grow into the IF base.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0x2b4e`, build `8528ecac3dacca84`.
-- Slice image: build `261214-1030 163cb9ce`, manifest
+  `0x9895`, build `1d515647b9cb24ff`.
+- Slice image: build `261214-1518 6058e91b`, manifest
   `artifacts/image/slices.manifest.json`.
-- Tile fit: Logic 8,593/8,640, CLS 4,320/4,320, BSRAM 26/26, registers
-  2,888/6,771, DSP 0.5/10, rPLL 2/2. `dvi_pixel` closes at 75.813 MHz against
-  74.250, all TNS 0, with `place_option 0` / `route_option 1`.
+- Tile fit (2026-12-14, with the R15 ALU-read fix): Logic 8,529/8,640
+  (6,608 LUT + 853 ALU), CLS 4,305/4,320, BSRAM 26/26, registers
+  2,904/6,771, DSP 0.5/10, rPLL 2/2. `dvi_pixel` closes at 84.794 MHz against
+  74.250; all clocks TNS 0, with `place_option 1` / `route_option 2`.
 - The P25Q32H configuration area can be protected with `BP = 0x38`. The
   development board normally stays unprotected (`BP = 0`); `cf-unprotect` is
   needed only before a full `flash:tile` on a protected chip.

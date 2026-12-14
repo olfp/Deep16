@@ -454,6 +454,8 @@ module deep16_core
   deep16_regfile u_regfile (
     .clk       (clk),
     .rst       (rst),
+    // fwd_ex() already maps a read of index 15 to pc_reg_val on this core.
+    .pc_val    (16'h0000),
     .raddr1    (id_rd.a1),     .rdata1_n   (rf1_n),      .rdata1_s(rf1_s),
     .raddr2    (id_rd.a2),     .rdata2_n   (rf2_n),      .rdata2_s(rf2_s),
     .raddr3    (id_rd.a3),     .rdata3_n   (rf3_n),      .rdata3_s(rf3_s),
