@@ -55,7 +55,7 @@ silently grow into the IF base.
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
   `0x94a5`, build `f224d6439af02279`.
-- Slice image: build `261214-1518 6058e91b`, manifest
+- Slice image: build `261214-1815 62247939`, manifest
   `artifacts/image/slices.manifest.json`.
 - Tile fit (2026-12-14, with the R15 ALU-read fix): Logic 8,529/8,640
   (6,608 LUT + 853 ALU), CLS 4,305/4,320, BSRAM 26/26, registers
