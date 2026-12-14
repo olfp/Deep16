@@ -16,7 +16,6 @@ The open backlog, as recorded in the project todos (2026-12-09).
 - [x] `dir` wildcards: a trailing `*` is a name prefix; a leading `*Xfoo` (X any non-alphanumeric separator) matches the BF type code or the FAT extension; a bare pattern defaults to BF.
 - [x] Make "dir" default to multi-column output: 3×26 columns; BF is NAME/TYP START, FAT is NAME SIZE.
 - [ ] explore having only minimal slices (BDOS, ..?) in slices in the lower flash-half, dedicatin the upper half to a FAT fs
-- [ ] Move the start mode from boot-menu to a persitent selection in the start slice (user editable via "startup! ( n -- )" with "startup" printing the list, current value and howto), defaulting to starting Lila
+- [ ] Move the start mode from boot-menu to a persitent selection in the start slice (user editable via "startup! ( n -- )" with "startup" printing the list, current value and howto), defaulting to starting Lila. Lila needs a !startup command for inspecting/setting the startup mosde
 - [x] Forth: rename SD: (BDOS 9), copy SD:->SD: (two handles) and BF:<->SD: are in; Lila wrappers are still open.
 - [x] Lila file wrappers: `!copy`, `!delete` and `!rename` cover BF and SD files.
-- [ ] explore having only minimal slices (BDOS, ..?) in slices in the lower flash-half, dedicatin the upper half to a FAT fs
