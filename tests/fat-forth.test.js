@@ -307,6 +307,24 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
+test('IF files extend across clusters and copy byte-exact', () => {
+  const h = bootWithSd(volume());
+  h.type('dir if:');
+  assert.match(h.type('copy if:GFX.FTH if:GFXCOPY.FTH'), /copied/);
+
+  const src = h.type('list if:GFX.FTH');
+  const dst = h.type('list if:GFXCOPY.FTH');
+  const srcBody = src.slice('list if:GFX.FTH'.length);
+  const dstBody = dst.slice('list if:GFXCOPY.FTH'.length);
+  assert.equal(dstBody, srcBody, 'the 3 KB source copies byte for byte');
+
+  h.type('create b 2000 allot b 2000 65 fill');
+  h.type('b 2000 save if:BIG2000.TXT');
+  assert.match(h.type('dir if:BIG2000.TXT'), /BIG2000\.TXT\s+2000/,
+               'a save past one cluster records the full size');
+  assert.equal(h.number('depth . cr'), 0);
+});
+
 test('copy selects the FAT volume named by the target', () => {
   const h = bootWithSd(volume());
   // After an IF command the selected FAT device is IF; SD: must switch back.

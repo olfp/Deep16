@@ -322,3 +322,21 @@ leaves the FAT device on IF:
 copy of the bytes last written, round up to a 4 KB sector); a source edit near
 the start of the volume costs a few sectors instead of 3.1 MiB. `IF_FULL=1`
 forces a full rewrite.
+
+### FAT12 write fixes on the board (2026-12-14)
+
+The board exposed two FAT12 defects that the host tests had missed because the
+shipped volume never needed a multi-cluster guest write:
+
+- `fat12_set` masked the shifted odd-cluster entry with `0x0FFF`. The shifted
+  value needs `0xFFF0`, so the top nibble was lost and an end marker `0xFFF`
+  became `0x0FF`. The mask now preserves the 12-bit window.
+- the shared chain walk expects the FAT32 end marker (`0x0FFFFFF8..0xFFFFFFF`):
+  high word `0x0FFF` plus a carry when `8` is added to the low word. FAT12
+  `0xFF8..0xFFF` never satisfied the carry, so `0xFFF` looked like cluster
+  4095 and a write stopped after the first cluster. `fat12_get` now normalizes
+  FAT12 end-of-chain to `0x0FFFFFFF`.
+
+A 3 KB `copy if:...` and a 2 KB `save if:...` are byte-exact with a regression
+test. `ted if:` saved a file, it survived a reboot, and the SD copy fix was
+confirmed on the board.

@@ -5991,6 +5991,28 @@ fat12_get_even:
     MOV R3, R0
     AND R8, R3
 fat12_get_store:
+    ; FAT12 end-of-chain is 0xFF8..0xFFF. Normalize it to the FAT32 marker
+    ; 0x0FFFFFFF so the shared chain walk (high word 0x0FFF plus the
+    ; low-word +8 carry) recognises it; otherwise 0xFFF looks like a pointer
+    ; to cluster 4095 and a write never extends past the first cluster.
+    LDI 0xFF8
+    MOV R3, R0
+    CMP R8, R3
+    JC fat12_get_normal
+    NOP
+    LSI R1, -1
+    LDI f_val_lo
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI 0x0FFF
+    MOV R1, R0
+    LDI f_val_hi
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fat12_get_done
+    MOV PC, R0
+    NOP
+fat12_get_normal:
     LDI f_val_lo
     MOV R2, R0
     STS R8, CS, R2
@@ -5998,6 +6020,7 @@ fat12_get_store:
     MOV R2, R0
     LSI R1, 0
     STS R1, CS, R2
+fat12_get_done:
     LSI R0, 0
     MOV R12, R0
     LDI fat_pop
@@ -6087,8 +6110,7 @@ fat12_set_ok1:
     SL R1, 1
     SL R1, 1
     SL R1, 1
-    LDI 0x0FFF
-    MOV R3, R0
+    LSI R3, -16
     AND R1, R3
     OR R8, R1
     LDI fat12_set_write
