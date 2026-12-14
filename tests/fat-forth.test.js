@@ -527,6 +527,7 @@ test('load if: streams a text file larger than one buffer', () => {
   h.sim.spiFlash.mem.set(image, 0x0E0000);
   h.type('load if:BIG.FTH');
   assert.equal(h.number('big-ok .'), 4242, 'the last line still runs');
+  assert.equal(h.number('depth .'), 0, 'no stack left after a simple long file');
 });
 
 
@@ -584,4 +585,21 @@ test('sample-file plays a ULAW file from IF', () => {
   assert.match(out, / ok/, 'sample output: ' + JSON.stringify(out));
   const win = 0xE0000;
   assert.equal(h.sim.memory[win] & 0xffff, 1, 'run flag set: ' + JSON.stringify(out));
+});
+
+test('sd-load-word evaluates a control-flow definition across chunks', () => {
+  const pad = '\\ ' + 'x'.repeat(58);
+  const lines = [': big-check ( n -- n )', '  dup 0= if'];
+  for (let i = 0; i < 300; i++) lines.push(pad);
+  lines.push('    1 +', '  then', '  1000 0 do i drop loop', '  ;');
+  const text = lines.join('\n') + '\n';
+  assert.ok(text.length > 3 * 2040, `fixture is ${text.length} bytes`);
+  const { image } = buildIfImage({ files: [{ name: 'BIG.FTH', data: text }] });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  h.type('1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !');
+  h.type('s" BIG.FTH" sd-load-word');
+  assert.equal(h.number('0 big-check .'), 1);
+  assert.equal(h.number('5 big-check .'), 5);
+  assert.equal(h.number('depth .'), 0, 'the loader balances the data stack');
 });

@@ -386,63 +386,6 @@ variable tb-lines drop
   repeat drop
   r> sclose drop ;
 
-variable sd-flen drop
-variable sd-cut drop
-variable sd-fh drop
-: sd-fbuf ( -- a ) slice-buf 8 cells + ;
-\ Move the unterminated tail of the buffer back to its start.
-: sd-tail ( -- )
-  sd-flen @ sd-cut @ 1+ - dup 0= if drop 0 sd-flen ! exit then
-  dup sd-flen !
-  0 ?do
-    sd-cut @ 1+ i + sd-fbuf + c@
-    i sd-fbuf + c!
-  loop ;
-: sd-last-lf ( -- )
-  -1 sd-cut !
-  sd-flen @ 0 ?do
-    sd-flen @ 1+ i - 1- dup sd-fbuf + c@ 10 = if
-      sd-cut ! leave
-    then drop
-  loop ;
-\ A FAT text file is read in chunks and evaluated up to the last LF of
-\ each chunk, so a definition may span chunks and a file may exceed one
-\ buffer. The unterminated tail waits at the front of the buffer for the
-\ next read. The handle lives in a variable: evaluate-slice re-enters the
-\ interpreter and does not preserve a return-stack copy.
-: sd-load-word ( a u -- )
-  sd-need 0= if 2drop exit then
-  2dup find-out sfind
-  0<> if ." load: not found: " 2dup type cr 2drop exit then
-  0 sopen dup 0< if drop ." load: open failed" cr exit then
-  sd-fh !
-  0 sd-flen !
-  begin
-    sd-fh @ sd-fbuf sd-flen @ + 2040 sd-flen @ - sread
-    dup 0< if
-      drop sd-fh @ sclose drop ." load: read failed" cr exit
-    then
-    dup 0= if
-      drop
-      sd-flen @ 0> if sd-fbuf sd-flen @ evaluate-slice then
-      sd-fh @ sclose drop exit
-    then
-    sd-flen @ + sd-flen !
-    sd-last-lf
-    sd-cut @ 0< if
-      \ No LF yet: keep reading unless the buffer is full. The final chunk
-      \ may legitimately end without a newline.
-      sd-flen @ 2040 < 0= if
-        sd-fh @ sclose drop ." load: line longer than 2040 bytes" cr exit
-      then
-    else
-      \ evaluate-slice writes a NUL at buf+u, which must not land on the
-      \ carried tail: stop at the LF itself, not one past it.
-      sd-cut @ sd-fbuf swap evaluate-slice
-      sd-tail
-    then
-  again ;
-
 variable sd-rleft drop
 variable sd-rseg drop
 variable sd-roff drop

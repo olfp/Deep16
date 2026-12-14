@@ -113,6 +113,71 @@ variable op-m drop
   0 find-req !
   find-req 0 39 bdos ;
 
+variable sd-flen drop
+variable sd-cut drop
+variable sd-fh drop
+variable sd-n drop
+create sd-tailb 128 cells allot
+: sd-fbuf ( -- a ) slice-buf 8 cells + ;
+\ A FAT text file is read in chunks and evaluated up to the last LF of each
+\ chunk, the way `screen` evaluates a source slice. The scan and the tail copy
+\ stay inline: the kernel keeps an open definition's control-flow placeholders
+\ on the return stack, so no helper word may return between evaluations.
+: sd-load-word ( a u -- )
+  sd-need 0= if 2drop exit then
+  2dup find-out sfind
+  0<> if ." load: not found: " 2dup type cr 2drop exit then
+  0 sopen dup 0< if drop ." load: open failed" cr exit then
+  sd-fh !
+  0 sd-flen !
+  begin
+    sd-fh @ sd-fbuf sd-flen @ + 2040 sd-flen @ - sread
+    dup 0< if
+      drop sd-fh @ sclose drop ." load: read failed" cr exit
+    then
+    dup 0= if
+      drop
+      sd-flen @ 0> if sd-fbuf sd-flen @ evaluate-slice then
+      sd-fh @ sclose drop exit
+    then
+    sd-flen @ + sd-flen !
+    -1 sd-cut !
+    sd-flen @ sd-n !
+    begin sd-n @ 0> while
+      sd-n @ 1- sd-n !
+      sd-n @ sd-fbuf + c@ 10 = if sd-n @ sd-cut ! 0 sd-n ! then
+    repeat
+    sd-cut @ 0< if
+      sd-flen @ 2040 < 0= if
+        sd-fh @ sclose drop ." load: line longer than 2040 bytes" cr exit
+      then
+    else
+      sd-flen @ sd-cut @ 1+ - dup 128 > if
+        drop sd-fh @ sclose drop ." load: line longer than 128 bytes" cr exit
+      then
+      drop
+      0 sd-n !
+      begin sd-n @ sd-flen @ sd-cut @ 1+ - < while
+        sd-cut @ 1+ sd-n @ + sd-fbuf + c@
+        sd-n @ sd-tailb + c!
+        1 sd-n +!
+      repeat
+      sd-cut @ 1+ sd-n !
+      begin sd-n @ 2040 < while
+        10 sd-n @ sd-fbuf + c!
+        1 sd-n +!
+      repeat
+      sd-fbuf 2040 evaluate-slice
+      sd-flen @ sd-cut @ 1+ - sd-flen !
+      0 sd-n !
+      begin sd-n @ sd-flen @ < while
+        sd-n @ sd-tailb + c@
+        sd-n @ sd-fbuf + c!
+        1 sd-n +!
+      repeat
+    then
+  again ;
+
 \ The save vector and the Forth `save` helper deliberately live in the
 \ expansion, so this core stays below the 2-slice base-dict headroom. Lila
 \ will call sopen/swrite/sclose directly; the Forth tool layer keeps sds.

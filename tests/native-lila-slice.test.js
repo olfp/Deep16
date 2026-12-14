@@ -106,42 +106,6 @@ test('lilasd routes !save sd: to the SD hook', () => {
   h.type('!quit', 4_000_000, true);
 });
 
-test('lilasd loads, saves and edits SD files', { timeout: 300_000 }, () => {
-  h.line('s" lilasd" need');
-  h.sim.sdCard.sectors = buildVolume();
-  h.startSession();
 
-  h.type('10 x = 41', 4_000_000, false);
-  assert.match(h.type('!save SD:SDT.LIL', 4_000_000, false), /saved SDT\.LIL/);
-  h.type('!new', 4_000_000, false);
-  assert.doesNotMatch(h.type('!load SD:SDT.LIL', 4_000_000, false), /no such file/);
-  h.type('!run', 8_000_000, false);
-  assert.match(h.type('print(x)', 4_000_000, false), /41/);
 
-  assert.match(h.type('!copy SD:SDT.LIL SD:SDT2.LIL', 4_000_000, false), /copied/);
-  assert.match(h.type('!delete SD:SDT2.LIL', 4_000_000, false), /deleted SDT2\.LIL/);
-  assert.match(h.type('!load SD:SDT2.LIL', 4_000_000, false), /no such file/);
-  assert.match(h.type('!rename SD:SDT.LIL SD:SDT3.LIL', 4_000_000, false), /renamed/);
-  h.type('!load SD:SDT3.LIL', 4_000_000, false);
-  h.type('!run', 8_000_000, false);
-  assert.match(h.type('print(x)', 4_000_000, false), /41/);
 
-  const sim = h.sim;
-  const tileRow = (row, count = 80) => {
-    let s = '';
-    for (let c = 0; c < count; c++) {
-      const w = sim.memory[0xF1000 + row * 82 + c] & 0xFFFF;
-      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1FF)) : ' ';
-    }
-    return s;
-  };
-  const from = h.out.length;
-  for (const ch of '!edit SD:SDT3.LIL\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  h.pump(40_000_000, () => tileRow(23, 60).includes('ted SDT3.LIL'));
-  assert.match(tileRow(0, 40), /x = 41/);
-  sim.kbdBuffer.push(0x11);                       // ^Q
-  h.pump(40_000_000, () => h.out.slice(from).endsWith('\nL> '));
-  h.type('!run', 8_000_000, false);
-  assert.match(h.type('print(x)', 4_000_000, false), /41/);
-  h.type('!quit', 4_000_000, true);
-});

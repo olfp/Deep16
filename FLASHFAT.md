@@ -270,3 +270,22 @@ The attempt was reverted; the tree stays at the green state (1,225 tests,
 cut: make the IF reader evaluate whole line-runs without returning to a Forth
 helper between `evaluate-slice` calls (a single `screen`-style walk), or keep
 `lila` as a BF source and cut the remaining content only.
+
+### Focused fix: streamed text reader (2026-12-14)
+
+The blocker above is fixed. `sd-load-word` now lives in `sd-base` (the
+`need` fallback needs it before `sd-expansion`, which may itself be on IF) and
+two defects are gone:
+
+- the tail count was left on the data stack once per chunk (a long file
+  drifted the stack by two cells per chunk);
+- the backward LF scan stopped at the first LF when the helper was converted
+  to a `begin` loop, so the tail could exceed the 128-cell save buffer.
+
+The scan and the tail save/restore are inline in the one `sd-load-word` colon
+word, the evaluated text ends at the last LF of each chunk, and the data stack
+is balanced after a load. `tests/fat-forth.test.js` now loads a definition
+whose `if` spans three 2040-byte chunks and checks both its result and a zero
+stack depth.
+
+The content cut can be switched on again with this reader.
