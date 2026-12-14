@@ -48,7 +48,7 @@ variable sds drop
 : use-sd ( -- ) 0 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! ;
 : dev-fat ( dev -- dev' )
   dup 2 = if drop 1 use-if exit then
-  dup 1 = if drop 1 exit then
+  dup 1 = if drop 1 use-sd exit then
   drop 0 ;
 : parse-target ( -- addr len dev )
   bl word count dup 0= if 2drop 0 0 -1 exit then

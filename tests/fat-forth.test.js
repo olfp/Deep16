@@ -255,6 +255,18 @@ test('list SD: prints a file body, including a two-character extension', () => {
   assert.equal(h.number('depth . cr'), 0, 'list leaves the stack clean');
 });
 
+test('dir SD: selects the SD volume after an IF command', () => {
+  const h = bootWithSd(volume());
+  const ifList = h.type('dir if:');
+  assert.match(ifList, /TED\.BIN|LILA\.FTH/, 'the IF listing comes from the IF volume');
+  const sdList = h.type('dir SD:');
+  assert.match(sdList, /HELLO\.TXT\s+5/);
+  assert.doesNotMatch(sdList, /TED\.BIN|LILA\.FTH/, 'SD: re-selects the SD card');
+  h.type('dir if:');
+  assert.match(h.type('list SD:HELLO.TXT'), /hello/, 'list SD: follows the switch');
+  assert.equal(h.number('depth . cr'), 0, 'the switch leaves the stack clean');
+});
+
 test('dir SD: filters a trailing * and accepts an exact name', () => {
   const h = bootWithSd(volume({
     rows: [
