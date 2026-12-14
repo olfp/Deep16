@@ -120,7 +120,7 @@ function bootConsole(img, slices, sym) {
     return Number(m[1]);
   };
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
     number,
     type,
     send,
@@ -146,7 +146,7 @@ function bootSilent(img, slices, sym) {
   }
   if (!waiting()) throw new Error('the image did not settle in read_line');
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
     steps: () => steps,
     sym,
   };
@@ -219,11 +219,11 @@ async function main() {
   const booted = bootConsole(captureMirror, base, capSym);
   // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
   // dict_base_var; the loader compares the metadata with the Forth constant.
-  const dictBase = booted.number('dict-base .');
+  const dictBase = booted.number('dict-base .') & 0xffff;
   const limit = booted.ds(capSym.dict_limit_var);
   const here = booted.ds(capSym.dp_var);
-  const start = booted.number('snapshot-base @ .');
-  const initXt = booted.number('snapshot-init @ .');
+  const start = booted.number('snapshot-base @ .') & 0xffff;
+  const initXt = booted.number('snapshot-init @ .') & 0xffff;
   const headCell = booted.ds(capSym.current);
   const headValue = booted.ds(headCell);
   const build = ((booted.ds(capSym.image_build_id + 1) << 16) |
@@ -296,7 +296,7 @@ async function main() {
   // The Forth variants get a util-dict captured after utilities + dev +
   // sd-expansion. The source fallback is the same three modules.
   const utilBooted = bootConsole(mirror, base, sym);
-  const bxEnd = utilBooted.number('bx-end @ .');
+  const bxEnd = utilBooted.number('bx-end @ .') & 0xffff;
   const utilHere = utilBooted.ds(sym.dp_var);
   if (!(here < bxEnd && bxEnd < utilHere)) {
     throw new Error(`bad util range 0x${bxEnd.toString(16)}..` +
@@ -320,7 +320,7 @@ async function main() {
   }
   lilaBooted.type('s" lila" need', 300_000_000);
   const lilaEnd = lilaBooted.ds(capSym.dp_var);
-  const lilaInit = lilaBooted.number("' h-init .");
+  const lilaInit = lilaBooted.number("' h-init .") & 0xffff;
   const lila = capture(lilaBooted, 'lila-dict', lilaStart, lilaEnd, 1, lilaInit);
 
   // The Lila library heap: start a fresh session, record its baseline, then
@@ -330,7 +330,7 @@ async function main() {
   const varAddr = {};
   for (const w of ['l-hp', 'l-hused', 'l-hf', 'l-gcfloor', 'l-gc?', 'l-symblk',
                    'l-varsblk', 'l-src', 'l-code', 'l-nsym', 'l-sym-n', 'l-basehp']) {
-    varAddr[w] = lilaBooted.number(`${w} .`);
+    varAddr[w] = lilaBooted.number(`${w} .`) & 0xffff;
   }
   const heapVersion = lilaBooted.number('l-heap-version .');
   lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));

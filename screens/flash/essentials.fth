@@ -236,35 +236,86 @@ variable gentry drop
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;
-variable chain-n drop
-: load-chain ( first -- )
-  \ Walk a TEXT object slice by slice, by index: the slices of one object are
-  \ contiguous and share its name, so a bad link cannot cut the load short.
-  \ The index lives in a variable because evaluate-slice restores the data
-  \ stack when its buffer is done - a loop counter kept on the stack is gone
-  \ by the time the loop looks at it again.
-  chain-n !
+\ ---- re-entrant chain loader --------------------------------------------
+\ The kernel SCREEN evaluates each slice in place in slice-buf.  A nested
+\ NEED would load the next slice into that same buffer and destroy the text
+\ the outer slice is still reading.  The first level evaluates in place; a
+\ nested NEED reloads the outer slice when it is done, because SLICE-FIND
+\ (it reads the master directory through slice-buf) and CHAIN both overwrite
+\ the buffer.  TIB still points at slice-buf and evaluate-slice has already
+\ restored the outer >IN, so the text is all that has to come back.  Two
+\ levels cover a slice that loads one dependency; deeper nesting reports an
+\ error instead of silently corrupting the source.  The loop lives in its own
+\ word so an early EXIT returns to CHAIN, which still drops the depth.
+variable chain-depth 0 chain-depth !
+create need-in 2 cells allot
+create chain-cur 2 cells allot
+create chain-next 2 cells allot
+
+: chain-loop ( -- )
   begin
-    chain-n @ 512 u< while
-      chain-n @ slice drop
-      slice-buf @ 0x7f and 3 <> if exit then
-      slice-buf slice-name= 0= if exit then
-      ." ."
-      slice-buf 8 cells + 2040 evaluate-slice
-      chain-n @ 1+ chain-n !
-    repeat ;
+    chain-depth @ 1- cells chain-cur + @
+    dup 512 u< 0= if drop exit then
+    dup slice drop
+    slice-buf @ 0x7f and 3 <> if exit then
+    ." ."
+    \ Keep CHAIN-CUR on the slice being evaluated: a nested NEED reloads it
+    \ from that index.  The link only becomes the next index afterwards.
+    slice-buf slice-link chain-depth @ 1- cells chain-next + !
+    slice-buf 8 cells + 2040 evaluate-slice
+    chain-depth @ 1- cells chain-next + @ chain-depth @ 1- cells chain-cur + !
+  again ;
+
+: chain ( first -- )
+  chain-depth @ 2 < if
+    chain-depth @ 1+ chain-depth !
+    chain-depth @ 1- cells chain-cur + !
+    chain-loop
+    cr
+    chain-depth @ 1- chain-depth !
+  else
+    drop ." chain: too deep" cr
+  then ;
+
+: need ( a u -- )
+  boot-loaded @ if 2drop exit then
+  \ Refuse a third level before SLICE-FIND: the lookup itself reads the
+  \ directory through slice-buf and would destroy the text still running.
+  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
+  \ The nested evaluation moves the `>in` mirror past the outer text, and
+  \ returning to the interpreter would then adopt that stale offset.  Keep
+  \ the outer offset and put the mirror back when the load is done.
+  >in @ chain-depth @ cells need-in + !
+  slice-find dup 0xffff = if drop else
+    >r ." Loading " sf-a @ sf-l @ type cr r> chain
+  then
+  \ The lookup and any load ran through slice-buf; reload the slice the
+  \ outer interpreter is still reading.
+  chain-depth @ 1 = if chain-cur @ slice drop then
+  chain-depth @ cells need-in + @ >in ! ;
 
 : load ( "name" -- )
-  \ NEED returns at once when boot-loaded is set (the boot snapshot already
-  \ covered the boot modules). A load the user typed must run anyway, and a
-  \ miss should not look like a success.
+  \ LOAD is NEED without the boot-loaded shortcut: a load the user typed must
+  \ run even when the snapshot covered the boot modules, and a miss should not
+  \ look like a success. The lookup and the load go through the same
+  \ re-entrant CHAIN path, so a slice that LOADs a dependency gets the same
+  \ nested-slice protection NEED gives.
   bl word count
+  \ Refuse a third level before SLICE-FIND for the same reason NEED does: the
+  \ lookup itself reads the directory through slice-buf.
+  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
+  >in @ chain-depth @ cells need-in + !
   2dup slice-find
   dup 0xffff = if
-    drop ." load: no slice " type cr exit
+    drop ." load: no slice " type cr
+  else
+    >r 2drop r>
+    >r ." Loading " sf-a @ sf-l @ type cr r> chain
   then
-  >r 2drop r>
-  >r ." Loading " sf-a @ sf-l @ type cr r> load-chain ;
+  \ The lookup and any load ran through slice-buf; reload the slice the outer
+  \ interpreter is still reading, exactly as NEED does.
+  chain-depth @ 1 = if chain-cur @ slice drop then
+  chain-depth @ cells need-in + @ >in ! ;
 
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop

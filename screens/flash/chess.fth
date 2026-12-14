@@ -7,21 +7,29 @@ decimal
 defer draw-board
 defer ask-color
 defer ask-level
+defer ask-move
+defer ask-promotion ( -- c )
+defer promotion-prompt
+defer promotion-echo
+defer show-move ( from to -- )
+defer show-status
+defer thinking
+defer search-tick
+defer game-over
 : noop ;
 : on -1 swap ! ;
 : off 0 swap ! ;
 : at-xy ( x y -- ) 2drop ;
 : scroll ;
-variable e-adr
+variable e-adr  variable e-cnt  variable e-max
 : upc ( c -- c ) dup 0x61 0x7b within if 0x20 - then ;
-: expect ( addr n -- )
-  \ ACCEPT reads through the console, so the browser's Return (10) ends the
-  \ line as well as a CR and the keys echo. F-PC took the square letters as
-  \ upper case (INPOS subtracts [CHAR] A), so fold the line before the
-  \ program parses it: e2-e4 and E2-E4 are the same move.
-  over e-adr !
-  accept drop
-  e-adr @ 5 0 do dup i + dup c@ upc swap c! loop drop ;
+\ Standard EXPECT: the characters land at ADDR..ADDR+N-1, which is what
+\ INPOS reads.  (DeepForth has no SPAN, and CHESS.F never asks for the count.)
+: expect ( addr n -- ) e-max ! e-adr ! 0 e-cnt !
+  begin key dup 13 <> while
+    upc
+    e-cnt @ e-max @ < if e-adr @ e-cnt @ + c! 1 e-cnt +! else drop then
+  repeat drop ;
 \ chess.f windowing and machine forth removed to get back to basic ans forth
 \ f21chess v1.k sped up several times
 \ f21chess program v1.4 for t21f and ansi forth by jeff fox ok
@@ -295,11 +303,12 @@ create pieces \ table with actions for move generator for each piece
    piecemove
   else drop then ;
 
-: allmoves ( -- ) \ generate all moves on the board.
+: allmoves ( -- ) search-tick \ generate all moves on the board.
   start c@ 0= if \ is it black's move?
    22 starting c!  \ start at field a8 at the left top
    8 0 do       \ eight rows
     8 0 do      \ eight columns
+     search-tick
      ?piecemove starting c@ 1 + starting c! \ go to next field
     loop
     starting c@ 8 + starting c! \ go to next row
@@ -308,6 +317,7 @@ create pieces \ table with actions for move generator for each piece
    92 starting c! \ start at field a1 left bottom. attack
    8 0 do         \ eight rows
     8 0 do        \ eight columns
+     search-tick
      ?piecemove starting c@ 1 + starting c! \ go to next field
     loop
     starting c@ 18 - starting c! \ goto next row
@@ -497,7 +507,7 @@ variable seed
     1 #legal +!              \ count the move as legal
     #legal @ selected @ = if \ has the right move been generated?
      bp bp1 c0 cmove         \ store the setting
-     starting c@ .pos ." -" best c@ .pos space \ print it out
+     starting c@ best c@ show-move
     then
    then
   -level ;
@@ -512,6 +522,7 @@ variable seed
 
 : compmove ( -- ) \ carry out the move of the computer.
  draw-board
+  thinking
   ['] analyse is tmove
   0 #legal !               \ still no moves generated
   -4000 alfa ! 4000 beta ! \ initialize variables for search process
@@ -519,18 +530,13 @@ variable seed
 \  0 18 at-xy cr \ for 25 line display to get bottom line
   scroll         \ force scrolling
 
-  28 spaces
-  start c@ if 1 move# +! move# @ 3 .r space else 4 spaces then
-  ?check  check  c@ if ."  check" then
+  start c@ if 1 move# +! then
+  show-status
   1 selected !
   allmoves                  \ analyse position and select a move.
   #legal @ 0= if            \ no move possible?
-   check  c@ if
-    ." mate"
-   else
-    ." pat"                 \ pat what is that? stalemate?
-   then
    true endf !              \ was last move.
+   game-over
   else
    ['] select is tmove
    0 #legal !
@@ -540,14 +546,10 @@ variable seed
    ['] against is tmove
    0 #legal !
    allmoves                 \ check whether opponent can move.
-   ?check  check  c@ if ."  check" then
+   show-status
    #legal @ 0= if           \ no moves possible?
-    check  c@ if
-     ." mate"
-    else
-     ." pat"                \ pat what is that? stalemate?
-    then
     true endf !             \ was last move.
+    game-over
    then
   then
   draw-board ;
@@ -584,15 +586,15 @@ create inputbuf 6 allot      \ buffer for human input.
 
 : person ( -- ) \ accept human move and carry it out.
  begin
+   endf @ if exit then
    draw-board
 
 \  0 18 at-xy cr     \ force scrolling
    scroll
 
-   28 spaces
-   start c@ if 1 move# +! move# @ 3 .r else 3 spaces then
-
-   inputbuf 5 expect         \ ask player for move.
+   start c@ if 1 move# +! then
+   show-status
+   ask-move
 
    inputbuf c@ [char] Q = if quit then
    0 inpos startingm !
@@ -602,8 +604,7 @@ create inputbuf 6 allot      \ buffer for human input.
    bestm @ f0 and start c@ if 20 else 90 then =
    startingm b@ 07 and 1 =  and \ is it a promotion move
    if
-    ." what piece? " 0 0 begin drop drop key promote dup until
-    personmove ! emit
+    promotion-prompt ask-promotion promote personmove ! promotion-echo
    else
     0 personmove !
    then
@@ -617,6 +618,7 @@ create inputbuf 6 allot      \ buffer for human input.
    then
    dup 0=  start c@ and if -1 move# +! then
   until                   \ now legal move entered.
+  startingm @ bestm @ show-move
   bp1 bp0 c0 cmove        \ set position in memory
   changecolor
 
@@ -690,7 +692,33 @@ variable manvsmachine
   dup [char] Y = swap [char] y = or dup manvsmachine !
   if games else auto then ;
 
-: text-board .board ;
+variable status-shown
+: text-board ( -- ) 0 status-shown ! .board ;
+: text-move ( from to -- ) swap .pos ." -" .pos space ;
+: text-status ( -- )
+  28 spaces
+  status-shown @ 0= if
+    start c@ if move# @ 3 .r else 4 spaces then
+    -1 status-shown !
+  then
+  ?check check c@ if ."  check" then ;
+: text-ask-move ( -- ) inputbuf 5 expect ;
+\ ASK-PROMOTION returns the typed letter; PERSON runs PROMOTE on it, so the
+\ default reads until the letter names a piece.
+: text-promotion ( -- c ) begin key dup promote swap drop until ;
+: text-thinking ( -- ) ;
+: text-game-over ( -- ) check c@ if ." mate" else ." pat" then ;
 ' text-board is draw-board
+' text-move is show-move
+' text-status is show-status
+' text-ask-move is ask-move
+' text-promotion is ask-promotion
+: text-promotion-prompt ." what piece? " ;
+: text-promotion-echo emit ;
+' text-promotion-prompt is promotion-prompt
+' text-promotion-echo is promotion-echo
+' text-thinking is thinking
+' noop is search-tick
+' text-game-over is game-over
 ' askcolor is ask-color
 ' asklevel is ask-level

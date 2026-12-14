@@ -34,26 +34,60 @@ PRELUDE = r'''decimal
 defer draw-board
 defer ask-color
 defer ask-level
+defer ask-move
+defer ask-promotion ( -- c )
+defer promotion-prompt
+defer promotion-echo
+defer show-move ( from to -- )
+defer show-status
+defer thinking
+defer search-tick
+defer game-over
 : noop ;
 : on -1 swap ! ;
 : off 0 swap ! ;
 : at-xy ( x y -- ) 2drop ;
 : scroll ;
-variable e-adr
+variable e-adr  variable e-cnt  variable e-max
 : upc ( c -- c ) dup 0x61 0x7b within if 0x20 - then ;
-: expect ( addr n -- )
-  \ ACCEPT reads through the console, so the browser's Return (10) ends the
-  \ line as well as a CR and the keys echo. F-PC took the square letters as
-  \ upper case (INPOS subtracts [CHAR] A), so fold the line before the
-  \ program parses it: e2-e4 and E2-E4 are the same move.
-  over e-adr !
-  accept drop
-  e-adr @ 5 0 do dup i + dup c@ upc swap c! loop drop ;
+\ Standard EXPECT: the characters land at ADDR..ADDR+N-1, which is what
+\ INPOS reads.  (DeepForth has no SPAN, and CHESS.F never asks for the count.)
+: expect ( addr n -- ) e-max ! e-adr ! 0 e-cnt !
+  begin key dup 13 <> while
+    upc
+    e-cnt @ e-max @ < if e-adr @ e-cnt @ + c! 1 e-cnt +! else drop then
+  repeat drop ;
 '''
 
 
-POSTLUDE = r''': text-board .board ;
+POSTLUDE = r'''variable status-shown
+: text-board ( -- ) 0 status-shown ! .board ;
+: text-move ( from to -- ) swap .pos ." -" .pos space ;
+: text-status ( -- )
+  28 spaces
+  status-shown @ 0= if
+    start c@ if move# @ 3 .r else 4 spaces then
+    -1 status-shown !
+  then
+  ?check check c@ if ."  check" then ;
+: text-ask-move ( -- ) inputbuf 5 expect ;
+\ ASK-PROMOTION returns the typed letter; PERSON runs PROMOTE on it, so the
+\ default reads until the letter names a piece.
+: text-promotion ( -- c ) begin key dup promote swap drop until ;
+: text-thinking ( -- ) ;
+: text-game-over ( -- ) check c@ if ." mate" else ." pat" then ;
 ' text-board is draw-board
+' text-move is show-move
+' text-status is show-status
+' text-ask-move is ask-move
+' text-promotion is ask-promotion
+: text-promotion-prompt ." what piece? " ;
+: text-promotion-echo emit ;
+' text-promotion-prompt is promotion-prompt
+' text-promotion-echo is promotion-echo
+' text-thinking is thinking
+' noop is search-tick
+' text-game-over is game-over
 ' askcolor is ask-color
 ' asklevel is ask-level
 '''
@@ -112,6 +146,111 @@ def rename_paren_words(text):
     return text
 
 
+def replace_once(text, old, new):
+    """Replace one known call site; refuse to run if the source moved."""
+    count = text.count(old)
+    if count != 1:
+        sys.exit(f'prep_chess: expected one occurrence, found {count}:\n{old}')
+    return text.replace(old, new, 1)
+
+
+def replace_call_sites(text):
+    """Route the console I/O through the deferred hooks (CHESSGUI.md §4).
+
+    The text defaults in POSTLUDE reproduce the old output, so the text app
+    keeps working.  Each replacement is exact: a CHESS.F that no longer matches
+    stops the build instead of generating half-hooked source.
+    """
+    # compmove: move number and check now come from SHOW-STATUS.
+    text = replace_once(
+        text,
+        '  28 spaces\n'
+        '  start c@ if 1 move# +! move# @ 3 .r space else 4 spaces then\n'
+        '  ?check  check  c@ if ."  check" then\n',
+        '  start c@ if 1 move# +! then\n'
+        '  show-status\n')
+    # The move generator is the search's inner loop: let the GUI tick the
+    # thinking sprite from here, because COMPMOVE blocks.
+    text = replace_once(
+        text,
+        ': allmoves ( -- ) \\ generate all moves on the board.',
+        ': allmoves ( -- ) search-tick \\ generate all moves on the board.')
+    # One allmoves call is seconds of work on this CPU, so tick inside the
+    # square scan as well: the hourglass needs enough ticks to turn.
+    text = text.replace('\\ eight columns\n',
+                        '\\ eight columns\n     search-tick\n')
+    # compmove: tell the GUI a search is starting, then draw the status again
+    # after the opponent's possible moves (text prints only the check part).
+    text = replace_once(
+        text,
+        " draw-board\n  ['] analyse is tmove\n",
+        " draw-board\n  thinking\n  ['] analyse is tmove\n")
+    text = replace_once(
+        text,
+        '   ?check  check  c@ if ."  check" then\n',
+        '   show-status\n')
+    # compmove: mate/stalemate belongs to GAME-OVER.
+    text = replace_once(
+        text,
+        '  #legal @ 0= if            \\ no move possible?\n'
+        '   check  c@ if\n'
+        '    ." mate"\n'
+        '   else\n'
+        '    ." pat"                 \\ pat what is that? stalemate?\n'
+        '   then\n'
+        '   true endf !              \\ was last move.\n',
+        '  #legal @ 0= if            \\ no move possible?\n'
+        '   true endf !              \\ was last move.\n'
+        '   game-over\n')
+    text = replace_once(
+        text,
+        '   #legal @ 0= if           \\ no moves possible?\n'
+        '    check  c@ if\n'
+        '     ." mate"\n'
+        '    else\n'
+        '     ." pat"                \\ pat what is that? stalemate?\n'
+        '    then\n'
+        '    true endf !             \\ was last move.\n',
+        '   #legal @ 0= if           \\ no moves possible?\n'
+        '    true endf !             \\ was last move.\n'
+        '    game-over\n')
+    # select: the chosen move is announced through SHOW-MOVE.
+    text = replace_once(
+        text,
+        '     starting c@ .pos ." -" best c@ .pos space \\ print it out\n',
+        '     starting c@ best c@ show-move\n')
+    # person: a GUI time forfeit may set ENDF while ASK-MOVE is waiting.
+    text = replace_once(
+        text,
+        ' begin\n   draw-board\n',
+        ' begin\n   endf @ if exit then\n   draw-board\n')
+    # person: move prompt and status.
+    text = replace_once(
+        text,
+        '   28 spaces\n'
+        '   start c@ if 1 move# +! move# @ 3 .r else 3 spaces then\n'
+        '\n'
+        '   inputbuf 5 expect         \\ ask player for move.\n',
+        '   start c@ if 1 move# +! then\n'
+        '   show-status\n'
+        '   ask-move\n')
+    # person: promotion letter comes from ASK-PROMOTION.
+    text = replace_once(
+        text,
+        '    ." what piece? " 0 0 begin drop drop key promote dup until\n'
+        '    personmove ! emit\n',
+        '    promotion-prompt ask-promotion promote personmove ! promotion-echo\n')
+    # person: announce the human move after it has been accepted.
+    text = replace_once(
+        text,
+        '  until                   \\ now legal move entered.\n'
+        '  bp1 bp0 c0 cmove        \\ set position in memory\n',
+        '  until                   \\ now legal move entered.\n'
+        '  startingm @ bestm @ show-move\n'
+        '  bp1 bp0 c0 cmove        \\ set position in memory\n')
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('input', type=pathlib.Path)
@@ -128,6 +267,7 @@ def main():
     text = rename_paren_words(text)
     text = re.sub(r'(?m)^([ \t]+)\.board\b', r'\1draw-board', text)
     text = text.replace('askcolor cr asklevel', 'ask-color ask-level')
+    text = replace_call_sites(text)
 
     banner = (
         '\\ chess.fth - Ultra Technology CHESS.F, preprocessed for DeepForth.\n'
