@@ -249,3 +249,24 @@ work on `if:`. Two defects found on the way:
   A fixed FAT12 root also no longer walks back past sector 0 looking for LFN
   entries. App files are little-endian words, so `run` rebuilds each word
   from the one-byte-per-cell FAT read instead of reading a cell per word.
+
+### Migration attempt: 2026-12-14
+
+The full content cut was tried: `content: false` on the shipping image puts
+start/bdos/dicts/base/heap first and drops every source/app/sample, leaving
+**60 BF slices** (heap chain included) and a 25-file IF volume. `need` was
+wired to a `need-if` reader in `sd-base` (`if-need-xt` cell in the kernel),
+and `load`/`need` then read the sources from IF.
+
+Blocker: the streamed IF text reader (`sd-load-word`, evaluate-slice per
+chunk) leaves the interpreter stack unbalanced and corrupts definitions that
+span chunks once the compiler has open control-flow placeholders on the
+return stack. Loading the 60-slice Lila source that way left 120 cells on the
+data stack and broke later `!lib`/`lilasd` runs. BF-first loading does not
+have this problem, which is why `need` still finds `lila` on BF.
+
+The attempt was reverted; the tree stays at the green state (1,225 tests,
+1,224 pass, 1 skipped) with the IF content and loaders staged. To finish the
+cut: make the IF reader evaluate whole line-runs without returning to a Forth
+helper between `evaluate-slice` calls (a single `screen`-style walk), or keep
+`lila` as a BF source and cut the remaining content only.
