@@ -404,19 +404,22 @@ target:
 
 test('R15 as an ALU operand: jump, source read, handler read', async () => {
   // Three R15 contracts pinned across JS, WASM and the five-stage RTL:
-  //   ADD R15, R4  jumps to PC + 1 + R4 (and skips the next word)
+  //   ADD R15, R4  jumps to PC + 1 + R4 and flushes the next word (no slot)
   //   ADD R3, R15  reads PC + 1 in normal context
   //   ADD R5, R15  reads the normal-bank PC inside an SWI handler
-  // The SWI vector word at address 2 is written at run time because the boot
-  // ROM stores its entry breadcrumb there.
+  // The word after the ADD stores R4 to 0x0306 if it ever runs as a delay
+  // slot; the cell must stay 0xFFFF. The SWI vector at address 2 is written
+  // at run time because the boot ROM stores its entry breadcrumb there.
   const res = assemble(`
         .org 0x0100
+        LDI 0x0306
+        MOV R7, R0
         LDI 0x000D
         MOV R4, R0
         ADD R15, R4
-        LDI 0x0BAD
+        ST R4, R7, 0
         HLT
-        .org 0x0110
+        .org 0x0112
         LDI 0x1111
         MOV R1, R0
         LDI 0x0300
@@ -443,9 +446,11 @@ test('R15 as an ALU operand: jump, source read, handler read', async () => {
   `);
   const { rtl } = await parity(res, { name: 'R15 ALU operand' });
   assert.equal(rtl.memoryAt(0x300, 1)[0], 0x1111, 'ADD R15, R4 jumped');
-  assert.equal(rtl.memoryAt(0x302, 1)[0], 0x0118, 'ADD R3, R15 read PC + 1');
-  assert.equal(rtl.memoryAt(0x304, 1)[0], 0x011F,
+  assert.equal(rtl.memoryAt(0x302, 1)[0], 0x011A, 'ADD R3, R15 read PC + 1');
+  assert.equal(rtl.memoryAt(0x304, 1)[0], 0x0121,
     'handler ADD R5, R15 read the normal-bank PC');
+  assert.equal(rtl.memoryAt(0x306, 1)[0], 0xFFFF,
+    'the word after ADD R15, R4 was flushed, not executed as a slot');
 });
 
 // A store commits in WB and the array write lands a cycle after a load's read,
