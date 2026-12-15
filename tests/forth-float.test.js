@@ -23,7 +23,7 @@ const image = Deep16D16DImage.buildNano({ kernel, softfloat, forthFloat, bdosBlo
 assert.equal(image.fpu, true, 'the FPU library is included');
 assert.equal(image.fpuWords, true, 'the Forth words are included');
 assert.equal(image.symbols.h_fdot, 0x417D, 'the Forth headers start at 0x417D');
-assert.equal(image.symbols.h_fexp, 0x42EB, 'the transcendental headers end the 0x417D block');
+assert.equal(image.symbols.h_fexp, 0x42E9, 'the transcendental headers end the 0x417D block');
 
 // `.org` rewinds silently, so prove the 0x417D block really was a free gap in
 // the kernel+library image before the words were appended.

@@ -345,7 +345,7 @@ export function installFakeBiosGetch(sim) {
       RETI
       NOP
     fake_empty:
-      LDI -1
+      LSI R0, -1
       SMV AR0, R0
       MVS ES, R3
     fake_ret:

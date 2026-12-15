@@ -52,6 +52,14 @@ Unknown label: R1, 5
 (Der Assembler liest alles nach `LDI` als Wert oder Label-Namen — und
 `R1, 5` ist keiner von beidem.)
 
+> **Hinweis zur ISA-Revision B:** Dieses Kapitel beschreibt die ursprüngliche
+> Regel, nach der `LDI` sein 15-Bit-Feld **vorzeichenfortsetzt**. Seit Revision B
+> wird das Feld **nullerweitert**: ein `LDI` lädt `0x0000–0x7FFF`; negative
+> Konstanten schreibt man als `LSI R0, k` (−16..−1) oder baut sie mit
+> `LDI V>>1` + `MOV R0, R0 << 1` (+1 bei ungeraden Werten). Die Beispiele unten
+> mit negativen `LDI`-Operanden lassen sich so nicht mehr assemblieren; die
+> Erklärung der Bitmuster bleibt als Hintergrund stehen.
+
 Der Wert selbst ist eine 15-Bit-Zahl, die auf 16 Bit **vorzeichenfortgesetzt**
 wird. Der Bereich liegt bei −16384 bis 16383, und daraus folgen drei
 praktische Konsequenzen:

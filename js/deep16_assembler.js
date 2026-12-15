@@ -1400,63 +1400,51 @@ class Deep16Assembler {
         throw new Error(`${isStore ? 'ST' : 'LD'} requires register, base register, and offset`);
     }
 
+    // A value no single LDI can carry, written the way the ISA can build it:
+    // LDI loads half of it and one MOV shift finishes the word. `<< 1` clears
+    // bit 0 and `<< 1 + 1` sets it, so every 16-bit pattern takes two words.
+    recipeForPattern(value) {
+        const v = value & 0xFFFF;
+        const half = (v >>> 1) & 0x7FFF;
+        const body = `LDI 0x${half.toString(16).toUpperCase()}`;
+        return v & 1
+            ? `${body} / MOV R0, R0 << 1 + 1`
+            : `${body} / MOV R0, R0 << 1`;
+    }
+
     encodeLDI(parts, address, lineNumber) {
-        if (parts.length >= 2) {
-            const imm = this.parseImmediate(parts[1], false);
-            // LDI's operand is a 15-BIT PATTERN, not a signed range: spec
-            // doc/Deep16-Arch.md 3.4 (Table 2) reads `R0 <- sign_extend(imm15)`,
-            // so all 32768 patterns are legal. The sign extension happens in
-            // the CPU, not in the assembler — that is why `LDI 0x4000` yields
-            // 0xC000 (= -16384) on both cores and why that is correct, not a
-            // defect. Only values that do not fit the 15-bit field at all are
-            // rejected, and the check keeps the sign spelling too:
-            // 0..0x7FFF (raw pattern) or -16384..-1 (the same patterns, signed).
-            // `LDI 0x4000` measuring -16384 on both cores is the documented
-            // behaviour in book/kap06.md 6.2 / probe_kap06.mjs case P4, and
-            // tests/disassembler.test.js locks the round trip (the
-            // disassembler prints raw hex, which must stay assemblable).
-            if (imm >= 0) {
-                if (imm > 0x7FFF) {
-                    throw new Error(`LDI immediate ${imm} out of range (0..0x7FFF)`);
-                }
-            } else {
-                if (imm < -16384) {
-                    throw new Error(`LDI immediate ${imm} out of range (-16384..16383)`);
-                }
-            }
-            return imm & 0x7FFF;
+        if (parts.length < 2) throw new Error('LDI requires immediate value');
+        const imm = this.parseImmediate(parts[1], false);
+        // ISA revision B (!!ISAREV2.md, Change B): the 15-bit field is
+        // ZERO-extended, so LDI writes 0x0000..0x7FFF and nothing else.
+        // Until revision A it sign-extended bit 14, which made the negative
+        // spelling `LDI -1` name pattern 0x7FFF and load 0xFFFF. That spelling
+        // now loads 0x7FFF, so it is refused here instead of silently loading a
+        // different value. `LSI R0, k` is the one-word negative load.
+        if (imm < 0 || imm > 0x7FFF) {
+            const hint = imm >= -16 && imm <= 15
+                ? `use "LSI R0, ${imm}" (one word, same flags)`
+                : `use two words: ${this.recipeForPattern(imm & 0xFFFF)}`;
+            throw new Error(`LDI immediate ${imm} out of range for the 15-bit `
+                + `zero-extended field (0..0x7FFF): ${hint}`);
         }
-        throw new Error('LDI requires immediate value');
+        return imm;
     }
 
     // LWI writes the 16-bit bit pattern the author wants in R0, instead of the
     // 15-bit field LDI carries. It is an assembler mnemonic, not a new opcode:
     // the ISA has no such instruction and the cores are untouched.
     //
-    // Why it cannot be one instruction: the field is sign-extended from bit 14,
-    // so LDI reaches exactly 0x0000-0x3FFF (bit 14 clear) and 0xC000-0xFFFF
-    // (bit 14 set, which puts 1 in bit 15). The middle third, 0x4000-0xBFFF,
-    // is unreachable - measured over all 32768 fields, not inferred. That is
-    // why bios_f1 needs "LDI 0x0070; SL R0, 8" for 0x7000.
+    // Since ISA revision B the field is zero-extended, so one LDI reaches
+    // exactly 0x0000-0x7FFF. Everything above that needs a second word (see
+    // recipeForPattern); LWI refuses it rather than guessing, and the message
+    // names the sequence that does put `pattern` in R0.
     //
-    // So: a pattern LDI can already express is emitted as one LDI, and a
-    // pattern it cannot is an error rather than a guess.
-    // The instruction sequence that really does put `pattern` in R0, for the
-    // message above. Two LDI values must not be suggested here: writing the low
-    // 15 bits of a 0x4xxx-0x7xxx pattern gives 0xCxxx-0xFFFF, because bit 14 of
-    // the field is a sign bit, so "LDI 0x7000" loads 0xF000.
-    //
-    // The working recipe is to load the low 14 bits - bit 14 clear, so the value
-    // comes back exactly - and then set whichever of bits 14 and 15 the pattern
-    // wants. OR Rd, imm is "Rd OR (1 << imm)" (spec Table 6), so it sets one bit
-    // and leaves the rest. Note TBC is NOT that: it is test-and-clear, "Rd AND
-    // (1 << imm)", so suggesting it here would silently clear a bit instead.
+    // (Under revision A the field sign-extended bit 14, so LDI could reach
+    // 0x0000-0x3FFF and 0xC000-0xFFFF and never 0x4000-0xBFFF. That is why
+    // bios_f1 still builds 0x7000 as "LDI 0x0070; SL R0, 8" in old listings.)
     recipeForLWIPattern(pattern) {
-        const low = pattern & 0x3FFF;
-        const parts = [`LDI 0x${low.toString(16).toUpperCase()}`];
-        if (pattern & 0x4000) parts.push('OR R0, 14');
-        if (pattern & 0x8000) parts.push('OR R0, 15');
-        return parts.join(' then ');
+        return this.recipeForPattern(pattern).replace(' / ', '\n');
     }
 
     encodeLWIFromLine(line, address, lineNumber) {
@@ -1474,28 +1462,18 @@ class Deep16Assembler {
         if (field === null) {
             throw new Error(
                 `LWI ${pattern} (0x${pattern.toString(16)}) is not representable by LDI: `
-                + 'the immediate is 15 bits and sign-extended from bit 14, so one LDI can only '
-                + `put 0x0000-0x3FFF or 0xC000-0xFFFF in R0. Build it instead: ${this.recipeForLWIPattern(pattern)}`);
+                + 'the immediate is 15 bits and zero-extended (ISA revision B), so one LDI can only '
+                + `put 0x0000-0x7FFF in R0. Build it instead: ${this.recipeForLWIPattern(pattern)}`);
         }
         return field;
     }
 
-    // b15(X) = the 15-bit field F for which sign_extend(F) = X, or null if there
-    // is none. This is the whole definition of LWI: "LWI X" assembles as
-    // "LDI b15(X)", and no field means no LWI.
-    //
-    // sign_extend copies bit 14 of the field into bit 15. So the two high bits
-    // of F cannot be chosen independently - they must agree, and they become
-    // bits 14 and 15 of the result:
-    //   F bits 14,15 = 0,0 -> X has bits 14,15 = 0,0   (0x0000-0x3FFF)
-    //   F bits 14,15 = 1,1 -> X has bits 14,15 = 1,1   (0xC000-0xFFFF)
-    // Asking for the other two combinations - 0x4000-0x7FFF and 0x8000-0xBFFF -
-    // is asking for a sign extension that does not exist, so there is no F.
-    // When a field does exist it is simply X with its top bit cleared.
+    // b15(X) = the 15-bit field F for which the core's LDI yields X, or null if
+    // there is none. Zero extension copies the field through unchanged, so the
+    // field exists for X up to 0x7FFF and is X itself.
     b15(pattern) {
         const value = pattern & 0xFFFF;
-        if (((value >> 14) & 0x3) === 0b01 || ((value >> 14) & 0x3) === 0b10) return null;
-        return value & 0x7FFF;
+        return value <= 0x7FFF ? value : null;
     }
 
     encodeLDIFromLine(line, address, lineNumber) {
@@ -1504,20 +1482,7 @@ class Deep16Assembler {
         if (!rest) {
             throw new Error('LDI requires immediate value');
         }
-        const imm = this.parseImmediate(rest, false);
-        // Same rule as in encodeLDI: imm is a 15-bit pattern, see the comment
-        // there. Both spellings (0..0x7FFF raw, -16384..-1 signed) are accepted
-        // because both denote the same 32768 patterns.
-        if (imm >= 0) {
-            if (imm > 0x7FFF) {
-                throw new Error(`LDI immediate ${imm} out of range (0..0x7FFF)`);
-            }
-        } else {
-            if (imm < -16384) {
-                throw new Error(`LDI immediate ${imm} out of range (-16384..16383)`);
-            }
-        }
-        return imm & 0x7FFF;
+        return this.encodeLDI(['LDI', rest], address, lineNumber);
     }
 
     encodeLSI(parts, address, lineNumber) {

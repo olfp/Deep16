@@ -6,7 +6,7 @@
 
 main:
     ; Initialize stack pointer
-    LDI  -1            ; R0 = 0xFFFF (sign-extended)
+    LSI R0, -1  ; R0 = 0xFFFF (sign-extended)
     MOV  SP, R0        ; SP = 0xFFFF
     SR   SP, 1         ; SP = 0x7FFF
     

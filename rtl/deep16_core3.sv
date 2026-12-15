@@ -387,6 +387,12 @@ module deep16_core3
 
   wire [15:0] pc_own1 = ex.pc0 + 16'd1;   // PC sources see own address + 1
 
+  // R15 reads the architectural value: the five-stage core and the JS core
+  // return the normal-bank PC (the return address) in handler context, and
+  // this instruction's address + 1 otherwise. The regfile samples this every
+  // clock; the PC is stable through F_FETCH/F_ID, so the ID read sees it.
+  wire [15:0] r15_val = ctx.pc + {15'b0, ~ctx.psw[FLG_S]};
+
   // Does this instruction run as a delay slot? The branch that arms the slot
   // may still be in ID when the slot is fetched, so the question is answered
   // here, from the state chain - the same state the instruction reads.
@@ -510,7 +516,7 @@ module deep16_core3
         end
 
         3'd2: begin                                             // LDI
-          imm_val = {ex.instr[14], ex.instr[14:0]};
+          imm_val = {1'b0, ex.instr[14:0]};
           reg_we_a = 1'b1; reg_wa = 4'd0; reg_da = imm_val;
           flags_we = 1'b1; last32 = {16'h0000, imm_val};
         end
@@ -922,6 +928,7 @@ module deep16_core3
   deep16_regfile u_regfile (
     .clk       (clk),
     .rst       (rst),
+    .pc_val    (r15_val),
     .raddr1    (id_rd.a1), .rdata1_n (rf1_n), .rdata1_s (rf1_s),
     .raddr2    (id_rd.a2), .rdata2_n (rf2_n), .rdata2_s (rf2_s),
     .raddr3    (id_rd.a3), .rdata3_n (rf3_n), .rdata3_s (rf3_s),

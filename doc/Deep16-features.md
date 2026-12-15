@@ -273,9 +273,9 @@ CLRI           ; = CLR2 1 (Disable interrupts)
 .org 0x0000
 reset_handler:
     ; Initialize stack pointer
-    ; LDI sign-extends bit 14, so 0x7FFF is built with a shift
-    LDI  0x3FFF
-    MOV  SP, R0 << 1 + 1   ; SP = 0x7FFF
+    ; the 15-bit field is zero-extended, so 0x7FFF is one LDI
+    LDI  0x7FFF
+    MOV  SP, R0            ; SP = 0x7FFF
     
     ; Configure segment registers
     SRS  R13           ; Stack uses R13 (SP)

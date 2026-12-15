@@ -2,9 +2,9 @@
 // restores the compiler, runs h-init and leaves a working Lila session.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bootConsole, shipped, manifest, symbols } from './dict-harness.js';
+import { bootConsole, shipped, manifest, symbols, withStartMode } from './dict-harness.js';
 
-const h = bootConsole(shipped, { noUtil: true });
+const h = bootConsole(withStartMode(shipped, 0), { noUtil: true });
 const baseHere = h.ds(symbols.dp_var);
 const delta = manifest.snapshot.deltas.find((d) => d.name === 'lila-dict');
 
@@ -15,17 +15,12 @@ test('the lila delta starts at the post-boot dictionary', () => {
 });
 
 test('lila-dict restores the compiler and starts a session', () => {
-  // Menu 2 is the device path: the boot question loads the DICT delta and
-  // enters Lila directly.
-  h.sim.tileStatus = 2;
+  h.type('s" lila-dict" load-dict drop');
+  assert.equal(h.ds(symbols.dp_var), delta.end, 'here is the delta end');
   const from = h.out().length;
-  for (const ch of 'boot-menu\n') h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  assert.ok(h.pump(10_000_000, () => h.out().slice(from).includes('0: Forth;')),
-            'the boot menu appears');
-  h.sim.kbdBuffer.push(0x32);           // 2: Lila
+  for (const ch of 'lila\n') h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   assert.ok(h.pump(60_000_000, () => h.out().slice(from).includes('Lila ready.')),
             'the Lila session starts');
-  assert.equal(h.ds(symbols.dp_var), delta.end, 'here is the delta end');
   for (const ch of 'print(2 + 3)\n') h.sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   assert.ok(h.pump(20_000_000, () => h.out().slice(from).includes('5')),
             'the restored compiler runs a program');

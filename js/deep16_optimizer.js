@@ -826,21 +826,20 @@ class Deep16Optimizer {
         return true;
     }
 
-    // LDI/LWI's loaded value: the immediate is a 15-bit pattern sign-extended
-    // from bit 14 (spec 3.4), so `LDI 0x4000` holds 0xC000.
+    // LDI/LWI's loaded value: the 15-bit immediate is zero-extended since ISA
+    // revision B, so `LDI 0x4000` holds 0x4000 and LDI never loads a negative.
     ldiLoaded(tok) {
         const v = this.literal(tok);
-        if (v === null) return null;
-        const f = v & 0x7FFF;
-        return (f & 0x4000) ? (f | 0x8000) : f;
+        if (v === null || v < 0 || v > 0x7FFF) return null;
+        return v;
     }
 
-    ruleB1(list, i) {   // LDI k ; MOV Rd,R0 -> LSI Rd, k   (k in -16..15)
+    ruleB1(list, i) {   // LDI k ; MOV Rd,R0 -> LSI Rd, k   (k in 0..15)
         if (!this.windowOk(list, i, 2)) return false;
         const a = list[i], b = list[i + 1];
         if (a.mn !== 'LDI' && a.mn !== 'LWI') return false;
-        const k = this.literal(a.ops[0]);
-        if (k === null || k < -16 || k > 15) return false;
+        const k = this.ldiLoaded(a.ops[0]);
+        if (k === null || k > 15) return false;
         const mv = this.movForm(b);
         if (!mv || mv.imm !== 0 || mv.rs !== 'R0' || b.ops.length !== 2) return false;
         if (mv.rd !== 'R0' && !this.regDeadAfter(list, i + 1, 'R0')) return false;

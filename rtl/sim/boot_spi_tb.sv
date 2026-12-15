@@ -18,7 +18,7 @@ module boot_spi_tb (
   logic        sck, mosi, miso;
   logic [1:0]  cs_n;
 
-  boot_spi_read #(.BASE(24'h100000)) u_read (
+  boot_spi_read #(.BASE(24'h080000)) u_read (
     .clk(clk), .rst(rst),
     .start(start), .addr(addr),
     .rdata(rdata), .busy(busy), .done(done),
@@ -33,23 +33,23 @@ module boot_spi_tb (
   );
 
   // ---- P25Q32U 0x03 read model ----------------------------------------
-  localparam int MEM_BYTES = 1 << 21;   // covers 0x100000 + the 0x13000 image
+  localparam int MEM_BYTES = 1 << 21;   // covers 0x080000 + the 0x13000 image
   logic [7:0] mem [0:MEM_BYTES-1];
 
   integer i;
   initial begin
     for (i = 0; i < MEM_BYTES; i++) mem[i] = 8'hFF;
     // Word 0: 0x04030201, word 1: 0x08070605.
-    mem[24'h100000] = 8'h01; mem[24'h100001] = 8'h02;
-    mem[24'h100002] = 8'h03; mem[24'h100003] = 8'h04;
-    mem[24'h100004] = 8'h05; mem[24'h100005] = 8'h06;
-    mem[24'h100006] = 8'h07; mem[24'h100007] = 8'h08;
-    // Word 4 (0x100010): 0xDDCCBBAA.
-    mem[24'h100010] = 8'hAA; mem[24'h100011] = 8'hBB;
-    mem[24'h100012] = 8'hCC; mem[24'h100013] = 8'hDD;
-    // Word 1000 (0x100FA0): 0x44332211.
-    mem[24'h100FA0] = 8'h11; mem[24'h100FA1] = 8'h22;
-    mem[24'h100FA2] = 8'h33; mem[24'h100FA3] = 8'h44;
+    mem[24'h080000] = 8'h01; mem[24'h080001] = 8'h02;
+    mem[24'h080002] = 8'h03; mem[24'h080003] = 8'h04;
+    mem[24'h080004] = 8'h05; mem[24'h080005] = 8'h06;
+    mem[24'h080006] = 8'h07; mem[24'h080007] = 8'h08;
+    // Word 4 (0x080010): 0xDDCCBBAA.
+    mem[24'h080010] = 8'hAA; mem[24'h080011] = 8'hBB;
+    mem[24'h080012] = 8'hCC; mem[24'h080013] = 8'hDD;
+    // Word 1000 (0x080FA0): 0x44332211.
+    mem[24'h080FA0] = 8'h11; mem[24'h080FA1] = 8'h22;
+    mem[24'h080FA2] = 8'h33; mem[24'h080FA3] = 8'h44;
   end
 
   logic [23:0] hdr;

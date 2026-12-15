@@ -156,9 +156,10 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
   // Moved by the pre-banner PS/2 wait, the fast-path state machine, the
-  // slice-511 bound, the sd-base boot line, and the Forth utilities boot load.
-  assert.equal(img.build, 'e4ec25257eb2a4d5', 'build id changed');
-  assert.equal(crc16(img.words), 0x2068, 'image bytes changed');
+  // slice-511 bound, the sd-base boot line, the Forth utilities boot load,
+  // and the ISA revision B LDI migration (zero-extended 15-bit immediate).
+  assert.equal(img.build, '97f934edc440eae8', 'build id changed');
+  assert.equal(crc16(img.words), 0xb161, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9343);
 });

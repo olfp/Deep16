@@ -457,7 +457,8 @@ mz_store:
     MOV R1, R6
     SL R1, 1
     ADD R3, R1
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     STS R4, ES, R3
     ADD R3, 1
@@ -620,7 +621,8 @@ pac_reset_actors:
     NOP
 
     ; seed the frame detector so the first wait_frame waits one frame
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -1159,7 +1161,8 @@ pac_eat_delay:
     LINK
     JMP R4
     NOP
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R5, 0
     STS R5, ES, R3
@@ -1665,7 +1668,7 @@ pac_gm_door_done:
     LDI ST_BESTD
     MOV R2, R0
     ST R3, R2, 0
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R3, R0
     LDI ST_BESTDIST
     MOV R2, R0
@@ -2059,7 +2062,8 @@ pac_ip_no:
 ; HUD
 ; =====================================================================
 pac_draw_score:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 71                     ; row 0, column 71 (after SCORE)
     MOV R2, R0
@@ -2177,7 +2181,8 @@ pac_sa_no_extra:
 
 ; R8 = NUL-terminated string, R9 = row, R10 = column.
 draw_text:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     MOV R1, R9
     SL R1, 6
@@ -2222,7 +2227,8 @@ pac_fruit_paint:
     LINK
     JMP R4
     NOP
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     STS R5, ES, R3
     ADD R3, 1
@@ -2452,7 +2458,8 @@ pac_ga_pos:
 
 ; Re-tint the four ghost bodies through the sprite palette.
 pac_ghost_palette:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI pac_ghost_colours
     MOV R1, R0
@@ -2502,7 +2509,8 @@ pac_gp_loop:
 
 ; Four ghost sprites in OAM descriptors 1..4.
 pac_ghost_sprite:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R6, 0
 pac_gs_loop:
@@ -2594,7 +2602,8 @@ pac_pp_col:
     LDI ST_POPUP_LEN
     MOV R2, R0
     ST R6, R2, 0
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     MOV R2, R3
     LDI ST_POPUP_W0
@@ -2620,7 +2629,8 @@ pac_pp_save:
     MOV R2, R0
     ST R3, R2, 0
     ; hide Pac-Man while the score is shown
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LSI R3, 0
@@ -2641,7 +2651,8 @@ pac_popup_clear:
     MOV R2, R0
     LSI R4, 0
     ST R4, R2, 0
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI ST_POPUP_A
     MOV R2, R0
@@ -2672,7 +2683,8 @@ pac_sprite:
     AND R3, R3
     JZ pac_sp_draw
     NOP
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LSI R3, 0
@@ -2680,7 +2692,8 @@ pac_sprite:
     JMP LR
     NOP
 pac_sp_draw:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     ; the interpolated centre, minus half a 32x32 sprite
     LDI ST_PAC_PX
@@ -2753,7 +2766,8 @@ pac_sp_noh:
     CMP R6, R7
     JNZ pac_sp_nov
     NOP
-    LDI 0x4000
+    LDI 0x6000
+    MOV R0, R0 << 1
     MOV R7, R0
     OR R2, R7
 pac_sp_nov:
@@ -2775,7 +2789,7 @@ pac_keys:
     LDI 4                      ; BIOS getch decodes the raw FIFO event
     SWI
     SMV R1, AR0
-    LDI -1
+    LSI R0, -1
     CMP R1, R0
     JZ pac_k_done
     NOP
@@ -2907,7 +2921,8 @@ pac_k_set_done:
 ; Scene setup, palette and exit
 ; =====================================================================
 pac_scene:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0
     LSI R2, 8
@@ -2921,7 +2936,8 @@ pac_scene:
     LSI R2, 0
     STS R3, ES, R2
 
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 2132
@@ -2933,7 +2949,8 @@ pac_sc_clear:
     JNZ pac_sc_clear
     NOP
 
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 16
@@ -2953,7 +2970,8 @@ pac_setpal:
     MOV R2, R0
     LDS R5, DS, R2
     ADD R2, 1
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
 pac_pal_loop:
     AND R5, R5
@@ -2968,7 +2986,8 @@ pac_pal_loop:
     JNZ pac_pal_loop
     NOP
 pac_pal_done:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0x0A
     LSI R3, 1
@@ -2982,7 +3001,8 @@ pac_copy_frames:
     LDI ST_SVLR
     MOV R2, R0
     ST LR, R2, 0
-    LDI SEG_SPR
+    LDI 0x7A00
+    MOV R0, R0 << 1
     MVS ES, R0
 pac_cf_group:
     LDS R2, DS, R5
@@ -3011,7 +3031,8 @@ pac_cf_word:
     NOP
 
 wait_frame:
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -3030,7 +3051,8 @@ pac_wf_loop:
     NOP
 
 pac_exit:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0x0A
     LSI R3, 0

@@ -76,7 +76,7 @@ The `D16SEG` build fixes the layout instead of the constant — see §4.4.
 | `0x00000`–`0x000FF` | zero page, interrupt vector area |
 | `0x00100` | `forth_start`, conventional program/kernel entry |
 | `0x0E0000`–`0x0EFFFF` | sound window (segment `0xE000`): state, μ-law table and sample payload |
-| `0x0F0020`–`0x0F002F` | timer: 32-bit ms counter, compare, status (D16nano) |
+| `0x0F0020`–`0x0F002F` | timer: 32-bit ms counter, 15 kHz tick, status (D16nano) |
 | `0x0F0040`–`0x0F004F` | UART console |
 | `0x0F0060`–`0x0F0064` | keyboard FIFO / echo cell (build-specific) |
 | `0x0F0068` | low 16 bits of the CPU cycle counter on the board (Flappy's bird pick); `0xF006A` is harness-only |
@@ -529,24 +529,25 @@ the same address for its cell/attribute array; the two never coexist. The
 
 ### 7.5 Timer (`0xF0020`–`0xF002F`, D16nano)
 
-A 32-bit millisecond counter with a 32-bit compare, a sticky match flag and a
-15 kHz tick (450 cycles at 6.75 MHz). The match flag is polled; the tick drives
-SIC pending bit 1. The timer CTRL b2 IRQ-enable bit is still stored but the SIC
-does not use it: the SIC ENABLE mask selects the source.
+A 32-bit millisecond counter and a 15 kHz tick (450 cycles at 6.75 MHz). The
+tick drives SIC pending bit 1. The timer CTRL b2 IRQ-enable bit is still stored
+but the SIC does not use it: the SIC ENABLE mask selects the source.
+
+The former 32-bit compare and sticky match flag were removed to recover CLS on
+the GW1NR-9C; no shipping software used them. The old compare addresses read
+zero and ignore writes, and CTRL.b1 / STATUS.b0 are reserved zero.
 
 | Address | Name | Access | Meaning |
 |---|---|---|---|
-| `0xF0020` | `TIMER_CTRL` | R/W | b0 enable, b1 clear match (write), b2 IRQ enable |
+| `0xF0020` | `TIMER_CTRL` | R/W | b0 enable, b1 reserved (0), b2 IRQ enable |
 | `0xF0022` | `TIMER_VALUE_LO` | R | milliseconds, low 16 bits |
 | `0xF0024` | `TIMER_VALUE_HI` | R | milliseconds, high 16 bits |
-| `0xF0026` | `TIMER_CMP_LO` | R/W | compare, low 16 bits |
-| `0xF0028` | `TIMER_CMP_HI` | R/W | compare, high 16 bits |
-| `0xF002A` | `TIMER_STATUS` | R | b0 match, b1 running, b2 IRQ enable |
+| `0xF0026` | reserved | R | 0 (former compare low) |
+| `0xF0028` | reserved | R | 0 (former compare high) |
+| `0xF002A` | `TIMER_STATUS` | R | b0 reserved (0), b1 running, b2 IRQ enable |
 
-The counter starts at reset with enable set; the compare resets to
-`0xFFFFFFFF`, so a fresh machine never matches until software writes a compare.
-At 6.75 MHz the prescaler is 6750 cycles; the 32-bit count wraps after 49.7
-days.
+The counter starts at reset with enable set. At 6.75 MHz the prescaler is 6750
+cycles; the 32-bit count wraps after 49.7 days.
 
 ### 7.6 SPI master (`0xF0080`–`0xF008F`, D16nano)
 

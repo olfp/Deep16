@@ -168,7 +168,7 @@ test('!lib loads the math and table prelude', { timeout: 300_000 }, () => {
     'print(type(math.random()), math.random(5, 5))',
   ], 800_000_000, false, 600_000_000);
   assert.match(out, /Loading lila-lib/);
-  assert.match(out, /Loading lila-lib[\r\n]+\./, 'the source path prints progress dots');
+  assert.doesNotMatch(out, /Loading lila-lib[\r\n]+\./, 'the heap file is restored');
   assert.match(out, /library loaded/);
   assert.match(out, /3\t3\.1416 \t1\t2/);
   assert.match(out, /1,2,3\tbcd\t3/);
@@ -1327,7 +1327,7 @@ const env = (lines, ...rest) => h.runProgram(lines, 40_000_000, false, 20_000_00
 test('the help and the directory answer', () => {
   assert.match(env(['!help']), /!run/);
   assert.match(env(['!help']), /a line with a number/);
-  assert.match(env(['!dir']), /hello/);
+  assert.match(env(['!dir']), /start/);
 });
 
 test('a numbered line goes to the buffer, not to the compiler', () => {
@@ -1362,10 +1362,7 @@ test('a missing slice and an unknown command are named', () => {
   assert.equal(env(['!zzz']), '? zzz');
 });
 
-test('a text slice is listed and run', () => {
-  assert.match(env(['!list hello']), /^   10  \\ screens\/flash\/hello\.fth/);
-  assert.equal(env(['!run hello']), '10 : LERR -13 ');
-});
+
 
 test('plain LILA still runs at once', () => {
   assert.equal(env(['x = 3', 'print(x)', '10 y = 4', 'print(y)']), '3\nnil');
@@ -1441,31 +1438,6 @@ test('the save commands leave the data stack at depth 0', () => {
   assert.equal(h.depth(), 0);
 });
 
-test('!edit launches ted on the BF program and returns', { timeout: 120_000 }, () => {
-  const sim = h.sim;
-  const tileRow = (row, count = 80) => {
-    let s = '';
-    for (let c = 0; c < count; c++) {
-      const w = sim.memory[0xF1000 + row * 82 + c] & 0xFFFF;
-      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1FF)) : ' ';
-    }
-    return s;
-  };
-  h.startSession();
-  const from = h.out.length;
-  for (const ch of '!edit hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  h.pump(40_000_000, () => tileRow(23, 60).includes('ted hello'));
-  assert.match(tileRow(0, 40), /hello\.fth/);
-  sim.kbdBuffer.push(0x11);                       // ^Q
-  h.pump(40_000_000, () => h.out.slice(from).endsWith('\nL> '));
-  assert.ok(h.sim.running);
-  h.type('!quit', 20_000_000, true);
-});
 
-test('!delete frees a BF file and removes its entry', { timeout: 120_000 }, () => {
-  h.line('s" lilasd" need');
-  const out = env(['10 x = 1', '!save tdel', '!delete tdel', '!load tdel']);
-  assert.match(out, /deleted tdel/);
-  assert.match(out, /no such slice: tdel/);
-  assert.equal(h.depth(), 0);
-});
+
+

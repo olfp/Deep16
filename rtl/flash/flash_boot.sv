@@ -11,7 +11,7 @@
 // software but is not checked here: the fitted GW1NR-9 has no room for the
 // second CRC datapath. A bad header or payload CRC sets `err` and the machine
 // stays in reset (the heartbeat LED shows boot_err); rewrite the boot image at
-// config-flash 0x100000. boot_spi_read drives the shared SPI master.
+// config-flash 0x080000. boot_spi_read drives the shared SPI master.
 module flash_boot (
   input  logic        clk,
   input  logic        rst,
@@ -86,7 +86,7 @@ module flash_boot (
   logic        f_read, f_done, f_busy;
   logic [31:0] f_rdata;
 
-  boot_spi_read #(.BASE(24'h100000)) u_flash (
+  boot_spi_read #(.BASE(24'h080000)) u_flash (
     .clk(clk), .rst(rst),
     .start(f_read), .addr(f_addr),
     .rdata(f_rdata), .busy(f_busy), .done(f_done),

@@ -220,6 +220,13 @@ Funktionsauswahl aus vier Möglichkeiten (Spezifikation §3.4, §5.1.2). Aus
 Gemessen (alle drei Kerne, 16 Taktschritte): `R2` = `5`, `R3` = `10`,
 `R4` = `7`, `R5` = `11`. Genau Tabelle 3-1, Zeile für Zeile.
 
+> **Hinweis zur ISA-Revision B:** Seit Revision B ist das 15-Bit-Feld von `LDI`
+> nullerweitert. Ein `LDI` lädt `0x0000–0x7FFF` (also auch `0x4000–0x7FFF` in
+> einer Instruktion); `0x8000–0xFFFF` kostet wie bisher zwei Instruktionen
+> (`LDI V>>1` + `MOV R0, R0 << 1[+1]`), und negative Konstanten kommen aus
+> `LSI R0, k` (−16..−1) oder demselben Zwei-Wort-Rezept. Die alten Beispiele
+> mit `LDI -4096` / `LDI -1` gehören zur Revision A.
+>
 > **Zusammengefasst:** **Jede 16-Bit-Konstante kostet zwei Instruktionen.**
 > `LDI` schreibt immer nur `R0` und fasst nur 15 Bit Muster; `MOV` verteilt
 > weiter. `LDI 0x1234` + `MOV R5, R0` ergibt `R5` = `0x1234`,

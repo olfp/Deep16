@@ -947,18 +947,20 @@ entry used by `rename`.
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
 | `include ( first count -- )` | on-demand `sd-inc`: read `count` sectors and interpret them |
 | `sd-on ( -- )` | mount the card once and report a failure (expansion) |
-| `dir BF:` / `dir SD:` | list the config flash or the FAT root; a trailing `*` filters, a bare name matches exactly |
-| `run` / `load` / `list` | `SD:` routes to the FAT file; bare and `BF:` stay on the config flash |
+| `dir BF:` / `dir SD:` / `dir IF:` | list the config flash, the card or the internal FAT root; a trailing `*` filters, a bare name matches exactly |
+| `run` / `load` / `list` | `SD:` and `IF:` route to the FAT file and select that volume; bare and `BF:` stay on the config flash |
 | `ted ( "name" -- )` | edit a BF text chain (`ted`/`ted BF:`) or a FAT file (`ted SD:`); no name starts an unnamed BF buffer |
-| `save ( addr len "name" -- )` | write the buffer as a BF TEXT chain, or to a FAT file with `SD:` |
-| `delete ( "name" -- )` | remove a BF chain (entry and slices) or a FAT file |
-| `rename ( "old new" -- )` | SD: rename a short 8.3 entry in place (BDOS 9) |
-| `copy ( "src dst" -- )` | copy SD: to SD: (two handles) or between BF: chains and SD: |
+| `save ( addr len "name" -- )` | write the buffer as a BF TEXT chain, or to a FAT file with `SD:` / `IF:` |
+| `delete ( "name" -- )` | remove a BF chain (entry and slices) or a FAT file on SD: / IF: |
+| `rename ( "old new" -- )` | rename a short 8.3 entry in place (BDOS 9) on one volume, SD: or IF: |
+| `copy ( "src dst" -- )` | copy within one FAT volume (SD: or IF:, two handles) or between a BF: chain and FAT |
 
-`rename` takes `SD:old SD:new` and rewrites the 8.3 directory entry in place,
-so the data never moves. `copy` uses both handles for SD: to SD:; with one
-`BF:` side it follows the BF continuation chain, so a text file of any size
-that fits the free slices moves in either direction.
+`rename` takes `SD:old SD:new` (or both `IF:`) and rewrites the 8.3 directory
+entry in place, so the data never moves. `copy` uses both handles within one
+FAT volume; with one `BF:` side it follows the BF continuation chain, so a
+text file of any size that fits the free slices moves in either direction.
+Copying between SD: and IF: is refused: changing the FAT device drops the open
+handles.
 
 `ted` without a name starts an unnamed BF buffer. `ted foo` pre-loads the BF
 text slice `foo`; if it does not exist, the editor starts a named new buffer and

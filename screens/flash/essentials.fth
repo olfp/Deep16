@@ -52,6 +52,7 @@ variable spi-div-val drop
 0x3C64 constant text-attr
 
 create dir-tmp 8 cells allot
+variable game-mark drop
 variable add-n drop
 variable sn-a drop
 variable sn-l drop
@@ -116,6 +117,7 @@ variable sn-l drop
 \ from its binary slice. boot-once calls this before the menu, so save and
 \ restore the source slice link: slice-find and slice reuse slice-buf.
 variable bd-link drop
+create need-if-xt2 0 ,
 variable bd-left drop
 variable bd-src drop
 variable bd-dst drop
@@ -170,6 +172,7 @@ create bd-sec 0 ,
 \ bd would store the link of whatever DICT slice load-dict left in slice-buf.
 : boot-finish ( -- )
   boot.msg
+  need-if-xt2 @ if-need-xt !
   bd-sec @ ?dup if
     slice-sec !
     bd-link @ slice-buf 1 cells + !
@@ -236,86 +239,7 @@ variable gentry drop
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;
-\ ---- re-entrant chain loader --------------------------------------------
-\ The kernel SCREEN evaluates each slice in place in slice-buf.  A nested
-\ NEED would load the next slice into that same buffer and destroy the text
-\ the outer slice is still reading.  The first level evaluates in place; a
-\ nested NEED reloads the outer slice when it is done, because SLICE-FIND
-\ (it reads the master directory through slice-buf) and CHAIN both overwrite
-\ the buffer.  TIB still points at slice-buf and evaluate-slice has already
-\ restored the outer >IN, so the text is all that has to come back.  Two
-\ levels cover a slice that loads one dependency; deeper nesting reports an
-\ error instead of silently corrupting the source.  The loop lives in its own
-\ word so an early EXIT returns to CHAIN, which still drops the depth.
-variable chain-depth 0 chain-depth !
-create need-in 2 cells allot
-create chain-cur 2 cells allot
-create chain-next 2 cells allot
-
-: chain-loop ( -- )
-  begin
-    chain-depth @ 1- cells chain-cur + @
-    dup 512 u< 0= if drop exit then
-    dup slice drop
-    slice-buf @ 0x7f and 3 <> if exit then
-    ." ."
-    \ Keep CHAIN-CUR on the slice being evaluated: a nested NEED reloads it
-    \ from that index.  The link only becomes the next index afterwards.
-    slice-buf slice-link chain-depth @ 1- cells chain-next + !
-    slice-buf 8 cells + 2040 evaluate-slice
-    chain-depth @ 1- cells chain-next + @ chain-depth @ 1- cells chain-cur + !
-  again ;
-
-: chain ( first -- )
-  chain-depth @ 2 < if
-    chain-depth @ 1+ chain-depth !
-    chain-depth @ 1- cells chain-cur + !
-    chain-loop
-    cr
-    chain-depth @ 1- chain-depth !
-  else
-    drop ." chain: too deep" cr
-  then ;
-
-: need ( a u -- )
-  boot-loaded @ if 2drop exit then
-  \ Refuse a third level before SLICE-FIND: the lookup itself reads the
-  \ directory through slice-buf and would destroy the text still running.
-  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
-  \ The nested evaluation moves the `>in` mirror past the outer text, and
-  \ returning to the interpreter would then adopt that stale offset.  Keep
-  \ the outer offset and put the mirror back when the load is done.
-  >in @ chain-depth @ cells need-in + !
-  slice-find dup 0xffff = if drop else
-    >r ." Loading " sf-a @ sf-l @ type cr r> chain
-  then
-  \ The lookup and any load ran through slice-buf; reload the slice the
-  \ outer interpreter is still reading.
-  chain-depth @ 1 = if chain-cur @ slice drop then
-  chain-depth @ cells need-in + @ >in ! ;
-
-: load ( "name" -- )
-  \ LOAD is NEED without the boot-loaded shortcut: a load the user typed must
-  \ run even when the snapshot covered the boot modules, and a miss should not
-  \ look like a success. The lookup and the load go through the same
-  \ re-entrant CHAIN path, so a slice that LOADs a dependency gets the same
-  \ nested-slice protection NEED gives.
-  bl word count
-  \ Refuse a third level before SLICE-FIND for the same reason NEED does: the
-  \ lookup itself reads the directory through slice-buf.
-  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
-  >in @ chain-depth @ cells need-in + !
-  2dup slice-find
-  dup 0xffff = if
-    drop ." load: no slice " type cr
-  else
-    >r 2drop r>
-    >r ." Loading " sf-a @ sf-l @ type cr r> chain
-  then
-  \ The lookup and any load ran through slice-buf; reload the slice the outer
-  \ interpreter is still reading, exactly as NEED does.
-  chain-depth @ 1 = if chain-cur @ slice drop then
-  chain-depth @ cells need-in + @ >in ! ;
+: load ( "name" -- ) bl word count need ;
 
 : dir-add ( n -- )
   dup add-n ! slice  8 0 do dup i cells + @ dir-tmp i cells + ! loop drop
@@ -436,39 +360,3 @@ create p-buf 0 ,
   swap slice 8 cells + swap 1020 cells * +
   p-buf @ 1020 unpack p-buf @ 2040 included ;
 
-\ ---- boot menu ------------------------------------------------------------
-\ The question itself lives in the on-demand `bootmenu` slice; the marker xt it
-\ leaves in `boot-mark` removes the question again without `forget` (which
-\ would rewind over the evaluate buffer). boot-load then dispatches. The games
-\ marker works the same way via `game-mark`.
-variable boot-choice drop
-variable boot-mark drop
-variable game-mark drop
-variable boot-xt drop
-: boot-load ( -- )
-  boot-choice @
-  case
-    0 of endof
-    1 of endof
-    2 of s" lila-dict" load-dict 0= if s" lila" need then s" lila" evaluate endof
-    3 of s" games" need s" games-menu" evaluate
-         game-mark @ execute
-         boot-xt @ execute
-    endof
-  endcase ;
-
-\ The boot script calls these after the question. `u` only loads the small
-\ boot-helper source for the Forth variants; the next word `be` runs at the
-\ boot-script level, where the DICT loader is safe. `boot-modules` is a
-\ running-state flag: a profile saved at the prompt already carries the
-\ utilities (bit 0) and the assembler (bit 1), so a boot must not load them
-\ a second time.
-variable boot-modules drop
-: u ( -- ) boot-choice @ 2 < boot-modules @ 1 and 0= and if s" bx" need then ;
-
-: boot-menu ( -- )
-  s" bootmenu" need
-  s" boot-ask" evaluate
-  boot-mark @ execute
-  boot-load ;
-' boot-menu boot-xt !

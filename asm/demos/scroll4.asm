@@ -31,7 +31,8 @@
 .ifdef BENCH_TEST
     ; Cell 0 must become the old row-1/col-0 cell (0x0444) after a left shift
     ; followed by an up shift; the two margins must hold the '#' text cell.
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0
     MOV R2, R0
@@ -89,7 +90,8 @@ bench_loop:
 
 .else
     ; ---- diagonal demo -------------------------------------------------
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
 
     ; A vertical stripe pattern in text cells: space, '#' pairs. Text pair 0
@@ -111,7 +113,8 @@ fill_map:
     NOP
 
     ; Centre the window, row offset 0, write/display bank 0, cursor off.
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LSI R3, 0
@@ -172,7 +175,8 @@ x_ok:
     LDI CAMX
     MOV R2, R0
     LD R1, R2, 0
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 4
     STS R1, ES, R2
@@ -201,7 +205,8 @@ y_ok:
     LDI CAMY
     MOV R2, R0
     LD R1, R2, 0
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 6
     STS R1, ES, R2
@@ -221,7 +226,8 @@ y_ok:
 ; wait_frame - spin until the 60 Hz frame toggle changes.
 ; ---------------------------------------------------------------------
 wait_frame:
-    LDI SEG_IO
+    LDI 0x7800
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0066
     MOV R2, R0
@@ -245,7 +251,8 @@ wf_loop:
 ; the caller resets scroll_x to 8.
 ; ---------------------------------------------------------------------
 shift_left:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0
     MOV R2, R0                 ; dst
@@ -296,7 +303,8 @@ sl_margin:
 ; Rows 1..25 are contiguous, so the copy is one 2,050-cell run.
 ; ---------------------------------------------------------------------
 shift_up:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0
     MOV R2, R0                 ; dst = row 0

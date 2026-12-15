@@ -48,12 +48,12 @@ test('round trip preserves the machine word for the ALU group', () => {
   }
 });
 
-// LDI's operand is a 15-bit PATTERN (doc/Deep16-Arch.md 3.4: `R0 <-
-// sign_extend(imm15)`), so every one of the 32768 patterns is a legal
-// immediate — the sign extension happens in the CPU. The disassembler prints
-// that pattern as raw hex, so the assembler has to accept it back. This test
-// is the guard against "fixing" the assembler into a signed-range check, which
-// would make half the disassembler output unloadable.
+// LDI's operand is a 15-bit field zero-extended to 16 bits since ISA revision
+// B (doc/Deep16-Arch.md 3.4: `R0 <- imm15`), so every one of the 32768
+// patterns is a legal immediate. The disassembler prints that field as raw
+// hex, so the assembler has to accept it back; this test is the guard against
+// a signed-range check that would make half the disassembler output
+// unloadable.
 test('every LDI pattern survives disassemble -> assemble', () => {
   for (let pattern = 0; pattern <= 0x7FFF; pattern++) {
     const word = pattern & 0xFFFF;
@@ -64,18 +64,22 @@ test('every LDI pattern survives disassemble -> assemble', () => {
   }
 });
 
-// The boundaries of the two accepted spellings: raw 0..0x7FFF and signed
-// -16384..-1 denote the same 32768 patterns, everything outside is rejected.
-test('LDI accepts both spellings of the 15-bit field and nothing beyond', () => {
-  for (const imm of [0, 1, 0x3FFF, 0x4000, 0x4E20, 0x7FFF, -1, -4096, -16383, -16384]) {
+// Revision B zero-extends the field, so 0..0x7FFF is the whole accepted range.
+// The old negative spelling (-16384..-1, which used to name the same patterns
+// through sign extension) must fail loudly rather than load a different value.
+test('LDI accepts 0..0x7FFF and rejects the old negative spelling', () => {
+  for (const imm of [0, 1, 0x3FFF, 0x4000, 0x4E20, 0x7FFF]) {
     const res = assemble(`LDI ${imm}\n`);
     assert.equal(res.success, true, `LDI ${imm} should assemble: ${res.errors}`);
   }
-  for (const imm of [0x8000, 32768, -16385, -32768, 65535]) {
+  for (const imm of [0x8000, 32768, 65535, -1, -4096, -16384, -16385, -32768]) {
     const res = assemble(`LDI ${imm}\n`);
     assert.equal(res.success, false, `LDI ${imm} must be rejected`);
     assert.match(res.errors.join(), /LDI immediate .* out of range/);
   }
+  // -16..-1 get the one-word replacement; the rest get a two-word recipe.
+  assert.match(assemble('LDI -1\n').errors[0], /LSI R0, -1/);
+  assert.match(assemble('LDI -17\n').errors[0], /LDI 0x7FF7 \/ MOV R0, R0 << 1 \+ 1/);
 });
 
 test('MUL32/DIV32 disassemble with an even destination register', () => {

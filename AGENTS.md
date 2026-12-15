@@ -1,3 +1,7 @@
+## Working style
+
+When there is a clear follow-up action, do not stop just to ask or report. State what you are doing and continue working. Stop only for a genuine blocker, an ambiguous decision that needs the user, or when the requested work is complete.
+
 <!-- OPENWIKI:START -->
 
 ## OpenWiki

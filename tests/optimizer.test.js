@@ -66,13 +66,18 @@ test('B3/B4/B5: literal, bit and clear-bit ALU folds', () => {
   assert.equal(lines(b3.source)[0], 'ADD R1, 3');
   const b4 = opt(`    LDI 0x0080\n    OR R1, R0\n    LDI 1\n    ADD R2, R0\n`);
   assert.equal(lines(b4.source)[0], 'OR R1, 7');
-  const b5 = opt(`    LDI -2\n    AND R1, R0\n    LDI 1\n    ADD R2, R0\n`);
-  assert.equal(lines(b5.source)[0], 'CLRB R1, 0');
+  const b5 = opt(`    LDI 0x7FFF\n    AND R1, R0\n    LDI 1\n    ADD R2, R0\n`);
+  assert.equal(lines(b5.source)[0], 'CLRB R1, 15');
 });
 
-test('B4 only folds a single-bit LDI pattern, not 0x4000 (which loads 0xC000)', () => {
+test('B4 folds any single-bit LDI field, including 0x4000 (one bit since revision B)', () => {
   const src = `    LDI 0x4000\n    OR R1, R0\n    LDI 1\n    ADD R2, R0\n`;
-  assert.equal(opt(src).stats.byRule.B4, undefined);
+  const r = opt(src);
+  assert.equal(r.stats.byRule.B4, 1);
+  assert.equal(lines(r.source)[0], 'OR R1, 14');
+  // Two set bits are still not a single-bit pattern.
+  const two = `    LDI 0x4001\n    OR R1, R0\n    LDI 1\n    ADD R2, R0\n`;
+  assert.equal(opt(two).stats.byRule.B4, undefined);
 });
 
 test('A1: MOV Rd,Rs ; SL Rd,1 becomes MOV Rd, Rs << 1', () => {
@@ -235,8 +240,8 @@ const RULES_PROGRAM = `
         OR  R4, R0          ; R4 |= 0x80  B4
         LDI 1
         OR  R9, R0          ; R9 = 1
-        LDI -2
-        AND R8, R0          ; R8 &= ~1  B5
+        LDI 0x7FFF
+        AND R8, R0          ; R8 &= ~0x8000  B5
         LDI 3
         ADD R9, R0          ; B3
         LDI 0x1000
@@ -256,7 +261,7 @@ test('differential: flags set by a shift are honoured', () => {
   // dropped the shift's flag effect, the carry would be lost.
   const src = `
 .org 0x0000
-        LDI 0x4000          ; loads 0xC000
+        LDI 0x4000          ; loads 0x4000 (zero-extended since revision B)
         MOV R1, R0
         MOV R2, R1
         SL  R2, 1           ; R2 = 0x8000, C = 1

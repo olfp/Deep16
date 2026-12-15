@@ -202,19 +202,19 @@ test('back-to-back divisions each run the divider again', async () => {
 
 test('DIV is signed on all three cores', async () => {
   const res = assemble(`
-        LDI -7
+        LSI R0, -7
         MOV R1, R0
         LDI 2
         MOV R2, R0
         DIV R1, R2          ; -3
         LDI 7
         MOV R3, R0
-        LDI -2
+        LSI R0, -2
         MOV R4, R0
         DIV R3, R4          ; -3
-        LDI -8
+        LSI R0, -8
         MOV R5, R0
-        LDI -3
+        LSI R0, -3
         MOV R6, R0
         DIV R5, R6          ; 2
         HALT
@@ -224,9 +224,9 @@ test('DIV is signed on all three cores', async () => {
 
 test('DIV32 is signed on all three cores', async () => {
   const res = assemble(`
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
-        LDI -7
+        LSI R0, -7
         MOV R3, R0
         LDI 2
         MOV R4, R0
@@ -256,7 +256,8 @@ test('a load immediately before DIV reaches the divider', async () => {
 test('load/store with a negative offset', async () => {
   const res = assemble(`
         LSI SP, 15
-        LDI 0x7BEF
+        LDI 0x7DF7
+        MOV R0, R0 << 1 + 1
         MOV R1, R0, 0
         ST R1, SP, -2
         LD R2, SP, -2
@@ -400,6 +401,57 @@ target:
   `);
   const { rtl } = await parity(res, { name: 'load into R15', cs: 0xFFFF });
   assert.equal(rtl.memoryAt(8, 1)[0], 0x1234, 'the loaded target did not run');
+});
+
+test('R15 as an ALU operand: jump, source read, handler read', async () => {
+  // Three R15 contracts pinned across JS, WASM and the five-stage RTL:
+  //   ADD R15, R4  jumps to PC + 1 + R4 and flushes the next word (no slot)
+  //   ADD R3, R15  reads PC + 1 in normal context
+  //   ADD R5, R15  reads the normal-bank PC inside an SWI handler
+  // The word after the ADD stores R4 to 0x0306 if it ever runs as a delay
+  // slot; the cell must stay 0xFFFF. The SWI vector at address 2 is written
+  // at run time because the boot ROM stores its entry breadcrumb there.
+  const res = assemble(`
+        .org 0x0100
+        LDI 0x0306
+        MOV R7, R0
+        LDI 0x000D
+        MOV R4, R0
+        ADD R15, R4
+        ST R4, R7, 0
+        HLT
+        .org 0x0112
+        LDI 0x1111
+        MOV R1, R0
+        LDI 0x0300
+        MOV R2, R0
+        ST R1, R2, 0
+        LDI 0x0302
+        MOV R2, R0
+        ADD R3, R15
+        ST R3, R2, 0
+        LDI 0x0200
+        MOV R3, R0
+        LDI 0x0002
+        MOV R1, R0
+        ST R3, R1, 0
+        SWI
+        HLT
+        .org 0x0200
+        LDI 0x0304
+        MOV R2, R0
+        ADD R5, R15
+        ST R5, R2, 0
+        RETI
+        NOP
+  `);
+  const { rtl } = await parity(res, { name: 'R15 ALU operand' });
+  assert.equal(rtl.memoryAt(0x300, 1)[0], 0x1111, 'ADD R15, R4 jumped');
+  assert.equal(rtl.memoryAt(0x302, 1)[0], 0x011A, 'ADD R3, R15 read PC + 1');
+  assert.equal(rtl.memoryAt(0x304, 1)[0], 0x0121,
+    'handler ADD R5, R15 read the normal-bank PC');
+  assert.equal(rtl.memoryAt(0x306, 1)[0], 0xFFFF,
+    'the word after ADD R15, R4 was flushed, not executed as a slot');
 });
 
 // A store commits in WB and the array write lands a cycle after a load's read,

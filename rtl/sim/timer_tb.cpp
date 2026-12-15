@@ -1,4 +1,4 @@
-// timer_tb.cpp - count milliseconds, compare, clear and stop/start.
+// timer_tb.cpp - count milliseconds, reserved registers, and stop/start.
 #include <cstdio>
 #include <cstdint>
 #include "Vtimer_tb.h"
@@ -57,43 +57,44 @@ int main(int argc, char** argv) {
   top->rst = 0;
   idle(4);
 
-  // Reset state: running, no match, compare erased.
+  // Reset state: running, reserved status bit clear.
   expect("CTRL enable after reset", read_reg(0x0) & 1, 1);
-  expect("STATUS match after reset", read_reg(0xA) & 1, 0);
+  expect("STATUS match bit after reset", read_reg(0xA) & 1, 0);
   expect("VALUE_LO after reset", read_reg(0x2), 0);
   expect("VALUE_HI after reset", read_reg(0x4), 0);
 
-  // One millisecond at 1 MHz is DIV = 1000.
-  idle(1005);
+  // One millisecond at the 6.75 MHz board clock is DIV = 6750.
+  idle(6770);
   expect_range("after 1 ms", read_reg(0x2), 1, 2);
 
-  // Compare at 3 ms and wait for the sticky match.
+  // The former compare/match hardware is gone: writes are ignored, reads are 0,
+  // and the reserved STATUS match bit never asserts.
   write_reg(0x6, 3);
   write_reg(0x8, 0);
-  expect("CMP_LO readback", read_reg(0x6), 3);
-  expect("CMP_HI readback", read_reg(0x8), 0);
-  for (int i = 0; i < 4000 && !(read_reg(0xA) & 1); i++) tick();
-  expect("match at 3 ms", read_reg(0xA) & 1, 1);
-  expect_range("VALUE at match", read_reg(0x2), 3, 4);
+  expect("CMP_LO reads zero", read_reg(0x6), 0);
+  expect("CMP_HI reads zero", read_reg(0x8), 0);
+  idle(13500);
+  expect_range("VALUE near 3 ms", read_reg(0x2), 3, 4);
+  expect("STATUS match bit stays clear", read_reg(0xA) & 1, 0);
 
-  // Clear the flag; it must stay clear until the compare value is reached again.
-  write_reg(0x0, 0x0003);       // enable + clear match
-  expect("match cleared", read_reg(0xA) & 1, 0);
-  idle(1000);
-  expect("no re-match before next compare", read_reg(0xA) & 1, 0);
+  // CTRL.b1 (legacy clear-match) is ignored; b2 IRQ enable still reads back,
+  // and STATUS keeps running/IRQ enable in b1/b2 with b0 clear.
+  write_reg(0x0, 0x0007);       // enable + legacy clear match + IRQ enable
+  expect("CTRL enable+irq, b1 clear", read_reg(0x0) & 7, 5);
+  expect("STATUS run+irq, b0 clear", read_reg(0xA) & 7, 6);
 
   // Stop: the value must not change, and the 15 kHz tick stops too.
   write_reg(0x0, 0x0000);
   uint16_t stopped = read_reg(0x2);
-  expect("tick silent while stopped", count_ticks(500), 0);
+  expect("tick silent while stopped", count_ticks(5000), 0);
   expect("value held while stopped", read_reg(0x2), stopped);
   expect("STATUS running low", (read_reg(0xA) >> 1) & 1, 0);
 
-  // Start again: it must advance and tick at 1 MHz / 67 = 14.9 kHz.
+  // Start again: it must advance and tick at 6.75 MHz / 450 = 15 kHz.
   write_reg(0x0, 0x0001);
-  idle(1005);
+  idle(6770);
   expect_range("value advances after start", read_reg(0x2), (uint16_t)(stopped + 1), (uint16_t)(stopped + 3));
-  expect_range("15 kHz tick count in 1 ms", count_ticks(1000), 14, 15);
+  expect_range("15 kHz tick count in 1 ms", count_ticks(6750), 14, 15);
 
   delete top;
   std::printf("%s\n", fails ? "FAIL" : "PASS");

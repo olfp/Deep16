@@ -85,6 +85,13 @@ seinen WB-Takt. Der Umlenktakt ist zugleich der Retire-Takt des SWI, also
 genau der Takt, an dem der Einzelschrittmodus die Pipeline einfriert; das Ziel
 wird dort trotzdem angewendet, sonst ginge es verloren.
 
+**R15 als Leseoperand.** Der fünfte Kern bildet einen Leseport auf R15 über
+`fwd_ex()` auf `pc_reg_val` ab. core3 gibt der Registerdatei den Wert über den
+`pc_val`-Eingang; Normalbank-Index 15 ist kein Speicher. Im Normalmodus ist das
+`PC + 1`, im Handler (`PSW.S = 1`) der Normalbank-PC. Schreibzugriffe auf R15
+patchen weiterhin den PC (Port A/B); die Registerdatei schreibt Index 15
+nicht.
+
 ## Semantik, die portsensitiv war
 
 Der Kern ist eine wörtliche Portierung von `step()`/`executeInstruction()`

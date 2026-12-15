@@ -39,7 +39,15 @@ variable sds drop
   2 pick 1+ c@ upc 0x44 = and
   2 pick 2 + c@ 0x3A = and
   if >r 3 + r> 3 - 1 exit then
+  over c@ upc 0x49 =
+  2 pick 1+ c@ upc 0x46 = and
+  2 pick 2 + c@ 0x3A = and
+  if >r 3 + r> 3 - 2 exit then
   -1 ;
+: dev-fat ( dev -- dev' )
+  dup 2 = if drop 1 use-if exit then
+  dup 1 = if drop 1 use-sd exit then
+  drop 0 ;
 : parse-target ( -- addr len dev )
   bl word count dup 0= if 2drop 0 0 -1 exit then
   dev-prefix ;
@@ -202,14 +210,16 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   bl word count dup 0= if
     2drop s" *" bf-dir exit
   then
-  dev-prefix
+  dev-prefix dev-fat
   dup 0< if drop bf-dir exit then
   dup 0= if drop bf-dir exit then
-  drop sd-dir-xt @ execute ;
+  drop
+  dup 0= if 2drop s" *" sd-dir-xt @ execute exit then
+  sd-dir-xt @ execute ;
 
 : bf-run ( a u -- ) slice-run ;
 : run ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-run exit then
   dup 0= if drop bf-run exit then
   drop
@@ -223,13 +233,16 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   \ slice links, so a bad continuation index cannot stop it halfway.
   2dup slice-find
   dup 0xffff = if
-    drop ." load: no slice " type cr exit
+    drop
+    if-need-xt @ ?dup if execute
+    else ." load: no slice " type cr then
+    exit
   then
   >r 2drop r>
   >r ." Loading " sf-a @ sf-l @ type cr r> chain ;
 
 : load ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-load exit then
   dup 0= if drop bf-load exit then
   drop
@@ -240,7 +253,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
 \ expansion's page reader.
 : bf-list ( a u -- ) find type-slice ;
 : list ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-list exit then
   dup 0= if drop bf-list exit then
   drop
@@ -266,19 +279,22 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   0xF000 seg-base! ;
 
 : ted ( "name" -- )
-  parse-target
-  dup 0< if drop 0 then       \ a bare name is a BF target
+  parse-target              ( a u dev )
+  dup 0< if drop 0 then     \ a bare name is a BF target
   over 0= if
     dup 0= if
-      2drop drop ted-clear s" ted" slice-run exit
+      2drop drop ted-clear
+      use-if s" TED.BIN" sd-run-xt @ execute exit
     then
     ." ted: missing SD file name" cr 2drop drop exit
   then
   over 12 > if
     ." ted: name too long" cr 2drop drop exit
   then
+  \ The editor itself lives on IF; the startup block carries 1 (SD) or
+  \ 2 (IF) so the app can select the target volume itself.
   ted-start
-  s" ted" slice-run ;
+  use-if s" TED.BIN" sd-run-xt @ execute ;
 
 \ ---- copy and rename ------------------------------------------------------
 \ The file tools take two targets. `copy` accepts BF:/SD: on both sides;
@@ -325,6 +341,10 @@ create cp-src-buf 32 cells allot
   cp-save-src
   parse-one 0= if ." rename: missing new name" cr exit then
   tgt-d @ 0= if ." rename: BF: not supported" cr exit then
+  tgt-d @ cp-src-d @ <> if
+    ." rename: both names must be on one volume" cr exit
+  then
+  tgt-d @ 2 = if use-if else use-sd then
   cp-src-a @ cp-src-u @ tgt-a @ tgt-u @ rn-xt @ execute ;
 
 variable sv-a drop
@@ -420,7 +440,7 @@ variable bf-n drop
     bf-off @ 2040 + bf-off !
   repeat ;
 : save ( a u "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-save exit then
   dup 0= if drop bf-save exit then
   drop
@@ -431,7 +451,7 @@ variable bf-n drop
   find dup no-link = if drop ." delete: not found" cr exit then
   bf-remove ;
 : delete ( "name" -- )
-  parse-target
+  parse-target dev-fat
   dup 0< if drop bf-delete exit then
   dup 0= if drop bf-delete exit then
   drop

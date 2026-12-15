@@ -91,8 +91,19 @@ R11 - General purpose (often used for ES access)
 R12 - Frame Pointer (FP)
 R13 - Stack Pointer (SP)
 R14 - Link Register (LR)
-R15 - Program Counter (PC) - read-only
+R15 - Program Counter (PC)
 ```
+
+R15 is readable and writable. A read returns `PC + 1` in normal context; inside
+a handler (`PSW.S = 1`) it returns the normal-bank PC (the interrupted PC).
+There are three write paths:
+
+- `MOV PC, Rx` / `JMP Rx`: delayed, absolute target `Rx`;
+- `LD R15, Rb, off`: non-delayed, target comes from memory through the data
+  port;
+- any ALU/SOP/LSI instruction whose destination is R15: non-delayed, target is
+  the result. `ADD R15, Rs` is the only non-delayed register-relative jump
+  (`PC <- PC + 1 + Rs`) and sets NZVC like any `ADD`.
 
 **Segment Registers:**
 ```text
@@ -179,7 +190,7 @@ CLR  3          ; Clear bit 3 (Carry)
 
 **Load Immediate:**
 ```assembly
-LDI 0x1234       ; R0 = 0x1234 (sign-extended)
+LDI 0x1234       ; R0 = 0x1234 (zero-extended 15-bit field)
 LSI R1, 15       ; R1 = 15 (5-bit signed immediate -16..15)
 ```
 
@@ -935,10 +946,10 @@ LDI  0           ; R0 = 0
 LDI  1           ; R0 = 1
 
 ; Generate -1
-LDI  -1          ; R0 = 0xFFFF (sign-extended)
+LSI  R0, -1      ; R0 = 0xFFFF (LSI sign-extends 5 bits)
 
 ; Generate 0xFFFF (all ones)
-LDI  -1          ; R0 = 0xFFFF
+LSI  R0, -1      ; R0 = 0xFFFF
 
 ; Generate 0xF000 (screen segment)
 LDI  0x0FFF

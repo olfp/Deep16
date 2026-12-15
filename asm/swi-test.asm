@@ -21,7 +21,7 @@
 
 main:
     ; Initialize stack pointer
-    LDI 0x7FF0
+    LSI R0, -16
     MOV R13, R0        ; SP = 0x7FF0
     
     ; Set up screen segment for output
@@ -34,7 +34,8 @@ main:
     LDI 0x07FF         ; Clear ER[3:0] and DE bits (keep low 11 bits)
     MOV R2, R0
     AND R11, R2
-    LDI 0x4000         ; Set DE=1 and ER=8 (R8) via sign-extend
+    LDI 0x6000  ; Set DE=1 and ER=8 (R8) via sign-extend
+    MOV R0, R0 << 1
     MOV R2, R0
     OR R11, R2
     SPSW R11           ; Write back PSW

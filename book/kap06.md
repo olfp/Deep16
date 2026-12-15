@@ -270,6 +270,14 @@ Gemessen (alle drei Kerne): `R1` = **`1`**, in 31 Schritten. Genau eine
 Ausführung, ein zusätzlicher Schritt. Der Unterschied zwischen 5 und 1 ist
 das ganze Kapitel über Delay Slots in einer Zahl.
 
+> **Hinweis zur ISA-Revision B:** Der folgende Abschnitt beschreibt die
+> Revision-A-Regel (`sign_extend(imm15)`). Seit Revision B ist das Feld
+> nullerweitert: `LDI 0x0000–0x7FFF` lädt genau diesen Wert, `LDI` mit
+> negativem Operanden lehnt der Assembler ab (statt ihn still auf ein anderes
+> Muster abzubilden), und Werte ab `0x8000` brauchen das Zwei-Wort-Rezept
+> `LDI V>>1` + `MOV R0, R0 << 1[+1]`. Die Botschaft des Abschnitts — der
+> Operand ist ein 15-Bit-Muster, die Erweiterung macht die CPU — gilt weiter.
+
 ### `LDI` hat kein Vorzeichen — es hat ein Muster
 
 Der zweite Fallstrick ist subtiler, weil *kein* Fehlertext erscheint. In §2.1

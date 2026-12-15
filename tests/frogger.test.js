@@ -726,7 +726,7 @@ test('a hop plays the hop blip and a death the death sweep', () => {
     RETI
     NOP
   getch_empty:
-    LDI -1
+    LSI R0, -1
     SMV AR0, R0
     MVS ES, R3
     RETI

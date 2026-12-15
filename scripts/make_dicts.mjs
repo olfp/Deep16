@@ -54,6 +54,9 @@ globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const { buildImage } = await import('./make_image.mjs');
 const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
+const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR } = await import('./make_if_content.mjs');
+const { buildIfImage } = await import('./make_if_image.mjs');
+const { buildAssetWords } = await import('./make_flash_assets.mjs');
 
 const MAGIC = 0xD1C7;
 const VERSION = 1;
@@ -120,7 +123,7 @@ function bootConsole(img, slices, sym) {
     return Number(m[1]);
   };
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     number,
     type,
     send,
@@ -146,7 +149,7 @@ function bootSilent(img, slices, sym) {
   }
   if (!waiting()) throw new Error('the image did not settle in read_line');
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     steps: () => steps,
     sym,
   };
@@ -189,45 +192,22 @@ async function main() {
   mirror.words[sym.image_build_id] = img.words[sym.image_build_id];
   mirror.words[sym.image_build_id + 1] = img.words[sym.image_build_id + 1];
 
-  // The capture boot omits the after-menu profile load. It must keep every
-  // dictionary address identical: only the baked boot script changes.
-  const captureKernel = kernel.replace(
-    '    .string "boot-menu u"\n    .string "be"',
-    '    .string "boot-menu  "\n    .string "  "');
-  const captureMirror = Deep16D16DImage.assembleNano({
-    kernel: captureKernel, softfloat, forthFloat,
-    bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
-    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-    defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
-  });
-  const capSym = captureMirror.result.symbols;
-  for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',
-                   'forth_wl', 'image_build_id', 'current']) {
-    if (capSym[k] !== sym[k]) {
-      throw new Error(`the capture boot moved ${k}: 0x${capSym[k].toString(16)} ` +
-                      `vs 0x${sym[k].toString(16)}`);
-    }
-  }
-  captureMirror.words[capSym.image_build_id] = img.words[sym.image_build_id];
-  captureMirror.words[capSym.image_build_id + 1] = img.words[sym.image_build_id + 1];
-
-  // Boot the source path and let the compiler build the dictionary. The
-  // capture boot stops before the after-menu profile load, so the baseline is
-  // exactly essentials + sd-base.
+  // The shipping image starts in a selected mode. The capture runs start in
+  // mode 0 (base only), so the baseline is exactly base.
   const includePole = process.argv.includes('--with-pole');
-  const base = buildSlices({ includePole });
-  const booted = bootConsole(captureMirror, base, capSym);
+  const base = buildSlices({ includePole, startMode: 0 });
+  const booted = bootConsole(mirror, base, sym);
   // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
   // dict_base_var; the loader compares the metadata with the Forth constant.
-  const dictBase = booted.number('dict-base .') & 0xffff;
-  const limit = booted.ds(capSym.dict_limit_var);
-  const here = booted.ds(capSym.dp_var);
-  const start = booted.number('snapshot-base @ .') & 0xffff;
-  const initXt = booted.number('snapshot-init @ .') & 0xffff;
-  const headCell = booted.ds(capSym.current);
+  const dictBase = booted.number('dict-base .');
+  const limit = booted.ds(sym.dict_limit_var);
+  const here = booted.ds(sym.dp_var);
+  const start = booted.number('snapshot-base @ .');
+  const initXt = booted.number('snapshot-init @ .');
+  const headCell = booted.ds(sym.current);
   const headValue = booted.ds(headCell);
-  const build = ((booted.ds(capSym.image_build_id + 1) << 16) |
-                 booted.ds(capSym.image_build_id)) >>> 0;
+  const build = ((booted.ds(sym.image_build_id + 1) << 16) |
+                 booted.ds(sym.image_build_id)) >>> 0;
   if (build !== parseInt(img.build.slice(0, 8), 16)) {
     throw new Error(`simulated build 0x${build.toString(16)} does not match ${img.build}`);
   }
@@ -293,34 +273,35 @@ async function main() {
 
   const baseline = capture(booted, 'boot-dict', start, here, FLAGS, initXt);
 
-  // The Forth variants get a util-dict captured after utilities + dev +
-  // sd-expansion. The source fallback is the same three modules.
-  const utilBooted = bootConsole(mirror, base, sym);
-  const bxEnd = utilBooted.number('bx-end @ .') & 0xffff;
+  // start-mode 1 loads utilities + dev + sd-expansion (the util-dict source
+  // fallback). The delta runs from the post-base here to the post-util here.
+  const utilBooted = bootConsole(mirror,
+    buildSlices({ includePole, startMode: 1 }), sym);
   const utilHere = utilBooted.ds(sym.dp_var);
-  if (!(here < bxEnd && bxEnd < utilHere)) {
-    throw new Error(`bad util range 0x${bxEnd.toString(16)}..` +
-                    `0x${utilHere.toString(16)} (base 0x${here.toString(16)})`);
+  if (!(here < utilHere)) {
+    throw new Error(`bad util range 0x${here.toString(16)}..` +
+                    `0x${utilHere.toString(16)}`);
   }
-  const util = capture(utilBooted, 'util-dict', bxEnd, utilHere, 0, 0);
+  const util = capture(utilBooted, 'util-dict', here, utilHere, 0, 0);
 
   // Asm is a small delta on top of util-dict, not on the bare base.
-  utilBooted.type('s" asm" need', 50_000_000);
-  const asmEnd = utilBooted.ds(sym.dp_var);
-  const asm = capture(utilBooted, 'asm-dict', utilHere, asmEnd, 0, 0);
+  const asmBooted = bootConsole(mirror,
+    buildSlices({ includePole, startMode: 2 }), sym);
+  const asmEnd = asmBooted.ds(sym.dp_var);
+  const asm = capture(asmBooted, 'asm-dict', utilHere, asmEnd, 0, 0);
 
   // Lila needs a fresh boot without utilities: its start must be the same
   // post-boot `here` as the base. The delta also runs h-init after the restore;
   // the heap itself lives in PSRAM and is not part of the dictionary snapshot.
-  const lilaBooted = bootConsole(captureMirror, base, capSym);
-  const lilaStart = lilaBooted.ds(capSym.dp_var);
+  const lilaBooted = bootConsole(mirror, base, sym);
+  const lilaStart = lilaBooted.ds(sym.dp_var);
   if (lilaStart !== here) {
     throw new Error(`the Lila boot starts at 0x${lilaStart.toString(16)}, ` +
                     `not the baseline 0x${here.toString(16)}`);
   }
   lilaBooted.type('s" lila" need', 300_000_000);
-  const lilaEnd = lilaBooted.ds(capSym.dp_var);
-  const lilaInit = lilaBooted.number("' h-init .") & 0xffff;
+  const lilaEnd = lilaBooted.ds(sym.dp_var);
+  const lilaInit = lilaBooted.number("' h-init .");
   const lila = capture(lilaBooted, 'lila-dict', lilaStart, lilaEnd, 1, lilaInit);
 
   // The Lila library heap: start a fresh session, record its baseline, then
@@ -330,7 +311,8 @@ async function main() {
   const varAddr = {};
   for (const w of ['l-hp', 'l-hused', 'l-hf', 'l-gcfloor', 'l-gc?', 'l-symblk',
                    'l-varsblk', 'l-src', 'l-code', 'l-nsym', 'l-sym-n', 'l-basehp']) {
-    varAddr[w] = lilaBooted.number(`${w} .`) & 0xffff;
+    // u. so an address above 0x7FFF is not printed as a negative number.
+    varAddr[w] = lilaBooted.number(`${w} u.`);
   }
   const heapVersion = lilaBooted.number('l-heap-version .');
   lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
@@ -387,7 +369,13 @@ async function main() {
   const libheap = { meta: heapMeta, data: heapData, lens: heapLens };
 
   const profiles = [baseline, util, asm, lila];
-  const final = buildSlices({ includePole, dicts: profiles, libheap });
+  // The capture builds keep the content slices so the profiles can compile
+  // utilities/lila from BF. The shipping image carries only the boot layer
+  // plus the heap; the content lives on IF.
+  const contentBuild = buildSlices({ includePole, dicts: profiles, libheap });
+  const final = buildSlices({ includePole, dicts: profiles, libheap, content: false });
+  const finalBase = buildSlices({ includePole, startMode: 0, dicts: profiles, libheap,
+                                  content: false });
 
   // Self-check: the generated slice words must carry the metadata and data
   // verbatim, or the loader's guard would reject a snapshot we just made.
@@ -424,10 +412,10 @@ async function main() {
 
   // Verification on the shipping image: both boots stop at read_line; the
   // snapshot one must be much faster and end with the same dictionary state.
-  const sourceRun = bootSilent(captureMirror, base, capSym);
-  const snapRun = bootSilent(captureMirror, final, capSym);
+  const sourceRun = bootSilent(mirror, base, sym);
+  const snapRun = bootSilent(mirror, finalBase, sym);
   for (const [what, run] of [['source', sourceRun], ['snapshot', snapRun]]) {
-    if (run.ds(capSym.dp_var) !== here) {
+    if (run.ds(sym.dp_var) !== here) {
       throw new Error(`the ${what} boot ended at 0x${run.ds(sym.dp_var).toString(16)}`);
     }
     if (run.ds(headCell) !== headValue) {
@@ -485,6 +473,14 @@ async function main() {
     },
   };
 
+  // The shipping BF image omits the content slices (they live on IF), but the
+  // manifest keeps their metadata so the chess/UI tests can name them.
+  const contentObjects = {};
+  for (const [name, o] of Object.entries(contentBuild.manifest.objects)) {
+    if (!final.manifest.objects[name]) contentObjects[name] = o;
+  }
+  final.manifest.objects = { ...final.manifest.objects, ...contentObjects };
+
   if (!check) {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, final.bytes);
@@ -500,6 +496,26 @@ async function main() {
     }
     console.log(`  boot steps: source ${report.source_steps}, ` +
                 `snapshot ${report.snapshot_steps}`);
+
+    // Phase 4 content: the sources, apps, samples, Lila heap and graphics
+    // assets are also written as FAT files for the IF volume. The BF image
+    // keeps its copies until the final cut; the two are generated from the
+    // same objects, so they cannot disagree.
+    const assets = buildAssetWords();
+    const ifFiles = buildIfContentFiles(contentBuild.content, libheap, {
+      words: [...assets.tiles, ...assets.sprites, ...assets.palette],
+      tileWords: assets.tiles.length,
+      spriteWords: assets.sprites.length,
+      paletteWords: assets.palette.length,
+    });
+    writeIfContent(IF_CONTENT_DIR, ifFiles);
+    const ifImage = buildIfImage({
+      files: Object.entries(ifFiles).map(([name, data]) => ({ name, data })),
+    });
+    const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+    fs.writeFileSync(ifPath, ifImage.image);
+    console.log(`  ${path.relative(ROOT, ifPath)}  ${ifImage.image.length} bytes, ` +
+                `${ifImage.files} file(s), ${ifImage.clusters} clusters`);
   }
   return report;
 }

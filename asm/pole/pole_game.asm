@@ -235,7 +235,8 @@ game_left:
     LDI 6
     MOV R4, R0
     SUB R3, R4
-    LDI -128
+    LDI 0x7FC0
+    MOV R0, R0 << 1
     MOV R4, R0
     CMP R3, R4
     JNC game_left_ok
@@ -458,7 +459,8 @@ game_no_lap:
 ; whatever the renderer costs.
 ; ---------------------------------------------------------------------------
 game_wait_frame:
-    LDI SEG_IO
+    LDI 0x7800
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0066
     MOV R2, R0
@@ -807,7 +809,8 @@ game_cell_map:
     LDI 1
     SL R0, 15
     OR R3, R0
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     STS R3, ES, R5
     JMP LR

@@ -2025,37 +2025,45 @@ test('BIOS_BASE names the segment base, and the deltas stay deltas', () => {
     'the LDI must take the segment offset, not the 20-bit label');
 });
 
-test('MOV PC, Rx is the jump form, and ADD PC, Rx is not one', () => {
-  // Pinning the one that looks replaceable. "ADD PC, R0" assembles, is accepted
-  // by all three cores, and is wrong: an ALU write to R15 is a plain store, so
-  // the PC is already post-incremented and it lands short of the target. It
-  // takes no delay slot either. Only MOV/SOP route through the rd === 15 check
-  // that arms one.
-  const jumps = (mid) => {
-    const r = assemble('start:\n  LDI tgt\n  MOV R2, R0\n  ' + mid + '\n  HLT\n'
-      + 'tgt:\n  LDI 0x1234\n  HLT\nfall:\n  LDI 0x5678\n  HLT\n');
-    assert.equal(r.success, true, `${mid} should assemble`);
-    return r;
-  };
-  const landed = (r) => {
-    const v = r.registers[0] & 0xFFFF;
-    if (v === 0x1234) return 'jumped';
-    if (v === 0x5678) return 'fell through';
-    return `R0=0x${v.toString(16)}`;
-  };
+test('MOV PC, Rx is delayed absolute; ADD R15, Rs is PC + 1 + Rs', () => {
+  // Two different redirects that both look like a jump:
+  //   MOV PC, Rx  -> delayed, target is Rx exactly
+  //   ADD R15, Rs -> non-delayed, target is PC + 1 + Rs (a relative jump)
+  // The second is the ISA's only non-delayed register-relative jump; the old
+  // version of this test claimed the ALU write was discarded.
+  const run = (src) => runJs(assemble(src), { cs: 0, ds: 0, ss: 0, es: 0, maxSteps: 300 });
 
-  const at = (r) => runJs(r, { cs: 0, ds: 0, ss: 0, es: 0, maxSteps: 300 });
-  const mov = jumps('MOV PC, R2');
-  const add = jumps('ADD PC, R2');
-  assert.equal(landed(at(mov)), 'jumped', 'MOV PC, R2 must reach the target');
-  assert.notEqual(landed(at(add)), 'jumped',
-    'ADD PC, R2 is a store to R15, not a jump. If this ever starts jumping, the '
-    + 'post-increment behaviour changed and the BIOS comment needs revisiting.');
+  const mov = run(`
+        .org 0
+        LDI tgt
+        MOV R2, R0
+        MOV PC, R2
+        LDI 0x00AA        ; delay slot: runs before the transfer
+tgt:
+        MOV R5, R0        ; R5 = 0x00AA when the slot ran
+        LDI 0x1234
+        HLT
+  `);
+  assert.equal(mov.registers[0] & 0xFFFF, 0x1234, 'MOV PC, Rx reaches the target');
+  assert.equal(mov.registers[5] & 0xFFFF, 0x00AA,
+    'MOV PC, Rx takes a delay slot');
 
-  // The BIOS really does use MOV PC, not ADD PC.
-  const jmp = res.listing.find(l => typeof l.address === 'number'
-    && /MOV PC, R0/.test(l.line || ''));
-  assert.ok(jmp, 'the unknown-code path no longer jumps through MOV PC, R0');
+  const add = run(`
+        .org 0
+        LDI 0x000D        ; tgt (0x10) - (ADD address + 1)
+        MOV R2, R0
+        ADD R15, R2       ; at 0x02 -> 0x03 + 0x0D = 0x10
+        LDI 0x0BAD        ; not a delay slot: skipped by the redirect
+        MOV R7, R0
+        HLT
+        .org 0x10
+tgt:
+        LDI 0x1234
+        HLT
+  `);
+  assert.equal(add.registers[0] & 0xFFFF, 0x1234, 'ADD R15, Rs reaches PC + 1 + Rs');
+  assert.equal(add.registers[7] & 0xFFFF, 0x0000,
+    'ADD R15, Rs takes no delay slot');
 });
 
 test('every BIOS label is distinct, ordered, and inside the block', () => {

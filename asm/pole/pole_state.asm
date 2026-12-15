@@ -77,7 +77,8 @@ pole_state_init:
     MOV R2, R0
     LDI 5
     ST R0, R2, 0
-    LDI -64
+    LDI 0x7FE0
+    MOV R0, R0 << 1
     ST R0, R2, 1
     LDI 0
     ST R0, R2, 2
@@ -98,13 +99,13 @@ pole_state_init:
     ADD R2, 4
     ; the remaining slots stay outside the road; the renderer shows six
     ; opponents because the player's wide car uses two OAM slots
-    LDI -1
+    LSI R0, -1
     ST R0, R2, 0
     ADD R2, 4
-    LDI -1
+    LSI R0, -1
     ST R0, R2, 0
     ADD R2, 4
-    LDI -1
+    LSI R0, -1
     ST R0, R2, 0
 
     JMP LR

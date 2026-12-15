@@ -270,7 +270,10 @@ test('Blinky starts outside the lair and the other three leave through the door'
   let ready = false;
   for (let i = 0; i < 220 && !ready; i++) {
     run(sim, 1);
-    if (st(sim, 'ST_DOTS') === 244 && st(sim, 'ST_PAC_C') === 15 && st(sim, 'ST_PAC_R') === 17) ready = true;
+    // The reset sets Pac-Man's cell before the ghost rows, so waiting on the
+    // first ghost row too makes "initialised" mean the whole actor block.
+    if (st(sim, 'ST_DOTS') === 244 && st(sim, 'ST_PAC_C') === 15
+        && st(sim, 'ST_PAC_R') === 17 && st(sim, 'ST_GHOST_R') === 9) ready = true;
   }
   assert.ok(ready, 'the game initialised');
   const cols = [0, 1, 2, 3].map((i) => sim.memory[BLOCK + S.ST_GHOST_C + i]);

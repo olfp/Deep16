@@ -161,10 +161,13 @@ does not instantiate them. The packed-image tile experiment stays RX-only and
 does not define `D16_PERIPH`.
 
 - **Timer — `rtl/deep16_timer.sv`, `0xF0020`–`0xF002F`.** A 32-bit
-  millisecond counter with a 32-bit compare and a sticky match flag. It is
-  polled; the IRQ-enable bit is stored for a later SIC but no interrupt is
-  wired into the CPU yet. Registers: CTRL `0x20`, VALUE low/high `0x22`/`0x24`,
-  compare low/high `0x26`/`0x28`, STATUS `0x2A`.
+  millisecond counter and a 15 kHz tick (450 cycles at 6.75 MHz) that drives
+  SIC pending bit 1. The IRQ-enable bit is stored; the SIC ENABLE mask selects
+  the source. The former 32-bit compare and sticky match flag were removed to
+  recover CLS for the GW1NR-9C; no shipping software used them. The old compare
+  addresses (`0x26`/`0x28`) read zero and ignore writes, and CTRL.b1 /
+  STATUS.b0 are reserved zero. Registers: CTRL `0x20`, VALUE low/high
+  `0x22`/`0x24`, STATUS `0x2A`.
 - **SPI — `rtl/deep16_spi.sv`, `0xF0080`–`0xF008F`.** One byte-wide mode-0
   master, 8 bits MSB first, programmable half-period divider, two active-low
   chip selects. Registers: CTRL `0x80` (CS bits), STATUS `0x82` (busy, done,

@@ -454,6 +454,8 @@ module deep16_core
   deep16_regfile u_regfile (
     .clk       (clk),
     .rst       (rst),
+    // fwd_ex() already maps a read of index 15 to pc_reg_val on this core.
+    .pc_val    (16'h0000),
     .raddr1    (id_rd.a1),     .rdata1_n   (rf1_n),      .rdata1_s(rf1_s),
     .raddr2    (id_rd.a2),     .rdata2_n   (rf2_n),      .rdata2_s(rf2_s),
     .raddr3    (id_rd.a3),     .rdata3_n   (rf3_n),      .rdata3_s(rf3_s),
@@ -847,7 +849,7 @@ module deep16_core
         end
 
         3'd2: begin                                             // LDI
-          imm_val = {id_ex.instr[14], id_ex.instr[14:0]};
+          imm_val = {1'b0, id_ex.instr[14:0]};
           reg_we_a = 1'b1; reg_wa = 4'd0; reg_da = imm_val;
           flags_we = 1'b1; last32 = {16'h0000, imm_val};
         end

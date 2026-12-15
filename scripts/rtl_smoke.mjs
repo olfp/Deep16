@@ -136,7 +136,8 @@ compare('MUL32/DIV32 odd destination', {
 // 5) load/store with a negative offset
 compare('LD/ST negative offset', asm(`
         LSI SP, 15
-        LDI 0x7BEF
+        LDI 0x7DF7
+        MOV R0, R0 << 1 + 1
         MOV R1, R0, 0
         ST R1, SP, -2
         LD R2, SP, -2
