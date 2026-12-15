@@ -60,7 +60,7 @@ if (withSlice) {
   // The ted boot: kernel flat image at low memory, its DS mirror, the BIOS
   // block at CS=0x3000, the SWI vector, the BDOS chapter and the slice image.
   const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
-    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+    defines: { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
   });
   if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
   image = buildMemory(kernel);
@@ -89,7 +89,7 @@ if (withSlice) {
   if (withBdos) placeBdos(image);
   if (withFlash) {
     const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
-      defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+      defines: { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
     });
     if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
     const kmem = buildMemory(kernel);

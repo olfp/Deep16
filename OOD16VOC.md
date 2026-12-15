@@ -624,6 +624,9 @@ body uses strings and arrays this traversal does not compile. So:
   frame ABI `OPV16` emits — the parameter is at `FP+2` — and writes to the
   UART transmit data register.
 
+Both hand-written stubs were replaced by the real `Out` library and a BIOS
+SWI bridge in §37.
+
 ### 16.4 Two mistakes worth keeping
 
 * **`LDI`'s operand is the 15-bit field, not the value.** `LDI 0xF000` is
@@ -1731,3 +1734,57 @@ returns to `SP=0x1800`, with BDOS `DS` and `ES` restored:
 
 Earlier fixtures still pass: `BdosTest` (`id = 0x4244`, `version = 1`),
 `FilesTest` (`r = 0x1234`), and `StringsTest` (`la = 2`, `same = 0`, `diff = 8`).
+
+## 37. Real `Out` over BIOS, string literals and open arrays
+
+The console stub is gone. `ood16/rt/Out.Mod` is a real Oberon library
+(`Char`, `Ln`, `String`, `Int`) over `ood16/rt/Bios.Mod`; `ood16/stubs/BiosStub.asm`
+implements the only primitive, `Bios.PutChar(ch)`, with `SWI` function 2.
+The old `ood16/stubs/Out.Mod` declarations and `OutStub.asm` are removed.
+
+### 37.1 The BIOS SWI bridge
+
+`Bios_PutChar` keeps its state on the stack through `R13`, because the BIOS
+clobbers the shared scratch registers (`R4`, `R7`, `R8..R12`) while `R0..R3`
+and `R13/R14` are banked across `SWI`. The active `R12` is not banked, so the
+stub saves/restores `R6` (the zero register), `R11` (the linker's heap base)
+and `R12` (FP), loads `R1` with the character, sets `R0 = 2`, and executes
+`SWI`. No direct MMIO write remains in the library.
+
+`run-asm.mjs --slice` now assembles the kernel/BIOS with `CONSOLE_MIRROR`, so
+BIOS output reaches both the tile screen and the simulator's UART queue while
+still running that same BIOS path.
+
+### 37.2 What OPV16 had to add
+
+The standard `Out.String("...")` call passes a string literal to an open
+`ARRAY OF CHAR` parameter, so two gaps in `OPV16` were filled:
+
+* **String literals** get a static copy in the module's data segment after the
+  descriptors. `CollectStrings` allocates one DS cell per character plus the
+  NUL cell and stores the module-relative offset in `conval.intval`; passing
+  it to an open-array formal loads `<Module>_D+offset` with `LWI`.
+* **Open-array parameters** (`ARRAY OF CHAR`) travel as one DS address cell
+  for now. In `Addr`, indexing an open-array formal loads the address from its
+  frame cell instead of using the cell's own address; in `Call`, a literal or
+  an array designator pushes that address. There is no hidden length yet, so
+  the libraries treat these strings as NUL-terminated and `LEN` on them remains
+  unsupported.
+
+`Out.Int(x, n)` right-justifies in field width `n`, prints the sign before the
+digits, and handles `-32768` with a static string because its magnitude does
+not fit a 16-bit `INTEGER`.
+
+### 37.3 Verified
+
+| Fixture | Result |
+|---|---|
+| `Hello.Mod` | `uart = hello from ood16\x0a`, `SP = 0x1800` |
+| `OutTest.Mod` | `uart = hi 0    42   -7  -32768\x0aliteral`, `SP = 0x1800` |
+| `ImportOut.Mod` | `uart = Hi\x0a` through the real `Out` and `BiosStub` |
+
+`OutTest` covers both a fixed CHAR array (`Out.String(s)`) and a string literal
+(`Out.String("literal")`), plus `Out.Int` zero, padding, negative and minimum
+values. The earlier `BdosTest`, `FilesTest`, `StringsTest`, `FilesRoundTrip`,
+`Tiny` and `Control` fixtures still pass after the compiler and harness
+changes.

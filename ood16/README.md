@@ -21,7 +21,8 @@ fixture needs the link step, because static data is addressed as
 it in the JS core (`tests/helpers.js`), so a fixture is checked against the
 hardware semantics, not against a reading of the listing.
 
-All fixtures run with `DS = 0` and `SP = 0x0400`; variables are assigned cells
+Flat fixtures run with `DS = 0` and `SP = 0x1800`; `--slice` fixtures run at
+`CS = 0x0800`, `DS = SS = 0x9000`, `SP = 0x1800`. Variables are assigned cells
 in declaration order.
 
 | Fixture | Covers | Cells after the run |
@@ -53,8 +54,10 @@ in declaration order.
 | `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
 | `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
 | `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
-
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
+| `Hello.Mod` | string literal + `Out.String`/`Out.Ln` over BIOS SWI | `uart = hello from ood16\x0a` |
+| `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
+| `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
 | `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:511` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
 
 `FilesRoundTrip.Mod` runs in the **app-slice layout** (`CS=0x0800`,
@@ -96,18 +99,28 @@ node ood16/link-asm.mjs linked.asm Pointers.asm ood16/rt/Heap.asm \\
 node ood16/run-asm.mjs linked.asm
 ```
 
-`ImportOut.Mod` needs `OutStub` because it imports `Out`:
+`Out` is a real library module over BIOS (`ood16/rt/Out.Mod`), whose console
+primitive is the SWI bridge in `ood16/stubs/BiosStub.asm`. Build the declaration
+module for its symbol file, compile `Out` as a library, and compile the entry
+module with `-m`:
 
 ```sh
-~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Out.Mod     # symbol file only
-~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/ImportOut.Mod
-node ood16/link-asm.mjs linked.asm ImportOut.asm ood16/stubs/OutStub.asm
-node ood16/run-asm.mjs linked.asm                          # uart = Hi\x0a
+~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bios.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Out.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/Hello.Mod
+node ood16/link-asm.mjs hello.asm Hello.asm Out.asm ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --slice hello.asm     # uart = hello from ood16\x0a
 ```
 
-The linker refuses to combine two modules that both declare globals: module
-data is not relocated yet, so they would share cells. One linked module may
-declare them.
+Use the same link line with `OutTest.asm` or `ImportOut.asm` in place of
+`Hello.asm`. `--slice` builds the kernel/BIOS with `CONSOLE_MIRROR`, so BIOS
+output reaches both the tile screen and the simulator's UART queue.
+`Out.String` accepts string literals and NUL-terminated CHAR arrays;
+`Out.Int(x, n)` right-justifies in width `n`.
+
+The linker assigns each module a data base and addresses its statics as
+`<Module>_D+offset`; `Out` and `Hello` can therefore both have module data in
+one image.
 
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.
