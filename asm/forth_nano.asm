@@ -4333,16 +4333,13 @@ boot_script:
     .string "create en 0 , create es 0 ,"
     .string "create boot-loaded 0 ,"
     .string ": boot-once ;"
-    .string ": boot-menu ;"
-    .string ": boot-dict ;"
-    .string ": u ;"
-    .string ": be ;"
+    .string ": start-path ;"
     .string "create cf-burst-prim 0x2F49 ,"
     .string ": cf-burst cf-burst-prim execute ;"
     .string "create slice-write-prim 0x4988 ,"
     .string ": slice-write slice-write-prim execute ;"
     .string ": slice ( n -- a )"
-    .string "  dup 0 512 within 0= if .\" slice\" cr drop slice-buf exit then"
+    .string "  dup 0 224 within 0= if .\" slice\" cr drop slice-buf exit then"
     .string "  dup slice-sec ! slice-buf bdos-slice"
     .string "  slice-buf dup @ 0x8000 and slice-wp ! ;"
     .string ": slice-valid? ( a -- f )"
@@ -4352,7 +4349,7 @@ boot_script:
     .string ": screen"
     .string "  es ! 0 en !"
     .string "  begin"
-    .string "    en @ 511 > if exit then"
+    .string "    en @ 223 > if exit then"
     .string "    es @ slice dup slice-valid? 0= if drop exit then drop"
     .string "    slice-buf 8 cells + 2040 evaluate-slice"
     .string "    slice-buf slice-link dup es ! 0xffff = if exit then"
@@ -4375,18 +4372,16 @@ boot_script:
     .string "      dup slice-name= if 1 cells + @ nip unloop exit then"
     .string "    then drop"
     .string "  loop drop 0xffff ;"
+    .string "create if-need-xt 0 ,"
     .string ": need ( a u -- )"
     .string "  boot-loaded @ if 2drop exit then"
-    .string "  slice-find dup 0xffff = if drop exit then"
-    .string "  >r .\" Loading \" sf-a @ sf-l @ type cr r> screen ;"
+    .string "  2dup slice-find dup 0xffff = if"
+    .string "    drop if-need-xt @ ?dup if execute else 2drop then exit"
+    .string "  then"
+    .string "  >r 2drop .\" Loading \" sf-a @ sf-l @ type cr r> screen ;"
     .string ": boot.msg ;"
     .string "1 screen"
-    .string "s\" dict\" need"
-    .string "boot-dict"
-    .string "s\" essentials\" need s\" sd-base\" need"
-    .string "boot-once 0 boot-loaded !"
-    .string "boot-menu u"
-    .string "be"
+    .string "start-path"
 ; <<< end generated >>>
     .text ""              ; the empty line that ends the script
 .endif
@@ -16748,9 +16743,9 @@ bios_entry:
     ; A label resolves to a 20-bit address, but LDI takes a 15-bit signed
     ; immediate, so the delta is what fits. CS is already 0xF800, so the
     ; segment offset is also the jump target.
-    ; MOV PC, Rx is the jump form, not ADD PC, Rx: an ALU write to R15 is a
-    ; plain store - the PC is already post-incremented, so it would land short
-    ; of the target, and it takes no delay slot.
+    ; MOV PC, Rx is the delayed, absolute jump form. ADD R15, Rx is the
+    ; non-delayed, register-relative form (PC <- PC + 1 + Rx); this path uses
+    ; MOV because R0 holds a segment offset, not a delta.
     LDI bios_unknown - BIOS_BASE
     MOV PC, R0
     NOP

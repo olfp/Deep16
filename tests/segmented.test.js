@@ -90,7 +90,7 @@ function placeBdosCore(mem) {
   }
 }
 
-const slices = buildSlices();
+const slices = buildSlices({ wp: false });
 const helloFirst = slices.manifest.objects.hello.first;
 const pingFirst = slices.manifest.objects.ping.first;
 const utilitiesFirst = slices.manifest.objects.utilities.first;
@@ -199,16 +199,15 @@ test('sprites-off clears every OAM descriptor', () => {
 });
 
 test('the config flash identifies and the directory is readable', () => {
-  // The boot loader brings up start and essentials from the config flash;
-  // the directory still lists every object, including the on-demand utilities.
+  // The boot loader brings up start and base from the config flash; the
+  // directory still lists every object, including the on-demand utilities.
   assert.match(boot, /> /);
   const id = line('cf-id');
   assert.match(id, /85 60 16/);
   const d = line('dir');
   assert.match(d, /hello/);
-  assert.match(d, /essentials/);
+  assert.match(d, /base/);
   assert.match(d, /graphics/);
-  assert.match(d, /sd-base/);
   assert.match(d, /sd-expansion/);
   assert.match(d, /utilities/);
   assert.match(d, /\/TXT/);
@@ -230,7 +229,7 @@ test('the assembly block reader streams a whole slice', () => {
   const off = SCREEN_BASE + helloFirst * 4096;
   const header = sim.spiFlash.mem[off] | (sim.spiFlash.mem[off + 1] << 8);
   const payload = sim.spiFlash.mem[off + 16] | (sim.spiFlash.mem[off + 17] << 8);
-  const t1 = `${helloFirst} 512 + slice-buf cf-burst slice-buf @ . cr`;
+  const t1 = `${helloFirst} 0xA0 + slice-buf cf-burst slice-buf @ . cr`;
   assert.equal(number(line(t1), t1), header);
   const t2 = 'slice-buf 8 cells + @ . cr';
   assert.equal(number(line(t2), t2), payload);
@@ -327,21 +326,20 @@ test('list finds a slice by name and prints it', () => {
   assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'list leaves the stack clean');
 });
 
-test('slice 511 is valid for the slice tools', () => {
-  // fcreate allocates downward from 512, so its first slice is 511.
-  // The tools used 0..510 because `0 511 within` excluded the top slice.
-  line('511 3 slice-create');
-  line('s" foo511" slice-name!');
-  line('s" hello511" slice-buf 8 cells + swap move');
+test('slice 223 is valid for the slice tools', () => {
+  // fcreate allocates downward from 224, so its first slice is 223.
+  line('223 3 slice-create');
+  line('s" foo223" slice-name!');
+  line('s" hello223" slice-buf 8 cells + swap move');
   line('slice-flush');
-  line('511 dir-add');
+  line('223 dir-add');
 
-  const listed = line('list foo511');
-  assert.match(listed, /hello511/);
-  assert.doesNotMatch(listed, /0\.\.511/);
+  const listed = line('list foo223');
+  assert.match(listed, /hello223/);
+  assert.doesNotMatch(listed, /0\.\.223/);
 
-  line('511 dir-remove');
-  line('511 slice drop');
+  line('223 dir-remove');
+  line('223 slice drop');
   line('slice-buf 0xFFFF swap !');
   line('slice-flush');
 });
@@ -526,7 +524,7 @@ test('the μ-law sample runs from the sound window on the FIFO IRQ', () => {
 
   // `sample-start` only loads the window and enables the FIFO-low IRQ; it must
   // not consume a burst itself.
-  assert.match(line(`${pingFirst} sample-start`), / ok/);
+  assert.match(line(`${pingFirst} sample-slice`), / ok/);
   const win = 0xE0000;                  // segment 0xE000
   assert.equal(sim.memory[win] & 0xffff, 1, 'run flag set');
   const firstPos = sim.memory[win + 2] & 0xffff;
@@ -660,7 +658,7 @@ test('device prefixes route the slice tools to BF and SD', () => {
   const clean = (where) => assert.equal(
     number(line('depth . cr'), 'depth . cr'), 0, `clean after ${where}`);
   const bf = line('dir BF:');
-  assert.match(bf, /essentials/);
+  assert.match(bf, /base/);
   clean('dir BF:');
   const sd = line('dir SD:');
   assert.match(sd, /SD:/);
@@ -1105,7 +1103,7 @@ test('the 2-second swoosh loads every linked μ-law slice', () => {
   assert.ok(Math.abs(man.samples / 11100 - 2.01) < 0.05, 'about two seconds');
 
   const win = 0xE0000;
-  assert.match(line(`${man.first} sample-start`), / ok/);
+  assert.match(line(`${man.first} sample-slice`), / ok/);
   assert.equal(sim.memory[win] & 0xffff, 1, 'run flag set');
   assert.equal(sim.memory[win + 3] & 0xffff, man.count * 4080, 'all slices queued');
   assert.equal(sim.memory[win + 0x100] & 0xffff,

@@ -65,7 +65,8 @@ test('the BDOS chapter is a SYSTEM slice right after start', () => {
   const { words, manifest } = buildSlices();
   const man = manifest.objects.bdos;
   assert.ok(man, 'the directory lists bdos');
-  assert.equal(man.first, 2, 'bdos follows start');
+  assert.equal(man.first, manifest.objects.start.first + manifest.objects.start.count,
+               'bdos follows start');
   assert.ok(man.count >= 1, 'the chapter fits its slices');
   const base = man.first * SLICE_WORDS;
   assert.equal(words[base] & 0xff, TYPES.SYSTEM, 'slice type is system');
@@ -148,4 +149,18 @@ test('the directory lists the apps and their flags', () => {
                    'the game flag marks exactly the games');
   assert.ok(entries.some((e) => e.name === 'games' && e.type === TYPES.TEXT));
   assert.equal(entries.some((e) => e.name === 'ps2host'), false, 'the sender lives in the BIOS');
+});
+
+test('the shipping image write-protects every BF slice except the start chain', () => {
+  const { words, manifest } = buildSlices();
+  const start = manifest.objects.start;
+  for (let i = 0; i < manifest.slices; i++) {
+    const wp = (words[i * SLICE_WORDS] & 0x8000) !== 0;
+    const inStart = i >= start.first && i < start.first + start.count;
+    assert.equal(wp, !inStart, `slice ${i} WP`);
+  }
+  assert.equal(manifest.write_protected, true);
+  const writable = buildSlices({ wp: false });
+  for (let i = 0; i < writable.manifest.slices; i++)
+    assert.equal(writable.words[i * SLICE_WORDS] & 0x8000, 0, `writable slice ${i}`);
 });

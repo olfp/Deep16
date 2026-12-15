@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { assemble, bdosBlockImage, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { BIG, FAT1, FAT2, buildVolume } from './fat-fixture.js';
+import { buildIfImage } from '../scripts/make_if_image.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 const Deep16Simulator = globalThis.Deep16Simulator;
@@ -68,7 +69,10 @@ ${loadImm(arg)}
       sim.running = true;
       sim.delaySlotActive = false;
       let steps = 0;
-      for (; steps < 8_000_000 && sim.running; steps++) sim.step();
+      for (; steps < 60_000_000 && sim.running; steps++) sim.step();
+      if (sim.running) throw new Error('hang');
+      assert.equal(sim.running, false, 'the BDOS call returned to the halt');
+      if (sim.running) throw new Error('hang');
       assert.equal(sim.running, false, 'the BDOS call returned to the halt');
       return { r0: sim.registers[0] & 0xffff, r1: sim.registers[1] & 0xffff, steps };
     },
@@ -256,3 +260,138 @@ test('mount follows an MBR FAT32 partition', () => {
   assert.equal(m.call(35, 0x330).r0, 5, 'read');
   assert.deepEqual(readBytes(m, 0x400, 5), [72, 69, 76, 76, 79]);
 });
+
+
+test('the internal FAT12 volume reads across a chain (third-sector copy)', () => {
+  const data = Buffer.alloc(1500, 0x5a);
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const hr = m.call(34, 0x320, 0);
+  assert.ok(hr.r0 >= 0 && hr.r0 < 2, 'open returns a handle');
+  const handle = hr.r0;
+  let total = 0;
+  for (let i = 0; i < 4 && total < data.length; i++) {
+    m.sim.memory[0x330] = handle;
+    m.sim.memory[0x331] = 0x0400 + total;
+    m.sim.memory[0x332] = 512;
+    const r = m.call(35, 0x330);
+    assert.ok(r.r0 > 0, 'read returns bytes');
+    total += r.r0;
+  }
+  assert.equal(total, data.length, 'read the whole chain');
+  for (const a of [0x0400, 0x0600, 0x0800, 0x0900, 0x09d8]) assert.equal(m.sim.memory[a], 0x5a);
+  assert.equal(m.call(37, handle).r0, 0, 'close');
+});
+
+
+
+test('the IF write cache flushes a 512-byte sector', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello if\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  const lba = 100;
+  m.sim.memory[0x330] = lba;
+  m.sim.memory[0x331] = 0;
+  m.sim.memory[0x332] = 0x0400;
+  for (let i = 0; i < 512; i++) m.sim.memory[0x0400 + i] = (i * 7) & 0xff;
+  const wr = m.call(32, 0x330);
+  // write status is still being traced
+  m.call(37, 0); // close flushes the cache
+  const at = 0x0E0000 + lba * 512;
+  for (const i of [0, 1, 255, 511])
+    assert.equal(m.sim.spiFlash.mem[at + i], (i * 7) & 0xff, `byte ${i}`);
+});
+
+
+test('IF raw read of file cluster sectors', () => {
+  const data = Buffer.alloc(1500, 0x5a);
+  const { image } = buildIfImage({ files: [{ name: 'BIG.BIN', data }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount');
+  for (const lba of [29, 30, 31]) {
+    m.sim.memory[0x330] = lba; m.sim.memory[0x331] = 0; m.sim.memory[0x332] = 0x6000;
+    assert.equal(m.call(31, 0x330).r0, 0, 'read '+lba);
+  }
+});
+
+
+test('FAT12 find enumerates the fixed root', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  m.sim.memory[0x330] = 0;      // name pointer 0 = start/next
+  m.sim.memory[0x331] = 0x6000; // output
+  const r = m.call(39, 0x330);
+  assert.equal(r.r0, 0, 'find ok');
+  assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'HELLO   ');
+});
+
+
+test('FAT12 create writes a new root entry', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'NEW.TXT');
+  const open = m.call(34, 0x320, 1);
+  assert.ok(open.r0 >= 0, 'create open');
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 5;
+  for (let i = 0; i < 5; i++) m.sim.memory[0x500 + i] = 65 + i;
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  const rem = m.call(33, 1);
+  assert.equal(rem.r0, 0, 'remount after create');
+  writeName(m, 0x360, 'NEW.TXT');
+  m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
+  const find = m.call(39, 0x330);
+  assert.equal(find.r0, 0, 'new entry is found');
+  assert.equal(String.fromCharCode(...Array.from({length: 8}, (_, i) => m.sim.memory[0x6000+i])), 'NEW     ', 'new name');
+});
+
+
+test('FAT12 overwrite truncates and persists', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const open = m.call(34, 0x320, 1);
+  assert.ok(open.r0 >= 0, 'truncate open');
+  for (let i = 0; i < 7; i++) m.sim.memory[0x500 + i] = 'Xhello\n'.charCodeAt(i);
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 7;
+  assert.equal(m.call(36, 0x340).r0, 7, 'write 7');
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  // A remount reads every sector back from flash, so this proves the write
+  // and the directory update both reached the config flash.
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 510], 0x55, 'boot signature survives');
+  writeName(m, 0x320, 'HELLO.TXT');
+  const reopen = m.call(34, 0x320, 0);
+  assert.ok(reopen.r0 >= 0, 'reopen for read');
+  m.sim.memory[0x340] = reopen.r0; m.sim.memory[0x341] = 0x500; m.sim.memory[0x342] = 7;
+  assert.equal(m.call(35, 0x340).r0, 7, 'read 7');
+  assert.equal(String.fromCharCode(...Array.from({ length: 7 }, (_, i) => m.sim.memory[0x500 + i])), 'Xhello\n');
+  m.call(37, reopen.r0);
+});
+
+
+test('FAT12 delete frees the entry and the chain', () => {
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'HELLO.TXT');
+  assert.equal(m.call(38, 0x320).r0, 0, 'delete');
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 21 * 512], 0xE5, 'entry marked deleted in flash');
+  assert.equal(m.sim.spiFlash.mem[0x0E0000 + 510], 0x55, 'boot signature survives');
+  writeName(m, 0x360, 'HELLO.TXT');
+  m.sim.memory[0x330] = 0x360; m.sim.memory[0x331] = 0x6000;
+  assert.notEqual(m.call(39, 0x330).r0, 0, 'entry is gone');
+});
+

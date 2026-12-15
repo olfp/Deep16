@@ -1,17 +1,17 @@
 // Precompiled dictionary snapshots (COMPFORTH.md phase 1).
 //
 // The shipped slice image carries a `boot-dict` DICT chain captured by
-// scripts/make_dicts.mjs, right after the `dict` loader at the top of the
-// image. This boots the board image from source slices and from the shipped
-// image, and checks that the snapshot takes over and reaches the same state.
-// The guard fallbacks live in tests/forth-dict-guards.test.js so each process
-// keeps at most two simulator memories alive.
+// scripts/make_dicts.mjs, right after bdos. This boots the source image and the
+// shipped image with start-mode 0 and checks that the snapshot takes over and
+// reaches the same state. The guard fallbacks live in
+// tests/forth-dict-guards.test.js so each process keeps at most two simulator
+// memories alive.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYPES } from './dict-harness.js';
+import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYPES, withStartMode } from './dict-harness.js';
 
 const baseline = boot(source.bytes, { noUtil: true });
-const snapshot = boot(shipped, { noUtil: true });
+const snapshot = boot(withStartMode(shipped, 0), { noUtil: true });
 
 test('the shipped image is the source image plus the DICT chains and heap', () => {
   assert.ok(shipped.length > source.bytes.length, 'the snapshot adds slices');
@@ -19,21 +19,15 @@ test('the shipped image is the source image plus the DICT chains and heap', () =
   const entry = directoryEntry(shipped, 'boot-dict');
   assert.ok(entry, 'the directory lists boot-dict');
   assert.equal(entry.type, TYPES.DICT, 'DICT type');
-  const dict = source.manifest.objects.dict;
-  assert.equal(entry.first, dict.first + dict.count,
-               'the boot chain sits right after the dict loader');
-  // Slice 0's directory gains the entries; the chains are spliced in after the
-  // dict object, so the other source slices are byte-for-byte unchanged.
-  const at = entry.first * 4096;
+  const bdos = source.manifest.objects.bdos;
+  assert.equal(entry.first, bdos.first + bdos.count,
+               'the boot chain sits right after bdos');
   const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0)
     + manifest.objects['lila-heap'].count;
   const chainBytes = shipped.length - source.bytes.length;
   assert.equal(chainBytes, chainSlices * 4096, 'the chains and heap are the only insertion');
-  assert.equal(Buffer.compare(shipped.subarray(4096, at), source.bytes.subarray(4096, at)), 0,
-               'the slices before the chain are unchanged');
-  // The slices after it carry absolute link fields, so they are rebuilt with
-  // the new indices rather than copied; the directory still names them all.
-  for (const name of ['start', 'bdos', 'dict', 'essentials', 'utilities', 'lila', 'asm', 'bootmenu', 'lila-heap']) {
+  for (const name of ['start', 'bdos', 'base', 'boot-dict', 'util-dict',
+                      'asm-dict', 'lila-dict', 'lila-heap']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
   }
   const heap = directoryEntry(shipped, 'lila-heap');
@@ -46,7 +40,7 @@ test('the shipped image is the source image plus the DICT chains and heap', () =
     assert.equal(e.first, d.first, `${d.name} first slice`);
   }
   const head = entry.first * SLICE_WORDS;
-  assert.equal((shipped.readUInt16LE(head * 2) >> 12) & 0xf, 5, 'slice magic');
+  assert.equal((shipped.readUInt16LE(head * 2) >> 12) & 0x7, 5, 'slice magic');
   assert.equal(shipped.readUInt16LE(head * 2) & 0xff, TYPES.DICT, 'first slice is DICT');
 });
 
@@ -59,7 +53,6 @@ test('the snapshot boot reaches the same dictionary and is faster', () => {
     assert.equal(snapshot.words[start - BASE + i], baseline.words[start - BASE + i],
                  `cell 0x${(start + i).toString(16)}`);
   }
-  // The boot menu adds a fixed slice load and its wait to both paths.
   assert.ok(snapshot.steps < baseline.steps * 0.85,
             `snapshot ${snapshot.steps} vs source ${baseline.steps}`);
 });

@@ -12,7 +12,7 @@
 // 128 clocks. The sequencer is in the CPU clock domain and only runs while
 // the core is held in reset.
 module boot_spi_read #(
-  parameter logic [23:0] BASE = 24'h100000
+  parameter logic [23:0] BASE = 24'h080000
 ) (
   input  logic        clk,
   input  logic        rst,

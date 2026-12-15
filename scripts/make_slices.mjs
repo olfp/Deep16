@@ -33,7 +33,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SLICE_WORDS = 2048;
 export const SLICE_BYTES = 4096;
 export const SLICE_PAYLOAD = 2040;
-export const SCREEN_BASE = 0x200000;       // byte address of slice 0
+export const SCREEN_BASE = 0x0A0000;       // byte address of slice 0
 export const MAGIC = 5;
 
 export const TYPES = {
@@ -223,12 +223,17 @@ function sourceSlices(text, firstIndex, baseName) {
 export const BINARY_MAGIC = 0xd16b;
 export const BINARY_VERSION = 1;
 
-function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
-                      segment = 0x2000, flags = 0, wp = false,
-                      type = TYPES.BINARY) {
+function denseWords(sparse) {
   const max = sparse.reduce((m, [a]) => Math.max(m, a), -1);
   const dense = new Array(Math.max(0, max + 1)).fill(0xffff);
   for (const [a, v] of sparse) dense[a] = v & 0xffff;
+  return dense;
+}
+
+function binarySlices(sparse, firstIndex, baseName, entryOffset = 0,
+                      segment = 0x2000, flags = 0, wp = false,
+                      type = TYPES.BINARY) {
+  const dense = denseWords(sparse);
   const payload = [BINARY_MAGIC, BINARY_VERSION, entryOffset, dense.length,
                    segment & 0xffff, ...dense];
   const count = Math.max(1, Math.ceil(payload.length / SLICE_PAYLOAD));
@@ -292,7 +297,8 @@ export function buildSlices(options = {}) {
   const includePole = options.includePole === true;
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const readIf = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
-  const start = read('forth/start.fth');
+  const startHead = read('forth/start.fth');
+  const startTail = read('forth/start-tail.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
   const utilities = read('screens/flash/utilities.fth');
   const bx = read('screens/flash/bx.fth');
@@ -300,6 +306,7 @@ export function buildSlices(options = {}) {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
     const contentFiles = [
       'forth/start.fth',
+      'forth/start-tail.fth',
       'screens/flash/essentials.fth',
       'screens/flash/utilities.fth',
       'screens/flash/bx.fth',
@@ -315,10 +322,9 @@ export function buildSlices(options = {}) {
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
       'screens/flash/chess.fth',
-      'screens/flash/chessui.fth',
       'screens/flash/chessui-art.fth',
       'screens/flash/chess-sound.fth',
-      'screens/flash/bootmenu.fth',
+      'screens/flash/chessui.fth',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
@@ -343,11 +349,13 @@ export function buildSlices(options = {}) {
     const stamp = `${String(d.getUTCFullYear()).slice(-2)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
     return `${stamp} ${digest}`;
   })();
-  const essentials = essentialsRaw + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
   const games = read('screens/flash/games.fth');
   const sdBase = read('screens/flash/sd-base.fth');
+  const base = essentialsRaw + '\n' + sdBase
+    + `\n: build-id ." slices ${buildStamp}" cr ;\n`
+    + 'variable base-head drop\nhere base-head 0 dict-publish\n';
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
@@ -359,16 +367,19 @@ export function buildSlices(options = {}) {
   const lila = stripComments(read('lila/native/lila-native.fth'));
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
-  // CHESS.F, preprocessed for this dialect by research/chess/prep_chess.py.
-  // It is one TEXT object named `chess`:  s" chess" need
   const chess = read('screens/flash/chess.fth');
-  const chessUiArt = read('screens/flash/chessui-art.fth');
-  const chessUi = read('screens/flash/chessui.fth');
+  const chessArt = read('screens/flash/chessui-art.fth');
   const chessSound = read('screens/flash/chess-sound.fth');
-  const bootmenu = read('screens/flash/bootmenu.fth');
+  const chessUi = read('screens/flash/chessui.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
-  if (start.length > SLICE_PAYLOAD) {
-    throw new Error(`forth/start.fth is ${start.length} chars, past one ${SLICE_PAYLOAD}-char screen`);
+  const dictDefs = dictSource.slice(0, dictSource.indexOf('marker snapshot-marker'));
+  if (!dictDefs) throw new Error('dict.fth: the snapshot marker is missing');
+  const startMode = Number.isInteger(options.startMode) ? options.startMode : 1;
+  const start = startHead.replace(/^\d+ constant start-mode/m,
+                                  `${startMode} constant start-mode`)
+    + dictDefs + bx + startTail;
+  if (!start.startsWith(`${startMode} constant start-mode`)) {
+    throw new Error('forth/start.fth: the start-mode line is missing');
   }
 
   const startFirst = 1;
@@ -385,11 +396,9 @@ export function buildSlices(options = {}) {
   const bdosFirst = startFirst + startSlices.length;
   const bdosSlices = binarySlices(bdosWords, bdosFirst, 'bdos', 0, 0x4000, 1,
                                   true, TYPES.SYSTEM);
-  // Boot-required slices first: start, bdos, the dict loader, boot-dict,
-  // essentials and the boot question. Then the games group, then the optional
-  // modules and DICT deltas.
-  const dictFirst = bdosFirst + bdosSlices.length;
-  const dictSlices = sourceSlices(dictSource, dictFirst, 'dict');
+  // Boot-required slices first: start (with the dict loader and bx helpers),
+  // bdos, boot-dict and base. Then the games group, then the optional modules
+  // and DICT deltas.
   const extraDicts = options.dicts ?? [];
   const bootDicts = extraDicts.filter((d) => d.name === 'boot-dict');
   const restDicts = extraDicts.filter((d) => d.name !== 'boot-dict');
@@ -417,118 +426,100 @@ export function buildSlices(options = {}) {
     return { slices, entries, built, next: at };
   };
 
-  const boot = dictChains(bootDicts, dictFirst + dictSlices.length);
-  const essFirst = boot.next;
-  const essSlices = sourceSlices(essentials, essFirst, 'essentials');
-  const bootmenuFirst = essFirst + essSlices.length;
-  const bootmenuSlices = sourceSlices(bootmenu, bootmenuFirst, 'bootmenu');
-
+  const withContent = options.content !== false;
   const gameFlag = (name) => FLAG_APP | (GAME_NAMES.has(name) ? FLAG_GAME : 0);
-  const gamesFirst = bootmenuFirst + bootmenuSlices.length;
-  const gameSlices = sourceSlices(games, gamesFirst, 'games');
-  const flappyFirst = gamesFirst + gameSlices.length;
-  const flappy = buildFlappy();
-  const flappySlices = binarySlices(flappy.words, flappyFirst, 'flappy', 0, flappy.seg,
-                                    gameFlag('flappy'));
-  const froggerFirst = flappyFirst + flappySlices.length;
-  const frogger = buildFrogger();
-  const froggerSlices = binarySlices(frogger.words, froggerFirst, 'frogger', 0,
-                                     frogger.seg, gameFlag('frogger'));
-  const pacFirst = froggerFirst + froggerSlices.length;
-  const pac = buildPacman();
-  const pacSlices = binarySlices(pac.words, pacFirst, 'pacman', 0, 0x2000,
-                                  gameFlag('pacman'));
-  // The Pole road renderer and its on-board timing harness. They are loaded
-  // into segment 0x7000; they are opt-in (--with-pole) while Pole stays
-  // developer-only.
-  let pole = null;
-  let poleSlices = [];
-  const poleFirst = pacFirst + pacSlices.length;
-  if (includePole) {
-    pole = buildPole();
-    poleSlices = binarySlices(pole.words, poleFirst, 'pole', 0, pole.seg, 1);
-  }
+  const boot = dictChains(bootDicts, bdosFirst + bdosSlices.length);
+  const baseFirst = boot.next;
+  const baseSlices = sourceSlices(base, baseFirst, 'base');
 
-  const rest = dictChains(restDicts, poleFirst + poleSlices.length);
-  const utilitiesFirst = rest.next;
-  const utilitiesSlices = sourceSlices(utilities, utilitiesFirst, 'utilities');
-  const bxFirst = utilitiesFirst + utilitiesSlices.length;
-  const bxSlices = sourceSlices(bx, bxFirst, 'bx');
-  const gfxFirst = bxFirst + bxSlices.length;
-  const gfxSlices = sourceSlices(graphics, gfxFirst, 'graphics');
-  const audioFirst = gfxFirst + gfxSlices.length;
-  const audioSlices = sourceSlices(audio, audioFirst, 'audio');
-  const sdBaseFirst = audioFirst + audioSlices.length;
-  const sdBaseSlices = sourceSlices(sdBase, sdBaseFirst, 'sd-base');
-  const sdExpFirst = sdBaseFirst + sdBaseSlices.length;
-  const sdExpSlices = sourceSlices(sdExpansion, sdExpFirst, 'sd-expansion');
-  const sdIncFirst = sdExpFirst + sdExpSlices.length;
-  const sdIncSlices = sourceSlices(sdInc, sdIncFirst, 'sd-inc');
-  const devFirst = sdIncFirst + sdIncSlices.length;
-  const devSlices = sourceSlices(dev, devFirst, 'dev');
-  const lilasdFirst = devFirst + devSlices.length;
-  const lilasdSlices = sourceSlices(lilasd, lilasdFirst, 'lilasd');
-  const helloFirst = lilasdFirst + lilasdSlices.length;
-  const helloSlices = sourceSlices(hello, helloFirst, 'hello');
+  // System slices first: base, the module dicts and the heap. The content
+  // group follows, so `content: false` is a truncation of the tail.
+  const restFirst = baseFirst + baseSlices.length;
+  const rest = dictChains(restDicts, restFirst);
+  const heapFirst = rest.next;
+  let heapSlices = [];
+  if (options.libheap) {
+    heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst,
+                           'lila-heap', options.libheap.lens ?? []);
+  }
+  const contentFirst = heapFirst + heapSlices.length;
+
+  // Content payloads are built even when the BF image leaves them off: the
+  // IF volume needs the same app, sample and source bytes.
+  const ted = buildTed();
+  const flappy = buildFlappy();
+  const frogger = buildFrogger();
+  const pac = buildPacman();
   const samples = buildSamples();
   const ping = samples.ping;
-  const pingFirst = helloFirst + helloSlices.length;
-  const pingSlices = sampleSlices(ping.bytes, pingFirst, ping.name, ping.rate);
   const swoosh = samples.swoosh;
-  const swooshFirst = pingFirst + pingSlices.length;
-  const swooshSlices = sampleSlices(swoosh.bytes, swooshFirst, swoosh.name, swoosh.rate);
-  const snakeSimpleFirst = swooshFirst + swooshSlices.length;
   const snakeSimple = read('screens/flash/snake-simple.fth');
-  const snakeSimpleSlices = sourceSlices(snakeSimple, snakeSimpleFirst, 'snake-simple');
-  const snakePrettyFirst = snakeSimpleFirst + snakeSimpleSlices.length;
   const snakePretty = read('screens/flash/snake-pretty.fth');
-  const snakePrettySlices = sourceSlices(snakePretty, snakePrettyFirst, 'snake-pretty');
-  const snakeFullFirst = snakePrettyFirst + snakePrettySlices.length;
   const snakeFull = read('screens/flash/snake-full.fth');
-  const snakeFullSlices = sourceSlices(snakeFull, snakeFullFirst, 'snake-full');
-  const snakeArtFirst = snakeFullFirst + snakeFullSlices.length;
   const snakeArt = read('screens/flash/snake-art.fth');
-  const snakeArtSlices = sourceSlices(snakeArt, snakeArtFirst, 'snake-art');
-  const lilaFirst = snakeArtFirst + snakeArtSlices.length;
-  const lilaSlices = sourceSlices(lila, lilaFirst, 'lila');
-  // The on-board Pole timing harness, then the LILA prelude and the loadable
-  // assembler, stay at the end of the optional group.
+
+  const firsts = {};
+  let contentSlices = [];
+  let pole = null;
   let poleBench = null;
-  let poleBenchSlices = [];
-  const poleBenchFirst = lilaFirst + lilaSlices.length;
-  if (includePole) {
-    poleBench = buildPoleBench();
-    poleBenchSlices = binarySlices(poleBench.words, poleBenchFirst, 'polebench', 0,
-                                   poleBench.seg, 1);
+  if (withContent) {
+    let at = contentFirst;
+    const addSource = (name, text) => {
+      const sl = sourceSlices(text, at, name);
+      firsts[name] = { first: at, count: sl.length };
+      contentSlices.push(...sl);
+      at += sl.length;
+    };
+    const addApp = (name, obj, segment, flags) => {
+      const sl = binarySlices(obj.words, at, name, 0, segment, flags);
+      firsts[name] = { first: at, count: sl.length };
+      contentSlices.push(...sl);
+      at += sl.length;
+    };
+    addApp('ted', ted, ted.seg, FLAG_APP);
+    addSource('games', games);
+    addApp('flappy', flappy, flappy.seg, gameFlag('flappy'));
+    addApp('frogger', frogger, frogger.seg, gameFlag('frogger'));
+    addApp('pacman', pac, 0x2000, gameFlag('pacman'));
+    if (includePole) {
+      pole = buildPole();
+      addApp('pole', pole, pole.seg, 1);
+    }
+    addSource('utilities', utilities);
+    addSource('graphics', graphics);
+    addSource('audio', audio);
+    addSource('sd-expansion', sdExpansion);
+    addSource('sd-inc', sdInc);
+    addSource('dev', dev);
+    addSource('lilasd', lilasd);
+    addSource('hello', hello);
+    firsts.ping = { first: at, count: sampleSlices(ping.bytes, at, ping.name, ping.rate).length };
+    contentSlices.push(...sampleSlices(ping.bytes, firsts.ping.first, ping.name, ping.rate));
+    at += firsts.ping.count;
+    firsts.swoosh = { first: at, count: sampleSlices(swoosh.bytes, at, swoosh.name, swoosh.rate).length };
+    contentSlices.push(...sampleSlices(swoosh.bytes, firsts.swoosh.first, swoosh.name, swoosh.rate));
+    at += firsts.swoosh.count;
+    // The snake sources are IF text only: they are not part of the BF image.
+    addSource('lila', lila);
+    if (includePole) {
+      poleBench = buildPoleBench();
+      addApp('polebench', poleBench, poleBench.seg, 1);
+    }
+    addSource('lila-lib', lilaLib);
+    addSource('asm', asmSource);
+    addSource('chess', chess);
+    addSource('chessui-art', chessArt);
+    addSource('chess-sound', chessSound);
+    addSource('chessui', chessUi);
   }
-  const lilaLibFirst = poleBenchFirst + poleBenchSlices.length;
-  const lilaLibSlices = sourceSlices(lilaLib, lilaLibFirst, 'lila-lib');
-  const asmFirst = lilaLibFirst + lilaLibSlices.length;
-  const asmSlices = sourceSlices(asmSource, asmFirst, 'asm');
-  // ted, the assembler text editor, is a runnable app slice. It is appended
-  // after the source objects so the established slice numbers do not move.
-  const tedFirst = asmFirst + asmSlices.length;
-  const ted = buildTed();
-  const tedSlices = binarySlices(ted.words, tedFirst, 'ted', 0, ted.seg, FLAG_APP);
-  // chess.fth is a demand-loaded TEXT object, appended after the other
-  // sources so no established slice number moves.
-  const chessFirst = tedFirst + tedSlices.length;
-  const chessSlices = sourceSlices(chess, chessFirst, 'chess');
-  // The UI art pack and the GUI slice are demand-loaded TEXT objects too.
-  const chessUiArtFirst = chessFirst + chessSlices.length;
-  const chessUiArtSlices = sourceSlices(chessUiArt, chessUiArtFirst, 'chessui-art');
-  const chessUiFirst = chessUiArtFirst + chessUiArtSlices.length;
-  const chessUiSlices = sourceSlices(chessUi, chessUiFirst, 'chessui');
-  const chessSoundFirst = chessUiFirst + chessUiSlices.length;
-  const chessSoundSlices = sourceSlices(chessSound, chessSoundFirst, 'chess-sound');
+
   // Test fixtures: callers may append small TEXT objects (the chain-loader
-  // test builds two slices that load each other). They follow chessui so no
-  // shipped slice number moves.
+  // test builds three slices that need each other).
   const extra = options.extra ?? [];
-  let extraFirst = chessSoundFirst + chessSoundSlices.length;
   const extraSlices = [];
   const extraEntries = [];
   const extraInfo = {};
+  let extraFirst = contentFirst + contentSlices.length;
   for (const o of extra) {
     const arr = sourceSlices(o.source, extraFirst, o.name);
     extraSlices.push(...arr);
@@ -536,62 +527,48 @@ export function buildSlices(options = {}) {
     extraInfo[o.name] = { first: extraFirst, count: arr.length, chars: o.source.length };
     extraFirst += arr.length;
   }
-  // The precompiled Lila preamble heap, supplied by scripts/make_dicts.mjs.
-  let heapSlices = [];
-  const heapFirst = extraFirst;
-  if (options.libheap) {
-    heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst, 'lila-heap', options.libheap.lens ?? []);
-  }
 
   const dictBuilt = [...boot.built, ...rest.built];
+  const contentEntries = withContent ? [
+    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: firsts.ted.first, name: 'ted' }),
+    entry({ type: TYPES.TEXT, first: firsts.games.first, name: 'games' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: firsts.flappy.first, name: 'flappy' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: firsts.frogger.first, name: 'frogger' }),
+    entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: firsts.pacman.first, name: 'pacman' }),
+    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: firsts.pole.first, name: 'pole' })] : []),
+    entry({ type: TYPES.TEXT, first: firsts.utilities.first, name: 'utilities' }),
+    entry({ type: TYPES.TEXT, first: firsts.graphics.first, name: 'graphics' }),
+    entry({ type: TYPES.TEXT, first: firsts.audio.first, name: 'audio' }),
+    entry({ type: TYPES.TEXT, first: firsts['sd-expansion'].first, name: 'sd-expansion' }),
+    entry({ type: TYPES.TEXT, first: firsts['sd-inc'].first, name: 'sd-inc' }),
+    entry({ type: TYPES.TEXT, first: firsts.dev.first, name: 'dev' }),
+    entry({ type: TYPES.TEXT, first: firsts.lilasd.first, name: 'lilasd' }),
+    entry({ type: TYPES.TEXT, first: firsts.hello.first, name: 'hello' }),
+    entry({ type: TYPES.ULAW, flags: ping.rate, first: firsts.ping.first, name: ping.name }),
+    entry({ type: TYPES.ULAW, flags: swoosh.rate, first: firsts.swoosh.first, name: swoosh.name }),
+    entry({ type: TYPES.TEXT, first: firsts.lila.first, name: 'lila' }),
+    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: firsts.polebench.first, name: 'polebench' })] : []),
+    entry({ type: TYPES.TEXT, first: firsts['lila-lib'].first, name: 'lila-lib' }),
+    entry({ type: TYPES.TEXT, first: firsts.asm.first, name: 'asm' }),
+    entry({ type: TYPES.TEXT, first: firsts.chess.first, name: 'chess' }),
+    entry({ type: TYPES.TEXT, first: firsts['chessui-art'].first, name: 'chessui-art' }),
+    entry({ type: TYPES.TEXT, first: firsts['chess-sound'].first, name: 'chess-sound' }),
+    entry({ type: TYPES.TEXT, first: firsts.chessui.first, name: 'chessui' }),
+  ] : [];
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
     entry({ type: TYPES.SYSTEM, flags: 1, first: bdosFirst, name: 'bdos' }),
-    entry({ type: TYPES.TEXT, first: dictFirst, name: 'dict' }),
     ...boot.entries,
-    entry({ type: TYPES.TEXT, first: essFirst, name: 'essentials' }),
-    entry({ type: TYPES.TEXT, first: bootmenuFirst, name: 'bootmenu' }),
-    entry({ type: TYPES.TEXT, first: gamesFirst, name: 'games' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('flappy'), first: flappyFirst, name: 'flappy' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('frogger'), first: froggerFirst, name: 'frogger' }),
-    entry({ type: TYPES.BINARY, flags: gameFlag('pacman'), first: pacFirst, name: 'pacman' }),
-    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleFirst, name: 'pole' })] : []),
+    entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
     ...rest.entries,
-    entry({ type: TYPES.TEXT, first: utilitiesFirst, name: 'utilities' }),
-    entry({ type: TYPES.TEXT, first: bxFirst, name: 'bx' }),
-    entry({ type: TYPES.TEXT, first: gfxFirst, name: 'graphics' }),
-    entry({ type: TYPES.TEXT, first: audioFirst, name: 'audio' }),
-    entry({ type: TYPES.TEXT, first: sdBaseFirst, name: 'sd-base' }),
-    entry({ type: TYPES.TEXT, first: sdExpFirst, name: 'sd-expansion' }),
-    entry({ type: TYPES.TEXT, first: sdIncFirst, name: 'sd-inc' }),
-    entry({ type: TYPES.TEXT, first: devFirst, name: 'dev' }),
-    entry({ type: TYPES.TEXT, first: lilasdFirst, name: 'lilasd' }),
-    entry({ type: TYPES.TEXT, first: helloFirst, name: 'hello' }),
-    entry({ type: TYPES.ULAW, flags: ping.rate, first: pingFirst, name: ping.name }),
-    entry({ type: TYPES.ULAW, flags: swoosh.rate, first: swooshFirst, name: swoosh.name }),
-    entry({ type: TYPES.TEXT, first: snakeSimpleFirst, name: 'snake-simple' }),
-    entry({ type: TYPES.TEXT, first: snakePrettyFirst, name: 'snake-pretty' }),
-    entry({ type: TYPES.TEXT, first: snakeFullFirst, name: 'snake-full' }),
-    entry({ type: TYPES.TEXT, first: snakeArtFirst, name: 'snake-art' }),
-    entry({ type: TYPES.TEXT, first: lilaFirst, name: 'lila' }),
-    ...(includePole ? [entry({ type: TYPES.BINARY, flags: 1, first: poleBenchFirst, name: 'polebench' })] : []),
-    entry({ type: TYPES.TEXT, first: lilaLibFirst, name: 'lila-lib' }),
-    entry({ type: TYPES.TEXT, first: asmFirst, name: 'asm' }),
-    entry({ type: TYPES.BINARY, flags: FLAG_APP, first: tedFirst, name: 'ted' }),
-    entry({ type: TYPES.TEXT, first: chessFirst, name: 'chess' }),
-    entry({ type: TYPES.TEXT, first: chessUiArtFirst, name: 'chessui-art' }),
-    entry({ type: TYPES.TEXT, first: chessUiFirst, name: 'chessui' }),
-    entry({ type: TYPES.TEXT, first: chessSoundFirst, name: 'chess-sound' }),
-    ...extraEntries,
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
-  ]), ...startSlices, ...bdosSlices, ...dictSlices, ...boot.slices, ...essSlices,
-     ...bootmenuSlices, ...gameSlices, ...flappySlices, ...froggerSlices,
-     ...pacSlices, ...poleSlices, ...rest.slices, ...utilitiesSlices, ...bxSlices, ...gfxSlices,
-     ...audioSlices, ...sdBaseSlices, ...sdExpSlices, ...sdIncSlices, ...devSlices,
-     ...lilasdSlices, ...helloSlices, ...pingSlices, ...swooshSlices,
-     ...snakeSimpleSlices, ...snakePrettySlices, ...snakeFullSlices, ...snakeArtSlices,
-     ...lilaSlices, ...poleBenchSlices, ...lilaLibSlices, ...asmSlices, ...tedSlices,
-     ...chessSlices, ...chessUiArtSlices, ...chessUiSlices, ...chessSoundSlices, ...extraSlices, ...heapSlices];
+    ...contentEntries,
+    ...extraEntries,
+  ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...rest.slices,
+     ...heapSlices, ...contentSlices, ...extraSlices];
+  if (!withContent && slices.length > 64) {
+    throw new Error(`the BF image is ${slices.length} slices; the final layout holds 64`);
+  }
   const imageEnd = SCREEN_BASE + slices.length * SLICE_BYTES;
   if (imageEnd > ASSET_BASE) {
     throw new Error(`slice image ends at 0x${imageEnd.toString(16)}, ` +
@@ -599,6 +576,17 @@ export function buildSlices(options = {}) {
   }
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
+  // Phase 3: every BF slice except the start chain carries the WP bit.
+  // `slice-flush` refuses it; `slice-force` is the explicit override.
+  const writeProtected = options.wp !== false;
+  if (writeProtected) {
+    for (let i = 0; i < slices.length; i++) {
+      if (i < startFirst || i >= startFirst + startSlices.length)
+        words[i * SLICE_WORDS] |= 0x8000;
+    }
+  } else {
+    for (let i = 0; i < slices.length; i++) words[i * SLICE_WORDS] &= 0x7fff;
+  }
   const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
   for (let i = 0; i < words.length; i++) {
     bytes.writeUInt16LE(words[i], i * 2);
@@ -608,60 +596,70 @@ export function buildSlices(options = {}) {
     base: `0x${SCREEN_BASE.toString(16)}`,
     slice_bytes: SLICE_BYTES,
     slices: slices.length,
+    write_protected: writeProtected,
     objects: {
       start: { first: startFirst, count: startSlices.length, chars: start.length },
       bdos: { first: bdosFirst, count: bdosSlices.length, words: bdosSize,
               segment: '0x4000' },
-      dict: { first: dictFirst, count: dictSlices.length, chars: dictSource.length },
-      essentials: { first: essFirst, count: essSlices.length, chars: essentials.length },
-      utilities: { first: utilitiesFirst, count: utilitiesSlices.length, chars: utilities.length },
-      bx: { first: bxFirst, count: bxSlices.length, chars: bx.length },
-      graphics: { first: gfxFirst, count: gfxSlices.length, chars: graphics.length },
-      audio: { first: audioFirst, count: audioSlices.length, chars: audio.length },
-      games: { first: gamesFirst, count: gameSlices.length, chars: games.length },
-      'sd-base': { first: sdBaseFirst, count: sdBaseSlices.length, chars: sdBase.length },
-      'sd-expansion': { first: sdExpFirst, count: sdExpSlices.length, chars: sdExpansion.length },
-      'sd-inc': { first: sdIncFirst, count: sdIncSlices.length, chars: sdInc.length },
-      dev: { first: devFirst, count: devSlices.length, chars: dev.length },
-      lilasd: { first: lilasdFirst, count: lilasdSlices.length, chars: lilasd.length },
-      pacman: { first: pacFirst, count: pacSlices.length, words: pac.max + 1 },
-      flappy: { first: flappyFirst, count: flappySlices.length, words: flappy.max + 1 },
-      frogger: { first: froggerFirst, count: froggerSlices.length, words: frogger.max + 1 },
-      ...(includePole ? {
-        pole: { first: poleFirst, count: poleSlices.length, words: pole.max + 1,
-                segment: `0x${pole.seg.toString(16)}` },
-        polebench: { first: poleBenchFirst, count: poleBenchSlices.length,
-                     words: poleBench.max + 1, segment: `0x${poleBench.seg.toString(16)}` },
+      base: { first: baseFirst, count: baseSlices.length, chars: base.length },
+      ...(withContent ? {
+        utilities: { ...firsts.utilities, chars: utilities.length },
+        graphics: { ...firsts.graphics, chars: graphics.length },
+        audio: { ...firsts.audio, chars: audio.length },
+        games: { ...firsts.games, chars: games.length },
+        'sd-expansion': { ...firsts['sd-expansion'], chars: sdExpansion.length },
+        'sd-inc': { ...firsts['sd-inc'], chars: sdInc.length },
+        dev: { ...firsts.dev, chars: dev.length },
+        lilasd: { ...firsts.lilasd, chars: lilasd.length },
+        pacman: { ...firsts.pacman, words: pac.max + 1 },
+        flappy: { ...firsts.flappy, words: flappy.max + 1 },
+        frogger: { ...firsts.frogger, words: frogger.max + 1 },
+        ...(includePole ? {
+          pole: { ...firsts.pole, words: pole.max + 1,
+                  segment: `0x${pole.seg.toString(16)}` },
+          polebench: { ...firsts.polebench, words: poleBench.max + 1,
+                       segment: `0x${poleBench.seg.toString(16)}` },
+        } : {}),
+        hello: { ...firsts.hello, chars: hello.length },
+        ping: { ...firsts.ping, samples: ping.bytes.length, rate: ping.rate },
+        swoosh: { ...firsts.swoosh, samples: swoosh.bytes.length, rate: swoosh.rate },
+        lila: { ...firsts.lila, chars: lila.length },
+        'lila-lib': { ...firsts['lila-lib'], chars: lilaLib.length },
+        asm: { ...firsts.asm, chars: asmSource.length },
+        chess: { ...firsts.chess, chars: chess.length },
+        'chessui-art': { ...firsts['chessui-art'], chars: chessArt.length },
+        'chess-sound': { ...firsts['chess-sound'], chars: chessSound.length },
+        chessui: { ...firsts.chessui, chars: chessUi.length },
+        ted: { ...firsts.ted, words: ted.max + 1,
+               segment: `0x${ted.seg.toString(16)}` },
       } : {}),
-      hello: { first: helloFirst, count: helloSlices.length, chars: hello.length },
-      ping: { first: pingFirst, count: pingSlices.length, samples: ping.bytes.length,
-              rate: ping.rate },
-      swoosh: { first: swooshFirst, count: swooshSlices.length, samples: swoosh.bytes.length,
-                rate: swoosh.rate },
-      'snake-simple': { first: snakeSimpleFirst, count: snakeSimpleSlices.length, chars: snakeSimple.length },
-      'snake-pretty': { first: snakePrettyFirst, count: snakePrettySlices.length, chars: snakePretty.length },
-      'snake-full': { first: snakeFullFirst, count: snakeFullSlices.length, chars: snakeFull.length },
-      'snake-art': { first: snakeArtFirst, count: snakeArtSlices.length, chars: snakeArt.length },
-      lila: { first: lilaFirst, count: lilaSlices.length, chars: lila.length },
-      'lila-lib': { first: lilaLibFirst, count: lilaLibSlices.length,
-                    chars: lilaLib.length },
-      asm: { first: asmFirst, count: asmSlices.length, chars: asmSource.length },
-      ted: { first: tedFirst, count: tedSlices.length, words: ted.max + 1,
-             segment: `0x${ted.seg.toString(16)}` },
-      chess: { first: chessFirst, count: chessSlices.length, chars: chess.length },
-      'chessui-art': { first: chessUiArtFirst, count: chessUiArtSlices.length, chars: chessUiArt.length },
-      chessui: { first: chessUiFirst, count: chessUiSlices.length, chars: chessUi.length },
-      'chess-sound': { first: chessSoundFirst, count: chessSoundSlices.length, chars: chessSound.length },
       ...extraInfo,
       ...(heapSlices.length ? {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },
       } : {}),
-      bootmenu: { first: bootmenuFirst, count: bootmenuSlices.length, chars: bootmenu.length },
     },
     dicts: dictBuilt,
   };
-  return { words, bytes, manifest };
+  // The FAT content: the same text, app payloads and samples the BF slices
+  // carry, so the IF image and the BF image cannot drift apart.
+  const content = {
+    sources: {
+      base, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
+      'sd-inc': sdInc, dev, lilasd, hello, 'snake-simple': snakeSimple,
+      'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
+      lila, 'lila-lib': lilaLib, asm: asmSource,
+      chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,
+    },
+    apps: {
+      ted: { words: denseWords(ted.words), segment: ted.seg },
+      pacman: { words: denseWords(pac.words), segment: 0x2000 },
+      flappy: { words: denseWords(flappy.words), segment: flappy.seg },
+      frogger: { words: denseWords(frogger.words), segment: frogger.seg },
+    },
+    samples: { ping: ping.bytes, swoosh: swoosh.bytes },
+  };
+  return { words, bytes, manifest, content };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

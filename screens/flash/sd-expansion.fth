@@ -50,8 +50,6 @@ variable fat-ext drop
 variable sd-col drop
 
 \ Bring the card up once and report the same message the dispatcher uses.
-: sd-need ( -- f )
-  sd-ensure 0<> if ." SD: card not ready" cr 0 exit then 1 ;
 
 \ The displayed 8.3 name is base (up to 8), a dot when there is an extension,
 \ then the extension (up to 3). Matching walks that display form, so `pac*`
@@ -152,6 +150,7 @@ variable sd-col drop
 : sd-dir ( -- ) s" *" sd-dir-pattern ;
 
 \ ---- copy and rename ------------------------------------------------------
+: cp-select ( dev -- ) 2 = if use-if else use-sd then ;
 \ `rename` is copy + delete for now. `copy` handles SD->SD, BF->SD and
 \ SD->BF; BF->BF would overwrite both buffers, so it is refused. A BF source
 \ is exported up to its text payload; a BF destination is a new TEXT slice and
@@ -238,6 +237,7 @@ variable rn-u drop
 
 : bf-sd-copy ( -- )
   0 cp-ok !
+  cp-dst-d @ cp-select
   cp-src-a @ cp-src-u @ find dup 0xffff = if
     drop ." copy: slice not found" cr exit
   then
@@ -267,6 +267,7 @@ variable rn-u drop
 
 : sd-bf-copy ( -- )
   0 cp-ok !
+  cp-src-d @ cp-select
   cp-src-a @ cp-src-u @ find-out sfind 0<> if
     ." copy: file not found" cr exit
   then
@@ -313,12 +314,18 @@ variable rn-u drop
   0 cp-ok !
   cp-dst-d ! cp-dst-u ! cp-dst-a !
   cp-src-d ! cp-src-u ! cp-src-a !
+  \ A device change drops the open handles, so two FAT volumes cannot be
+  \ streamed at once. BF on either side is fine: it is not a FAT mount.
+  cp-src-d @ 0<> cp-dst-d @ 0<> and
+  cp-src-d @ cp-dst-d @ <> and if
+    ." copy: source and destination are on different FAT volumes" cr exit
+  then
   cp-src-d @ 0= if
     cp-dst-d @ 0= if
       ." copy: BF to BF is not supported" cr
     else bf-sd-copy then
   else
-    cp-dst-d @ 0= if sd-bf-copy else sd-sd-copy then
+    cp-dst-d @ 0= if sd-bf-copy else cp-src-d @ cp-select sd-sd-copy then
   then
   cp-ok @ if ." copied" cr then ;
 
@@ -388,27 +395,14 @@ variable tb-lines drop
   repeat drop
   r> sclose drop ;
 
-variable sd-slen drop
-: sd-load-word ( a u -- )
-  sd-need 0= if 2drop exit then
-  2dup find-out sfind
-  0<> if ." load: not found: " 2dup type cr 2drop exit then
-  find-out 14 + @ dup 2040 > if
-    drop ." load: file is larger than 2040 bytes" cr 2drop exit
-  then
-  sd-slen !
-  0 sopen dup 0< if drop ." load: open failed" cr exit then
-  >r
-  r@ slice-buf 8 cells + sd-slen @ sread drop
-  r> sclose drop
-  sd-slen @ 0> if
-    slice-buf 8 cells + sd-slen @ evaluate-slice
-  then ;
-
 variable sd-rleft drop
 variable sd-rseg drop
 variable sd-roff drop
 variable sd-rchunk drop
+\ sread delivers one byte per cell; an app file is little-endian words.
+: sd-w@ ( n -- w )
+  dup 2* sd-buf + c@
+  swap 2* 1+ sd-buf + c@ 8 lshift or ;
 : sd-run-word ( a u -- )
   sd-need 0= if 2drop exit then
   2dup find-out sfind
@@ -416,20 +410,20 @@ variable sd-rchunk drop
   0 sopen dup 0< if drop ." run: open failed" cr exit then
   >r
   r@ sd-buf 10 sread drop
-  sd-buf @ 0xD16B <> if
+  0 sd-w@ 0xD16B <> if
     r> sclose drop ." run: not a binary (0xD16B)" cr exit
   then
-  sd-buf 3 cells + @ sd-rleft !
-  sd-buf 4 cells + @ sd-rseg !
+  3 sd-w@ sd-rleft !
+  4 sd-w@ sd-rseg !
   sd-rseg @ seg-base!
   0 sd-roff !
   begin sd-rleft @ 0> while
-    sd-rleft @ 512 min sd-rchunk !
+    sd-rleft @ 2* 512 min sd-rchunk !
     r@ sd-buf sd-rchunk @ sread
     dup 0< over 0= or if drop r> sclose drop ." run: short file" cr sd-io! exit then
-    dup 2/ >r
+    2/ dup >r
     0 ?do
-      sd-buf i cells + @ sd-roff @ es!
+      i sd-w@ sd-roff @ es!
       1 sd-roff +!
     loop
     r> sd-rleft @ swap - sd-rleft !
@@ -438,6 +432,60 @@ variable sd-rchunk drop
   sd-io!
   sd-rseg @ call-far
   sprites-off ;
+
+\ ---- typed-object files ------------------------------------------------
+\ Header: 0xD16F, type, flags, word count, destination segment, then the
+\ payload words (little-endian). obj-load copies the payload to the segment
+\ and returns the type; a BINARY (type 4) is far-called like `run`.
+variable ob-h drop
+variable ob-type drop
+variable ob-flags drop
+variable ob-left drop
+variable ob-seg drop
+variable ob-off drop
+variable ob-n drop
+: ob-word ( i -- w )
+  2* slice-buf 8 cells + +
+  dup c@ swap 1+ c@ 8 lshift or ;
+: obj-load ( a u -- type )
+  sd-need 0= if 2drop -1 exit then
+  2dup find-out sfind 0<> if
+    ." obj: not found: " 2dup type cr 2drop -1 exit
+  then
+  0 sopen dup 0< if drop ." obj: open failed" cr -1 exit then
+  >r
+  r@ slice-buf 8 cells + 10 sread drop
+  0 ob-word 0xD16F <> if
+    r> sclose drop ." obj: bad header" cr -1 exit
+  then
+  1 ob-word ob-type !
+  2 ob-word ob-flags !
+  3 ob-word ob-left !
+  4 ob-word ob-seg !
+  ob-seg @ seg-base!
+  0 ob-off !
+  begin ob-left @ 0> while
+    r@ slice-buf 8 cells + ob-left @ 2* 2040 min sread
+    dup 0< if
+      drop r> sclose drop ." obj: read failed" cr 0xF000 seg-base! -1 exit
+    then
+    dup 0= if
+      drop r> sclose drop ." obj: short file" cr 0xF000 seg-base! -1 exit
+    then
+    dup 2/ 0 ?do
+      slice-buf 8 cells + i 2* + c@
+      slice-buf 8 cells + i 2* 1+ + c@ 8 lshift or
+      ob-off @ es!
+      1 ob-off +!
+    loop
+    2/ ob-left @ swap - ob-left !
+  repeat
+  r> sclose drop
+  0xF000 seg-base!
+  ob-type @ dup 4 = if
+    drop ob-seg @ call-far
+  then
+  ob-type @ ;
 
 : sd-delete-word ( a u -- )
   sd-need 0= if 2drop exit then

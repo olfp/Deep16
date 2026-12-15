@@ -52,6 +52,7 @@ variable spi-div-val drop
 0x3C64 constant text-attr
 
 create dir-tmp 8 cells allot
+variable game-mark drop
 variable add-n drop
 variable sn-a drop
 variable sn-l drop
@@ -116,6 +117,7 @@ variable sn-l drop
 \ from its binary slice. boot-once calls this before the menu, so save and
 \ restore the source slice link: slice-find and slice reuse slice-buf.
 variable bd-link drop
+create need-if-xt2 0 ,
 variable bd-left drop
 variable bd-src drop
 variable bd-dst drop
@@ -170,12 +172,14 @@ create bd-sec 0 ,
 \ bd would store the link of whatever DICT slice load-dict left in slice-buf.
 : boot-finish ( -- )
   boot.msg
+  need-if-xt2 @ if-need-xt !
   bd-sec @ ?dup if
     slice-sec !
     bd-link @ slice-buf 1 cells + !
   then
   bd ;
 \ The source boot needs the same top-level effects as a snapshot restore.
+: r15-test ( -- n ) 0 0 42 bdos ;
 : boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !
 
@@ -436,39 +440,3 @@ create p-buf 0 ,
   swap slice 8 cells + swap 1020 cells * +
   p-buf @ 1020 unpack p-buf @ 2040 included ;
 
-\ ---- boot menu ------------------------------------------------------------
-\ The question itself lives in the on-demand `bootmenu` slice; the marker xt it
-\ leaves in `boot-mark` removes the question again without `forget` (which
-\ would rewind over the evaluate buffer). boot-load then dispatches. The games
-\ marker works the same way via `game-mark`.
-variable boot-choice drop
-variable boot-mark drop
-variable game-mark drop
-variable boot-xt drop
-: boot-load ( -- )
-  boot-choice @
-  case
-    0 of endof
-    1 of endof
-    2 of s" lila-dict" load-dict 0= if s" lila" need then s" lila" evaluate endof
-    3 of s" games" need s" games-menu" evaluate
-         game-mark @ execute
-         boot-xt @ execute
-    endof
-  endcase ;
-
-\ The boot script calls these after the question. `u` only loads the small
-\ boot-helper source for the Forth variants; the next word `be` runs at the
-\ boot-script level, where the DICT loader is safe. `boot-modules` is a
-\ running-state flag: a profile saved at the prompt already carries the
-\ utilities (bit 0) and the assembler (bit 1), so a boot must not load them
-\ a second time.
-variable boot-modules drop
-: u ( -- ) boot-choice @ 2 < boot-modules @ 1 and 0= and if s" bx" need then ;
-
-: boot-menu ( -- )
-  s" bootmenu" need
-  s" boot-ask" evaluate
-  boot-mark @ execute
-  boot-load ;
-' boot-menu boot-xt !

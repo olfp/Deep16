@@ -4,13 +4,13 @@
 // needed here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, directoryEntry, shipped, manifest, SLICE_WORDS } from './dict-harness.js';
+import { boot, directoryEntry, shipped, manifest, SLICE_WORDS, withStartMode } from './dict-harness.js';
 
 const end = manifest.snapshot.end;
 const headValue = manifest.snapshot.head_value ?? null;
 
 function corrupted(cell, value) {
-  const bad = Buffer.from(shipped);
+  const bad = Buffer.from(withStartMode(shipped, 0));
   const entry = directoryEntry(shipped, 'boot-dict');
   const meta = (entry.first * SLICE_WORDS + 8) * 2;
   bad.writeUInt16LE(value, meta + cell * 2);

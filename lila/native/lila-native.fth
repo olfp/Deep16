@@ -4617,7 +4617,7 @@ create l-ops
   l-heap-init-xt @ ?dup if execute then
   0 ;
 
-: l-load-heap ( -- f )
+: l-load-heap-slice ( -- f )
   s-libheap 9 slice-find
   dup 0xffff = if drop 0 exit then
   slice drop
@@ -4662,6 +4662,73 @@ create l-ops
   0 l-src-n ! 0 l-perr ! 0 l-progline !
   1 l-lib? !
   -1 ;
+
+
+create l-hname 76 c, 73 c, 76 c, 65 c, 46 c, 72 c, 69 c, 80 c,
+variable l-hfh drop variable l-hcnt drop variable l-hgot drop
+variable l-hd drop variable l-hleft drop variable l-hwords drop
+variable l-hprev drop
+: l-habort ( -- 0 ) l-hfh @ ?dup if sclose drop then l-hprev @ 0 41 bdos drop 0 fat-mounted ! 0 sd-inited ! 0 ;
+: l-hread ( n -- f )
+  l-hcnt ! 0 l-hgot !
+  begin l-hgot @ l-hcnt @ < while
+    l-hfh @ slice-buf 8 cells + l-hgot @ + l-hcnt @ l-hgot @ - sread
+    dup 0< if drop -1 exit then
+    dup 0= if drop -1 exit then
+    l-hgot @ + l-hgot !
+  repeat 0 ;
+: l-hpack ( n -- )
+  2/ 0 ?do
+    slice-buf 8 cells + i 2* + c@
+    slice-buf 8 cells + i 2* 1+ + c@ 8 lshift or
+    slice-buf 8 cells + i cells + !
+  loop ;
+: l-load-heap-fat ( -- f )
+  0 l-hfh !
+  -1 0 41 bdos l-hprev !
+  1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !
+  sd-ensure 0<> if l-habort exit then
+  l-hname 8 find-out sfind 0<> if l-habort exit then
+  l-hname 8 0 sopen dup 0< if drop l-habort exit then
+  l-hfh !
+  292 l-hread if l-habort exit then
+  292 l-hpack
+  slice-buf 8 cells + l-hmeta 18 cells move
+  l-hmeta @ 0xD1C8 <> if l-habort exit then
+  l-hmeta 1 cells + @ l-heap-version <> if l-habort exit then
+  l-hmeta 4 cells + @ 0xB000 <> if l-habort exit then
+  l-hmeta 5 cells + @ l-basehp @ <> if l-habort exit then
+  l-hp @ l-basehp @ <> if l-habort exit then
+  l-hmeta 6 cells + @ l-hmeta 7 cells + @ <> if l-habort exit then
+  l-hmeta 6 cells + @ 0xFFF8 u> if l-habort exit then
+  l-hmeta 12 cells + @ l-symblk @ <> if l-habort exit then
+  l-hmeta 13 cells + @ l-varsblk @ <> if l-habort exit then
+  l-hmeta 14 cells + @ l-src @ <> if l-habort exit then
+  l-hmeta 15 cells + @ l-code @ <> if l-habort exit then
+  image-id l-hmeta 17 cells + @ <> if l-habort exit then
+  l-hmeta 16 cells + @ <> if l-habort exit then
+  slice-buf 8 cells + 18 cells + l-sym-n 128 cells move
+  l-hmeta 6 cells + @ l-hleft !
+  0 l-hd !
+  begin l-hleft @ 0> while
+    l-hleft @ 512 min dup l-hwords !
+    dup 2* l-hread if l-habort exit then
+    2* l-hpack
+    slice-buf 8 cells + l-hd @ l-hwords @ hmove-cells
+    l-hwords @ l-hd +!
+    l-hwords @ l-hleft @ swap - l-hleft !
+  repeat
+  l-hfh @ sclose drop 0 l-hfh !
+  l-hprev @ 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !
+  l-hmeta 3 cells + @ l-nsym !
+  l-hmeta 6 cells + @ l-hp !
+  l-hmeta 8 cells + @ l-hused !
+  l-hmeta 9 cells + @ l-hf !
+  l-hmeta 10 cells + @ l-gcfloor !
+  0 l-src-n ! 0 l-perr ! 0 l-progline ! 1 l-lib? ! -1 ;
+: l-load-heap ( -- f )
+  l-load-heap-fat if -1 exit then
+  l-load-heap-slice ;
 
 \ --- the name of the program and saving it ---
 \ The name of the program is the slice it came from or the one it was saved

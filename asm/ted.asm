@@ -3280,6 +3280,52 @@ td_sd_mount:
         LDI td_lr_mount
         MOV R2, R0
         ST LR, R2, 0
+        ; Pick the device the launcher stored: 2 = IF, otherwise SD.
+        LDI td_device
+        MOV R2, R0
+        LD R1, R2, 0
+        LDI 2
+        MOV R3, R0
+        CMP R1, R3
+        JNZ td_sd_mount_sd
+        NOP
+        ; select IF (BDOS 41, R1 = 1)
+        LSI R1, 1
+        LDI 41
+        MOV R7, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        ; Internal FAT: the Forth layer already selected it. Mount in place.
+        LDI 33
+        MOV R7, R0
+        LSI R1, -1
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
+        AND R0, R0
+        JNZ td_sd_mount_fail
+        NOP
+        LDI td_sd_mount_ok
+        MOV PC, R0
+        NOP
+td_sd_mount_sd:
+        ; select SD (BDOS 41, R1 = 0)
+        LSI R1, 0
+        LDI 41
+        MOV R7, R0
+        LSI R4, 0
+        LDI td_bdos
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
         LDI 40
         MOV R7, R0
         LSI R1, 0

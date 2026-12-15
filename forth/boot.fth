@@ -23,13 +23,10 @@ create sf-l 0 ,
 create en 0 , create es 0 ,
 create boot-loaded 0 ,
 
-\ Stubs for a slice-less kernel (the float and core tests boot the kernel
-\ without the config-flash objects). essentials / bootmenu redefine them.
+\ The slice-less kernel still needs these names; start and base redefine the
+\ real words when the config-flash objects are present.
 : boot-once ;
-: boot-menu ;
-: boot-dict ;
-: u ;
-: be ;
+: start-path ;
 
 \ cf-burst remains the raw 4 KiB streaming primitive (0x2F49), but the boot
 \ loader reads through BDOS function 11 so the copy and bus polling live in
@@ -45,7 +42,7 @@ create slice-write-prim 0x4988 ,
 : slice-write slice-write-prim execute ;
 
 : slice ( n -- a )
-  dup 0 512 within 0= if ." slice" cr drop slice-buf exit then
+  dup 0 224 within 0= if ." slice" cr drop slice-buf exit then
   dup slice-sec ! slice-buf bdos-slice
   slice-buf dup @ 0x8000 and slice-wp ! ;
 : slice-valid? ( a -- f )
@@ -87,7 +84,7 @@ create slice-write-prim 0x4988 ,
 : screen
   es ! 0 en !
   begin
-    en @ 511 > if exit then
+    en @ 223 > if exit then
     es @ slice dup slice-valid? 0= if drop exit then drop
     slice-buf 8 cells + 2040 evaluate-slice
     slice-buf slice-link dup es ! 0xffff = if exit then
@@ -116,18 +113,20 @@ create slice-write-prim 0x4988 ,
 
 \ A missing module is silent; the banner still comes up without slices.
 \ A successful snapshot sets boot-loaded, so the source loads are no-ops.
+\ base installs an IF reader here when a source has moved off BF.
+create if-need-xt 0 ,
 : need ( a u -- )
   boot-loaded @ if 2drop exit then
-  slice-find dup 0xffff = if drop exit then
-  >r ." Loading " sf-a @ sf-l @ type cr r> screen ;
+  2dup slice-find dup 0xffff = if
+    drop if-need-xt @ ?dup if execute else 2drop then exit
+  then
+  >r 2drop ." Loading " sf-a @ sf-l @ type cr r> screen ;
 
 \ start replaces this; it keeps a slice-less boot quiet.
 : boot.msg ;
 
+\ start carries the dict loader, the bx helpers and the boot path manager.
+\ start-path runs at top level so the BDOS loader is not called from inside
+\ the source-slice evaluator.
 1 screen
-s" dict" need
-boot-dict
-s" essentials" need s" sd-base" need
-boot-once 0 boot-loaded !
-boot-menu u
-be
+start-path

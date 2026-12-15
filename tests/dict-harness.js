@@ -36,10 +36,27 @@ export const symbols = Deep16D16DImage.assembleNano({
 }).result.symbols;
 
 export const shipped = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.bin'));
+const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+export const ifImage = fs.existsSync(ifPath) ? fs.readFileSync(ifPath) : null;
 export const manifest = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json'), 'utf8'));
-export const source = buildSlices();
+export const source = buildSlices({ startMode: 0, content: false });
 export { BASE, SLICE_WORDS, TYPES, SCREEN_BASE };
+
+// Rewrite the first line of the start slice so a test can choose a boot path
+// without a boot menu. The start slice is slice 1; its payload starts after
+// the 8-cell header.
+export function withStartMode(bytes, mode) {
+  const out = Buffer.from(bytes);
+  const words = new Uint16Array(out.buffer, out.byteOffset, out.length >> 1);
+  const at = (4096 + 16) >> 1;
+  let text = '';
+  for (let i = 0; i < 2040; i++) text += String.fromCharCode(words[at + i] & 0xff);
+  const next = text.replace(/^\d+ constant start-mode/m, `${mode} constant start-mode`);
+  if (next === text) throw new Error('start-mode line not found in slice 1');
+  for (let i = 0; i < 2040; i++) words[at + i] = next.charCodeAt(i) & 0xff;
+  return out;
+}
 
 // The same kernel with the UART mirror, for tests that must type at the
 // console. The mirror changes no dictionary address; make_dicts asserts it.
@@ -54,32 +71,11 @@ export const mirror = Deep16D16DImage.assembleNano({
 mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
 mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
 
-// The capture/no-util boot: same dictionary, but the after-menu helper is a
-// no-op (`q`) instead of `u`. The DICT profiles are captured from this boot.
-const kernelText = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-const noUtilKernel = kernelText.replace('    .string "boot-menu u"\n    .string "be"',
-                                        '    .string "boot-menu  "\n    .string "  "');
-export const noUtilImage = Deep16D16DImage.assembleNano({
-  kernel: noUtilKernel,
-  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
-  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
-  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
-  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-  defines: { D16D: 1, CONSOLE_UART: 1 },
-});
-export const noUtilSymbols = noUtilImage.result.symbols;
-noUtilImage.words[noUtilSymbols.image_build_id] = image.words[symbols.image_build_id];
-noUtilImage.words[noUtilSymbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
-export const noUtilMirror = Deep16D16DImage.assembleNano({
-  kernel: noUtilKernel,
-  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
-  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
-  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
-  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-  defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
-});
-noUtilMirror.words[noUtilSymbols.image_build_id] = image.words[symbols.image_build_id];
-noUtilMirror.words[noUtilSymbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
+// The no-util boot is selected by start-mode in the slice image, not by a
+// different kernel. These aliases keep the existing test call sites.
+export const noUtilImage = image;
+export const noUtilSymbols = symbols;
+export const noUtilMirror = mirror;
 
 function machine(words, bytes, layout = image) {
   const sim = new Deep16Simulator();
@@ -88,6 +84,7 @@ function machine(words, bytes, layout = image) {
     headerRanges: layout.headerRanges, dictFree: layout.dictFree,
   });
   sim.spiFlash.mem.set(bytes, SCREEN_BASE);
+  if (ifImage) sim.spiFlash.mem.set(ifImage, 0x0E0000);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
@@ -96,7 +93,7 @@ function machine(words, bytes, layout = image) {
 
 // Boot with the UART mirror and drive the console. The caller gets `type` and
 // `number`, which wait for the DeepForth prompt again.
-export function bootConsole(bytes, { noUtil = false } = {}) {
+export function bootConsole(bytes, { noUtil = false, ready = null } = {}) {
   const layout = noUtil ? noUtilMirror : mirror;
   const sim = machine(layout.words, bytes, layout);
   let out = '';
@@ -112,7 +109,8 @@ export function bootConsole(bytes, { noUtil = false } = {}) {
     }
     return done();
   };
-  if (!pump(80_000_000, () => out.endsWith('\n> '))) {
+  const booted = ready ? () => out.includes(ready) : () => out.endsWith('\n> ');
+  if (!pump(120_000_000, booted)) {
     throw new Error('the board image did not reach the prompt');
   }
   const type = (text, cap = 30_000_000) => {

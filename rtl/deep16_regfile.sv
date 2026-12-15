@@ -15,6 +15,10 @@ module deep16_regfile (
   input  logic        clk,
   input  logic        rst,
 
+  // R15 value supplied by the core (its own address + 1, or the normal-bank
+  // PC in handler context). Normal-bank index 15 is not storage.
+  input  logic [15:0] pc_val,
+
   // read ports: raw normal and shadow values, selected by the core
   input  logic [3:0]  raddr1,
   input  logic [3:0]  raddr2,
@@ -46,7 +50,7 @@ module deep16_regfile (
   output logic [15:0] dbg_rdata
 );
 
-  logic [15:0] regs  [0:15];   // normal bank, R0-R14
+  logic [15:0] regs  [0:15];   // normal bank, R0-R14; 15 is not read
   logic [15:0] shad  [0:5];    // shadow R0', R1', R2', R3', R13', R14'
   logic [15:0] regs_q [0:15];
   logic [15:0] shad_q [0:5];
@@ -97,6 +101,11 @@ module deep16_regfile (
       // 0x20 has [7:4] == 2. Compare the whole index instead.
       else if (dbg_idx >= 8'h1B && dbg_idx <= 8'h20) shad_q[dbg_shad] = dbg_wdata;
     end
+    // Index 15 is not storage: the core's current R15 value is loaded every
+    // cycle. In the multi-cycle D16nano the PC is stable through fetch and ID,
+    // so the register read in ID sees the right value without touching the
+    // read mux; the five-stage core ties pc_val to 0 and maps R15 in fwd_ex().
+    regs_q[15] = pc_val;
   end
 
   // Reset state matches both behavioural cores: every register 0 except SP,
