@@ -51,9 +51,10 @@ both can be expressed with generated `.equ` prologues, which the assembler
 already understands (`js/deep16_assembler.js:213-228`).
 
 The other half of the answer is to take absolute addresses *out of the
-instructions altogether*. `LDI` writes only `R0` and sign-extends a 15-bit
-field, so `0x4000`–`0xBFFF` is unencodable and the kernel is full of shift/OR
-workarounds (`js/deep16_assembler.js:1385-1397`, `asm/softfloat.asm:183`). A
+instructions altogether*. `LDI` writes only `R0`, and it has 15 immediate bits;
+under the revision-A sign extension `0x4000`–`0xBFFF` was unencodable and the
+kernel was full of shift/OR workarounds (ISA revision B zero-extends the field,
+so a single `LDI` now reaches `0x0000`–`0x7FFF`). A
 small index *is* always encodable, so code can do
 `LDI CONST_foo; LDS Rx, CS, R0` and read the real value from a
 linker-generated constant pool (§3.5). The kernel already uses precisely this

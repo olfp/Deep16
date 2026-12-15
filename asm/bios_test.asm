@@ -21,7 +21,7 @@
 
 start:
     ; Initialize stack
-    LDI 0x7FF0
+    LSI R0, -16
     MOV SP, R0
     
     ; Initialize DS to 0 (Code and Data in Segment 0)

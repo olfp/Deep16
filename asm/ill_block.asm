@@ -42,12 +42,9 @@ ill_handler:
     ADD R0, 4
     SUB SP, 1
     ST R0, SP, 0                ; [S-5] = the old SP'
-    ; ill_save_sp sits above 0x4000, so LDI would sign-extend it; build the
-    ; address from PC instead.
-    MOV R1, PC
 ill_save_addr_lr:
-    LDI ill_save_sp - ill_save_addr_lr
-    ADD R1, R0
+    LDI ill_save_sp
+    MOV R1, R0
     ST SP, R1, 0                ; remember the five-cell save area
 .ifdef D16SEG
 .ifdef D16D
@@ -114,14 +111,13 @@ ill_save_addr_lr:
     CMP R3, R0
     JNZ ill_decode
     NOP
-    LDI -8
+    LSI R0, -8
     CMP R2, R0
     JC ill_decode
     NOP
-    MOV R3, PC
 ill_fpu_jmp_lr:
-    LDI ill_fpu - ill_fpu_jmp_lr
-    ADD R3, R0
+    LDI ill_fpu
+    MOV R3, R0
     MOV PC, R3
     NOP
 ill_decode:
@@ -179,8 +175,8 @@ ill_d16_rd_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_rd_disp:
-    LDI ill_get_dispatch - ill_d16_rd_disp - 1
-    ADD R3, R0
+    LDI ill_d16_rd_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_rd:
@@ -194,8 +190,8 @@ ill_d16_rs_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_rs_disp:
-    LDI ill_get_dispatch - ill_d16_rs_disp - 1
-    ADD R3, R0
+    LDI ill_d16_rs_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_rs:
@@ -227,10 +223,9 @@ ill_d16_flags_n:
     NOP
     OR R2, 0                  ; N = bit 0
 ill_d16_flags_store:
-    MOV R3, PC
 ill_d16_flags_addr_lr:
-    LDI ill_flags - ill_d16_flags_addr_lr
-    ADD R3, R0
+    LDI ill_flags
+    MOV R3, R0
     ST R2, R3, 0
     MOV R0, R12
     ; result: quotient in R0, destination index in the stack at [SP+1]
@@ -262,21 +257,19 @@ ill_d16_put_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_put_disp:
-    LDI ill_put_dispatch - ill_d16_put_disp - 1
-    ADD R3, R0
+    LDI ill_d16_put_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_put:
-    MOV R2, PC
 ill_d16_flags_load_lr:
-    LDI ill_flags - ill_d16_flags_load_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     LD R0, R2, 0
     SAPF
-    MOV R1, PC
 ill_d16_ret_lr:
-    LDI ill_return - ill_d16_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -290,8 +283,8 @@ ill_d32_hi_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_hi_disp:
-    LDI ill_get_dispatch - ill_d32_hi_disp - 1
-    ADD R3, R0
+    LDI ill_d32_hi_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_hi:
@@ -306,8 +299,8 @@ ill_d32_lo_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_lo_disp:
-    LDI ill_get_dispatch - ill_d32_lo_disp - 1
-    ADD R3, R0
+    LDI ill_d32_lo_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_lo:
@@ -321,8 +314,8 @@ ill_d32_rs_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_rs_disp:
-    LDI ill_get_dispatch - ill_d32_rs_disp - 1
-    ADD R3, R0
+    LDI ill_d32_rs_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_rs:
@@ -356,10 +349,9 @@ ill_d32_flags_n:
     NOP
     OR R12, 0                 ; N = bit 0
 ill_d32_flags_store:
-    MOV R2, PC
 ill_d32_flags_addr_lr:
-    LDI ill_flags - ill_d32_flags_addr_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     ST R12, R2, 0
     MOV R0, R10
     ; save the remainder in R3 before the destination load clobbers R1
@@ -395,8 +387,8 @@ ill_d32_pq_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_pq_disp:
-    LDI ill_put_dispatch - ill_d32_pq_disp - 1
-    ADD R3, R0
+    LDI ill_d32_pq_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_pq:
@@ -410,21 +402,19 @@ ill_d32_pr_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_pr_disp:
-    LDI ill_put_dispatch - ill_d32_pr_disp - 1
-    ADD R3, R0
+    LDI ill_d32_pr_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_pr:
-    MOV R2, PC
 ill_d32_flags_load_lr:
-    LDI ill_flags - ill_d32_flags_load_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     LD R0, R2, 0
     SAPF
-    MOV R1, PC
 ill_d32_ret_lr:
-    LDI ill_return - ill_d32_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -450,10 +440,9 @@ ill_restore_shared:
     ADD SP, 1
     LD R4, SP, 0
     ADD SP, 1
-    MOV R1, PC
 ill_unk_ret_lr:
-    LDI ill_return - ill_unk_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -566,10 +555,9 @@ ill_return:
     MVS DS, R0
 .endif
     MVS SS, R0
-    MOV R1, PC
 ill_ret_addr_lr:
-    LDI ill_save_sp - ill_ret_addr_lr
-    ADD R1, R0
+    LDI ill_save_sp
+    MOV R1, R0
     LD R13, R1, 0               ; SP' = S-5
     LD R0, SP, 0                ; R0 = the old SP' (S)
     ADD SP, 1

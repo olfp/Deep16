@@ -143,7 +143,8 @@ td_start:
         SL R0, 4
         MVS DS, R0
         MVS SS, R0
-        LDI 0x5000              ; sign-extends to 0xD000: ted's own stack top
+        LDI 0x6800  ; sign-extends to 0xD000: ted's own stack top
+        MOV R0, R0 << 1
         MOV SP, R0
         LDI td_ret10
         MOV R2, R0
@@ -151,20 +152,20 @@ td_start:
         LDI td_ret11
         MOV R2, R0
         ST R11, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI td_slice
         MOV R2, R0
         ST R3, R2, 0
 
         ; empty gap at 0x4000..0xBFFF
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI td_pre
         MOV R2, R0
         ST R3, R2, 0
-        LDI 0x4000              ; sign-extends to 0xC000: the buffer end
+        LDI 0x6000  ; sign-extends to 0xC000: the buffer end
+        MOV R0, R0 << 1
         MOV R3, R0
         LDI td_post
         MOV R2, R0
@@ -204,7 +205,7 @@ td_start:
         LDI td_drawn_xoff
         MOV R2, R0
         ST R3, R2, 0
-        LDI -1                  ; force the first full paint
+        LSI R0, -1  ; force the first full paint
         MOV R3, R0
         LDI td_drawn_top
         MOV R2, R0
@@ -350,7 +351,7 @@ td_wait:
         LDI 4
         SWI
         SMV R6, AR0
-        LDI -1
+        LSI R0, -1
         CMP R6, R0
         JZ td_wait
         NOP
@@ -575,7 +576,7 @@ td_key_quit:
         LDI td_slice
         MOV R2, R0
         LD R3, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JNZ td_quit_warn
@@ -801,7 +802,8 @@ td_getc:
         MOV R2, R0
         LD R1, R2, 0
 td_getc_nogap:
-        LDI 0x4000              ; 0xC000
+        LDI 0x6000  ; 0xC000
+        MOV R0, R0 << 1
         MOV R2, R0
         CMP R1, R2
         JC td_getc_ok
@@ -832,8 +834,7 @@ td_getc_done:
 ; td_top and td_xoff. O(text length); the text is one 2040-char slice.
 ; ---------------------------------------------------------------------
 td_scan:
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R1, R0              ; ptr = 0x4000
         LDI td_pre
         MOV R2, R0
@@ -1058,7 +1059,7 @@ td_reset_view:
         MOV R2, R0
         LSI R3, 3
         ST R3, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI td_drawn_top
         MOV R2, R0
@@ -1131,8 +1132,7 @@ td_back:
         LDI td_pre
         MOV R2, R0
         LD R1, R2, 0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         CMP R1, R0
         JZ td_back_done
         NOP
@@ -1582,8 +1582,7 @@ td_ptr_at:
         JMP LR
         NOP
 td_ptr_pre:
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         ADD R0, R1
         JMP LR
         NOP
@@ -1811,7 +1810,7 @@ td_line_loop:
         LDI td_tmp
         MOV R2, R0
         ST R1, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JZ td_line_pad
@@ -1880,7 +1879,7 @@ td_cursor_restore:
         LDI td_cx_row
         MOV R2, R0
         LD R1, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R1, R3
         JZ td_restore_done
@@ -1894,7 +1893,7 @@ td_cursor_restore:
         JMP R4
         NOP
         MOV R3, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JNZ td_restore_char
@@ -1929,7 +1928,7 @@ td_restore_draw:
         JMP R5
         NOP
 td_restore_done:
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI td_cx_row
         MOV R2, R0
@@ -1980,7 +1979,7 @@ td_draw_cursor:
         JMP R4
         NOP
         MOV R3, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JNZ td_cursor_char
@@ -2014,7 +2013,8 @@ td_cursor_draw:
         ST R8, R2, 0
         MOV R1, R6
         MOV R2, R7
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2026,7 +2026,7 @@ td_cursor_draw:
         NOP
         NOP
 td_cursor_off:
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI td_cx_row
         MOV R2, R0
@@ -2463,7 +2463,8 @@ td_stat_clear:
         MOV R2, R6
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2483,7 +2484,8 @@ td_stat_app:
         LSI R2, 0
         LDI td_status_app
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_draw_text
         MOV R5, R0
@@ -2494,7 +2496,7 @@ td_stat_app:
         LDI td_slice
         MOV R2, R0
         LD R3, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JNZ td_stat_name
@@ -2511,7 +2513,8 @@ td_stat_app:
         MOV R2, R0
         LDI td_status_new
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_draw_text
         MOV R5, R0
@@ -2539,7 +2542,8 @@ td_stat_name_loop:
         LDI 23
         MOV R1, R0
         MOV R2, R8
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2565,7 +2569,8 @@ td_stat_star:
         MOV R2, R0
         LDI '*'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2579,7 +2584,8 @@ td_stat_pos:
         MOV R2, R0
         LDI 'L'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2595,7 +2601,8 @@ td_stat_pos:
         MOV R3, R0
         LD R3, R3, 0
         ADD R3, 1
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_num4
         MOV R5, R0
@@ -2609,7 +2616,8 @@ td_stat_pos:
         MOV R2, R0
         LDI ':'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2625,7 +2633,8 @@ td_stat_pos:
         MOV R3, R0
         LD R3, R3, 0
         ADD R3, 1
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_num4
         MOV R5, R0
@@ -2650,7 +2659,8 @@ td_stat_msg:
         LDI 23
         MOV R1, R0
         MOV R2, R8
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2756,7 +2766,8 @@ td_ask_clear:
         MOV R2, R6
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2773,7 +2784,8 @@ td_ask_prompt:
         LSI R2, 0
         LDI td_prompt
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_draw_text
         MOV R5, R0
@@ -2785,7 +2797,7 @@ td_ask_key:
         LDI 4
         SWI
         SMV R3, AR0
-        LDI -1
+        LSI R0, -1
         CMP R3, R0
         JZ td_ask_key
         NOP
@@ -2858,7 +2870,8 @@ td_ask_key:
         LDI td_tmp
         MOV R5, R0
         LD R3, R5, 0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2889,7 +2902,8 @@ td_ask_bs:
         ADD R2, 10
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI td_cell
         MOV R5, R0
@@ -2938,7 +2952,7 @@ td_ld_bf:
         LDI td_slice
         MOV R2, R0
         ST R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JZ td_load_new
@@ -2956,7 +2970,7 @@ td_ld_count:
         LDI td_nxt
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JZ td_ld_count_done
@@ -3082,7 +3096,8 @@ td_ld_fits:
         LDI td_total
         MOV R2, R0
         ST R5, R2, 0
-        LDI 0x4000                  ; sign-extends to 0xC000
+        LDI 0x6000  ; sign-extends to 0xC000
+        MOV R0, R0 << 1
         MOV R3, R0
         SUB R3, R5
         LDI td_post
@@ -3098,8 +3113,7 @@ td_ld_fits:
         LDI td_off
         MOV R2, R0
         ST R3, R2, 0
-        LDI 1
-        SL R0, 14                   ; 0x4000: the text starts here
+        LDI 0x4000                  ; the text starts here
         MOV R3, R0
         LDI td_pre
         MOV R2, R0
@@ -3116,7 +3130,7 @@ td_ld_copy:
         LDI td_nxt
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JZ td_ld_copy_done
@@ -3203,7 +3217,7 @@ td_ld_copy_done:
         NOP
 
 td_load_new:
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI td_slice
         MOV R2, R0
@@ -3212,13 +3226,13 @@ td_load_new:
         LDI td_len
         MOV R2, R0
         ST R3, R2, 0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI td_pre
         MOV R2, R0
         ST R3, R2, 0
-        LDI 0x4000
+        LDI 0x6000
+        MOV R0, R0 << 1
         MOV R3, R0
         LDI td_post
         MOV R2, R0
@@ -3444,7 +3458,7 @@ td_sd_size_ok:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JNZ td_sd_open_ok
@@ -3467,7 +3481,8 @@ td_sd_open_ok:
         LDI td_len
         MOV R2, R0
         ST R5, R2, 0
-        LDI 0x4000
+        LDI 0x6000
+        MOV R0, R0 << 1
         MOV R3, R0
         SUB R3, R5
         LDI td_post
@@ -3483,8 +3498,7 @@ td_sd_open_ok:
         LDI td_off
         MOV R2, R0
         ST R3, R2, 0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI td_pre
         MOV R2, R0
@@ -3532,7 +3546,7 @@ td_sd_read_n:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JZ td_sd_read_bad
@@ -3639,8 +3653,7 @@ td_fill_have:
         MOV PC, R0
         NOP
 td_fill_pre:
-        LDI 1
-        SL R0, 14                   ; 0x4000
+        LDI 0x4000
         MOV R4, R0
         ADD R4, R7
         LD R3, R4, 0
@@ -3670,7 +3683,7 @@ td_save:
         LDI td_slice
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JNZ td_save_ready
@@ -3709,7 +3722,7 @@ td_save_bf:
         LDI td_slice
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JNZ td_save_have
@@ -3725,7 +3738,7 @@ td_save_bf:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JNZ td_save_created
@@ -3768,7 +3781,7 @@ td_sv_free:
         LDI td_nxt
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JZ td_sv_freed
@@ -3834,7 +3847,7 @@ td_sv_io_ok1:
         JMP R5
         NOP
         MOV R4, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R4, R2
         JNZ td_sv_free_ok
@@ -3971,7 +3984,7 @@ td_sv_chain_more:
         JMP R5
         NOP
         MOV R4, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R4, R2
         JNZ td_sv_chain_ok
@@ -4037,7 +4050,7 @@ td_save_sd:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JNZ td_sd_save_open_ok
@@ -4113,7 +4126,7 @@ td_sd_write_n:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JZ td_sd_write_bad
@@ -4145,7 +4158,7 @@ td_sd_write_done:
         JMP R5
         NOP
         MOV R4, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R4, R2
         JZ td_save_fail
@@ -4231,8 +4244,7 @@ td_span_have:
         MOV PC, R0
         NOP
 td_span_pre:
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R8, R0
         ADD R8, R7
         LD R3, R8, 0

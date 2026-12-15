@@ -20,7 +20,7 @@ Diese Befehle bewegen Werte zwischen Registern und dem Speicher. Sie setzen
 
 | Befehl | Codierung | Wirkung | Beispielwort |
 |---|---|---|---|
-| `LDI imm` | `0000 0 imm15` | `R0 ← sign_extend(imm15)` | `LDI 0x1234` = `1234`; `LDI -1` = `7FFF` |
+| `LDI imm` | `0000 0 imm15` | `R0 ← imm15` (nullerweitert, ISA-Revision B) | `LDI 0x1234` = `1234`; `LDI 0x7FFF` = `7FFF` |
 | `LSI Rd, imm` | `1111110 Rd4 imm5` | `Rd ← sign_extend(imm5)` (schreibt `Rd`, nicht `R0`) | `LSI R3, 5` = `FC65` |
 | `MOV Rd, Rs, imm2` | `111110 Rd4 Rs4 imm2` | `imm2` wählt die Funktion (Tabelle A-2) | `MOV R2, R1` = `F884` |
 | `MVS Sx, Rd` | `111111110 1 Rd4 seg2` | Segmentregister `Sx ← Rd` | `MVS ES, R0` = `FF43` |
@@ -43,6 +43,8 @@ Die `d`-Bitwahl bei `MVS`: **`0` liest** das Segmentregister in ein GPR
 
 > **Merke:** `LDI` kennt nur `R0`, und sein Feld fasst 15 Bit. Jede andere
 > 16-Bit-Konstante kostet deshalb **zwei** Instruktionen: `LDI` + `MOV` (§3.1).
+>
+> **Hinweis zur ISA-Revision B:** Das 15-Bit-Feld von `LDI` wird jetzt **nullerweitert** (`R0 ← imm15`), nicht mehr vorzeichenfortgesetzt. Die alte Schreibweise `LDI -1` lehnt der Assembler deshalb ab; `LSI R0, -1` lädt `0xFFFF`, und Werte über `0x7FFF` baut man mit `LDI V>>1` plus `MOV R0, R0 << 1` (gerade) bzw. `<< 1 + 1` (ungerade).
 >
 > Und noch etwas, das man leicht für einen Fehler hält: `LDI -1` kodiert
 > `7FFF`, **nicht** `FFFF`. Das Feld trägt 15 Bit, die CPU erweitert das Muster
@@ -386,7 +388,7 @@ Jeder Begriff mit einer Anmerkung, ob und wie er auf dem 6502 vorkommt.
 | **Signatur (Codierung)** | Die Bitfolge, die ein Befehlswort im Speicher bildet | Entspricht den Opcodes beim 6502 |
 | **Sprungdistanz** | Der Wert im 9-Bit-Feld eines `Jcc`: Wörterabstand zur Instruktion hinter dem Delay Slot, ab 1 gezählt | Gibt es nicht |
 | **Takter / Schritt** | Ein Schritt = eine ausgeführte Instruktion. Die Zahlen in diesem Buch sind **Schritte**, keine Nanosekunden | — |
-| **Vorzeichenfortsetzung** | Ein 15-Bit-Muster wird von der CPU auf 16 Bit vorzeichenrichtig erweitert. `LDI -1` kodiert `7FFF`, ergibt aber `0xFFFF` in `R0` | — |
+| **Nullerweiterung** (ISA-Revision B) | `LDI` erweitert sein 15-Bit-Feld mit Nullen: `LDI 0x7FFF` lädt `0x7FFF`, `0x8000–0xFFFF` braucht zwei Wörter. (Revision A erweiterte vorzeichenrichtig; `LDI -1` kodierte `7FFF` und lud `0xFFFF`) | — |
 | **Wartebudget** | Ein Zähler in einer Pollschleife, damit ein Programm „wartet" statt „zu hängen" | Neu — gute Praxis, aber kein Konzept |
 | **Zyklen vs. Schritte** | Die Deep16 zählt Schritte, nicht Takte. Ein Schritt kann je nach Befehl mehrere Takte brauchen (z. B. `MUL32`) | Auf dem 6502 ist Schritt = Takt bei fast allem |
 

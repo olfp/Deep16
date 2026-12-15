@@ -28,7 +28,9 @@ const N = 1, Z = 2, V = 4, C = 8;
 const CASES = [
   // Data movement: N/Z from the loaded value, V/C cleared - LDI and LSI alike.
   ['LDI positive',       'LDI 0x1234', 0, 0, 0],
-  ['LDI negative',       'LDI -1', 0, 0, N],
+  // Revision B zero-extends: LDI can no longer load a negative value at all.
+  ['LDI top bit of field (0x4000 is positive)', 'LDI 0x4000', 0, 0, 0],
+  ['LDI maximal field',  'LDI 0x7FFF', 0, 0, 0],
   ['LDI zero',           'LDI 0', 0, 0, Z],
   ['LSI positive',       'LSI R1, 4', 0, 0, 0],
   ['LSI negative',       'LSI R1, -3', 0, 0, N],

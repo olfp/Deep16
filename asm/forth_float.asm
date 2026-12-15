@@ -325,18 +325,16 @@ word_s2f:
 s2f_call:
     LDI i2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 s2f_call:
-    LDI i2f - s2f_call
-    ADD R11, R0
+    LDI i2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -359,17 +357,15 @@ word_f2s:
 f2s_call:
     LDI f2i_sys
     MOV R7, R0
-    LDI 0x06EA
-    OR R0, 14
+    LDI 0x46EA
     MOV R8, R0
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 f2s_call:
-    LDI f2i - f2s_call
-    ADD R11, R0
+    LDI f2i
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -849,10 +845,9 @@ lit_scale_pos:
     CMP R2, R3
     JNC lit_scale_big
     NOP
-    MOV R10, PC
 lit_scale_tbl:
-    LDI f_ten_powers - lit_scale_tbl
-    ADD R10, R0
+    LDI f_ten_powers
+    MOV R10, R0
     CMP R1, 0
     JNN lit_scale_base_ok
     NOP
@@ -939,10 +934,9 @@ lit_scale_done:
 lit_scale_frac:
     MOV R2, R1
     NEG R2
-    MOV R10, PC
 lit_scale_frac_tbl:
-    LDI f_ten_powers - lit_scale_frac_tbl
-    ADD R10, R0
+    LDI f_ten_powers
+    MOV R10, R0
     MOV R11, R2
     SL R11, 1
     ADD R10, R11
@@ -1012,15 +1006,13 @@ word_fdot:
     NOP
     CLRB R2, 15
 fd_positive:
-    MOV R10, PC
 fd_cell_1:
-    LDI f_dot_high - fd_cell_1
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     STS R2, CS, R10
-    MOV R10, PC
 fd_cell_2:
-    LDI f_dot_low - fd_cell_2
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     STS R3, CS, R10
 
     ; ---- exponent 0xFF is inf or NaN ----
@@ -1060,10 +1052,9 @@ fd_cell_2:
     LINK
     JMP R4
     NOP
-    MOV R11, PC
 fd_inf_done:
-    LDI fd_done - fd_inf_done
-    ADD R11, R0
+    LDI fd_done
+    MOV R11, R0
     MOV PC, R11
     NOP
 fd_nan:
@@ -1085,10 +1076,9 @@ fd_nan:
     LINK
     JMP R4
     NOP
-    MOV R11, PC
 fd_nan_done:
-    LDI fd_done - fd_nan_done
-    ADD R11, R0
+    LDI fd_done
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -1127,19 +1117,17 @@ fd_finite:
     NOP
 fd_fixed:
     LSI R1, 0
-    MOV R10, PC
 fd_cell_3:
-    LDI f_dot_sci - fd_cell_3
-    ADD R10, R0
+    LDI f_dot_sci
+    MOV R10, R0
     STS R1, CS, R10
     CMP R0, R0
     JZ fd_print
     NOP
 fd_sci_jump:
-    MOV R11, PC
 fd_sci_jl:
-    LDI fd_sci - fd_sci_jl
-    ADD R11, R0
+    LDI fd_sci
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -1150,17 +1138,15 @@ fd_print:
 fd_i2f:
     LDI f2i_sys
     MOV R7, R0
-    LDI 0x06EA
-    OR R0, 14
+    LDI 0x46EA
     MOV R8, R0
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 fd_i2f:
-    LDI f2i - fd_i2f
-    ADD R11, R0
+    LDI f2i
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1172,22 +1158,19 @@ fd_i2f:
     TBC R10, R1                ; V: clamped, too large for 16 bits
     JNZ fd_ovf
     NOP
-    MOV R10, PC
 fd_cell_4:
-    LDI f_dot_int - fd_cell_4
-    ADD R10, R0
+    LDI f_dot_int
+    MOV R10, R0
     STS R9, CS, R10
 
     ; ---- fraction = abs(f) - float(int) ----
-    MOV R10, PC
 fd_cell_6:
-    LDI f_dot_in - fd_cell_6
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     STS R5, CS, R10            ; park >IN before F1 takes R5
-    MOV R10, PC
 fd_cell_7:
-    LDI f_dot_int - fd_cell_7
-    ADD R10, R0
+    LDI f_dot_int
+    MOV R10, R0
     LDS R0, CS, R10
     MOV R10, R0                ; the LDI below writes R0
     MOV R9, R6
@@ -1195,18 +1178,16 @@ fd_cell_7:
 fd_frac_i2f:
     LDI i2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 fd_frac_i2f:
-    LDI i2f - fd_frac_i2f
-    ADD R11, R0
+    LDI i2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -1215,29 +1196,25 @@ fd_frac_i2f:
     MOV R6, R9
     MOV R4, R2                 ; F1 = integer part
     MOV R5, R3
-    MOV R10, PC
 fd_cell_8:
-    LDI f_dot_high - fd_cell_8
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     LDS R2, CS, R10            ; F0 = abs value
-    MOV R10, PC
 fd_cell_9:
-    LDI f_dot_low - fd_cell_9
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     LDS R3, CS, R10
     XOR R4, 15                 ; F0 + (-F1)
     FADD
-    MOV R10, PC
 fd_cell_10:
-    LDI f_dot_in - fd_cell_10
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     LDS R5, CS, R10            ; restore >IN
 
     ; ---- fraction * 10000.0 ----
-    MOV R10, PC
 fd_cell_11:
-    LDI f_dot_in - fd_cell_11
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     STS R5, CS, R10
     LDI 0x230E
     MOV R4, R0
@@ -1250,10 +1227,9 @@ fd_cell_11:
     MOV R4, R0
     LSI R5, 0
     FADD                       ; round the four printed digits half up
-    MOV R10, PC
 fd_cell_12:
-    LDI f_dot_in - fd_cell_12
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     LDS R5, CS, R10
 
     ; ---- fraction as an integer 0..9999 ----
@@ -1262,17 +1238,15 @@ fd_cell_12:
 fd_frac_f2i:
     LDI f2i_sys
     MOV R7, R0
-    LDI 0x06EA
-    OR R0, 14
+    LDI 0x46EA
     MOV R8, R0
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 fd_frac_f2i:
-    LDI f2i - fd_frac_f2i
-    ADD R11, R0
+    LDI f2i
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1288,16 +1262,14 @@ fd_frac_f2i:
     ; 9.99996eN becomes 1.0000e(N+1); in fixed form 32767.99999 becomes
     ; 32768.0000, which print_number still prints as an unsigned magnitude.
     LSI R9, 0
-    MOV R10, PC
 fd_cell_30:
-    LDI f_dot_int - fd_cell_30
-    ADD R10, R0
+    LDI f_dot_int
+    MOV R10, R0
     LDS R2, CS, R10
     ADD R2, 1
-    MOV R10, PC
 fd_cell_31:
-    LDI f_dot_sci - fd_cell_31
-    ADD R10, R0
+    LDI f_dot_sci
+    MOV R10, R0
     LDS R1, CS, R10
     CMP R1, 0
     JZ fd_frac_store_int
@@ -1308,24 +1280,21 @@ fd_cell_31:
     JNZ fd_frac_store_int
     NOP
     LSI R2, 1
-    MOV R10, PC
 fd_cell_32:
-    LDI f_dot_exp - fd_cell_32
-    ADD R10, R0
+    LDI f_dot_exp
+    MOV R10, R0
     LDS R1, CS, R10
     ADD R1, 1
     STS R1, CS, R10
 fd_frac_store_int:
-    MOV R10, PC
 fd_cell_33:
-    LDI f_dot_int - fd_cell_33
-    ADD R10, R0
+    LDI f_dot_int
+    MOV R10, R0
     STS R2, CS, R10
 fd_frac_no_carry:
-    MOV R10, PC
 fd_cell_13:
-    LDI f_dot_frac - fd_cell_13
-    ADD R10, R0
+    LDI f_dot_frac
+    MOV R10, R0
     STS R9, CS, R10
 
     ; ---- print the integer part, then '.' ----
@@ -1333,10 +1302,9 @@ fd_cell_13:
     MOV R10, R0
     LSI R1, 0
     ST R1, R10, 0
-    MOV R10, PC
 fd_cell_5:
-    LDI f_dot_int - fd_cell_5
-    ADD R10, R0
+    LDI f_dot_int
+    MOV R10, R0
     LDS R2, CS, R10
     LDI print_number
     MOV R3, R0
@@ -1352,20 +1320,17 @@ fd_cell_5:
 
 
     ; ---- four digits, leading zeroes ----
-    MOV R10, PC
 fd_cell_14:
-    LDI f_dot_frac - fd_cell_14
-    ADD R10, R0
+    LDI f_dot_frac
+    MOV R10, R0
     LDS R2, CS, R10
-    MOV R3, PC
 fd_div_l:
-    LDI f_dot_divisors - fd_div_l
-    ADD R3, R0
+    LDI f_dot_divisors
+    MOV R3, R0
     LSI R1, 4
-    MOV R10, PC
 fd_cell_15:
-    LDI f_dot_count - fd_cell_15
-    ADD R10, R0
+    LDI f_dot_count
+    MOV R10, R0
     STS R1, CS, R10
 fd_frac_loop:
     LDS R1, CS, R3             ; divisor
@@ -1389,10 +1354,9 @@ fd_frac_digit:
     JMP R11
     NOP
     ADD R3, 1
-    MOV R10, PC
 fd_cell_16:
-    LDI f_dot_count - fd_cell_16
-    ADD R10, R0
+    LDI f_dot_count
+    MOV R10, R0
     LDS R1, CS, R10
     SUB R1, 1
     STS R1, CS, R10
@@ -1405,10 +1369,9 @@ fd_cell_16:
 
 fd_exponent:
     ; ---- scientific notation: append e and the decimal exponent ----
-    MOV R10, PC
 fd_cell_17:
-    LDI f_dot_sci - fd_cell_17
-    ADD R10, R0
+    LDI f_dot_sci
+    MOV R10, R0
     LDS R1, CS, R10
     CMP R1, 0
     JZ fd_done
@@ -1419,10 +1382,9 @@ fd_cell_17:
     LINK
     JMP R4
     NOP
-    MOV R10, PC
 fd_cell_18:
-    LDI f_dot_exp - fd_cell_18
-    ADD R10, R0
+    LDI f_dot_exp
+    MOV R10, R0
     LDS R2, CS, R10
     CMP R2, 0
     JNN fd_exp_positive
@@ -1482,26 +1444,22 @@ fd_done:
 fd_sci:
     ; Park >IN and TIB. The traps preserve them, but the search and the
     ; print path use the same cells for other scratch values.
-    MOV R10, PC
 fd_sci_in:
-    LDI f_dot_in - fd_sci_in
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     STS R5, CS, R10
-    MOV R10, PC
 fd_sci_tib:
-    LDI f_dot_tib - fd_sci_tib
-    ADD R10, R0
+    LDI f_dot_tib
+    MOV R10, R0
     STS R6, CS, R10
 
-    MOV R10, PC
 fd_sci_hi0:
-    LDI f_dot_high - fd_sci_hi0
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     LDS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo0:
-    LDI f_dot_low - fd_sci_lo0
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     LDS R3, CS, R10
 
     ; |x| >= 1 uses a binary search for the largest 10^n <= |x|.
@@ -1522,10 +1480,9 @@ fd_sci_bs:
     MOV R9, R6
     ADD R9, R7
     SRA R9, 1                  ; mid
-    MOV R10, PC
 fd_sci_tbl:
-    LDI f_ten_powers - fd_sci_tbl
-    ADD R10, R0
+    LDI f_ten_powers
+    MOV R10, R0
     MOV R11, R9
     SL R11, 1
     ADD R10, R11
@@ -1554,44 +1511,38 @@ fd_sci_bs_less:
     JZ fd_sci_bs
     NOP
 fd_sci_bs_done:
-    MOV R10, PC
 fd_sci_exp:
-    LDI f_dot_exp - fd_sci_exp
-    ADD R10, R0
+    LDI f_dot_exp
+    MOV R10, R0
     STS R8, CS, R10
     CMP R8, 0
     JZ fd_sci_finish
     NOP
-    MOV R10, PC
 fd_sci_tbl2:
-    LDI f_ten_powers - fd_sci_tbl2
-    ADD R10, R0
+    LDI f_ten_powers
+    MOV R10, R0
     MOV R11, R8
     SL R11, 1
     ADD R10, R11
     LDS R4, CS, R10
     ADD R10, 1
     LDS R5, CS, R10
-    MOV R10, PC
 fd_sci_hi1:
-    LDI f_dot_high - fd_sci_hi1
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     LDS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo1:
-    LDI f_dot_low - fd_sci_lo1
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     LDS R3, CS, R10
     FDIV
-    MOV R10, PC
 fd_sci_hi2:
-    LDI f_dot_high - fd_sci_hi2
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     STS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo2:
-    LDI f_dot_low - fd_sci_lo2
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     STS R3, CS, R10
     CMP R0, R0
     JZ fd_sci_finish
@@ -1606,25 +1557,22 @@ fd_sci_small_loop:
     CMP R8, R4
     JNC fd_sci_small_done
     NOP
-    MOV R10, PC
 fd_sci_tbl3:
-    LDI f_ten_powers - fd_sci_tbl3
-    ADD R10, R0
+    LDI f_ten_powers
+    MOV R10, R0
     MOV R11, R8
     SL R11, 1
     ADD R10, R11
     LDS R4, CS, R10
     ADD R10, 1
     LDS R5, CS, R10
-    MOV R10, PC
 fd_sci_hi3:
-    LDI f_dot_high - fd_sci_hi3
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     LDS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo3:
-    LDI f_dot_low - fd_sci_lo3
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     LDS R3, CS, R10
     FMUL
     LDI 0x3F80
@@ -1639,20 +1587,17 @@ fd_sci_lo3:
 fd_sci_small_accept:
     MOV R4, R8
     NEG R4
-    MOV R10, PC
 fd_sci_small_exp:
-    LDI f_dot_exp - fd_sci_small_exp
-    ADD R10, R0
+    LDI f_dot_exp
+    MOV R10, R0
     STS R4, CS, R10
-    MOV R10, PC
 fd_sci_hi4:
-    LDI f_dot_high - fd_sci_hi4
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     STS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo4:
-    LDI f_dot_low - fd_sci_lo4
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     STS R3, CS, R10
     CMP R0, R0
     JZ fd_sci_finish
@@ -1661,45 +1606,38 @@ fd_sci_lo4:
 fd_sci_small_done:
     ; Only a denormal/zero input gets here; the caller keeps those fixed.
     LSI R8, 0
-    MOV R10, PC
 fd_sci_zero_exp:
-    LDI f_dot_exp - fd_sci_zero_exp
-    ADD R10, R0
+    LDI f_dot_exp
+    MOV R10, R0
     STS R8, CS, R10
     LSI R2, 0
     LSI R3, 0
-    MOV R10, PC
 fd_sci_hi5:
-    LDI f_dot_high - fd_sci_hi5
-    ADD R10, R0
+    LDI f_dot_high
+    MOV R10, R0
     STS R2, CS, R10
-    MOV R10, PC
 fd_sci_lo5:
-    LDI f_dot_low - fd_sci_lo5
-    ADD R10, R0
+    LDI f_dot_low
+    MOV R10, R0
     STS R3, CS, R10
 
 fd_sci_finish:
-    MOV R10, PC
 fd_sci_in2:
-    LDI f_dot_in - fd_sci_in2
-    ADD R10, R0
+    LDI f_dot_in
+    MOV R10, R0
     LDS R5, CS, R10
-    MOV R10, PC
 fd_sci_tib2:
-    LDI f_dot_tib - fd_sci_tib2
-    ADD R10, R0
+    LDI f_dot_tib
+    MOV R10, R0
     LDS R6, CS, R10
     LSI R1, 1
-    MOV R10, PC
 fd_sci_flag:
-    LDI f_dot_sci - fd_sci_flag
-    ADD R10, R0
+    LDI f_dot_sci
+    MOV R10, R0
     STS R1, CS, R10
-    MOV R11, PC
 fd_sci_back:
-    LDI fd_print - fd_sci_back
-    ADD R11, R0
+    LDI fd_print
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -1707,17 +1645,15 @@ fpu_dot_end:
 
 .org 0x2D3F
 sf_parse_tramp:
-    MOV R11, PC
 sf_parse_tramp_l:
-    LDI sf_parse - sf_parse_tramp_l
-    ADD R11, R0
+    LDI sf_parse
+    MOV R11, R0
     MOV PC, R11
     NOP
 sf_build_tramp:
-    MOV R11, PC
 sf_build_tramp_l:
-    LDI sf_build - sf_build_tramp_l
-    ADD R11, R0
+    LDI sf_build
+    MOV R11, R0
     MOV PC, R11
     NOP
 fpu_lit_tramp_end:
@@ -1846,18 +1782,16 @@ sf_build:
 sf_u2f_int_lo:
     LDI u2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 sf_u2f_int_lo:
-    LDI u2f - sf_u2f_int_lo
-    ADD R11, R0
+    LDI u2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -1875,18 +1809,16 @@ sf_u2f_int_lo:
 sf_u2f_int_hi:
     LDI u2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 sf_u2f_int_hi:
-    LDI u2f - sf_u2f_int_hi
-    ADD R11, R0
+    LDI u2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -1920,18 +1852,16 @@ sf_int_low_only:
 sf_u2f_frac_lo:
     LDI u2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 sf_u2f_frac_lo:
-    LDI u2f - sf_u2f_frac_lo
-    ADD R11, R0
+    LDI u2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -1950,18 +1880,16 @@ sf_u2f_frac_lo:
 sf_u2f_frac_hi:
     LDI u2f_sys
     MOV R7, R0
-    LDI 0x06DC
-    OR R0, 14
+    LDI 0x46DC
     MOV R8, R0
     MOV R0, R10
     LINK
     JMP R8
     NOP
 .else
-    MOV R11, PC
 sf_u2f_frac_hi:
-    LDI u2f - sf_u2f_frac_hi
-    ADD R11, R0
+    LDI u2f
+    MOV R11, R0
     MOV R0, R10
     LINK
     JMP R11
@@ -1986,10 +1914,9 @@ sf_u2f_frac_hi:
 sf_frac_low_only:
     LD R1, SP, 5
     NEG R1                     ; divide by 10^frac_count
-    MOV R11, PC
 sf_scale1:
-    LDI lit_scale_frac - sf_scale1
-    ADD R11, R0
+    LDI lit_scale_frac
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2020,10 +1947,9 @@ sf_build_exp:
     NOP
     NEG R1
 sf_build_scale:
-    MOV R11, PC
 sf_scale2:
-    LDI lit_scale - sf_scale2
-    ADD R11, R0
+    LDI lit_scale
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2049,10 +1975,9 @@ sf_build_commit:
     LINK
     JMP R0
     NOP
-    MOV R11, PC
 sf_commit_call:
-    LDI lit_commit - sf_commit_call
-    ADD R11, R0
+    LDI lit_commit
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2105,10 +2030,9 @@ probe_scan:
     JZ probe_scan
     NOP
 probe_yes:
-    MOV R11, PC
 probe_yes_l:
-    LDI scan_float - probe_yes_l
-    ADD R11, R0
+    LDI scan_float
+    MOV R11, R0
     MOV PC, R11
     NOP
 probe_no:

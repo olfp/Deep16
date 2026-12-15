@@ -399,8 +399,8 @@ fn update_psw_flags(c: &mut Cpu) {
 }
 
 fn exec_ldi(c: &mut Cpu, instr: u16) {
+    // ISA revision B: the 15-bit field is zero-extended.
     let mut imm = instr & 0x7FFF;
-    if (imm & 0x4000) != 0 { imm |= 0x8000; }
     // LDI always targets the active R0 (spec 4.3: in a handler this is R0')
     gp_write(c, 0, imm);
     c.last_alu_result = imm as i32;

@@ -144,7 +144,7 @@ forth_start:
     LD R0, R2, 0
     MOV SP, R0
 .else
-    LDI 0x7FF0
+    LSI R0, -16
     MOV SP, R0
 .endif
     LDI sp0_base
@@ -169,7 +169,8 @@ forth_start:
     LPSW R12
     LDI 0x07FF
     AND R12, R0
-    LDI 0x4010      ; Sign-extends to 0xC010 (DE=1, ER=8, I=1)
+    LDI 0x6008      ; 0xC010 = 2 * 0x6008 under the zero-extended LDI
+    MOV R0, R0 << 1
     OR  R12, R0
     SPSW R12
     ; Interrupts are enabled in PSW from here on, but the SIC ENABLE is still
@@ -195,16 +196,12 @@ forth_start:
 .endif
 
     ; Install the ILL vector at 0: DIV/DIV32 trap here on the nano core.
-    LDI 0x1000
-    SL R0, 1
-    SL R0, 1                 ; R0 = 0x4000
-    MOV R1, R0
 .ifdef D16D
-    LDI ill_trampoline - 0x4000
+    LDI ill_trampoline
 .else
-    LDI ill_handler - 0x4000
+    LDI ill_handler
 .endif
-    ADD R1, R0
+    MOV R1, R0
     LDI 0
     MOV R2, R0
 .ifdef D16SEG
@@ -215,12 +212,8 @@ forth_start:
 
     ; Install the IRQ vector at 1: the SIC/timer handler at 0x51A0. The SIC
     ; ENABLE is still zero, so nothing can fire yet.
-    LDI 0x1000
-    SL R0, 1
-    SL R0, 1                 ; R0 = 0x4000
-    MOV R1, R0
-    LDI irq_handler - 0x4000
-    ADD R1, R0               ; R1 = irq_handler
+    LDI irq_handler
+    MOV R1, R0               ; R1 = irq_handler
     LDI 1
     MOV R2, R0
 .ifdef D16SEG
@@ -231,14 +224,9 @@ forth_start:
 
     ; The ILL handler saves the persistent shadow bank on SP' before it
     ; switches to the caller's stack. Function 0xFF of the SWI bridge sets
-    ; SP' to the reserved area above the handler (0x5000..0x52FF); 0x5200 is
-    ; above the 15-bit immediate's sign bit, so build it from 0x1200 + 0x4000.
-    LDI 0x1200
+    ; SP' to the reserved area above the handler (0x5000..0x52FF).
+    LDI 0x5200
     MOV R1, R0
-    LDI 0x1000
-    SL R0, 1
-    SL R0, 1
-    ADD R1, R0
     LDI 0xFF
     MOV R1, R0
     SWI
@@ -418,10 +406,9 @@ cursor_off:
 ; the cursor sits in — on the success path the result overwrites that cell, so
 ; nothing is left behind.
 ;
-; The mask must be built by hand: LDI takes a sign-extended 15-bit immediate,
-; so "LDI 0x7FFF" loads 0xFFFF and the AND would clear nothing. (The BIOS gets
-; away with the broken mask because it overwrites the cell with the character
-; right afterwards.)
+; ATTR_MASK is the character-only mask (0x00FF): the attribute bits are the
+; ones the AND drops. (Under the old sign-extending LDI the upper half of the
+; field could not be loaded in one word; ISA revision B zero-extends it.)
 clear_cursor:
 .ifdef D16NANO
     ; The tile build has no SCR cell memory: 0xF1000 is the tilemap, and the
@@ -504,8 +491,7 @@ after_print_text:
     ST  R0, R2, 0           ; dictionary base = dict_free
     LDI dict_limit_var
     MOV R2, R0
-    LDI 0x37C0
-    OR  R0, 14
+    LDI 0x77C0
     SL  R0, 1               ; 0xEF80: below the 0xF000 data stack top
     ST  R0, R2, 0
 .else
@@ -2397,8 +2383,7 @@ fw_part2:
         AND R3, R0
         JZ fw_unprot
         NOP
-        LDI fw_err5 - 0x4000
-        OR R0, 14
+        LDI fw_err5
         MOV PC, R0
         NOP
 fw_unprot:
@@ -2423,16 +2408,14 @@ fd_fw_ret:
         CMP R3, R4
         JZ fw_ok
         NOP
-        LDI fw_restore - 0x4000
-        OR R0, 14
+        LDI fw_restore
         MOV R2, R0
         LSI R0, -1
         LSI R1, 4
         MOV PC, R2
         NOP
 fw_ok:
-        LDI fw_restore - 0x4000
-        OR R0, 14
+        LDI fw_restore
         MOV R2, R0
         LDI bd_tmp
         MOV R3, R0
@@ -2445,17 +2428,17 @@ fw_ok:
 .org 0x3000
 sp0_base:
     .word 0
-; rp0_base has to stay below 0x4000: `r>`, `r@`, `2>r`, `2r>`, `2r@`, `catch` and
-; `throw` reach it with `LDI`, whose 15-bit immediate sign-extends anything from
-; 0x4000 up. It used to sit at the end of the data section, and once the boot
-; script had pushed the data past 0x4000 every one of them read a wrong cell:
-; `5 >r r> .` threw a stack underflow. It is one cell here instead.
+; rp0_base is one cell here so `r>`, `r@`, `2>r`, `2r>`, `2r@`, `catch` and
+; `throw` reach it with one LDI. It used to have to stay below 0x4000 for that,
+; because the old sign-extending immediate loaded anything from 0x4000 up with
+; bit 15 set; ISA revision B zero-extends the field, so position is only a
+; layout choice now.
 rp0_base:
     .word RSTACK_TOP
 .ifdef CONSOLE_UART
-; The data stack top for D16MINI. 0x5FF0 has bit 14 set, so `LDI 0x5FF0` would
-; sign-extend to 0xDFF0 - the same trap RSTACK_TOP documents. It lives in a cell
-; and is loaded with LD, like rp0_base.
+; The data stack top for D16MINI. It lives in a cell and is loaded with LD,
+; like rp0_base (the cell form predates ISA revision B, when `LDI 0x5FF0`
+; would have sign-extended to 0xDFF0).
 sp_top:
 .ifdef D16BOARD
     .word 0xF000             ; below the relocated headers at 0xFB80
@@ -2504,10 +2487,9 @@ csi_priv:
 utx_lr:
     .word 0
 ; The boot script cursor and its one-shot flag. They live down here with the
-; other console cells because they are reached with `LDI`, whose immediate is
-; 15 bits and signed: a cell above 0x4000 would sign-extend and point at the
-; wrong place (the blob itself is above 0x4000, which is why only its address
-; is stored, never loaded as an immediate).
+; other console cells because they are reached with `LDI`; the blob itself is
+; above 0x4000, which is why only its address is stored, never loaded as an
+; immediate.
 boot_ptr:
     .word boot_script
 boot_done:
@@ -4295,10 +4277,10 @@ see_str_branch:
     .text "(branch) "
 see_str_0branch:
     .text "(0branch) "
-; The return stack's base, the way sp0_base is the data stack's. It has to be a
-; cell rather than an immediate because `LDI` reads its fifteen bits as signed:
-; 0x6F00 has bit 14 set, so loading it would sign-extend to 0xEF00 and any
-; comparison against it would answer the opposite of the truth.
+; The return stack's base, the way sp0_base is the data stack's. It lives in a
+; cell rather than an immediate (under the old sign-extending LDI, `LDI 0x6F00`
+; would have loaded 0xEF00 and any comparison against it would answer the
+; opposite of the truth; ISA revision B zero-extends the field).
 ; getstr's line state: the BIOS writes these through DS (0x1000 in the
 ; segmented map, flat otherwise) and every boot copies fresh zeros here, so a
 ; warm reset cannot resume a line from a pointer an earlier session left.
@@ -4456,7 +4438,7 @@ fd_wren_ok:
         NOP
 
 fd_wait:
-        LDI 0x7FFF
+        LSI R0, -1
         MOV R6, R0
 fd_wait_again:
         LDI 0x80
@@ -4578,8 +4560,7 @@ fd_pg_e2:
         MOV R2, R0
         LSI R3, 0
         STS R3, DS, R2
-        LDI fd_pg_part2 - 0x4000
-        OR R0, 14
+        LDI fd_pg_part2
         MOV PC, R0
         NOP
 
@@ -5046,7 +5027,7 @@ key_poll:
     SWI
     SMV R0, AR0          ; the key (or 0xFFFF) is in the handler's R0
     MOV R1, R0           ; keep it: LDI always writes R0
-    LDI -1                  ; 0xFFFF
+    LSI R0, -1                  ; 0xFFFF
     CMP R1, R0
     JZ key_poll
     NOP
@@ -6892,7 +6873,8 @@ wev_ok:
     JC wev_room             ; carry: level 0 or 1, there is a buffer for it
     NOP
 wev_bad:
-    LDI -22                 ; -22: too long, or nested deeper than two
+    LDI 0x7FF5                 ; -22: too long, or nested deeper than two
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -7147,7 +7129,7 @@ include_refill_yes:
     MOV R3, R0
     LDI 0
     ST R0, R3, 0            ; driving the load from eval_check again
-    LDI -1
+    LSI R0, -1
     SUB SP, 1
     ST R0, SP, 0            ; true
     LDI next
@@ -7162,7 +7144,8 @@ include_toolong:
     MOV R2, R0
     LDI 0
     ST R0, R2, 0            ; give up the load, then report
-    LDI -22
+    LDI 0x7FF5
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -7216,7 +7199,8 @@ win_ok:
     MOV PC, R0
     NOP
 win_busy:
-    LDI -22
+    LDI 0x7FF5
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -9536,7 +9520,7 @@ wf_match:
     LDI 1
     SL R0, 15               ; 0x8000, the IMMEDIATE bit
     AND R2, R0
-    LDI -1
+    LSI R0, -1
     MOV R4, R0              ; -1: not immediate
     LDI 0
     CMP R2, R0
@@ -9753,7 +9737,7 @@ word_cquote:                ; c" "ccc" IMMEDIATE compile-only: an inline string
     CMP R1, R0
     JNZ cq_compile
     NOP
-    LDI -14                 ; -14: interpreting a compile-only word
+    LSI R0, -14                 ; -14: interpreting a compile-only word
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -10097,7 +10081,7 @@ refill_getstr:
     NOP
     LDI 0
     MOV >IN, R0
-    LDI -1
+    LSI R0, -1
     SUB SP, 1
     ST R0, SP, 0            ; true
     LDI next
@@ -10165,7 +10149,7 @@ rin_ok:
     NOP
 rin_bad:
     SUB SP, 1
-    LDI -1
+    LSI R0, -1
     ST R0, SP, 0            ; could not restore
     LDI next
     MOV PC, R0
@@ -10248,7 +10232,7 @@ env_folded:
 env_hit:
     LD R2, R12, 2           ; the value, with true above it
     ST R2, SP, 1
-    LDI -1
+    LSI R0, -1
     ST R0, SP, 0
     LDI next
     MOV PC, R0
@@ -10302,10 +10286,9 @@ scan_number:
     ; A float literal is recognized before the integer/word scanner. The hook
     ; jumps to asm/forth_float.asm; on a non-float it comes back to
     ; scan_number_normal with >IN unchanged.
-    MOV R11, PC
 sn_float_lr:
-    LDI scan_float_probe - sn_float_lr
-    ADD R11, R0
+    LDI scan_float_probe
+    MOV R11, R0
     MOV PC, R11
     NOP
 scan_number_normal:
@@ -15935,9 +15918,8 @@ wec_resolve:
     NOP
     ; Anything outside the dictionary is not a placeholder - a stale return-stack
     ; cell, say, after a `case` that was never closed. Stop rather than write an
-    ; offset into whatever such a value points at. The two bounds are compared
-    ; with the CARRY, which is an exact unsigned test: the obvious `LDI 0x4000`
-    ; would arrive as 0xC000, because bit 14 of the immediate is its sign.
+    ; offset into whatever such a value points at. The two bounds are read from
+    ; cells and compared with CARRY, an exact unsigned test.
     LDI dict_base_var
     MOV R1, R0
     LD R1, R1, 0
@@ -16712,7 +16694,8 @@ bios_entry:
 .ifdef D16SEG
     LDI 0x2F00
 .else
-    LDI 0x5700
+    LDI 0x6B80
+    MOV R0, R0 << 1
 .endif
     MOV SP, R0
 .endif
@@ -17610,7 +17593,7 @@ bios_f4_poll:
     AND R1, R0
     JNZ uart_getch_ready
     NOP
-    LDI -1                  ; 0xFFFF
+    LSI R0, -1                  ; 0xFFFF
     RETI
     NOP
 uart_getch_ready:
@@ -17707,7 +17690,8 @@ gfx_back:
     LDS R6, CS, R2
 
     ; clear 82*26 tilemap words
-    LDI -0x0F00                ; 0xF100
+    LDI 0x7880                ; 0xF100
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0
     MOV R3, R0
@@ -17722,7 +17706,8 @@ gfx_clear:
     NOP
 
     ; scroll_x, scroll_y and the row offset back to 0; cursor at row 0 col 0
-    LDI -0x0E00                ; 0xF200
+    LDI 0x7900                ; 0xF200
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 2
     MOV R2, R0
@@ -17739,7 +17724,8 @@ gfx_clear:
     STS R4, ES, R2             ; cursor ctrl = (0<<8)|(0<<1)|1
 
     ; disable all 64 OAM descriptors (128 words; the pattern bank is untouched)
-    LDI -0x0A00                ; 0xF600
+    LDI 0x7B00                ; 0xF600
+    MOV R0, R0 << 1
     MVS ES, R0
     MOV R2, R3
     LDI 128
@@ -18020,7 +18006,7 @@ bios_f4:
     CMP R1, R0
     JNZ bios_getch_ready
     NOP
-    LDI -1                  ; 0xFFFF
+    LSI R0, -1                  ; 0xFFFF
     RETI
     NOP
 bios_getch_ready:
@@ -18236,12 +18222,9 @@ ill_handler:
     ADD R0, 4
     SUB SP, 1
     ST R0, SP, 0                ; [S-5] = the old SP'
-    ; ill_save_sp sits above 0x4000, so LDI would sign-extend it; build the
-    ; address from PC instead.
-    MOV R1, PC
 ill_save_addr_lr:
-    LDI ill_save_sp - ill_save_addr_lr
-    ADD R1, R0
+    LDI ill_save_sp
+    MOV R1, R0
     ST SP, R1, 0                ; remember the five-cell save area
 .ifdef D16SEG
 .ifdef D16D
@@ -18308,14 +18291,13 @@ ill_save_addr_lr:
     CMP R3, R0
     JNZ ill_decode
     NOP
-    LDI -8
+    LSI R0, -8
     CMP R2, R0
     JC ill_decode
     NOP
-    MOV R3, PC
 ill_fpu_jmp_lr:
-    LDI ill_fpu - ill_fpu_jmp_lr
-    ADD R3, R0
+    LDI ill_fpu
+    MOV R3, R0
     MOV PC, R3
     NOP
 ill_decode:
@@ -18373,8 +18355,8 @@ ill_d16_rd_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_rd_disp:
-    LDI ill_get_dispatch - ill_d16_rd_disp - 1
-    ADD R3, R0
+    LDI ill_d16_rd_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_rd:
@@ -18388,8 +18370,8 @@ ill_d16_rs_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_rs_disp:
-    LDI ill_get_dispatch - ill_d16_rs_disp - 1
-    ADD R3, R0
+    LDI ill_d16_rs_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_rs:
@@ -18421,10 +18403,9 @@ ill_d16_flags_n:
     NOP
     OR R2, 0                  ; N = bit 0
 ill_d16_flags_store:
-    MOV R3, PC
 ill_d16_flags_addr_lr:
-    LDI ill_flags - ill_d16_flags_addr_lr
-    ADD R3, R0
+    LDI ill_flags
+    MOV R3, R0
     ST R2, R3, 0
     MOV R0, R12
     ; result: quotient in R0, destination index in the stack at [SP+1]
@@ -18456,21 +18437,19 @@ ill_d16_put_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d16_put_disp:
-    LDI ill_put_dispatch - ill_d16_put_disp - 1
-    ADD R3, R0
+    LDI ill_d16_put_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d16_put:
-    MOV R2, PC
 ill_d16_flags_load_lr:
-    LDI ill_flags - ill_d16_flags_load_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     LD R0, R2, 0
     SAPF
-    MOV R1, PC
 ill_d16_ret_lr:
-    LDI ill_return - ill_d16_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -18484,8 +18463,8 @@ ill_d32_hi_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_hi_disp:
-    LDI ill_get_dispatch - ill_d32_hi_disp - 1
-    ADD R3, R0
+    LDI ill_d32_hi_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_hi:
@@ -18500,8 +18479,8 @@ ill_d32_lo_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_lo_disp:
-    LDI ill_get_dispatch - ill_d32_lo_disp - 1
-    ADD R3, R0
+    LDI ill_d32_lo_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_lo:
@@ -18515,8 +18494,8 @@ ill_d32_rs_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_rs_disp:
-    LDI ill_get_dispatch - ill_d32_rs_disp - 1
-    ADD R3, R0
+    LDI ill_d32_rs_disp - ill_get_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_rs:
@@ -18550,10 +18529,9 @@ ill_d32_flags_n:
     NOP
     OR R12, 0                 ; N = bit 0
 ill_d32_flags_store:
-    MOV R2, PC
 ill_d32_flags_addr_lr:
-    LDI ill_flags - ill_d32_flags_addr_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     ST R12, R2, 0
     MOV R0, R10
     ; save the remainder in R3 before the destination load clobbers R1
@@ -18589,8 +18567,8 @@ ill_d32_pq_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_pq_disp:
-    LDI ill_put_dispatch - ill_d32_pq_disp - 1
-    ADD R3, R0
+    LDI ill_d32_pq_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_pq:
@@ -18604,21 +18582,19 @@ ill_d32_pr_lr:
     ADD LR, R0
     MOV R3, PC
 ill_d32_pr_disp:
-    LDI ill_put_dispatch - ill_d32_pr_disp - 1
-    ADD R3, R0
+    LDI ill_d32_pr_disp - ill_put_dispatch + 1
+    SUB R3, R0
     MOV PC, R3
     NOP
 ill_after_d32_pr:
-    MOV R2, PC
 ill_d32_flags_load_lr:
-    LDI ill_flags - ill_d32_flags_load_lr
-    ADD R2, R0
+    LDI ill_flags
+    MOV R2, R0
     LD R0, R2, 0
     SAPF
-    MOV R1, PC
 ill_d32_ret_lr:
-    LDI ill_return - ill_d32_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -18644,10 +18620,9 @@ ill_restore_shared:
     ADD SP, 1
     LD R4, SP, 0
     ADD SP, 1
-    MOV R1, PC
 ill_unk_ret_lr:
-    LDI ill_return - ill_unk_ret_lr
-    ADD R1, R0
+    LDI ill_return
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -18760,10 +18735,9 @@ ill_return:
     MVS DS, R0
 .endif
     MVS SS, R0
-    MOV R1, PC
 ill_ret_addr_lr:
-    LDI ill_save_sp - ill_ret_addr_lr
-    ADD R1, R0
+    LDI ill_save_sp
+    MOV R1, R0
     LD R13, R1, 0               ; SP' = S-5
     LD R0, SP, 0                ; R0 = the old SP' (S)
     ADD SP, 1
@@ -18942,8 +18916,7 @@ irq_handler:
     CMP R3, R0
     JNZ irq_split_end
     ; descriptor 0, word 1 = {pattern group 1, Y}: show the lower sprite
-    LDI 0x2001
-    OR R0, 14
+    LDI 0x6001
     MOV R2, R0
     LDI 0x0800
     MOV R3, R0
@@ -18985,8 +18958,7 @@ irq_split_end:
     LDI 0x0800
     MOV R3, R0
     ADD R1, R3
-    LDI 0x2001
-    OR R0, 14
+    LDI 0x6001
     MOV R2, R0
     STS R1, ES, R2
     LDI 0xC0
@@ -19079,8 +19051,7 @@ irq_keyboard:
     NOP
     ; Ring at DS 0xF000 on D16BOARD, above the 0xF000 data stack top.
 .ifdef D16BOARD
-    LDI 0x3800
-    OR R0, 14
+    LDI 0x7800
     SL R0, 1                 ; 0xF000
     MOV R2, R0
 .else
@@ -19226,8 +19197,7 @@ irq_audio_push:
     ADD R1, 1
     STS R1, DS, R3           ; pos = pos + 1
     ; The label has bit 14 set, so LDI cannot hold it; halve, shift back.
-    LDI irq_audio_fill / 2
-    SL R0, 1
+    LDI irq_audio_fill
     MOV PC, R0
     NOP
 irq_audio_end:
@@ -19242,8 +19212,7 @@ irq_audio_end:
     LSI R1, 0
     STS R1, DS, R2           ; loop: restart at sample 0
     ; The label has bit 14 set, so LDI cannot hold it; halve, shift back.
-    LDI irq_audio_fill / 2
-    SL R0, 1
+    LDI irq_audio_fill
     MOV PC, R0
     NOP
 irq_audio_stop:
@@ -19609,8 +19578,7 @@ word_serialread:
     LD R1, SP, 0             ; addr
     ADD SP, 1
     LSI R10, 0               ; return CS
-    LDI sread_ret / 2         ; sread_ret is above LDI's 15-bit range
-    SL R0, 1
+    LDI sread_ret
     MOV R11, R0              ; return PC
     .ifdef D16NANO
 
@@ -19803,8 +19771,7 @@ fd_clear:
     MVS ES, R0
     LDI 0x0FE0
     MOV R2, R0
-    LDI fitdemo_tile_words - 0x4000
-    OR R0, 14
+    LDI fitdemo_tile_words
     MOV R11, R0
     LDI 32
     MOV R3, R0
@@ -19836,8 +19803,7 @@ fd_stripe_loop:
 
     ; Draw the banner.  Each text record is a map offset followed by ASCII
     ; characters and a zero terminator.  A zero offset ends the table.
-    LDI fitdemo_text - 0x4000
-    OR R0, 14
+    LDI fitdemo_text
     MOV R11, R0
 fd_text_record:
     LD R1, R11, 0
@@ -19851,8 +19817,7 @@ fd_text_char:
     AND R2, R2
     JNZ fd_text_have_char
     NOP
-    LDI fd_text_record - 0x4000
-    OR R0, 14
+    LDI fd_text_record
     MOV PC, R0
     NOP
 fd_text_have_char:
@@ -19863,8 +19828,7 @@ fd_text_have_char:
     OR R2, R3
     STS R2, ES, R1
     ADD R1, 1
-    LDI fd_text_char - 0x4000
-    OR R0, 14
+    LDI fd_text_char
     MOV PC, R0
     NOP
 
@@ -19999,8 +19963,7 @@ word_bslice:
     LDI 0x0010
     SPSW R0
     LSI R10, 0               ; return CS = the kernel
-    LDI bslice_ret / 2        ; bslice_ret is above LDI's signed 15-bit range
-    SL R0, 1
+    LDI bslice_ret
     MOV R11, R0
     .ifdef D16NANO
 
@@ -20571,8 +20534,7 @@ bdos_read_slice:
     MVS ES, R0               ; 0x8000: the BDOS slice buffer
     LDI slice_read
     MOV R5, R0
-    LDI brs_back / 2
-    SL R0, 1
+    LDI brs_back
     MOV R12, R0
     JMP R5
     NOP
@@ -20631,8 +20593,7 @@ word_spi_ctrl:
     ST R5, R2, 0
     ST R6, R2, 1
     LSI R10, 0
-    LDI spi_ctrl_ret / 2      ; above LDI's signed 15-bit range
-    SL R0, 1
+    LDI spi_ctrl_ret
     MOV R11, R0
     .ifdef D16NANO
 
@@ -20696,8 +20657,7 @@ word_spi_xfer:
     ST R5, R2, 0
     ST R6, R2, 1
     LSI R10, 0
-    LDI spi_xfer_ret / 2
-    SL R0, 1
+    LDI spi_xfer_ret
     MOV R11, R0
     .ifdef D16NANO
 
@@ -20796,8 +20756,7 @@ sxi_done:
 .org 0x483B
 .code
 fd_pg_part2:
-        LDI fd_pg_e3 - 0x4000
-        OR R0, 14
+        LDI fd_pg_e3
         MOV R9, R0
         LDI fd_wait
         MOV PC, R0
@@ -20815,8 +20774,7 @@ fd_pg_page:
         CMP R3, R4
         JNZ fd_pg_go
         NOP
-        LDI fd_pg_done - 0x4000
-        OR R0, 14
+        LDI fd_pg_done
         MOV PC, R0
         NOP
 fd_pg_go:
@@ -20831,8 +20789,7 @@ fd_pg_n_done:
         LDI bd_wr_n
         MOV R2, R0
         STS R4, CS, R2
-        LDI fd_pg_p1 - 0x4000
-        OR R0, 14
+        LDI fd_pg_p1
         MOV R9, R0
         LDI fd_wren
         MOV PC, R0
@@ -20842,8 +20799,7 @@ fd_pg_p1:
         MOV R2, R0
         LDS R6, CS, R2
         LSI R3, 2
-        LDI fd_pg_p2 - 0x4000
-        OR R0, 14
+        LDI fd_pg_p2
         MOV R9, R0
         LDI fd_cmd
         MOV PC, R0
@@ -20863,8 +20819,7 @@ fd_pg_cell:
         AND R3, R2
         LDI spi_put
         MOV R5, R0
-        LDI fd_pg_hi - 0x4000
-        OR R0, 14
+        LDI fd_pg_hi
         MOV R8, R0
         JMP R5
         NOP
@@ -20873,8 +20828,7 @@ fd_pg_hi:
         SR R3, 8
         LDI spi_put
         MOV R5, R0
-        LDI fd_pg_next - 0x4000
-        OR R0, 14
+        LDI fd_pg_next
         MOV R8, R0
         JMP R5
         NOP
@@ -20903,15 +20857,13 @@ fd_pg_next:
         LDS R3, CS, R2
         ADD R3, 1
         STS R3, CS, R2
-        LDI fd_pg_p3 - 0x4000
-        OR R0, 14
+        LDI fd_pg_p3
         MOV R9, R0
         LDI fd_wait
         MOV PC, R0
         NOP
 fd_pg_p3:
-        LDI fd_pg_page - 0x4000
-        OR R0, 14
+        LDI fd_pg_page
         MOV PC, R0
         NOP
 fd_pg_done:
@@ -20948,8 +20900,7 @@ bdos_fwrite:
         JC fw_slice_ok
         NOP
 fw_err5:
-        LDI fw_restore - 0x4000
-        OR R0, 14
+        LDI fw_restore
         MOV R2, R0
         LSI R0, -1
         LSI R1, 5
@@ -20975,8 +20926,7 @@ fw_count_ok:
         CMP R3, R2
         JC fw_count_ok2
         NOP
-        LDI fw_restore - 0x4000
-        OR R0, 14
+        LDI fw_restore
         MOV R2, R0
         LSI R0, -1
         LSI R1, 6
@@ -21002,11 +20952,8 @@ bdos_palette:
     SL R1, 4                 ; bank * 16
     SL R2, 1                 ; pair * 2
     ADD R1, R2
-    LDI 0x2080               ; 0x6080 cannot be an LDI immediate: it sign-extends
+    LDI 0x6080
     MOV R2, R0
-    LDI 1
-    SL R0, 14
-    OR R2, R0
     ADD R1, R2
     MOV R3, R4
     LDI 0x00FF
@@ -21620,7 +21567,7 @@ ps2_par_loop:
     ; waiting for a resend. Wait (bounded) until both lines are idle.
     LDI 0x0060
     MOV R12, R0
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_idle_wait:
     LDS R7, ES, R3
@@ -21653,7 +21600,7 @@ ps2_req_delay:
     ; the start bit: wait for the keyboard's first CLK low, then high
     LDI 0x20
     MOV R12, R0
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_start_lo:
     LDS R7, ES, R3
@@ -21669,7 +21616,7 @@ ps2_start_lo_ok:
     CMP R9, R7
     JZ ps2_abort             ; no clock at all: the keyboard is absent
     NOP
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_start_hi:
     LDS R7, ES, R3
@@ -21698,7 +21645,7 @@ ps2_data_loop:
     STS R7, ES, R2
     LDI 0x20
     MOV R12, R0
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_d_lo:
     LDS R7, ES, R3
@@ -21709,7 +21656,7 @@ ps2_d_lo:
     JNZ ps2_d_lo
     NOP
 ps2_d_lo_ok:
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_d_hi:
     LDS R7, ES, R3
@@ -21734,7 +21681,7 @@ ps2_d_hi_ok:
     STS R7, ES, R2
     LDI 0x20
     MOV R12, R0
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_p_lo:
     LDS R7, ES, R3
@@ -21745,7 +21692,7 @@ ps2_p_lo:
     JNZ ps2_p_lo
     NOP
 ps2_p_lo_ok:
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_p_hi:
     LDS R7, ES, R3
@@ -21761,7 +21708,7 @@ ps2_p_hi_ok:
     LDI 0
     MOV R7, R0
     STS R7, ES, R2
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_s_lo:
     LDS R7, ES, R3
@@ -21772,7 +21719,7 @@ ps2_s_lo:
     JNZ ps2_s_lo
     NOP
 ps2_s_lo_ok:
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R9, R0
 ps2_s_hi:
     LDS R7, ES, R3
@@ -22446,8 +22393,7 @@ bios_kbd_read:
 bios_kbd_read_again:
     ; Ring at DS 0xF000 on D16BOARD, above the 0xF000 data stack top.
 .ifdef D16BOARD
-    LDI 0x3800
-    OR R0, 14
+    LDI 0x7800
     SL R0, 1                 ; 0xF000
     MOV R2, R0
 .else
@@ -23025,7 +22971,7 @@ ps2_mark:
 .code
 ps2_decode:
     ; Legacy ASCII from the IDE/WASM host: bit 15 clear. Build 0x8000 with
-    ; shifts: LDI 0x4000 would sign-extend to 0xC000.
+    ; shifts: no single LDI reaches bit 15.
     LDI 0x2000
     MOV R2, R0
     SL R2, 1
@@ -23069,8 +23015,7 @@ ps2_not_ext:
     LDI 0x1000
     MVS DS, R0
 .ifdef D16BOARD
-    LDI 0x3FE0
-    OR R0, 14
+    LDI 0x7FE0
     SL R0, 1
     ADD R0, 1                ; 0xFFC1
     MOV R3, R0
@@ -23501,7 +23446,8 @@ wes_ok:
     JC wes_room
     NOP
 wes_bad:
-    LDI -22
+    LDI 0x7FF5
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0

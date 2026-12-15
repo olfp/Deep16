@@ -4,13 +4,19 @@ I grounded this in the ISA docs, assembler, and the current kernel sources. My r
 
 | Rank | ISA feature | Symptom in this tree |
 |---|---|---|
-| 1 | `LDI` writes only `R0` and sign-extends a 15-bit field | Constant generation dominates the code; whole address ranges are unencodable |
+| 1 | `LDI` writes only `R0`; its 15-bit field was sign-extended (zero-extended since ISA revision B) | Constant generation dominates the code; under revision A whole address ranges were unencodable |
 | 2 | Segmented memory with manual bank switching and far jumps | Every address is a project-wide coordination problem — the source of the collisions in `MEMLAYOUT.md` |
 | 3 | Mandatory one-instruction branch delay slots (and no real `CALL`/`RET`) | Thousands of explicit `NOP`s and subtle return-address bugs |
 
 ---
 
 ## 1. `LDI`: one destination, 15 sign-extended bits
+
+> **Update (ISA revision B, `!!ISAREV2.md` Change B):** the field is now
+> zero-extended (`R0 ← imm15`), so one `LDI` reaches `0x0000–0x7FFF`, the
+> negative spelling is refused by the assembler, and the kernel's `- 0x4000` /
+> `/ 2` / `OR R0, 14` workarounds are gone. The analysis below is the
+> revision-A baseline that motivated the change.
 
 The ISA says it outright: *"LDI instruction **always** loads R0. To load other registers, use MOV or LSI"* (`doc/Deep16-Arch.md:57`). The 15-bit field is sign-extended from bit 14, so a single `LDI` can produce only `0x0000–0x3FFF` or `0xC000–0xFFFF`; **`0x4000–0xBFFF` is unreachable** (`js/deep16_assembler.js:1385-1397`). `LDI 0x4000` really means `0xC000`, and the assembler deliberately preserves that behaviour (`js/deep16_assembler.js:1355-1376`).
 

@@ -516,7 +516,7 @@ module deep16_core3
         end
 
         3'd2: begin                                             // LDI
-          imm_val = {ex.instr[14], ex.instr[14:0]};
+          imm_val = {1'b0, ex.instr[14:0]};
           reg_we_a = 1'b1; reg_wa = 4'd0; reg_da = imm_val;
           flags_we = 1'b1; last32 = {16'h0000, imm_val};
         end

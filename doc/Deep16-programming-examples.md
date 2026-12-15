@@ -11,8 +11,8 @@
 .org 0x0000
 
 main:
-    LDI  0x3FFF           ; LDI sign-extends, so build 0x7FFF with a shift
-    MOV  SP, R0 << 1 + 1  ; Initialize stack (SP = 0x7FFF)
+    LDI  0x7FFF           ; LDI's 15-bit field is zero-extended
+    MOV  SP, R0           ; Initialize stack (SP = 0x7FFF)
     LSI  R0, 5            ; Load first operand
     LSI  R1, 7            ; Load second operand
     ADD  R0, R1           ; R0 = 5 + 7 = 12
@@ -87,12 +87,12 @@ main:
 .org 0x0000
 
 main:
-    LDI  0x3FFF
-    MOV  SP, R0 << 1 + 1  ; Initialize stack pointer (SP = 0x7FFF)
+    LDI  0x7FFF
+    MOV  SP, R0           ; Initialize stack pointer (SP = 0x7FFF)
     
     ; Push values to stack
-    LDI  0x2B3C        ; Build 0x5678 (bit 14 set): LDI sign-extends,
-    MOV  R1, R0 << 1   ; so form it as 0x2B3C << 1 = 0x5678
+    LDI  0x2B3C        ; Build 0x5678 (bit 15 clear): one LDI reaches it
+    MOV  R1, R0 << 1   ; here through the shift: 0x2B3C << 1 = 0x5678
     LDI  0x1234        ; R0 = 0x1234 (LDI always writes R0)
     ST   R0, SP, 0     ; Push R0
     SUB  SP, 1         ; Decrement stack pointer
@@ -529,7 +529,8 @@ dest_block:
     LSI  R0, 15        ; Load small constant (-16 to 15)
     LDI  42
     MOV  R1, R0        ; Load medium constant (LDI + MOV)
-    LDI  1000          ; Load large constant to R0 (immediate 0-32767, sign-extended)
+    LDI  1000          ; Load a constant to R0 (immediate 0x0000-0x7FFF, zero-extended)
+    LSI  R0, -1        ; Negative constants: LSI for -16..15, or LDI V>>1 + MOV shift
 ```
 
 ### 7.3 Conditional Moves

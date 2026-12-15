@@ -8,7 +8,7 @@
 
 main:
     ; Initialize stack
-    LDI  -1
+    LSI R0, -1
     MOV  SP, R0
     SR   SP, 1
 
@@ -21,7 +21,8 @@ main:
     LDI  0x07FF
     MOV  R2, R0
     AND  R12, R2
-    LDI  0x5800      ; Sign-extends to 0xD800 (DE=1, ER=11)
+    LDI 0x6C00  ; Sign-extends to 0xD800 (DE=1, ER=11)
+    MOV R0, R0 << 1
     MOV  R2, R0
     OR   R12, R2
     SPSW R12

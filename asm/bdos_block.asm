@@ -768,8 +768,7 @@ fcr_ok:
         LDS R3, CS, R2
         LDI 0x1000
         MOV R4, R0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         OR R4, R0
         OR R3, R4
         LDI bd_name_scratch
@@ -1189,7 +1188,7 @@ fd_wren_ok:
         NOP
 
 fd_wait:
-        LDI 0x7FFF
+        LSI R0, -1
         MOV R6, R0
 fd_wait_again:
         LDI 0x80
@@ -1546,8 +1545,7 @@ bdos_read_slice:
     MVS ES, R0               ; 0x8000: the BDOS slice buffer
     LDI slice_read
     MOV R5, R0
-    LDI brs_back / 2
-    SL R0, 1
+    LDI brs_back
     MOV R12, R0
     JMP R5
     NOP
@@ -1735,11 +1733,8 @@ bdos_palette:
     SL R1, 4                 ; bank * 16
     SL R2, 1                 ; pair * 2
     ADD R1, R2
-    LDI 0x2080               ; 0x6080 cannot be an LDI immediate: it sign-extends
+    LDI 0x6080
     MOV R2, R0
-    LDI 1
-    SL R0, 14
-    OR R2, R0
     ADD R1, R2
     MOV R3, R4
     LDI 0x00FF
@@ -3793,7 +3788,8 @@ ifr_have:
     LDI f_io_off
     MOV R2, R0
     LDS R7, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 256
     MOV R5, R0
@@ -3831,7 +3827,8 @@ fat_if_load_block:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0FFF
     INV R0
@@ -3841,8 +3838,7 @@ fat_if_load_block:
     ADD R1, R0
     MOV R7, R1
     LSI R1, 1
-    LDI ifr_back / 2
-    SL R0, 1
+    LDI ifr_back
     MOV R12, R0
     LDI slice_read
     MOV R5, R0
@@ -3939,7 +3935,8 @@ ifw_have:
     LDI f_io_off
     MOV R2, R0
     LDS R7, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 256
     MOV R5, R0
@@ -4006,7 +4003,8 @@ fat_if_flush:
     STS R1, CS, R2
     LDI bd_wr_es
     MOV R2, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     STS R0, CS, R2
     LDI bd_wr_ds
     MOV R2, R0
@@ -4031,10 +4029,10 @@ fat_if_flush:
     LDI 0x2000
     SL R0, 1
     MOV R10, R0
-    LDI ifl_hook / 2
-    SL R0, 1
+    LDI ifl_hook
     MOV R11, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R1, 0
     LDI bd_wr_src
@@ -4042,7 +4040,8 @@ fat_if_flush:
     STS R1, CS, R2
     LDI bd_wr_es
     MOV R2, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     STS R0, CS, R2
     LDI bd_wr_ds
     MOV R2, R0
@@ -12587,7 +12586,7 @@ fsa_read_ret:
     MVS DS, R0
     LSI R2, 0
     LDS R3, DS, R2
-    LDI -1
+    LSI R0, -1
     MOV R4, R0
     CMP R3, R4
     JZ fsa_found
@@ -12630,7 +12629,7 @@ fsa_nx_keep:
     LDI bd_prev
     MOV R2, R0
     LDS R7, CS, R2
-    LDI -1
+    LSI R0, -1
     MOV R3, R0
     CMP R7, R3
     JNZ fsa_prev_ok
@@ -12666,8 +12665,7 @@ fsa_prev_ret:
     LDI 0x1000
     MOV R4, R0
     OR R3, R4
-    LDI 1
-    SL R0, 14
+    LDI 0x4000
     OR R3, R0                   ; magic 5 + continuation flag + type
     LDI bd_type
     MOV R2, R0

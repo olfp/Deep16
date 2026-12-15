@@ -173,8 +173,9 @@ blocks rather than the part's 26 because of the vendor tool's BSRAM granularity
   base-independent: every internal jump is a `label - BIOS_BASE` delta or a
   relative branch, so only the `.org` and `swi_to_bios`'s segment change.
 - **Stacks** — `RSTACK_TOP = 0x5800`; the data stack top is `0x5FF0`, loaded from
-  a cell, because `0x5FF0` has bit 14 set and `LDI` would sign-extend it to
-  `0xDFF0` — the trap the kernel already documents for `RSTACK_TOP`.
+  a cell. It needed a cell while `LDI` sign-extended bit 14 (`0x5FF0` would have
+  loaded as `0xDFF0`); since ISA revision B the field is zero-extended and one
+  `LDI` reaches it.
 - Both builds changed again with the register calling convention (§7.3): the
   screen build is no longer byte-identical to what it was. `node
   scripts/make_image.mjs` prints the current image's `build` hash.

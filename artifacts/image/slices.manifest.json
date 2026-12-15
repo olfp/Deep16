@@ -1,5 +1,5 @@
 {
-  "build_id": "261214-1815 62247939",
+  "build_id": "261214-1815 695bf26d",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 62,
@@ -36,10 +36,10 @@
       "words": 5436,
       "start": 21399,
       "end": 26835,
-      "build": -232466877,
+      "build": -837247064,
       "check": [
-        51406,
-        26651
+        51504,
+        9556
       ]
     },
     {
@@ -49,23 +49,23 @@
       "words": 7882,
       "start": 26835,
       "end": 34717,
-      "build": -232466877,
+      "build": -837247064,
       "check": [
-        44244,
-        49551
+        44230,
+        58677
       ]
     },
     {
       "name": "asm-dict",
       "first": 32,
       "count": 1,
-      "words": 1287,
+      "words": 1289,
       "start": 34717,
-      "end": 36004,
-      "build": -232466877,
+      "end": 36006,
+      "build": -837247064,
       "check": [
-        33265,
-        52174
+        33223,
+        32844
       ]
     },
     {
@@ -75,16 +75,16 @@
       "words": 33403,
       "start": 26835,
       "end": 60238,
-      "build": -232466877,
+      "build": -837247064,
       "check": [
-        16132,
-        43472
+        16118,
+        11940
       ]
     }
   ],
   "snapshot": {
-    "image_build": "f224d6439af02279",
-    "build": 4062500419,
+    "image_build": "ce189fa8f42f070b",
+    "build": 3457720232,
     "dict_base": 18978,
     "start": 21399,
     "end": 26835,
@@ -95,8 +95,8 @@
     "count": 3,
     "limit": 61312,
     "free_after": 34477,
-    "source_steps": 15887575,
-    "snapshot_steps": 11987154,
+    "source_steps": 15884140,
+    "snapshot_steps": 11985965,
     "deltas": [
       {
         "name": "util-dict",
@@ -111,9 +111,9 @@
         "name": "asm-dict",
         "first": 32,
         "count": 1,
-        "words": 1287,
+        "words": 1289,
         "start": 34717,
-        "end": 36004,
+        "end": 36006,
         "init": 0
       },
       {

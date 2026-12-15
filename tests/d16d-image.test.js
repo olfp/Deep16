@@ -73,7 +73,7 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(node.words[0x6000], node.sys.words[0x1600], 'the flat 0x6000 slot is the staged fexp32');
   assert.equal(browser.sys.words[0x0E00], node.sys.words[0x0E00], 'library word matches');
   assert.equal(browser.symbols.h_fdot, 0x417D, 'the Forth header block starts at 0x417D');
-  assert.equal(browser.symbols.h_fexp, 0x42EF, 'fexp/flog headers end the 0x417D block');
+  assert.equal(browser.symbols.h_fexp, 0x42ED, 'fexp/flog headers end the 0x417D block');
   assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_bdos,
                'forth_wl names the newest built-in header (bdos)');
   assert.notEqual(node.words[0x417D], 0xFFFF, 'the Forth float headers are in the image');

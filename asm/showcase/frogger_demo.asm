@@ -274,7 +274,8 @@ fr_clear_dirty:
     ST R3, R2, 0
 
     ; remember the current frame bit so the first wait sees a change
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -286,7 +287,8 @@ fr_clear_dirty:
     ST R1, R2, 0
 
     ; controls: cursor off, no scroll, page 0, palette set 2
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0
     LSI R2, 0
@@ -372,7 +374,8 @@ fr_tiles_done:
     JZ fr_sprites_done
     NOP
     ADD R8, 1
-    LDI 0x7400                 ; 0xF400: sprite bank (bit 14 sign-extends)
+    LDI 0x7A00  ; 0xF400: sprite bank (bit 14 sign-extends)
+    MOV R0, R0 << 1
     MVS ES, R0
 fr_sprites_loop:
     LDS R2, DS, R8
@@ -405,7 +408,8 @@ fr_sprite_done:
 fr_sprites_done:
 
     ; clear the OAM descriptors so the menu's sprites do not show through
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LSI R3, 0
@@ -475,7 +479,8 @@ fr_pal2_done:
 
     ; Paint both tilemap banks with the same panel, banks, lanes and HUD.  The
     ; demo ping-pongs the banks, so the first swap must expose a complete copy.
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     LSI R3, 0
@@ -485,7 +490,8 @@ fr_pal2_done:
     LINK
     JMP R4
     NOP
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     LSI R3, 1
@@ -519,7 +525,8 @@ fr_rows_init:
     SL R3, 3
     ADD R2, R3
     ADD R2, R7
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0x0C
     STS R2, ES, R3
@@ -573,7 +580,8 @@ fr_loop:
     MOV R2, R0
     LD R4, R2, 0
     OR R3, R4
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -751,7 +759,8 @@ fr_swap:
     MOV R3, R4
     SL R3, 1
     OR R3, R4
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -848,7 +857,8 @@ fr_up_store:
     SL R3, 3
     ADD R2, R3
     ADD R2, R7
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0x0C
     STS R2, ES, R3
@@ -931,7 +941,8 @@ fr_paint:
     LDI 24
     MOV R4, R0
     ADD R3, R4                 ; playfield starts at column 24
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
 
     ; coarse start of the lane
@@ -1090,7 +1101,8 @@ fr_bar_row:
     MOV R2, R0
     MOV R3, R8
     MUL R3, R2
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     ; the bar fills the panel's middle rows, columns 0..22
     LSI R10, 0
@@ -1142,7 +1154,8 @@ fr_fill_row:
     MOV R2, R0
     MOV R3, R8
     MUL R3, R2
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
 
     LDI T_PANEL
@@ -1289,7 +1302,8 @@ fr_ph_row:
     LDI 24
     MOV R2, R0
     ADD R3, R2                 ; playfield starts at column 24
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R10, 0                 ; playfield column
 fr_ph_col:
@@ -1364,7 +1378,8 @@ fr_text:
     MOV R3, R14
     MUL R3, R2
     ADD R3, R10
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x2000
     MOV R5, R0
@@ -1525,7 +1540,8 @@ fr_num:
     MUL R3, R2
     ADD R3, R10
     MOV R2, R3                 ; destination
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI fr_places
     MOV R11, R0
@@ -1577,7 +1593,8 @@ fr_digit1:
     MOV R3, R9
     MUL R3, R2
     ADD R3, R10
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x10
     MOV R4, R0
@@ -1601,7 +1618,8 @@ fr_msg_paint:
     LDI 10
     MOV R3, R0
     MUL R3, R2
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R4, 0
     LSI R5, 0
@@ -1660,7 +1678,8 @@ fr_m_done:
 ; Frame sync and Q
 ; =====================================================================
 fr_wait:
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -1686,7 +1705,7 @@ fr_keys:
     LDI 4                      ; BIOS getch decodes the raw FIFO event
     SWI
     SMV R1, AR0
-    LDI -1
+    LSI R0, -1
     CMP R1, R0
     JZ fr_k_done
     NOP
@@ -2003,7 +2022,8 @@ fr_fd_group:
     MOV R4, R0
     OR R4, R7                  ; flip flags
     OR R4, R3                  ; enable | x
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     STS R4, ES, R2
@@ -2012,7 +2032,8 @@ fr_fd_group:
     JMP LR
     NOP
 fr_fd_off:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LSI R3, 0
@@ -2030,7 +2051,8 @@ fr_homes_draw:
     LDI FR_HOMES
     MOV R2, R0
     LDS R4, DS, R2             ; filled bays
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R5, 1                  ; OAM slot 1..5
 fr_hd_loop:
@@ -2840,7 +2862,8 @@ fr_game_over:
 
 fr_exit:
     ; clear the per-row table and return the menu to palette set 0
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0x0A
     LSI R3, 0

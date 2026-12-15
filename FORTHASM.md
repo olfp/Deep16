@@ -340,7 +340,7 @@ the kernel conventions:
 
 | Group | Forms | Notes |
 |---|---|---|
-| Immediate/load | `LDI,` `LSI,` | `LDI` accepts only the 15-bit sign-extendable patterns; `LSI` is `-16..15` |
+| Immediate/load | `LDI,` `LSI,` | `LDI` accepts a 15-bit zero-extended value `0..0x7FFF`; `LSI` is `-16..15` |
 | Move | `MOV,` | `MOV PC,Rx` is a jump with a delay slot |
 | ALU reg | `ADD, SUB, CMP, AND, OR, XOR,` | register forms |
 | ALU imm | `ADDI, SUBI, CMPI, ORI, XORI, CLRB, TBC, TBS,` | 4-bit immediate / bit index; no `ANDI` |

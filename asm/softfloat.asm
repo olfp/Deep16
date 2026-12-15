@@ -232,10 +232,9 @@ f2i:
     MOV R12, LR
     MOV R6, R2
     MOV R7, R3
-    MOV R11, PC
 fpu_call_1:
-    LDI f_unpack - fpu_call_1
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -438,10 +437,9 @@ fsub32:
 fadd32:
     MOV R12, LR                ; save the public return address
     ; ---- unpack A ----
-    MOV R11, PC
 fpu_pc_0:
-    LDI f_unpack - fpu_pc_0
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -452,10 +450,9 @@ fpu_pc_0:
     ; ---- unpack B ----
     MOV R6, R8
     MOV R7, R9
-    MOV R11, PC
 fpu_pc_1:
-    LDI f_unpack - fpu_pc_1
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -518,39 +515,35 @@ fadd_special_b:
 
 fadd_ret_a_inf:
     MOV R10, R2
-    MOV R7, PC
 fpu_pc_2:
-    LDI f_pack - fpu_pc_2
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     LSI R0, 8
     SL R0, 4                   ; 0x80
     LSI R1, 0
     LINK
     JMP R7
     NOP
-    MOV R4, PC
 fadd_ret_jmp_1:
-    LDI fadd_ret - fadd_ret_jmp_1
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 
 fadd_ret_b_inf:
     MOV R10, R8
-    MOV R7, PC
 fpu_pc_3:
-    LDI f_pack - fpu_pc_3
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     LSI R0, 8
     SL R0, 4
     LSI R1, 0
     LINK
     JMP R7
     NOP
-    MOV R4, PC
 fadd_ret_jmp_2:
-    LDI fadd_ret - fadd_ret_jmp_2
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 
@@ -561,10 +554,9 @@ fadd_nan:
     LDI 0xC0
     OR R6, R0
     LSI R7, 0
-    MOV R4, PC
 fadd_ret_jmp_3:
-    LDI fadd_ret - fadd_ret_jmp_3
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 
@@ -582,28 +574,25 @@ fadd_finite:
     CMP R1, 0
     JNZ fadd_pack_b
     NOP
-    MOV R4, PC
 fadd_zero_jmp:
-    LDI fadd_zero - fadd_zero_jmp
-    ADD R4, R0
+    LDI fadd_zero
+    MOV R4, R0
     MOV PC, R4
     NOP
 fadd_pack_b:
     MOV R10, R8
     MOV R11, R9
     MOV R6, R0                 ; keep mantB high across the LDI
-    MOV R7, PC
 fpu_pc_4:
-    LDI f_pack - fpu_pc_4
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R6
     LINK
     JMP R7
     NOP
-    MOV R4, PC
 fadd_ret_jmp_4:
-    LDI fadd_ret - fadd_ret_jmp_4
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 fadd_a_nonzero:
@@ -616,19 +605,17 @@ fadd_a_nonzero:
     ; B is zero -> pack A
     MOV R10, R2
     MOV R11, R3
-    MOV R7, PC
 fpu_pc_5:
-    LDI f_pack - fpu_pc_5
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LINK
     JMP R7
     NOP
-    MOV R4, PC
 fadd_ret_jmp_5:
-    LDI fadd_ret - fadd_ret_jmp_5
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 
@@ -724,10 +711,9 @@ fadd_add_store:
     NOP
 
 fadd_add_jump_norm:
-    MOV R9, PC
 fadd_add_jump_norm_l:
-    LDI fadd_normalize - fadd_add_jump_norm_l
-    ADD R9, R0
+    LDI fadd_normalize
+    MOV R9, R0
     MOV PC, R9
     NOP
 
@@ -804,10 +790,9 @@ fadd_tiny_pow2_prev2:
     NOP
 
 fadd_tiny_far_pack:
-    MOV R11, PC
 fadd_tiny_far_pack_l:
-    LDI fadd_pack - fadd_tiny_far_pack_l
-    ADD R11, R0
+    LDI fadd_pack
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -1045,10 +1030,9 @@ fadd_exact_sticky:
 fadd_zero:
     LSI R6, 0
     LSI R7, 0
-    MOV R4, PC
 fadd_ret_jmp_6:
-    LDI fadd_ret - fadd_ret_jmp_6
-    ADD R4, R0
+    LDI fadd_ret
+    MOV R4, R0
     MOV PC, R4
     NOP
 
@@ -1127,10 +1111,9 @@ fadd_add_pack:
     LSI R0, 1
     AND R7, R0                 ; sticky
 fadd_round_pack:
-    MOV R11, PC
 fpu_round_add:
-    LDI f_round - fpu_round_add
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1138,10 +1121,9 @@ fpu_round_add:
 fadd_pack:
     MOV R10, R2
     MOV R11, R3
-    MOV R7, PC
 fpu_pc_6:
-    LDI f_pack - fpu_pc_6
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LINK
@@ -1334,10 +1316,9 @@ fmul24_out:
 fmul32:
     MOV R12, LR
     ; ---- unpack A ----
-    MOV R11, PC
 fpu_pc_7:
-    LDI f_unpack - fpu_pc_7
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1348,10 +1329,9 @@ fpu_pc_7:
     ; ---- unpack B ----
     MOV R6, R8
     MOV R7, R9
-    MOV R11, PC
 fpu_pc_8:
-    LDI f_unpack - fpu_pc_8
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1407,10 +1387,9 @@ fmul_do:
     SUB SP, 1
     ST R2, SP, 0
     MOV R7, R0                 ; keep mantB high across the LDI
-    MOV R6, PC
 fpu_pc_9:
-    LDI fmul24 - fpu_pc_9
-    ADD R6, R0
+    LDI fmul24
+    MOV R6, R0
     MOV R0, R7
     LINK
     JMP R6
@@ -1418,10 +1397,9 @@ fpu_pc_9:
     LD R2, SP, 0
     ADD SP, 1
     ADD R3, R10
-    MOV R11, PC
 fpu_round_mul:
-    LDI f_round - fpu_round_mul
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1509,10 +1487,9 @@ fmul_nan:
 fmul_pack:
     MOV R10, R2
     MOV R11, R3
-    MOV R7, PC
 fpu_pc_10:
-    LDI f_pack - fpu_pc_10
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LINK
@@ -1530,10 +1507,9 @@ fmul_ret:
 ; Clobbers R0..R11; preserves R12 (restored), R13, R14, R15.
 fcmp32:
     MOV R12, LR
-    MOV R11, PC
 fpu_call_2:
-    LDI f_unpack - fpu_call_2
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1543,10 +1519,9 @@ fpu_call_2:
     MOV R5, R1                 ; mantA low
     MOV R6, R8
     MOV R7, R9
-    MOV R11, PC
 fpu_call_3:
-    LDI f_unpack - fpu_call_3
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1656,10 +1631,9 @@ fcmp_ret:
 fdiv32:
     MOV R12, LR
     ; ---- unpack A ----
-    MOV R11, PC
 fpu_call_4:
-    LDI f_unpack - fpu_call_4
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1670,10 +1644,9 @@ fpu_call_4:
     ; ---- unpack B ----
     MOV R6, R8
     MOV R7, R9
-    MOV R11, PC
 fpu_call_5:
-    LDI f_unpack - fpu_call_5
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -1931,20 +1904,18 @@ fdiv_round_hi_shift:
 fdiv_round_call:
     MOV R4, R10
     MOV R5, R11
-    MOV R11, PC
 fpu_round_div:
-    LDI f_round - fpu_round_div
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
     MOV R0, R4
     MOV R1, R5
 fdiv_pack:
-    MOV R7, PC
 fpu_pc_11:
-    LDI f_pack - fpu_pc_11
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     MOV R10, R2
@@ -1957,10 +1928,9 @@ fpu_pc_11:
     NOP
 
 fdiv_inf:
-    MOV R7, PC
 fpu_pc_12:
-    LDI f_pack - fpu_pc_12
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R10, R2
     LSI R11, 15
     SL R11, 4
@@ -2011,10 +1981,9 @@ fdiv_ret:
 ; q+1 to round to nearest (a half-integer root is impossible).
 fsqrt32:
     MOV R12, LR
-    MOV R11, PC
 fpu_call_6:
-    LDI f_unpack - fpu_call_6
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2211,18 +2180,16 @@ fsqrt_no_round:
 fsqrt_round_call:
     MOV R4, R10
     MOV R5, R11
-    MOV R11, PC
 fpu_round_sqrt:
-    LDI f_round - fpu_round_sqrt
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
 fsqrt_pack:
-    MOV R7, PC
 fpu_pc_13:
-    LDI f_pack - fpu_pc_13
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LSI R10, 0                 ; sqrt is non-negative
@@ -2235,10 +2202,9 @@ fpu_pc_13:
     NOP
 
 fsqrt_inf:
-    MOV R7, PC
 fpu_pc_14:
-    LDI f_pack - fpu_pc_14
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     LSI R10, 0
     LSI R11, 15
     SL R11, 4
@@ -2293,31 +2259,31 @@ ill_fpu:
     SMV R7, AR3                 ; A low
     MOV R8, R4                  ; B high (F1)
     MOV R9, R5                  ; B low
-    LDI -8                      ; 0xFFF8 FADD
+    LSI R0, -8  ; 0xFFF8 FADD
     CMP R10, R0
     JZ ill_fpu_add
     NOP
-    LDI -7                      ; 0xFFF9 FMUL
+    LSI R0, -7  ; 0xFFF9 FMUL
     CMP R10, R0
     JZ ill_fpu_mul
     NOP
-    LDI -6                      ; 0xFFFA FDIV
+    LSI R0, -6  ; 0xFFFA FDIV
     CMP R10, R0
     JZ ill_fpu_div
     NOP
-    LDI -5                      ; 0xFFFB FSQRT
+    LSI R0, -5  ; 0xFFFB FSQRT
     CMP R10, R0
     JZ ill_fpu_sqrt
     NOP
-    LDI -2                      ; 0xFFFE FCMP
+    LSI R0, -2  ; 0xFFFE FCMP
     CMP R10, R0
     JZ ill_fpu_cmp
     NOP
-    LDI -4                      ; 0xFFFC FEXP
+    LSI R0, -4  ; 0xFFFC FEXP
     CMP R10, R0
     JZ ill_fpu_exp
     NOP
-    LDI -3                      ; 0xFFFD FLOG
+    LSI R0, -3  ; 0xFFFD FLOG
     CMP R10, R0
     JZ ill_fpu_log
     NOP
@@ -2332,10 +2298,9 @@ ill_fpu:
     JZ ill_fpu_write
     NOP
 ill_fpu_add:
-    MOV R11, PC
 fpu_call_7:
-    LDI fadd32 - fpu_call_7
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2343,10 +2308,9 @@ fpu_call_7:
     JZ ill_fpu_write
     NOP
 ill_fpu_mul:
-    MOV R11, PC
 fpu_call_8:
-    LDI fmul32 - fpu_call_8
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2354,10 +2318,9 @@ fpu_call_8:
     JZ ill_fpu_write
     NOP
 ill_fpu_div:
-    MOV R11, PC
 fpu_call_9:
-    LDI fdiv32 - fpu_call_9
-    ADD R11, R0
+    LDI fdiv32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2365,10 +2328,9 @@ fpu_call_9:
     JZ ill_fpu_write
     NOP
 ill_fpu_sqrt:
-    MOV R11, PC
 fpu_call_10:
-    LDI fsqrt32 - fpu_call_10
-    ADD R11, R0
+    LDI fsqrt32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2376,10 +2338,9 @@ fpu_call_10:
     JZ ill_fpu_write
     NOP
 ill_fpu_exp:
-    MOV R11, PC
 fpu_call_12:
-    LDI fexp32 - fpu_call_12
-    ADD R11, R0
+    LDI fexp32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2387,10 +2348,9 @@ fpu_call_12:
     JZ ill_fpu_write
     NOP
 ill_fpu_log:
-    MOV R11, PC
 fpu_call_13:
-    LDI flog32 - fpu_call_13
-    ADD R11, R0
+    LDI flog32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2398,10 +2358,9 @@ fpu_call_13:
     JZ ill_fpu_write
     NOP
 ill_fpu_cmp:
-    MOV R11, PC
 fpu_call_11:
-    LDI fcmp32 - fpu_call_11
-    ADD R11, R0
+    LDI fcmp32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2414,10 +2373,9 @@ ill_fpu_write:
     SMV AR2, R6
     SMV AR3, R7
 ill_fpu_restore:
-    MOV R1, PC
 ill_fpu_ret_lr:
-    LDI ill_restore_shared - ill_fpu_ret_lr
-    ADD R1, R0
+    LDI ill_restore_shared
+    MOV R1, R0
     MOV PC, R1
     NOP
 
@@ -2445,10 +2403,9 @@ fexp32:
     ST LR, SP, 0
     ST R6, SP, 1               ; x
     ST R7, SP, 2
-    MOV R11, PC
 fe_u1:
-    LDI f_unpack - fe_u1
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2471,10 +2428,9 @@ fe_u1:
     CMP R0, R0
     JNZ fe_one_done
     NOP
-    MOV R11, PC
 fe_j_ret1:
-    LDI fe_ret - fe_j_ret1
-    ADD R11, R0
+    LDI fe_ret
+    MOV R11, R0
     MOV PC, R11
     NOP
 fe_one_done:
@@ -2505,20 +2461,18 @@ fe_nan:
     LDI 0xC0
     OR R6, R0
     LSI R7, 0
-    MOV R11, PC
 fe_j_ret2:
-    LDI fe_ret - fe_j_ret2
-    ADD R11, R0
+    LDI fe_ret
+    MOV R11, R0
     MOV PC, R11
     NOP
 
 fe_zero:
     LSI R6, 0
     LSI R7, 0
-    MOV R11, PC
 fe_j_ret3:
-    LDI fe_ret - fe_j_ret3
-    ADD R11, R0
+    LDI fe_ret
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -2529,10 +2483,9 @@ fe_inf:
     LDI 0x80
     OR R6, R0
     LSI R7, 0
-    MOV R11, PC
 fe_j_ret4:
-    LDI fe_ret - fe_j_ret4
-    ADD R11, R0
+    LDI fe_ret
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -2548,10 +2501,9 @@ fe_range:
     JZ fe_range_continue
     NOP
 fe_range_big_near:
-    MOV R11, PC
 fe_range_big_near_l:
-    LDI fe_range_big - fe_range_big_near_l
-    ADD R11, R0
+    LDI fe_range_big
+    MOV R11, R0
     MOV PC, R11
     NOP
 fe_range_continue:
@@ -2565,10 +2517,9 @@ fe_range_continue:
     SL R9, 8
     LDI 0x3B
     OR R9, R0
-    MOV R11, PC
 fe_c1:
-    LDI fmul32 - fe_c1
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2592,28 +2543,25 @@ fe_yneg:
     SL R8, 8
     LSI R9, 0
 fe_round:
-    MOV R11, PC
 fe_c2:
-    LDI fadd32 - fe_c2
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
     MOV R2, R6
     MOV R3, R7
-    MOV R11, PC
 fe_c3:
-    LDI f2i - fe_c3
-    ADD R11, R0
+    LDI f2i
+    MOV R11, R0
     LINK
     JMP R11
     NOP
     ST R0, SP, 7               ; k
     ; kf = i2f(k)
-    MOV R11, PC
 fe_c4:
-    LDI i2f - fe_c4
-    ADD R11, R0
+    LDI i2f
+    MOV R11, R0
     LD R0, SP, 7
     LINK
     JMP R11
@@ -2631,10 +2579,9 @@ fe_c4:
     LDI 0x72
     MOV R9, R0
     SL R9, 8                   ; 0x7200
-    MOV R11, PC
 fe_c5:
-    LDI fmul32 - fe_c5
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2642,10 +2589,9 @@ fe_c5:
     MOV R9, R7
     LD R6, SP, 1
     LD R7, SP, 2
-    MOV R11, PC
 fe_c6:
-    LDI fsub32 - fe_c6
-    ADD R11, R0
+    LDI fsub32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2661,10 +2607,9 @@ fe_c6:
     SL R9, 8
     LDI 0x8E
     OR R9, R0
-    MOV R11, PC
 fe_c5b:
-    LDI fmul32 - fe_c5b
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2672,10 +2617,9 @@ fe_c5b:
     MOV R9, R7
     LD R6, SP, 8
     LD R7, SP, 9
-    MOV R11, PC
 fe_c6b:
-    LDI fsub32 - fe_c6b
-    ADD R11, R0
+    LDI fsub32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2684,10 +2628,9 @@ fe_c6b:
     ; ---- unpack r once; the Horner loop keeps p unpacked ----
     LD R6, SP, 8
     LD R7, SP, 9
-    MOV R11, PC
 fe_u_r:
-    LDI f_unpack - fe_u_r
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2707,19 +2650,17 @@ fe_u_r:
     LSI R5, 0
     LDI 127
     MOV R3, R0
-    MOV R11, PC
 fe_j_scale0:
-    LDI fe_scale - fe_j_scale0
-    ADD R11, R0
+    LDI fe_scale
+    MOV R11, R0
     MOV PC, R11
     NOP
 
 fe_poly_init:
     ; p = c0 = 1/5040, unpacked from the coefficient table
-    MOV R11, PC
 fe_poly_c0:
-    LDI fe_poly_table - fe_poly_c0
-    ADD R11, R0
+    LDI fe_poly_table
+    MOV R11, R0
     LDS R4, CS, R11
     ADD R11, 1
     LDS R5, CS, R11
@@ -2735,10 +2676,9 @@ fe_poly_loop:
     LD R0, SP, 10
     LD R1, SP, 11
     MOV R7, R0                 ; keep r high across the LDI
-    MOV R11, PC
 fe_poly_mul:
-    LDI fmul24 - fe_poly_mul
-    ADD R11, R0
+    LDI fmul24
+    MOV R11, R0
     MOV R0, R7
     LINK
     JMP R11
@@ -2768,10 +2708,9 @@ fe_poly_mul:
     CMP R10, R11
     JC fe_poly_fast            ; d < 8
     NOP
-    MOV R11, PC
 fe_j_slow:
-    LDI fe_poly_slow - fe_j_slow
-    ADD R11, R0
+    LDI fe_poly_slow
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -2971,10 +2910,9 @@ fe_poly_round_p:
     MOV R6, R9
     MOV R7, R10
     MOV R3, R8
-    MOV R11, PC
 fe_poly_round_p_call:
-    LDI f_round - fe_poly_round_p_call
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -2991,10 +2929,9 @@ fe_scale:
     ; p *= 2^k, then pack. f_pack handles underflow/overflow edges.
     LD R1, SP, 7               ; k
     ADD R3, R1
-    MOV R7, PC
 fe_final_pack:
-    LDI f_pack - fe_final_pack
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LSI R10, 0
@@ -3002,10 +2939,9 @@ fe_final_pack:
     LINK
     JMP R7
     NOP
-    MOV R11, PC
 fe_j_ret_final:
-    LDI fe_ret - fe_j_ret_final
-    ADD R11, R0
+    LDI fe_ret
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3041,10 +2977,9 @@ fe_poly_slow_pack:
     MOV R3, R8
     LD R6, SP, 5
     LD R7, SP, 6
-    MOV R11, PC
 fe_poly_round_t_slow:
-    LDI f_round - fe_poly_round_t_slow
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3054,10 +2989,9 @@ fe_poly_round_t_slow:
     LDS R9, CS, R11            ; c_exp
     LD R10, SP, 13
     MOV R11, R8
-    MOV R7, PC
 fe_poly_pack_t:
-    LDI f_pack - fe_poly_pack_t
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LINK
@@ -3067,10 +3001,9 @@ fe_poly_pack_t:
     ST R7, SP, 9
     LSI R10, 0
     MOV R11, R9
-    MOV R7, PC
 fe_poly_pack_c:
-    LDI f_pack - fe_poly_pack_c
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     LD R0, SP, 3
     LD R1, SP, 4
     LINK
@@ -3080,17 +3013,15 @@ fe_poly_pack_c:
     MOV R9, R7
     LD R6, SP, 8
     LD R7, SP, 9
-    MOV R11, PC
 fe_poly_add:
-    LDI fadd32 - fe_poly_add
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
-    MOV R11, PC
 fe_poly_unpack_p:
-    LDI f_unpack - fe_poly_unpack_p
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3098,10 +3029,9 @@ fe_poly_unpack_p:
     MOV R5, R1
     MOV R3, R11
 fe_j_next_entry:
-    MOV R11, PC
 fe_j_next:
-    LDI fe_poly_next - fe_j_next
-    ADD R11, R0
+    LDI fe_poly_next
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3121,17 +3051,15 @@ fe_range_big:
     CMP R10, 0
     JZ fe_rb_pos
     NOP
-    MOV R11, PC
 fe_j_zero3:
-    LDI fe_zero - fe_j_zero3
-    ADD R11, R0
+    LDI fe_zero
+    MOV R11, R0
     MOV PC, R11
     NOP
 fe_rb_pos:
-    MOV R11, PC
 fe_j_inf2:
-    LDI fe_inf - fe_j_inf2
-    ADD R11, R0
+    LDI fe_inf
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3151,10 +3079,9 @@ flog32:
     ST LR, SP, 0
     ST R6, SP, 1
     ST R7, SP, 2
-    MOV R11, PC
 fl_u1:
-    LDI f_unpack - fl_u1
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3167,20 +3094,18 @@ fl_u1:
     CMP R11, R2
     JNZ fl_not_special
     NOP
-    MOV R11, PC
 fl_j_special:
-    LDI fl_special - fl_j_special
-    ADD R11, R0
+    LDI fl_special
+    MOV R11, R0
     MOV PC, R11
     NOP
 fl_not_special:
     CMP R11, 0
     JNZ fl_not_zero
     NOP
-    MOV R11, PC
 fl_j_ninf:
-    LDI fl_ninf - fl_j_ninf
-    ADD R11, R0
+    LDI fl_ninf
+    MOV R11, R0
     MOV PC, R11
     NOP
 fl_not_zero:
@@ -3188,10 +3113,9 @@ fl_not_zero:
     CMP R10, 0
     JZ fl_positive
     NOP
-    MOV R11, PC
 fl_j_nan:
-    LDI fl_nan - fl_j_nan
-    ADD R11, R0
+    LDI fl_nan
+    MOV R11, R0
     MOV PC, R11
     NOP
 fl_positive:
@@ -3222,10 +3146,9 @@ fl_big:
     ADD R2, 1
     ST R2, SP, 7
 fl_pack:
-    MOV R12, PC
 fl_c1:
-    LDI f_pack - fl_c1
-    ADD R12, R0
+    LDI f_pack
+    MOV R12, R0
     LD R0, SP, 3
     LD R1, SP, 4
     LINK
@@ -3242,10 +3165,9 @@ fl_c1:
     LDI 0x80
     OR R8, R0
     LSI R9, 0
-    MOV R11, PC
 fl_c2:
-    LDI fadd32 - fl_c2
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3257,10 +3179,9 @@ fl_c2:
     LDI 0x3F80
     MOV R8, R0
     LSI R9, 0
-    MOV R11, PC
 fl_c3:
-    LDI fadd32 - fl_c3
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3269,10 +3190,9 @@ fl_c3:
     MOV R9, R7
     LD R6, SP, 10
     LD R7, SP, 11
-    MOV R11, PC
 fl_c4:
-    LDI fdiv32 - fl_c4
-    ADD R11, R0
+    LDI fdiv32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3281,10 +3201,9 @@ fl_c4:
     ; z2 = z*z
     MOV R8, R6
     MOV R9, R7
-    MOV R11, PC
 fl_c5:
-    LDI fmul32 - fl_c5
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3293,10 +3212,9 @@ fl_c5:
     ; ---- unpack z2 once; the atanh Horner loop stays unpacked ----
     LD R6, SP, 8
     LD R7, SP, 9
-    MOV R11, PC
 flp_u_z2:
-    LDI f_unpack - flp_u_z2
-    ADD R11, R0
+    LDI f_unpack
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3315,19 +3233,17 @@ flp_u_z2:
     LSI R7, 0
     ST R6, SP, 10
     ST R7, SP, 11
-    MOV R11, PC
 flp_j_series0:
-    LDI fl_series - flp_j_series0
-    ADD R11, R0
+    LDI fl_series
+    MOV R11, R0
     MOV PC, R11
     NOP
 
 flp_init:
     ; p = 1/9 from the coefficient table
-    MOV R11, PC
 flp_c0:
-    LDI flp_table - flp_c0
-    ADD R11, R0
+    LDI flp_table
+    MOV R11, R0
     LDS R4, CS, R11
     ADD R11, 1
     LDS R5, CS, R11
@@ -3343,10 +3259,9 @@ flp_loop:
     LD R0, SP, 8
     LD R1, SP, 9
     MOV R7, R0                 ; keep z2 high across the LDI
-    MOV R11, PC
 flp_mul:
-    LDI fmul24 - flp_mul
-    ADD R11, R0
+    LDI fmul24
+    MOV R11, R0
     MOV R0, R7
     LINK
     JMP R11
@@ -3376,10 +3291,9 @@ flp_mul:
     CMP R10, R11
     JC flp_fast
     NOP
-    MOV R11, PC
 flp_j_slow:
-    LDI flp_slow - flp_j_slow
-    ADD R11, R0
+    LDI flp_slow
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3478,10 +3392,9 @@ flp_round:
     MOV R6, R9
     MOV R7, R10
     MOV R3, R8
-    MOV R11, PC
 flp_round_call:
-    LDI f_round - flp_round_call
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3494,10 +3407,9 @@ flp_next:
     JNZ flp_loop
     NOP
     ; pack p for the existing series calculation
-    MOV R7, PC
 flp_pack_p:
-    LDI f_pack - flp_pack_p
-    ADD R7, R0
+    LDI f_pack
+    MOV R7, R0
     MOV R0, R4
     MOV R1, R5
     LSI R10, 0
@@ -3507,10 +3419,9 @@ flp_pack_p:
     NOP
     ST R6, SP, 10
     ST R7, SP, 11
-    MOV R11, PC
 flp_j_series:
-    LDI fl_series - flp_j_series
-    ADD R11, R0
+    LDI fl_series
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3634,20 +3545,18 @@ flp48_norm_done:
     MOV R6, R3                 ; guard
     MOV R7, R1                 ; sticky
     MOV R3, R8                 ; exponent
-    MOV R11, PC
 flp48_round:
-    LDI f_round - flp48_round
-    ADD R11, R0
+    LDI f_round
+    MOV R11, R0
     LINK
     JMP R11
     NOP
     CMP R2, R2
     JZ flp_j_next_entry
 flp_j_next_entry:
-    MOV R11, PC
 flp_j_next:
-    LDI flp_next - flp_j_next
-    ADD R11, R0
+    LDI flp_next
+    MOV R11, R0
     MOV PC, R11
     NOP
 
@@ -3664,10 +3573,9 @@ fl_series:
     LD R7, SP, 6
     LD R8, SP, 10
     LD R9, SP, 11
-    MOV R11, PC
 fl_c14:
-    LDI fmul32 - fl_c14
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3675,20 +3583,18 @@ fl_c14:
     MOV R8, R0
     SL R8, 8
     LSI R9, 0
-    MOV R11, PC
 fl_c15:
-    LDI fmul32 - fl_c15
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
     ST R6, SP, 12
     ST R7, SP, 13
     ; e*ln2
-    MOV R11, PC
 fl_c16:
-    LDI i2f - fl_c16
-    ADD R11, R0
+    LDI i2f
+    MOV R11, R0
     LD R0, SP, 7
     LINK
     JMP R11
@@ -3702,10 +3608,9 @@ fl_c16:
     SL R9, 8
     LDI 0x18
     OR R9, R0
-    MOV R11, PC
 fl_c17:
-    LDI fmul32 - fl_c17
-    ADD R11, R0
+    LDI fmul32
+    MOV R11, R0
     LINK
     JMP R11
     NOP
@@ -3714,10 +3619,9 @@ fl_c17:
     MOV R9, R7
     LD R6, SP, 12
     LD R7, SP, 13
-    MOV R11, PC
 fl_c18:
-    LDI fadd32 - fl_c18
-    ADD R11, R0
+    LDI fadd32
+    MOV R11, R0
     LINK
     JMP R11
     NOP

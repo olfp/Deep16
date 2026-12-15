@@ -85,10 +85,11 @@ variable code-here drop
   dup 0xFF00 u< 0= if exit then
   s" asm: branch offset out of range" asm-error ;
 
+\ ISA revision B zero-extends LDI's 15-bit field, so 0..0x7FFF is all it
+\ carries. A negative value (0x8000..0xFFFF unsigned) is refused instead of
+\ being masked into a different value; LSI, is the one-word negative load.
 : check-ldi ( n -- n )
-  dup 0 0x4000 within if exit then
-  dup 0xC000 u< 0= if exit then
-  s" asm: LDI value out of range" asm-error ;
+  dup 0x8000 u< 0= if s" asm: LDI value out of range (0..0x7FFF)" asm-error then ;
 
 \ Emit one cell into CS.  ES is put back after every cell, so an error later
 \ in the line cannot leave the console pointing at segment 0.

@@ -73,7 +73,8 @@ ed_start:
         LDI 0x0900
         MVS DS, R0
         MVS SS, R0
-        LDI 0x5000              ; 0xD000: the editor's own stack top
+        LDI 0x6800  ; 0xD000: the editor's own stack top
+        MOV R0, R0 << 1
         MOV SP, R0
         LDI ed_ret10
         MOV R2, R0
@@ -81,20 +82,20 @@ ed_start:
         LDI ed_ret11
         MOV R2, R0
         ST R11, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI ed_slice
         MOV R2, R0
         ST R3, R2, 0
 
         ; empty gap at 0x4000..0xBFFF
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI ed_pre
         MOV R2, R0
         ST R3, R2, 0
-        LDI 0x4000              ; sign-extends to 0xC000: the buffer end
+        LDI 0x6000  ; << 1 = 0xC000: the buffer end
+        MOV R0, R0 << 1
         MOV R3, R0
         LDI ed_post
         MOV R2, R0
@@ -564,7 +565,8 @@ ed_getc:
         MOV R2, R0
         LD R1, R2, 0
 ed_getc_nogap:
-        LDI 0x4000              ; 0xC000
+        LDI 0x6000  ; 0xC000
+        MOV R0, R0 << 1
         MOV R2, R0
         CMP R1, R2
         JC ed_getc_ok
@@ -594,8 +596,7 @@ ed_getc_done:
 ; ed_scan: recompute cline/ccol from the pre-gap text, adjust ed_top.
 ; ---------------------------------------------------------------------
 ed_scan:
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R1, R0              ; ptr = 0x4000
         LDI ed_pre
         MOV R2, R0
@@ -723,8 +724,7 @@ ed_back:
         LDI ed_pre
         MOV R2, R0
         LD R1, R2, 0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         CMP R1, R0
         JZ ed_back_done
         NOP
@@ -1122,8 +1122,7 @@ ed_draw_all:
         JMP R4
         NOP
 
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI ed_tmp
         MOV R2, R0
@@ -1155,7 +1154,7 @@ ed_skip_line:
         LDI ed_tmp
         MOV R2, R0
         ST R1, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JZ ed_skip_done
@@ -1206,7 +1205,7 @@ ed_draw_col:
         LDI ed_tmp
         MOV R2, R0
         ST R1, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R3, R2
         JZ ed_draw_pad
@@ -1296,7 +1295,8 @@ ed_draw_cursor:
 ed_draw_cursor_go:
         MOV R1, R6
         MOV R2, R7
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1428,7 +1428,8 @@ ed_stat_clear:
         MOV R2, R6
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1457,7 +1458,8 @@ ed_stat_name_loop:
         LDI 23
         MOV R1, R0
         MOV R2, R8
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1482,7 +1484,8 @@ ed_stat_star:
         LSI R2, 13
         LDI '*'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1495,7 +1498,8 @@ ed_stat_pos:
         LSI R2, 15
         LDI 'L'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1510,7 +1514,8 @@ ed_stat_pos:
         LDI ed_cline
         MOV R3, R0
         LD R3, R3, 0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_num4
         MOV R5, R0
@@ -1524,7 +1529,8 @@ ed_stat_pos:
         MOV R2, R0
         LDI ':'
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1539,7 +1545,8 @@ ed_stat_pos:
         LDI ed_ccol
         MOV R3, R0
         LD R3, R3, 0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_num4
         MOV R5, R0
@@ -1564,7 +1571,8 @@ ed_stat_msg:
         LDI 23
         MOV R1, R0
         MOV R2, R8
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1668,7 +1676,8 @@ ed_ask_clear:
         MOV R2, R6
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1685,7 +1694,8 @@ ed_ask_prompt:
         LSI R2, 0
         LDI ed_prompt
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_draw_text
         MOV R5, R0
@@ -1778,7 +1788,8 @@ ed_ask_key:
         LDI ed_tmp
         MOV R5, R0
         LD R3, R5, 0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1809,7 +1820,8 @@ ed_ask_bs:
         ADD R2, 6
         LDI 32
         MOV R3, R0
-        LDI 0x7000
+        LDI 0x7800
+        MOV R0, R0 << 1
         MOV R4, R0
         LDI ed_cell
         MOV R5, R0
@@ -1847,7 +1859,7 @@ ed_load:
         LDI ed_slice
         MOV R2, R0
         ST R3, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JZ ed_load_new
@@ -1901,7 +1913,8 @@ ed_load_size:
         MOV R2, R0
         ST R3, R2, 0
         ; post = 0xC000 - len
-        LDI 0x4000
+        LDI 0x6000
+        MOV R0, R0 << 1
         MOV R3, R0
         SUB R3, R6
         LDI ed_post
@@ -1930,8 +1943,7 @@ ed_load_copy:
         MOV PC, R0
         NOP
 ed_load_copied:
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI ed_pre
         MOV R2, R0
@@ -1959,7 +1971,7 @@ ed_load_copied:
         JMP LR
         NOP
 ed_load_new:
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         LDI ed_slice
         MOV R2, R0
@@ -1968,13 +1980,13 @@ ed_load_new:
         LDI ed_len
         MOV R2, R0
         ST R3, R2, 0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R3, R0
         LDI ed_pre
         MOV R2, R0
         ST R3, R2, 0
-        LDI 0x4000
+        LDI 0x6000
+        MOV R0, R0 << 1
         MOV R3, R0
         LDI ed_post
         MOV R2, R0
@@ -2032,7 +2044,7 @@ ed_save:
         LDI ed_slice
         MOV R2, R0
         LD R6, R2, 0
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         CMP R6, R3
         JNZ ed_save_have
@@ -2048,7 +2060,7 @@ ed_save:
         JMP R5
         NOP
         MOV R6, R0
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
         CMP R6, R2
         JZ ed_save_create_fail
@@ -2073,12 +2085,11 @@ ed_save_have:
         LDI RAW_BUF
         MOV R2, R0
         ADD R2, 1
-        LDI -1
+        LSI R0, -1
         MOV R3, R0
         ST R3, R2, 0
         ; copy the pre-gap text
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         MOV R1, R0
         LDI RAW_BUF
         MOV R2, R0

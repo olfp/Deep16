@@ -398,9 +398,9 @@ but it is not free of consequences.
   kernel's `seg-base!` (`asm/forth_nano.asm:10796`) points it at **any**
   segment, so the heap needs no new primitive: `seg-base!` + `es@`/`es!`
   reach `0xB000` from Forth. **No ISA change and no kernel change.**
-  (`LDI` cannot encode `0xB000` — its immediate is sign-extended 15 bits —
-  but a Forth literal is a full 16-bit word, so the Forth side does not
-  care.)
+  (one `LDI` reaches `0x0000–0x7FFF` and `0xB000` is two words —
+  `LDI 0x5800; MOV R0, R0 << 1` — but a Forth literal is a full 16-bit word,
+  so the Forth side does not care.)
 - **The loader does not need to know.** A heap that the allocator initializes
   at runtime needs no image content and no table entry. A heap that the
   *loader* staged would need one: the format-2 chapter table is **exactly

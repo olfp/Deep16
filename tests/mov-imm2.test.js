@@ -25,7 +25,7 @@ function word(source) {
 
 // ---------------------------------------------------------- imm2 function set
 
-// LDI always writes R0 and sign-extends a 15-bit immediate.
+// LDI always writes R0 and zero-extends its 15-bit immediate (ISA revision B).
 const FUNCTION_PROGRAM = `
 .org 0x0000
         LDI  0x1234
@@ -34,9 +34,9 @@ const FUNCTION_PROGRAM = `
         MOV  R3, R0 + 2         ; imm2=2: +2 (LINK shape on a data source)
         MOV  R4, R0 << 1 + 1    ; imm2=3: shift-or-1
         LDI  0x7FFF
-        MOV  R5, R0 << 1        ; 0xFFFF << 1 wraps to 0xFFFE
-        MOV  R6, R0 + 2         ; 0xFFFF + 2 wraps to 0x0001
-        MOV  R7, R0 << 1 + 1    ; (0xFFFF << 1) | 1 = 0xFFFF
+        MOV  R5, R0 << 1        ; 0x7FFF << 1 = 0xFFFE
+        MOV  R6, R0 + 2         ; 0x7FFF + 2 = 0x8001
+        MOV  R7, R0 << 1 + 1    ; (0x7FFF << 1) | 1 = 0xFFFF
         HALT
 `;
 
@@ -45,7 +45,7 @@ test('imm2 function table {copy, <<1, +2, <<1|1} agrees on both cores', async ()
   assert.equal(res.success, true, res.errors.join('; '));
   const expected = {
     1: 0x1234, 2: 0x2468, 3: 0x1236, 4: 0x2469,
-    5: 0xFFFE, 6: 0x0001, 7: 0xFFFF,
+    5: 0xFFFE, 6: 0x8001, 7: 0xFFFF,
   };
   const js = runJs(res, { cs: 0x0000 });
   const wasm = await runWasm(res, { cs: 0x0000 });
@@ -213,23 +213,21 @@ test('assembler rejects the meaning-changed immediates with a hint', () => {
 
 // ------------------------------------------------- constant reachability
 
-// LDI sign-extends a 15-bit immediate, so on its own it can only load values
-// whose bit15 equals bit14. For any 16-bit target T the pair
-//   LDI x ; MOV Rd, R0 << 1  (T even)  or  << 1 + 1  (T odd)
-// reaches T: the shift drops x's bit15, so exactly one of x / x^0x8000 is
-// LDI-reachable, and for the odd case the 0x10000 wrap cancels as well.
+// Since ISA revision B zero-extends the 15-bit field, LDI alone loads
+// 0x0000-0x7FFF and the top bit is always cleared. For any 16-bit target T the
+// pair
+//   LDI T>>1 ; MOV Rd, R0 << 1  (T even)  or  << 1 + 1  (T odd)
+// reaches T: T>>1 is always a legal field, and the odd case sets the bit the
+// shift leaves clear.
 function encodeConstant(target) {
-  const base = target >>> 1;
-  const x = [base, base ^ 0x8000]
-    .find((v) => ((v >> 15) & 1) === ((v >> 14) & 1));
-  return { imm15: x & 0x7FFF, imm2: (target & 1) ? 3 : 1 };
+  return { imm15: (target >>> 1) & 0x7FFF, imm2: (target & 1) ? 3 : 1 };
 }
 
 test('every 16-bit constant is reachable with LDI + one MOV imm2 shift', () => {
   for (let t = 0; t <= 0xFFFF; t++) {
     const { imm15, imm2 } = encodeConstant(t);
-    // What LDI actually loads is the sign-extended 15-bit pattern...
-    const loaded = (imm15 & 0x4000) ? (imm15 | 0x8000) : imm15;
+    // What LDI actually loads is the zero-extended 15-bit field.
+    const loaded = imm15 & 0x7FFF;
     const built = ((loaded << 1) & 0xFFFF) | (imm2 === 3 ? 1 : 0);
     assert.equal(built, t,
       `0x${t.toString(16)}: LDI 0x${imm15.toString(16)} + imm2=${imm2} built 0x${built.toString(16)}`);

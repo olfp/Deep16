@@ -794,10 +794,8 @@ class Deep16Simulator {
     }
 
     executeLDI(instruction) {
+        // ISA revision B: the 15-bit field is zero-extended.
         let immediate = instruction & 0x7FFF;
-        if (immediate & 0x4000) {
-            immediate |= 0x8000; // sign-extend 15-bit to 16-bit
-        }
         this.writeGPR(0, immediate);
         this.lastALUResult = immediate & 0xFFFF;
         this.lastOperationWasALU = true;

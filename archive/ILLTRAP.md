@@ -124,8 +124,8 @@ useful than a single "illegal instruction" for debugging a half-finished build.
 F1 from the live shared R4:R5, calls the soft-float routine, and writes the
 result back through `SMV`. FCMP uses `SAPF` for its N/Z/V nibble; FEXP/FLOG
 return the canonical NaN until they are implemented. The library and dispatch
-are appended at flat 0x5800 under `FPU_KERNEL`; all internal calls are
-PC-relative because `LDI` sign-extends addresses at or above 0x4000.
+are appended at flat 0x5800 under `FPU_KERNEL`; since ISA revision B
+(zero-extended `LDI`) the internal calls load their target address directly.
 
 On D16D the trap vector enters the trampoline at 0x4D24 and switches to the
 BIOS copy (`CS=0x3000`, PC `0x0600`). `rtl/flash/flash_boot.sv` now copies

@@ -96,7 +96,7 @@ forth_start:
     LD R0, R2, 0
     MOV SP, R0
 .else
-    LDI 0x7FF0
+    LSI R0, -16
     MOV SP, R0
 .endif
     LDI sp0_base
@@ -113,7 +113,8 @@ forth_start:
     LPSW R12
     LDI 0x07FF
     AND R12, R0
-    LDI 0x4000      ; Sign-extends to 0xC000 (DE=1, ER=8)
+    LDI 0x6000  ; Sign-extends to 0xC000 (DE=1, ER=8)
+    MOV R0, R0 << 1
     OR  R12, R0
     SPSW R12
     ; Ready for screen output at ES:SCR
@@ -318,7 +319,7 @@ after_print_text:
     ST  R0, R2, 0           ; dictionary base = 0x6000
     LDI dict_limit_var
     MOV R2, R0
-    LDI 0x7FF8
+    LSI R0, -8
     SL  R0, 1               ; 0xFFF0
     ST  R0, R2, 0
 boot_no_psram:
@@ -5254,7 +5255,8 @@ wev_ok:
     JC wev_room             ; carry: level 0 or 1, there is a buffer for it
     NOP
 wev_bad:
-    LDI -22                 ; -22: too long, or nested deeper than two
+    LDI 0x7FF5  ; -22: too long, or nested deeper than two
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -5499,7 +5501,7 @@ include_refill_yes:
     MOV R3, R0
     LDI 0
     ST R0, R3, 0            ; driving the load from eval_check again
-    LDI -1
+    LSI R0, -1
     SUB SP, 1
     ST R0, SP, 0            ; true
     LDI next
@@ -5514,7 +5516,8 @@ include_toolong:
     MOV R2, R0
     LDI 0
     ST R0, R2, 0            ; give up the load, then report
-    LDI -22
+    LDI 0x7FF5
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -5568,7 +5571,8 @@ win_ok:
     MOV PC, R0
     NOP
 win_busy:
-    LDI -22
+    LDI 0x7FF5
+    MOV R0, R0 << 1
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -7665,7 +7669,7 @@ wf_match:
     LDI 1
     SL R0, 15               ; 0x8000, the IMMEDIATE bit
     AND R2, R0
-    LDI -1
+    LSI R0, -1
     MOV R4, R0              ; -1: not immediate
     LDI 0
     CMP R2, R0
@@ -7882,7 +7886,7 @@ word_cquote:                ; c" "ccc" IMMEDIATE compile-only: an inline string
     CMP R1, R0
     JNZ cq_compile
     NOP
-    LDI -14                 ; -14: interpreting a compile-only word
+    LSI R0, -14  ; -14: interpreting a compile-only word
     MOV R1, R0
     LDI throw_code
     MOV PC, R0
@@ -8217,7 +8221,7 @@ word_refill:                ; refill ( -- flag )
     SWI
     LDI 0
     MOV >IN, R0
-    LDI -1
+    LSI R0, -1
     SUB SP, 1
     ST R0, SP, 0            ; true
     LDI next
@@ -8285,7 +8289,7 @@ rin_ok:
     NOP
 rin_bad:
     SUB SP, 1
-    LDI -1
+    LSI R0, -1
     ST R0, SP, 0            ; could not restore
     LDI next
     MOV PC, R0
@@ -8368,7 +8372,7 @@ env_folded:
 env_hit:
     LD R2, R12, 2           ; the value, with true above it
     ST R2, SP, 1
-    LDI -1
+    LSI R0, -1
     ST R0, SP, 0
     LDI next
     MOV PC, R0
