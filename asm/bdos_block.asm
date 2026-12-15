@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 43          ; 0..29 slice FS, 30..40 SD/FAT, 42 r15-test
+.equ BDOS_FN_COUNT, 42          ; 0..41: base, slice FS and SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -90,7 +90,6 @@ BDOS_JTABLE:
     .word bdos_fat_find
     .word bdos_media_check
     .word bdos_fat_dev
-    .word bdos_r15_test
 .endif
 
 
@@ -13019,34 +13018,3 @@ f_h1:
     .word 0
     .word 0
     .word 0
-
-; ---- BDOS function 42: r15-test ( -- n ) ---------------------------------
-; A safe in-kernel probe for the core3 R15 read. MOV/ADD build the expected
-; PC + 1 from the MOV's own address, then ADD R5, R15 stores the architectural
-; R15 and is compared. Only when that matches does the word exercise
-; ADD R15, R4 as a jump to a known marker. Returns 0x1234 on success and
-; 0x0BAD on a wrong R15 read, so a broken core cannot send the PC anywhere.
-.org 0x3FC0
-.code
-bdos_r15_test:
-    LSI R5, 0
-    MOV R6, PC
-    ADD R6, 2                ; ADD is two words below MOV: expected = M+3
-    ADD R5, R15              ; R5 = 0 + R15 = ADD's address + 1
-    CMP R5, R6
-    JNZ r15_test_fail
-    NOP
-    LSI R4, 1
-    ADD R15, R4              ; PC <- PC + 1 + 1, skipping the next word
-    LDI 0x0BAD               ; skipped when R15 is right
-r15_test_ok:
-    LDI 0x1234
-    LSI R1, 0
-    JML R10
-    NOP
-r15_test_fail:
-    LDI 0x0BAD
-    LSI R1, 0
-    JML R10
-    NOP
-

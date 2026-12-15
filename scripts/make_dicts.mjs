@@ -311,7 +311,8 @@ async function main() {
   const varAddr = {};
   for (const w of ['l-hp', 'l-hused', 'l-hf', 'l-gcfloor', 'l-gc?', 'l-symblk',
                    'l-varsblk', 'l-src', 'l-code', 'l-nsym', 'l-sym-n', 'l-basehp']) {
-    varAddr[w] = lilaBooted.number(`${w} .`);
+    // u. so an address above 0x7FFF is not printed as a negative number.
+    varAddr[w] = lilaBooted.number(`${w} u.`);
   }
   const heapVersion = lilaBooted.number('l-heap-version .');
   lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));

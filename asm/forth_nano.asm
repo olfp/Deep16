@@ -6975,6 +6975,17 @@ evc_pop:
     ADD R3, R1
     LD R7, R3, 0
     MOV >IN, R7
+    ; The tokenizer mirrors >IN into in_var and outer_resume compares it with
+    ; in_shadow (what execute_xt left). An evaluated line that ended in a
+    ; parsing word (', TO, s", \) leaves the mirrors on the inner line's
+    ; offset; re-align both with the restored pointer so the outer word's
+    ; return does not put the stale inner offset back into >IN.
+    LDI in_var
+    MOV R3, R0
+    ST R7, R3, 0
+    LDI in_shadow
+    MOV R3, R0
+    ST R7, R3, 0
     LDI eval_ip
     MOV R3, R0
     ADD R3, R1

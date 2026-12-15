@@ -307,14 +307,6 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
-test('the in-kernel r15-test reports the corrected R15', () => {
-  const h = bootWithSd(volume());
-  assert.match(h.type('r15-test . cr'), /4660/,
-               'BDOS function 42 tests the R15 read and the ADD R15 jump');
-  assert.match(h.type('0 0 42 bdos . cr'), /4660/);
-  assert.equal(h.number('depth . cr'), 0);
-});
-
 test('the chess engine and the 78 KB art pack load from IF', () => {
   const h = bootWithSd(volume());
   assert.match(h.type('s" chess" need', 400_000_000), /ok/);
@@ -532,6 +524,48 @@ test('load if: streams a text file larger than one buffer', () => {
   h.type('load if:BIG.FTH');
   assert.equal(h.number('big-ok .'), 4242, 'the last line still runs');
   assert.equal(h.number('depth .'), 0, 'no stack left after a simple long file');
+});
+
+test('a nested need resumes its parent after the child and after the token', () => {
+  const { image } = buildIfImage({
+    files: [
+      { name: 'CHILD.FTH', data: ': child-val 41 ;\n' },
+      { name: 'CHILD2.FTH', data: ': child2-val 7 ;\n' },
+      {
+        name: 'PARENT.FTH',
+        data: [
+          ': before-val 1 ;',
+          's" CHILD.FTH" need',
+          ': parent-val child-val 1+ ;',
+          's" CHILD.FTH" need s" CHILD2.FTH" need',
+          ': multi-val child2-val parent-val + ;',
+        ].join('\n') + '\n',
+      },
+    ],
+  });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  const out = h.type('load if:PARENT.FTH', 120_000_000);
+  assert.match(out, /Loading CHILD\.FTH\r?\n/, out);
+  assert.match(out, /Loading CHILD2\.FTH/, out);
+  assert.equal(h.number('parent-val .'), 42, 'the line after the nested need runs');
+  assert.equal(h.number('multi-val .'), 49, 'two needs on one line both run');
+  assert.equal(h.number('depth .'), 0, 'the loader leaves the stack clean');
+});
+
+test('load if:chessui.fth pulls in its nested engine, art and sound sources', () => {
+  const h = bootConsole(shipped);
+  const out = h.type('load if:chessui.fth', 400_000_000);
+  assert.match(out, /Loading chess[\s\S]*Loading chessui-art[\s\S]*Loading chess-sound/, out);
+  assert.match(h.type("' chessui ."), /-?\d+\s+ ok/);
+  assert.match(h.type("' chess ."), /-?\d+\s+ ok/, 'the nested engine is defined');
+});
+
+test('load if:snakefu.fth loads snake-simple through the nested need', () => {
+  const h = bootConsole(shipped);
+  const out = h.type('load if:snakefu.fth', 150_000_000);
+  assert.match(out, /Loading snake-simple/, out);
+  assert.match(h.type("' snake ."), /-?\d+\s+ ok/);
 });
 
 

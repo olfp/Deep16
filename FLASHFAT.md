@@ -343,12 +343,8 @@ confirmed on the board.
 
 ### Board follow-up: R15 probe, FAT12 straddle, chess content (2026-12-14)
 
-- The runtime-assembler `r15ok` probe hung on the board, so the R15 check is
-  now BDOS function 42 / the Forth word `r15-test`: `MOV/ADD` build the expected
-  PC + 1, `ADD R5, R15` compares the architectural read, and only then
-  `ADD R15, R4` jumps to a marker. It returns 0x1234 on success and 0x0BAD on a
-  wrong read without sending the PC anywhere. The BDOS chapter grew from
-  0x4000 to 0x4800 (nine slices); the shipping BF image still fits 64 slots.
+- The temporary R15 probe (`r15ok`, then BDOS function 42 / `r15-test`) was
+  removed once the corrected core was confirmed on the board.
 - FAT12 entries are 12 bits, so the entry for an odd cluster can start at byte
   511 of a FAT sector and span the next sector. `fat12_get`/`fat12_set` read or
   wrote the second byte past the sector buffer; files whose chain crosses
