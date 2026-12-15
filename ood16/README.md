@@ -54,11 +54,23 @@ in declaration order.
 | `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
 | `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
 
-`FilesRoundTrip.Mod` is written for `--flash` (BDOS + BIOS + slice image) but
-blocked: BDOS reaches SPI through the kernel's SWI handler at `0x01F3`, which
-overlaps a flat ood16 image. It needs the app-slice layout (`CS=0x0800`) —
-see `OOD16VOC.md` §36.
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
+| `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:511` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+
+`FilesRoundTrip.Mod` runs in the **app-slice layout** (`CS=0x0800`,
+`DS=SS=0x9000`), beside the full kernel so BDOS can reach `swi_to_bios` at
+`0x01F3` without overlapping the program. Compile the entry module with `-m`,
+link the `BdosStub.asm`, and run the harness with `--slice` (which implies
+`--bdos` and `--flash`):
+
+```sh
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/FilesRoundTrip.Mod
+node ood16/link-asm.mjs rt.asm FilesRoundTrip.asm Files.asm \
+     ood16/stubs/BdosStub.asm
+node ood16/run-asm.mjs --slice rt.asm
+```
+
+See `OOD16VOC.md` §36 for the layout and the bridge fixes it uncovered.
 
 `GcTest.Mod` needs the collector and the two stubs:
 

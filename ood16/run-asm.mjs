@@ -7,10 +7,16 @@
 // --flash adds what the file calls need: the slice image in the simulator's SPI
 // flash, and the BIOS block at CS=0x3000 together with the SWI vector that
 // BDOS reaches it through. It implies --bdos.
+//
+// --slice runs the program the way ted runs (the app-slice layout): the full
+// kernel at low memory, the program's code at CS=0x0800 and its data at
+// DS=0x9000, with DS=SS=0x9000. BDOS reaches the kernel's swi_to_bios at
+// 0x01F3, which a flat image starting at 0x0100 would overlap.
 import fs from 'node:fs';
 import path from 'node:path';
 import { assemble, buildMemory, loadBrowserScripts, placeBdos, ROOT } from '../tests/helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
+import { layoutWords, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -28,11 +34,12 @@ const spTop = 0x1800;
 const DATA = 0x2000;
 
 const args = process.argv.slice(2);
-const withFlash = args.includes('--flash');
+const withSlice = args.includes('--slice');
+const withFlash = args.includes('--flash') || withSlice;
 const withBdos = args.includes('--bdos') || withFlash;
-// The flash harness writes the SWI vector at physical 2, so the program must
-// not start there: link with --base 0x100 and run from 0x100.
-const entryPc = withFlash ? 0x0100 : 0x0000;
+// Flat flash mode writes the SWI vector at physical 2, so the program must not
+// start there; slice mode runs at CS=0x0800 offset 0.
+const entryPc = (!withSlice && withFlash) ? 0x0100 : 0x0000;
 const file = args.find((a) => !a.startsWith('--'));
 
 const src = fs.readFileSync(file, 'utf8');
@@ -42,28 +49,60 @@ if (!res.success) {
   process.exit(1);
 }
 
-const image = buildMemory(res);
-if (withBdos) placeBdos(image);
+const SLICE_SEG = 0x0800;
+const SLICE_DS = 0x9000;
 
+let image;
 let slices = null;
-if (withFlash) {
-  // The same setup tests/bdos.test.js does: the kernel image supplies the BIOS
-  // block (0x4A00..) that the loader scatters to CS=0x3000, and its swi_to_bios
-  // goes into the SWI vector at physical 2.
+let segments = { CS: 0, DS, SS, ES: 0 };
+
+if (withSlice) {
+  // The ted boot: kernel flat image at low memory, its DS mirror, the BIOS
+  // block at CS=0x3000, the SWI vector, the BDOS chapter and the slice image.
   const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
     defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
   });
   if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
-  const kmem = buildMemory(kernel);
-  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = kmem[w];
-  image[2] = kernel.symbols.swi_to_bios;
+  image = buildMemory(kernel);
+  const sym = kernel.symbols;
+  const tables = layoutWords();
+  for (let i = 0; i < tables.length; i++) image[PS2_LAYOUT_BASE + i] = tables[i];
+  for (let w = 0x3000; w <= 0x57dc; w++) image[(0x1000 << 4) + w] = image[w];
+  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  image[(0x1000 << 4) + sym.ps2_layout] = 0;
+  image[2] = sym.swi_to_bios;
+  placeBdos(image);
+
+  // Our program: code below 0x2000 into the slice segment, data (>= 0x2000) into
+  // the data segment. The linker's DS offsets are 0x2000-based, so with
+  // DS=0x9000 they land at 0x9000:0x2000 and every LWI <module>_D+off still
+  // addresses the right cell.
+  for (const c of res.memoryChanges) {
+    const a = c.address;
+    if (a < 0x2000) image[(SLICE_SEG << 4) + a] = c.value & 0xFFFF;
+    else image[(SLICE_DS << 4) + a] = c.value & 0xFFFF;
+  }
   slices = buildSlices();
+  segments = { CS: SLICE_SEG, DS: SLICE_DS, SS: SLICE_DS, ES: 0 };
+} else {
+  image = buildMemory(res);
+  if (withBdos) placeBdos(image);
+  if (withFlash) {
+    const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
+      defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+    });
+    if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
+    const kmem = buildMemory(kernel);
+    for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = kmem[w];
+    image[2] = kernel.symbols.swi_to_bios;
+    slices = buildSlices();
+  }
 }
 
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);
 if (slices) sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
-Object.assign(sim.segmentRegisters, { CS: 0, DS, SS, ES: 0 });
+Object.assign(sim.segmentRegisters, segments);
 sim.registers.fill(0);
 sim.registers[13] = spTop;
 sim.registers[15] = entryPc;
@@ -74,7 +113,7 @@ let steps = 0;
 const maxSteps = withFlash ? 8_000_000 : 200_000;
 while (sim.running && steps < maxSteps) { sim.step(); steps++; }
 
-const base = (DS << 4) + DATA;
+const base = ((withSlice ? SLICE_DS : DS) << 4) + DATA;
 const cells = [];
 for (let i = 0; i < 32; i++) cells.push(sim.memory[base + i]);
 console.log(`steps=${steps} halted=${!sim.running} words=${res.memoryChanges.length}`);
