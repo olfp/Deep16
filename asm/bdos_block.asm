@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 42          ; 0..29 slice FS, 30..40 SD/FAT
+.equ BDOS_FN_COUNT, 42          ; 0..41: base, slice FS and SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -91,6 +91,7 @@ BDOS_JTABLE:
     .word bdos_media_check
     .word bdos_fat_dev
 .endif
+
 
 bdos_unknown:
     LSI R0, -1
@@ -5957,6 +5958,31 @@ fat12_get:
     AND R0, R0
     JNZ fat_fat_get_err
     NOP
+    ; A 12-bit entry with x = 511 spans two 512-byte FAT sectors. FAT_BUF_B
+    ; sits at DS:512, right behind FAT_BUF_A, so loading the next sector there
+    ; makes the 16-bit word read below pick up byte 512 correctly.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_get_word
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_get_err
+    NOP
+fat12_get_word:
     LDI f_x
     MOV R2, R0
     LDS R6, CS, R2
@@ -6081,6 +6107,40 @@ fat12_set:
     NOP
 fat12_set_ok1:
     NOP
+    ; Same straddle rule as fat12_get: the low byte lives at x = 511 and the
+    ; high byte at byte 0 of the next FAT sector, i.e. FAT_BUF_B[0].
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_word
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_read_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_read_ok
+    NOP
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_read_ok:
+    ; The read moved f_lba to S+1; write A back to S, then B to S+1.
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+fat12_set_word:
     LDI f_x
     MOV R2, R0
     LDS R6, CS, R2
@@ -6154,7 +6214,40 @@ fat12_set_write:
     MOV PC, R0
     NOP
 fat12_set_ok2:
+    ; For a straddling entry the modified high byte is in FAT_BUF_B; write
+    ; sector S+1 of FAT1 before moving to FAT2.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_fat2
     NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JZ fat12_set_fat2_dec
+    NOP
+    LDI fat_fat_set_err
+    MOV PC, R0
+    NOP
+fat12_set_fat2_dec:
+    ; f_lba is S+1; the shared FAT2 add below must land on S+fatsz.
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
+fat12_set_fat2:
     ; second FAT
     LDI f_lba_lo
     MOV R2, R0
@@ -6171,6 +6264,32 @@ fat12_set_ok2:
     LINK
     JMP R5
     NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+    ; A straddling entry also needs sector S+fatsz+1 of FAT2.
+    LDI f_x
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI 511
+    MOV R3, R0
+    CMP R1, R3
+    JNZ fat12_set_done
+    NOP
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    ADD R1, 1
+    STS R1, CS, R2
+    LDI fat_write_b
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
+    AND R0, R0
+    JNZ fat_fat_set_err
+    NOP
+fat12_set_done:
     LSI R0, 0
     MOV R12, R0
     LDI fat_pop

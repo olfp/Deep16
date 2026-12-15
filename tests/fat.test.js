@@ -380,6 +380,37 @@ test('FAT12 overwrite truncates and persists', () => {
 });
 
 
+test('FAT12 read/write across the 512-byte FAT sector straddle', () => {
+  // The filler uses clusters 2..340, so the new file starts at cluster 341:
+  // its 12-bit FAT entry starts at byte 511 of a FAT sector and crosses into
+  // the next sector. Extending the chain writes that entry; reading the chain
+  // back reads it. Both paths must preserve the byte at DS:512.
+  const filler = Buffer.alloc(339 * 1024, 0x55);
+  const { image } = buildIfImage({ files: [{ name: 'FILL.BIN', data: filler }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'STRAD.TXT');
+  const open = m.call(34, 0x320, 1);
+  assert.ok(open.r0 >= 0, 'create open');
+  const size = 1500;
+  for (let i = 0; i < size; i++) m.sim.memory[0x6000 + i] = (i * 13 + 7) & 0xff;
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x6000; m.sim.memory[0x342] = size;
+  assert.equal(m.call(36, 0x340).r0, size, 'write across the straddle');
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  writeName(m, 0x320, 'STRAD.TXT');
+  const reopen = m.call(34, 0x320, 0);
+  assert.ok(reopen.r0 >= 0, 'reopen for read');
+  for (let i = 0; i < size; i++) m.sim.memory[0x6000 + i] = 0;
+  m.sim.memory[0x340] = reopen.r0; m.sim.memory[0x341] = 0x6000; m.sim.memory[0x342] = size;
+  assert.equal(m.call(35, 0x340).r0, size, 'read across the straddle');
+  for (let i = 0; i < size; i++) {
+    assert.equal(m.sim.memory[0x6000 + i] & 0xff, (i * 13 + 7) & 0xff, `byte ${i}`);
+  }
+  m.call(37, reopen.r0);
+});
+
 test('FAT12 delete frees the entry and the chain', () => {
   const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });
   const m = machine(buildVolume());

@@ -17,6 +17,12 @@ unused 0x4000 u> constant psram?
 : u. ( u -- )     0 u.r ;
 : free ( -- )    unused u. space ;
 
+\ DEFER/IS: an xt a program can point elsewhere. The body is a VALUE's (one
+\ cell behind the code field), so >BODY finds it and TO's store serves IS.
+: defer ( "name" -- ) create ['] abort , does> @ execute ;
+: is ( xt "name" -- ) postpone to ; immediate
+: [is] ( "name" -- ) postpone to ; immediate
+
 : boot.msg ( -- )
   psram? if
     ." Deep16   1048576 words of PSRAM, " free ." free" cr

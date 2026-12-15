@@ -6993,6 +6993,17 @@ evc_pop:
     ADD R3, R1
     LD R7, R3, 0
     MOV >IN, R7
+    ; The tokenizer mirrors >IN into in_var and outer_resume compares it with
+    ; in_shadow (what execute_xt left). An evaluated line that ended in a
+    ; parsing word (', TO, s", \) leaves the mirrors on the inner line's
+    ; offset; re-align both with the restored pointer so the outer word's
+    ; return does not put the stale inner offset back into >IN.
+    LDI in_var
+    MOV R3, R0
+    ST R7, R3, 0
+    LDI in_shadow
+    MOV R3, R0
+    ST R7, R3, 0
     LDI eval_ip
     MOV R3, R0
     ADD R3, R1
@@ -13506,7 +13517,10 @@ to_got_cell:
     ST R4, R3, 0          ; xt of `!`
     ADD R3, 1
     ST R3, R2, 0
-    LDI interpret_loop
+    ; Return through NEXT, not interpret_loop: TO also runs from the body of
+    ; an immediate word (IS is `postpone to`), and jumping straight back to
+    ; the interpreter would abandon that word's return address.
+    LDI next
     MOV PC, R0
     NOP
 to_store_now:
@@ -13523,7 +13537,7 @@ to_have:
     LD R4, SP, 0
     ADD SP, 1
     ST R4, R1, 0
-    LDI interpret_loop
+    LDI next                ; see the note above: keep the caller's frame
     MOV PC, R0
     NOP
 to_unknown:

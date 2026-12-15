@@ -43,6 +43,10 @@ export const SOURCE_FILES = {
   lila: 'LILA.FTH',
   'lila-lib': 'LILALIB.FTH',
   asm: 'ASM.FTH',
+  chess: 'CHESS.FTH',
+  'chessui-art': 'CHESSART.FTH',
+  'chess-sound': 'CHESSSND.FTH',
+  chessui: 'CHESSUI.FTH',
 };
 
 export const APP_FILES = {
