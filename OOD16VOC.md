@@ -1726,7 +1726,7 @@ returns to `SP=0x1800`, with BDOS `DS` and `ES` restored:
 
 | Field | Value |
 |---|---|
-| `created` | `511` (first allocation from the top) |
+| `created` | `223` (first allocation from the top after the FLASHFAT/BDOS merge; was `511` before it) |
 | `size` | `2040` (`fsize` text default for an erased slice) |
 | `read` | `0`; `buf[0] = 0x5003`, `buf[1] = 0xFFFF` (the new slice header) |
 | `deleted` | `0`; `e1 = 0`; directory entry removed |
@@ -1799,7 +1799,10 @@ interface.
 | `Sd` procedure | BDOS | Notes |
 |---|---|---|
 | `Init(err)` | 30 | card reset/identify; `0` ready, else stage |
-| `Mount(err)` | 33 | FAT32 mount; `0` ok |
+| `Device(err)` | 41 | query selected device (`DeviceSd=0`, `DeviceIf=1`) |
+| `SetDevice(dev, err)` | 41 | select FAT device; invalidates mount/open state |
+| `MountDev(dev, err)` | 33 | mount `DeviceSd` (FAT32) or `DeviceIf` (FAT12); `0` ok |
+| `Mount(err)` | 33 | mount SD/FAT32; `0` ok |
 | `MediaCheck(err)` | 40 | `0` same, `1` changed, `2` absent/invalid |
 | `Open(name, mode, err)` | 34 | `mode` `OpenRead=0`, `OpenWrite=1`; handle or `-1` |
 | `Read(handle, dst, len, err)` | 35 | request `{handle, dst, len}`; byte count or `-1` |
@@ -1836,3 +1839,31 @@ size (`700`); deleting it; and confirming that reopen and find then return
 `-1` with `err = 5` (`FAT_ENOTFOUND`). `MediaCheck` returns `0` (same volume).
 The earlier BF `FilesRoundTrip`, `BdosTest`, `FilesTest`, `ImportOut` and `Out`
 tests still pass.
+
+## 39. Internal flash FAT12 (`if:`) round-trip
+
+After merging `FLASHFAT.md` and the FAT12/IF BDOS changes, `Sd` gained the
+device-selection calls (`Device`, `SetDevice`, `MountDev`) for the two FAT
+volumes: `DeviceSd = 0` (external SD, FAT32) and `DeviceIf = 1` (internal
+config flash, FAT12 superfloppy at `0x0E0000`). The app-slice harness now
+keeps the BF image small (`buildSlices({content: false, startMode: 0})`) so it
+does not cross the IF base, and `run-asm.mjs --if` installs a FAT12 volume
+with `HELLO.TXT` at `sim.spiFlash.mem` offset `0x0E0000`.
+
+`IfRoundTrip.Mod` verifies:
+
+```
+if mount=0 dev=1 root=1 next=1 hello=1 size=1 open=0 read=9 close=0
+create=0 wrote=1500 writeClose=0 remount=0 reopened=0 readBack=1500
+readClose=0 bad=0 newFound=0 newSize=1 deleted=0 gone=-1 goneErr=5
+removed=-1 removedErr=5
+```
+
+It mounts the IF volume, confirms BDOS 41 reports device `1`, walks the root,
+reads `HELLO.TXT` (9 bytes: `hello if\n`), creates/writes a 1500-byte file
+across FAT12 clusters, remounts to force the flash write-back cache to flash,
+reads the file back byte-for-byte, checks its directory size, deletes it, and
+confirms both reopen and find report `-1` with `err = 5`. `SP` returns to
+`0x1800`. The SD/FAT32 `SdRoundTrip` and BF `FilesRoundTrip` fixtures also
+still pass in the merged layout; BF `fcreate` now returns slice `223` as its
+first allocation instead of `511`.

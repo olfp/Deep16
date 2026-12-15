@@ -1,5 +1,7 @@
 MODULE Sd;
-(* SD-card FAT32 root directory, bound to BDOS functions 30..35, 37..40.
+(* FAT root directory over BDOS functions 30..41: the SD-card FAT32 volume
+   (DeviceSd = 0) and the internal config-flash FAT12 superfloppy
+   (DeviceIf = 1).
 
    Names are NUL-terminated strings (an ARRAY OF CHAR or a string literal);
    buffers are DS offsets of one-cell-per-byte arrays, like the BDOS FAT
@@ -13,6 +15,9 @@ MODULE Sd;
   CONST
     OpenRead* = 0;
     OpenWrite* = 1;
+
+    DeviceSd* = 0;          (* external SD card, FAT32 *)
+    DeviceIf* = 1;          (* internal config-flash FAT12 *)
 
     ErrNoCard* = 1;
     ErrMount* = 2;
@@ -38,6 +43,23 @@ MODULE Sd;
   BEGIN
     RETURN Bdos.Call(30, 0, err)
   END Init;
+
+  (* BDOS 41: -1 queries the selected FAT device, otherwise selects it. *)
+  PROCEDURE Device*(VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(41, -1, err)
+  END Device;
+
+  PROCEDURE SetDevice*(dev: INTEGER; VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(41, dev, err)
+  END SetDevice;
+
+  (* BDOS 33: mount the given device (DeviceSd/FAT32 or DeviceIf/FAT12). *)
+  PROCEDURE MountDev*(dev: INTEGER; VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(33, dev, err)
+  END MountDev;
 
   PROCEDURE Mount*(VAR err: INTEGER): INTEGER;
   BEGIN

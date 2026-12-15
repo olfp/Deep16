@@ -58,8 +58,9 @@ in declaration order.
 | `Hello.Mod` | string literal + `Out.String`/`Out.Ln` over BIOS SWI | `uart = hello from ood16\x0a` |
 | `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
-| `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:511` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+| `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:223` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
 | `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
+| `IfRoundTrip.Mod` | internal flash FAT12 (`--if`): mount, find/next, read, create/write/remount/read-back, delete | see `OOD16VOC.md` §39 |
 
 `FilesRoundTrip.Mod` runs in the **app-slice layout** (`CS=0x0800`,
 `DS=SS=0x9000`), beside the full kernel so BDOS can reach `swi_to_bios` at
@@ -139,6 +140,24 @@ Expected summary: `init=0 mount=0 root=2 next=1 hello=1 size=1 open=0 read=5
 close=0 create=0 wrote=700 writeClose=0 reopened=0 readBack=700 readClose=0
 bad=0 newFound=0 newSize=1 deleted=0 gone=-1 goneErr=5 removed=-1
 removedErr=5 media=0`.
+
+`IfRoundTrip.Mod` tests the internal config-flash FAT12 volume (`if:`) at
+`0x0E0000`, using BDOS 41 device selection and `Sd.MountDev(DeviceIf, ...)`.
+`--if` implies `--slice`, keeps the BF image below the IF base, and installs an
+IF fixture volume containing `HELLO.TXT`:
+
+```sh
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Sd.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/IfRoundTrip.Mod
+node ood16/link-asm.mjs ifrt.asm IfRoundTrip.asm Sd.asm Out.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --if ifrt.asm
+```
+
+Expected summary: `if mount=0 dev=1 root=1 next=1 hello=1 size=1 open=0 read=9
+close=0 create=0 wrote=1500 writeClose=0 remount=0 reopened=0 readBack=1500
+readClose=0 bad=0 newFound=0 newSize=1 deleted=0 gone=-1 goneErr=5
+removed=-1 removedErr=5`.
 
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.

@@ -12,10 +12,15 @@
 // kernel at low memory, the program's code at CS=0x0800 and its data at
 // DS=0x9000, with DS=SS=0x9000. BDOS reaches the kernel's swi_to_bios at
 // 0x01F3, which a flat image starting at 0x0100 would overlap.
+//
+// --sd installs the FAT32 fixture volume on the simulated SD card.
+// --if installs a FAT12 volume (HELLO.TXT) at config-flash 0x0E0000.
+// Both imply --slice.
 import fs from 'node:fs';
 import path from 'node:path';
 import { assemble, buildMemory, loadBrowserScripts, placeBdos, ROOT } from '../tests/helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
+import { buildIfImage } from '../scripts/make_if_image.mjs';
 import { layoutWords, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
 import { buildVolume } from '../tests/fat-fixture.js';
 
@@ -36,7 +41,8 @@ const DATA = 0x2000;
 
 const args = process.argv.slice(2);
 const withSd = args.includes('--sd');
-const withSlice = args.includes('--slice') || withSd;
+const withIf = args.includes('--if');
+const withSlice = args.includes('--slice') || withSd || withIf;
 const withFlash = args.includes('--flash') || withSlice;
 const withBdos = args.includes('--bdos') || withFlash;
 // Flat flash mode writes the SWI vector at physical 2, so the program must not
@@ -84,7 +90,10 @@ if (withSlice) {
     if (a < 0x2000) image[(SLICE_SEG << 4) + a] = c.value & 0xFFFF;
     else image[(SLICE_DS << 4) + a] = c.value & 0xFFFF;
   }
-  slices = buildSlices();
+  // Only the boot layer (start/bdos/base) is needed for the BF directory and
+  // BDOS slice calls; the content cut lives on IF at 0x0E0000 and the BF
+  // image must stay below it.
+  slices = buildSlices({ content: false, startMode: 0 });
   segments = { CS: SLICE_SEG, DS: SLICE_DS, SS: SLICE_DS, ES: 0 };
 } else {
   image = buildMemory(res);
@@ -97,7 +106,7 @@ if (withSlice) {
     const kmem = buildMemory(kernel);
     for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = kmem[w];
     image[2] = kernel.symbols.swi_to_bios;
-    slices = buildSlices();
+    slices = buildSlices({ content: false, startMode: 0 });
   }
 }
 
@@ -105,6 +114,13 @@ const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);
 if (slices) sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
 if (withSd) sim.sdCard.sectors = buildVolume();
+if (withIf) {
+  // The internal FAT12 superfloppy sits at config-flash 0x0E0000.
+  const { image: ifImage } = buildIfImage({
+    files: [{ name: 'HELLO.TXT', data: 'hello if\n' }],
+  });
+  sim.spiFlash.mem.set(ifImage, 0x0E0000);
+}
 Object.assign(sim.segmentRegisters, segments);
 sim.registers.fill(0);
 sim.registers[13] = spTop;
@@ -113,7 +129,7 @@ sim.psw = 0;
 sim.running = true;
 
 let steps = 0;
-const maxSteps = withSd ? 40_000_000 : withFlash ? 8_000_000 : 200_000;
+const maxSteps = (withSd || withIf) ? 40_000_000 : withFlash ? 8_000_000 : 200_000;
 while (sim.running && steps < maxSteps) { sim.step(); steps++; }
 
 const base = ((withSlice ? SLICE_DS : DS) << 4) + DATA;
