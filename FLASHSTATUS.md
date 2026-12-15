@@ -6,6 +6,34 @@ bitstream occupies the first 434 KiB, the boot image sits at `0x080000`, the
 BF slice pool uses 60 of its 64 slots at `0x0A0000`, and the IF FAT12 volume
 fills `0x0E0000`–`0x3FFFFF`.
 
+## ISA revision B (`LDI` zero-extension) — fit status 2026-12-15
+
+The LDI change (!!ISAREV2.md Change B) is implemented in all four cores and in
+the assembler, and the kernel, BIOS, FloatLib and every app are migrated. Its
+one-line RTL edit (`imm_val = {1'b0, instr[14:0]}` instead of
+`{instr[14], instr[14:0]}` in `deep16_core.sv` and `deep16_core3.sv`) does
+**not** place in the GW1NR-9C, so the board bitstream and the flash were left
+untouched and the new boot image must not be written next to the old
+bitstream.
+
+| netlist | LUT | ALU | logic cells | CLS | place |
+|---|---:|---:|---:|---:|---|
+| revision A (committed fit, 2026-12-14) | 6,608 | 853 | 8,529 | 4,299/4,320 | ok |
+| revision B | 6,700 | 717 | 8,485 | 4,320 + 26 | 26 LUTs unplaced |
+| revision B, `instr[15]` as the extension bit | 6,685 | 717 | 8,470 | 4,320 + 11 | 11 LUTs unplaced |
+
+The new netlist is 44 cells *smaller* in total but packs worse: the constant
+zero in the LDI write data moves ~136 arithmetic cells from the ALU mapping to
+LUTs, and the placer runs out of CLS pairs. All six `place_option` values (and
+`route_option`, `-resource_sharing`, `-replicate_resources`, `-global_freq`,
+`-opt_level`) were tried; the deficit is the same. `deep16_core.sv` is not
+instantiated by the board build, so its edit does not matter here.
+
+**To ship revision B on the board, reclaim ≥ 32 CLS first** (or revisit the
+cell mapping with the next Gowin release). The JS, WASM and RTL-wasm cores,
+the IDE and the whole test suite already run revision B; only the physical
+board remains on revision A, with its matching old boot image.
+
 ## Flash layout
 
 | Region | Byte range | Size | Notes |
