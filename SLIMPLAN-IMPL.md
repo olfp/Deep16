@@ -275,7 +275,9 @@ lever.
 
 ## 6. Phase 4 — 16-bit timer (0.5 day, only if short)
 
-`rtl/deep16_timer.sv` is 32-bit count + 32-bit compare + 16-bit prescaler.
+`rtl/deep16_timer.sv` is a 32-bit count + 15 kHz tick; the old 32-bit
+compare/match hardware was removed to recover CLS for ISA revision B (the
+count/tick prescalers are shared when `DIV` is a multiple of `TICK_DIV`).
 
 - Make the visible counter 16-bit with a 16-bit compare; document the 65.5 s
   wrap.

@@ -165,7 +165,7 @@ though the package contains 64 Mbit.
 
 | Block | Address | Notes |
 |---|---|---|
-| Timer | `0xF0020`–`0xF002F` | 32-bit millisecond counter, compare, status |
+| Timer | `0xF0020`–`0xF002F` | 32-bit millisecond counter, 15 kHz tick, status |
 | UART | `0xF0040`–`0xF004F` | 64-byte RX FIFO; one-byte TX holding register |
 | Keyboard | `0xF0060`–`0xF0064` | PS/2 scan-code FIFO and echo cell |
 | Display status | `0xF0066`, `0xF0068`, `0xF006A` | VBlank/frame, cycle and instruction counters |

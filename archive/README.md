@@ -42,3 +42,20 @@ Moved here 2026-11-30.
 | directory | was | why archived |
 |---|---|---|
 | `lila-host/` | the gforth host prototype of LILA: the whole language — functions, closures, `local`, metatables, the library, iteration — in Forth on gforth (`lila/*.fs`, `lila/test.lila`, `lila/examples/`, `lila/README.md`) | the on-device profile in `lila/native/lila-native.fth` is the reference implementation now. The prototype is not built and not tested any more. It is the design reference for the parts the device does not have yet, and it is where the five gaps the device closed last were found: the boolean literals, the semicolon, the `elseif` chain, the string comparison and `length()`. `lila/VIOLATIONS.md` stays where it is: it records what the DeepForth kernel cannot do, not what the host did |
+
+Moved here 2026-12-15.
+
+| file | was | why archived |
+|---|---|---|
+| `BIOSKBDPLAN.md` | PS/2 setup in the BIOS | implemented (2026-12-05) |
+| `DEVIPLAN.md` | device specifiers for the slice tools | implemented (2026-12-08) |
+| `FATPLAN.md` | FAT32 filesystem in the BDOS | implemented (2026-12-06) |
+| `FPUEMUPLAN.md` | FPU emulation via ILL | P0–P4 implemented, including D16D, plus the Forth surface |
+| `FORTHASM.md` | Forth assembler | implemented as the loadable `asm` slice |
+| `OAMPLAN.md` | 64 OAM descriptors and 8 palette sets | implemented and board-verified (2026-11-02) |
+| `SERIALERR.md` | serial error investigation | fixed (2026-11-25) |
+| `SYNC_NOTE.md` | BIOS/BDOS refactor sync note | refactor landed |
+| `TILESIM.md` | FiT graphics in the simulation | superseded by `TILESIM-IMPL.md` |
+| `TILE256.md` | BSRAM budget and 256-tile plan | route implemented; superseded by `TILE256B.md` |
+| `TILE256B.md` | 256 tiles and sprite bank | implemented |
+| `TYPEPLAN.md` | three-cell tagged values for LILA | implemented (4 Nov 2026) |
