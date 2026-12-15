@@ -354,10 +354,6 @@ confirmed on the board.
 - `defer`/`is`/`[is]` from `main`'s `forth/start.fth` and the TO return fix
   were added; the chess sources (`chess`, `chessui-art`, `chess-sound`,
   `chessui`) are on IF as CHESS.FTH, CHESSART.FTH, CHESSSND.FTH, CHESSUI.FTH
-  with `if-file` aliases. `chess`, `chess-sound` and standalone `chessui-art`
-  load in the host harness; `chessui` after `chess` still fails with a
-  corrupted token (`\x04over`) because the chess tail's `is` stores leave 22
-  items on the data stack and the streamed IF loader interacts badly with that
-  state (main leaves 24 items too but its re-entrant BF loader copes). This
-  needs a proper `>IN`/stack fix in the IF loader or the `is`/`to` data-stack
-  cleanup.
+  with `if-file` aliases. The re-entrant IF loader (7638632) queues nested
+  `need`s and resumes the parent by offset, so `chessui` after `chess` loads
+  with its engine, art and sound sources.

@@ -6127,11 +6127,18 @@ fat12_set_ok1:
     JMP R5
     NOP
     AND R0, R0
-    JZ fat12_set_word
+    JZ fat12_set_read_ok
     NOP
     LDI fat_fat_set_err
     MOV PC, R0
     NOP
+fat12_set_read_ok:
+    ; The read moved f_lba to S+1; write A back to S, then B to S+1.
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
 fat12_set_word:
     LDI f_x
     MOV R2, R0
