@@ -21,6 +21,7 @@ bitstream.
 | revision A (committed fit, 2026-12-14) | 6,608 | 853 | 8,529 | 4,299/4,320 | ok |
 | revision B | 6,700 | 717 | 8,485 | 4,320 + 26 | 26 LUTs unplaced |
 | revision B, `instr[15]` as the extension bit | 6,685 | 717 | 8,470 | 4,320 + 11 | 11 LUTs unplaced |
+| revision B, timer compare/match removed (2026-12-15) | 6,614 | 883 | 8,565 | 4,312/4,320 (8 free) | ok |
 
 The new netlist is 44 cells *smaller* in total but packs worse: the constant
 zero in the LDI write data moves ~136 arithmetic cells from the ALU mapping to
@@ -33,6 +34,12 @@ instantiated by the board build, so its edit does not matter here.
 cell mapping with the next Gowin release). The JS, WASM and RTL-wasm cores,
 the IDE and the whole test suite already run revision B; only the physical
 board remains on revision A, with its matching old boot image.
+
+The 2026-12-15 RTL change removes the unused timer compare/match hardware and
+shares the timer prescaler between the millisecond and 15 kHz paths. The
+scratch fit now places, routes and generates a bitstream at **4,312/4,320 CLS
+(8 free)**; the board still has the revision-A bitstream until the tile build
+is re-run and flashed.
 
 ## Flash layout
 
