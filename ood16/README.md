@@ -59,6 +59,7 @@ in declaration order.
 | `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
 | `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:511` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+| `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
 
 `FilesRoundTrip.Mod` runs in the **app-slice layout** (`CS=0x0800`,
 `DS=SS=0x9000`), beside the full kernel so BDOS can reach `swi_to_bios` at
@@ -121,6 +122,23 @@ output reaches both the tile screen and the simulator's UART queue.
 The linker assigns each module a data base and addresses its statics as
 `<Module>_D+offset`; `Out` and `Hello` can therefore both have module data in
 one image.
+
+`SdRoundTrip.Mod` tests the SD-card FAT32 path through `ood16/rt/Sd.Mod` and
+BDOS functions 30..40. `--sd` implies `--slice` and installs the sparse FAT32
+volume from `tests/fat-fixture.js` in `sim.sdCard.sectors`:
+
+```sh
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Sd.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/SdRoundTrip.Mod
+node ood16/link-asm.mjs sdrt.asm SdRoundTrip.asm Sd.asm Out.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --sd sdrt.asm
+```
+
+Expected summary: `init=0 mount=0 root=2 next=1 hello=1 size=1 open=0 read=5
+close=0 create=0 wrote=700 writeClose=0 reopened=0 readBack=700 readClose=0
+bad=0 newFound=0 newSize=1 deleted=0 gone=-1 goneErr=5 removed=-1
+removedErr=5 media=0`.
 
 Cells follow **name** order (`AdrAndSize` walks the scope tree in order), not
 declaration order: in `Arrays.Mod` the record `big` sits between `a` and `i`.

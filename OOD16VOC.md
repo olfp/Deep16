@@ -1710,8 +1710,8 @@ unchanged (`0x2000` onward), so `DS=0x9000` addresses the same labels at
   BDOS uses `R2..R9` freely, and `read-slice` leaves `R12` changed. The return
   then stored `R1` through a bogus pointer and restored `SP`/`LR` from a bogus
   frame, jumping to `0xFFFF` before `Delete` ran. The bridge now saves `LR`,
-  `FP` and the `r1` pointer on the stack and addresses them through `R13`,
-  which BDOS does not touch.
+  `FP`, `R11` (heap base), `R6` (zero register) and the `r1` pointer on the
+  stack and addresses them through `R13`, which BDOS does not touch.
 * **The fixture buffer was too small.** `read-slice` copies all 2048 words of a
   slice into the destination in DS; a 64-word `buf` let the erased slice tail
   overwrite every variable after it. `FilesRoundTrip.Mod` now declares
@@ -1788,3 +1788,51 @@ not fit a 16-bit `INTEGER`.
 values. The earlier `BdosTest`, `FilesTest`, `StringsTest`, `FilesRoundTrip`,
 `Tiny` and `Control` fixtures still pass after the compiler and harness
 changes.
+
+## 38. SD card FAT32 binding and round-trip
+
+`ood16/rt/Sd.Mod` binds the BDOS SD/FAT32 calls to Oberon. Names are
+NUL-terminated strings, so string literals and CHAR arrays work directly; data
+buffers are DS offsets of one-cell-per-byte arrays, matching the BDOS FAT
+interface.
+
+| `Sd` procedure | BDOS | Notes |
+|---|---|---|
+| `Init(err)` | 30 | card reset/identify; `0` ready, else stage |
+| `Mount(err)` | 33 | FAT32 mount; `0` ok |
+| `MediaCheck(err)` | 40 | `0` same, `1` changed, `2` absent/invalid |
+| `Open(name, mode, err)` | 34 | `mode` `OpenRead=0`, `OpenWrite=1`; handle or `-1` |
+| `Read(handle, dst, len, err)` | 35 | request `{handle, dst, len}`; byte count or `-1` |
+| `Write(handle, src, len, err)` | 36 | request `{handle, src, len}`; byte count or `-1` |
+| `Close(handle, err)` | 37 | `0` or `-1` |
+| `Delete(name, err)` | 38 | `0` or `-1` |
+| `Find(name, entry, err)` | 39 | `0` entry, `-1` with `err=5` missing |
+| `Next(entry, err)` | 39 | `0` entry, `1` end; request name cell is 0 |
+
+`Entry` is the 16-cell BDOS record: 11-character 8.3 name, attribute, cluster
+low/high, size low/high. Errors use the BDOS FAT codes `1..10`; `ErrNotFound =
+5`, `ErrIO = 8`, etc.
+
+`run-asm.mjs --sd` implies `--slice` and installs the `tests/fat-fixture.js`
+FAT32 volume on `sim.sdCard.sectors`. The same bridge hardening was needed:
+`BdosStub` now saves/restores `R6` and `R11` across a BDOS call in addition to
+`R12`/`LR`/the `r1` pointer.
+
+### 38.1 Verified
+
+`SdRoundTrip.Mod` runs in the app-slice layout (`CS=0x0800`,
+`DS=SS=0x9000`, `SP` returns to `0x1800`):
+
+```
+sd init=0 mount=0 root=2 next=1 hello=1 size=1 open=0 read=5 close=0
+create=0 wrote=700 writeClose=0 reopened=0 readBack=700 readClose=0 bad=0
+newFound=0 newSize=1 deleted=0 gone=-1 goneErr=5 removed=-1 removedErr=5 media=0
+```
+
+It covers: mount; walking the root with `Next` (`HELLO.TXT`, `BIG.BIN`); finding
+and reading `HELLO.TXT` (`HELLO`); creating/writing a 700-byte file across two
+allocated clusters and reading it back byte-for-byte; checking the directory
+size (`700`); deleting it; and confirming that reopen and find then return
+`-1` with `err = 5` (`FAT_ENOTFOUND`). `MediaCheck` returns `0` (same volume).
+The earlier BF `FilesRoundTrip`, `BdosTest`, `FilesTest`, `ImportOut` and `Out`
+tests still pass.

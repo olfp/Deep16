@@ -15,17 +15,21 @@
 ;
 ; BDOS uses R2..R9 as scratch, and read-slice even leaves R12 changed. The
 ; bridge therefore keeps its state on the stack, addressed through R13, which
-; BDOS does not touch: saved LR, saved FP and the r1 pointer. R10:R11 are the
-; far-call return pair and R0/R1 are the BDOS results.
+; BDOS does not touch: saved LR, saved FP, R11/R6 and the r1 pointer. R10:R11
+; are the far-call return pair and R0/R1 are the BDOS results.
 
 Bdos_Call:
         SUB R13, 1
         ST R14, R13, 0          ; save caller LR
         SUB R13, 1
         ST R12, R13, 0          ; save caller FP
-        LD R7, R13, 2           ; r1 pointer (entry SP + 0)
         SUB R13, 1
-        ST R7, R13, 0           ; SP = P-3: +0 r1, +1 FP, +2 LR
+        ST R11, R13, 0          ; save heap base
+        SUB R13, 1
+        ST R6, R13, 0           ; save zero register
+        LD R7, R13, 4           ; r1 pointer (entry SP + 0)
+        SUB R13, 1
+        ST R7, R13, 0           ; SP = P-5: +0 R6 +1 R11 +2 r1 +3 FP +4 LR
 
         ; return pair R10:R11 = CS : ret_bdos. Built before R0 holds an
         ; argument, because LDI writes R0.
@@ -41,17 +45,19 @@ Bdos_Call:
         OR R0, 14
         MOV R2, R0
 
-        LD R0, R13, 5           ; fn (entry SP + 2)
-        LD R1, R13, 4           ; arg (entry SP + 1)
+        LD R0, R13, 7           ; fn (entry SP + 2)
+        LD R1, R13, 6           ; arg (entry SP + 1)
         JML R2
         NOP
 
 ret_bdos:
         LD R7, R13, 0           ; saved r1 pointer
         ST R1, R7, 0            ; second result through the caller's pointer
-        LD R12, R13, 1          ; restore caller FP
-        LD R14, R13, 2          ; restore caller LR
-        ADD R13, 3              ; drop the bridge's saved cells
+        LD R6, R13, 1           ; restore zero register
+        LD R11, R13, 2          ; restore heap base
+        LD R12, R13, 3          ; restore caller FP
+        LD R14, R13, 4          ; restore caller LR
+        ADD R13, 5              ; drop the bridge's saved cells
         ADD R13, 3              ; drop the three parameters
         JMP R14
         NOP
@@ -65,9 +71,13 @@ Bdos_Call4:
         ST R14, R13, 0
         SUB R13, 1
         ST R12, R13, 0
-        LD R7, R13, 2
         SUB R13, 1
-        ST R7, R13, 0           ; SP = P-3: +0 r1, +1 FP, +2 LR
+        ST R11, R13, 0
+        SUB R13, 1
+        ST R6, R13, 0
+        LD R7, R13, 4
+        SUB R13, 1
+        ST R7, R13, 0           ; SP = P-5: +0 R6 +1 R11 +2 r1 +3 FP +4 LR
 
         LDI ret_bdos4
         MOV R11, R0
@@ -79,18 +89,20 @@ Bdos_Call4:
         OR R0, 14               ; 0x4000, composed because of the LDI hole
         MOV R2, R0
 
-        LD R0, R13, 6           ; fn (entry SP + 3)
-        LD R1, R13, 5           ; arg (entry SP + 2)
-        LD R4, R13, 4           ; r4 (entry SP + 1)
+        LD R0, R13, 8           ; fn (entry SP + 3)
+        LD R1, R13, 7           ; arg (entry SP + 2)
+        LD R4, R13, 6           ; r4 (entry SP + 1)
         JML R2
         NOP
 
 ret_bdos4:
         LD R7, R13, 0
         ST R1, R7, 0
-        LD R12, R13, 1
-        LD R14, R13, 2
-        ADD R13, 3              ; drop the bridge's saved cells
+        LD R6, R13, 1
+        LD R11, R13, 2
+        LD R12, R13, 3
+        LD R14, R13, 4
+        ADD R13, 5              ; drop the bridge's saved cells
         ADD R13, 4              ; drop the four parameters
         JMP R14
         NOP

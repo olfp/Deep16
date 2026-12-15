@@ -1,0 +1,99 @@
+MODULE Sd;
+(* SD-card FAT32 root directory, bound to BDOS functions 30..35, 37..40.
+
+   Names are NUL-terminated strings (an ARRAY OF CHAR or a string literal);
+   buffers are DS offsets of one-cell-per-byte arrays, like the BDOS FAT
+   interface. Open modes are 0 (read) and 1 (write/create/truncate). Find
+   returns 0 for an entry, 1 at the end of the root directory, and -1 on
+   error; Read/Write return the byte count or -1; other calls return 0 or -1
+   with the FAT error code through err (or through Entry/Find's err). *)
+
+  IMPORT Bdos, SYSTEM;
+
+  CONST
+    OpenRead* = 0;
+    OpenWrite* = 1;
+
+    ErrNoCard* = 1;
+    ErrMount* = 2;
+    ErrLayout* = 3;
+    ErrName* = 4;
+    ErrNotFound* = 5;
+    ErrState* = 6;
+    ErrFull* = 7;
+    ErrIO* = 8;
+    ErrWriteProtect* = 9;
+    ErrExists* = 10;
+
+  TYPE
+    Entry* = RECORD
+      name*: ARRAY 11 OF CHAR;
+      attr*, clusLo*, clusHi*, sizeLo*, sizeHi*: INTEGER
+    END;
+
+    Req = RECORD a, b, c: INTEGER END;
+    FindReq = RECORD name, out: INTEGER END;
+
+  PROCEDURE Init*(VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(30, 0, err)
+  END Init;
+
+  PROCEDURE Mount*(VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(33, 0, err)
+  END Mount;
+
+  PROCEDURE MediaCheck*(VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(40, 0, err)
+  END MediaCheck;
+
+  PROCEDURE Open*(name: ARRAY OF CHAR; mode: INTEGER;
+                  VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call4(34, SYSTEM.ADR(name), mode, err)
+  END Open;
+
+  PROCEDURE Close*(handle: INTEGER; VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(37, handle, err)
+  END Close;
+
+  PROCEDURE Read*(handle, dst, len: INTEGER; VAR err: INTEGER): INTEGER;
+    VAR req: Req;
+  BEGIN
+    req.a := handle; req.b := dst; req.c := len;
+    RETURN Bdos.Call(35, SYSTEM.ADR(req), err)
+  END Read;
+
+  PROCEDURE Write*(handle, src, len: INTEGER; VAR err: INTEGER): INTEGER;
+    VAR req: Req;
+  BEGIN
+    req.a := handle; req.b := src; req.c := len;
+    RETURN Bdos.Call(36, SYSTEM.ADR(req), err)
+  END Write;
+
+  PROCEDURE Delete*(name: ARRAY OF CHAR; VAR err: INTEGER): INTEGER;
+  BEGIN
+    RETURN Bdos.Call(38, SYSTEM.ADR(name), err)
+  END Delete;
+
+  PROCEDURE Find*(name: ARRAY OF CHAR; VAR entry: Entry;
+                  VAR err: INTEGER): INTEGER;
+    VAR req: FindReq;
+  BEGIN
+    req.name := SYSTEM.ADR(name);
+    req.out := SYSTEM.ADR(entry);
+    RETURN Bdos.Call(39, SYSTEM.ADR(req), err)
+  END Find;
+
+  PROCEDURE Next*(VAR entry: Entry; VAR err: INTEGER): INTEGER;
+    VAR req: FindReq;
+  BEGIN
+    req.name := 0;
+    req.out := SYSTEM.ADR(entry);
+    RETURN Bdos.Call(39, SYSTEM.ADR(req), err)
+  END Next;
+
+END Sd.

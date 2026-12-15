@@ -17,6 +17,7 @@ import path from 'node:path';
 import { assemble, buildMemory, loadBrowserScripts, placeBdos, ROOT } from '../tests/helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
 import { layoutWords, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
+import { buildVolume } from '../tests/fat-fixture.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -34,7 +35,8 @@ const spTop = 0x1800;
 const DATA = 0x2000;
 
 const args = process.argv.slice(2);
-const withSlice = args.includes('--slice');
+const withSd = args.includes('--sd');
+const withSlice = args.includes('--slice') || withSd;
 const withFlash = args.includes('--flash') || withSlice;
 const withBdos = args.includes('--bdos') || withFlash;
 // Flat flash mode writes the SWI vector at physical 2, so the program must not
@@ -102,6 +104,7 @@ if (withSlice) {
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);
 if (slices) sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+if (withSd) sim.sdCard.sectors = buildVolume();
 Object.assign(sim.segmentRegisters, segments);
 sim.registers.fill(0);
 sim.registers[13] = spTop;
@@ -110,7 +113,7 @@ sim.psw = 0;
 sim.running = true;
 
 let steps = 0;
-const maxSteps = withFlash ? 8_000_000 : 200_000;
+const maxSteps = withSd ? 40_000_000 : withFlash ? 8_000_000 : 200_000;
 while (sim.running && steps < maxSteps) { sim.step(); steps++; }
 
 const base = ((withSlice ? SLICE_DS : DS) << 4) + DATA;
