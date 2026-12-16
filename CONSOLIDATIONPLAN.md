@@ -58,7 +58,7 @@ From `TODO.md` (unchecked):
 4. Remove the dead showcase BIOS entry / showcase block.
 5. `games.fth` is now a no-op slice (keep/remove/reuse decision).
 6. Assembler `include` directive (`NEXT.md`).
-7. Factor the BIOS out of `forth_nano.asm` (`NEXT.md`).
+7. !!! THIS IS PRIORITY #1: Factor the BIOS out of `forth_nano.asm` (`NEXT.md`).
 8. Keep the catalog `text-attr` literal in sync with linker output.
 9. Docs still describe the removed boot menu / `gfx` command.
 10. Games need to clean up after themselves (sprites-off, clear screen).
