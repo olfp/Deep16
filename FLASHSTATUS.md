@@ -21,7 +21,9 @@ hardware removed and the timer prescaler shared between the millisecond and
 
 The final 2026-12-15 tile build places, routes and generates a bitstream at
 **4,312/4,320 CLS (8 free)**. Setup TNS is 0 and `dvi_pixel` closes at
-86.871 MHz against 74.250 MHz. The JS, WASM and RTL-wasm cores, the IDE and the
+86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
+same word-for-word image layout and build id `fd987a7b065dd9c3`; the board
+still carries the pre-split 2026-12-15 image until the next flash. The JS, WASM and RTL-wasm cores, the IDE and the
 whole test suite also run revision B.
 
 ## Flash layout
@@ -72,9 +74,11 @@ silently grow into the IF base.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0xb161`, build `97f934edc440eae8`.
+  `0x2e84`, build `fd987a7b065dd9c3` (unchanged layout; the 2026-12-16
+  `asm/bios.asm` split moves the source-hash build id).
 - Slice image: build `261215-1428 65d072bf`, manifest
-  `artifacts/image/slices.manifest.json`.
+  `artifacts/image/slices.manifest.json` (snapshot re-captured for the new
+  image build id).
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.

@@ -36,6 +36,8 @@ const LEGACY = new Set([
   // The CS=0x3000 system chapter: build-support source, not a standalone
   // example. tests/segmented.test.js and tests/d16d-fpu.test.js place it.
   'ill_block.asm',
+  // The BIOS implementation, pulled in by forth_nano.asm with `.include`.
+  'bios.asm',
 ]);
 
 const EXAMPLES = fs.readdirSync(ASM_DIR)

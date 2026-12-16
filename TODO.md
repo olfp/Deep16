@@ -77,12 +77,13 @@ bottom.
 - [ ] **`games.fth` is now a no-op slice.**
   Decide whether to keep it as a compatibility stub for older boot scripts,
   remove it from the directory, or make it the place for game-specific helpers.
-- [ ] **Assembler `include` directive** (`NEXT.md`).
+- [x] **Assembler `include` directive** (`NEXT.md`).
   Preprocess another source file at the current point so `forth.asm` no longer
-  has to cut its own source.
-- [ ] **Factor the BIOS out of `forth_nano.asm`** (`NEXT.md`).
+  has to cut its own source. Implemented with recursive `.include`, resolver
+  plumbing and include-path tests; the BIOS source split uses it.
+- [x] **Factor the BIOS out of `forth_nano.asm`** (`NEXT.md`).
   Move `bios_entry` and the BIOS dispatch into `asm/bios.asm` and pull it in
-  with the assembler include.
+  with the assembler include. The assembled kernel/BIOS image is unchanged.
 - [ ] **Keep the catalog `text-attr` literal in sync.**
   `screens/flash/essentials.fth` now uses `0x3C18`; the test pins it to the
   kernel symbol. Consider generating the constant from the linker output

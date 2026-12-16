@@ -1048,23 +1048,26 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   assert.equal(sym.bdos_ps2_init, undefined, 'BDOS no longer owns the init');
   assert.equal(sym.bps2_done, undefined, 'the BDOS sender guard is gone');
   const src = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-  assert.doesNotMatch(src, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
+  const bios = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
+  assert.doesNotMatch(src + bios, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
+  assert.doesNotMatch(src, /bios_entry:/, 'the BIOS source lives in bios.asm');
+  assert.match(src, /\.include "asm\/bios\.asm"/, 'forth_nano includes the BIOS');
 
   // Function 8 arms it; the four console poll points advance it under D16D,
   // while the simulator/IDE mirror build leaves the machine idle.
-  assert.match(src, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
+  assert.match(bios, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
                'f8 starts the BIOS state machine');
-  assert.match(src, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
                'constat pumps the state machine');
-  const pumps = src.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
+  const pumps = bios.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
   assert.ok(pumps.length >= 5,
     `getch/getstr/constat/kbd-read and f24 advance the sequence (${pumps.length} call sites)`);
-  assert.match(src, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
                'f24 steps the state machine');
   assert.ok(src.indexOf('LDI ps2_wait_boot') > 0 &&
             src.indexOf('LDI ps2_wait_boot') < src.indexOf('hello_msg'),
             'the kernel waits for the setup before the banner');
-  const f1 = src.slice(src.indexOf('bios_f1:'), src.indexOf('bios_uart_ready:'));
+  const f1 = bios.slice(bios.indexOf('bios_f1:'), bios.indexOf('bios_uart_ready:'));
   assert.match(f1, /LDI ps2_start - BIOS_BASE/,
                'binit arms the sequence without waiting');
 

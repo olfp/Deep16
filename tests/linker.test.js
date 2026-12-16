@@ -184,9 +184,11 @@ test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
   // Moved by the pre-banner PS/2 wait, the fast-path state machine, the
   // slice-511 bound, the sd-base boot line, the Forth utilities boot load,
-  // and the ISA revision B LDI migration (zero-extended 15-bit immediate).
-  assert.equal(img.build, '97f934edc440eae8', 'build id changed');
-  assert.equal(crc16(img.words), 0xb161, 'image bytes changed');
+  // the ISA revision B LDI migration (zero-extended 15-bit immediate), and
+  // the BIOS source split into asm/bios.asm (the source-hash build id moves,
+  // the assembled words do not). The CRC changes only with the stamped id.
+  assert.equal(img.build, 'fd987a7b065dd9c3', 'build id changed');
+  assert.equal(crc16(img.words), 0x2e84, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9343);
 });

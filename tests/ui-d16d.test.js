@@ -43,6 +43,7 @@ function makeUi(tileBuild = 'd16d') {
   ui.consoleView = 'tiles';
   ui.tileBuild = tileBuild;
   ui.bdosSource = bdosSource();
+  ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
   ui.d16dSources = { softfloat, forthFloat, bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'), showcase, flappy, pacmanMap, pacmanGame, frogger };
   ui.tileStepsPerTick = 6000;
@@ -66,10 +67,39 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
 
 test('the IDE passes its fetched source map as the assembler includeFiles', () => {
   const ui = makeUi('nano');
-  ui.biosSource = '; browser-side include source\n';
+  ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
   assert.deepEqual(ui.includeFiles(), { 'asm/bios.asm': ui.biosSource });
-  const result = ui.buildNanoImage(`.include "asm/bios.asm"\n${kernel}`, { bootScript: false });
+  const result = ui.buildNanoImage(kernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
+});
+
+test('the examples loader fetches the BIOS source alongside the nano kernel', async () => {
+  const ui = makeUi('nano');
+  ui.examples = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'asm', 'examples.json'), 'utf8'),
+  ).examples;
+  ui.editorElement = { value: '' };
+  ui.renderEditorHighlight = () => {};
+  ui.status = () => {};
+  ui.addTranscriptEntry = () => {};
+  ui.switchTab = () => {};
+  ui.updateRunButton = () => {};
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const relative = String(url).replace(/^\.\//, '');
+    const file = path.resolve(ROOT, relative);
+    return {
+      ok: fs.existsSync(file),
+      async text() { return fs.readFileSync(file, 'utf8'); },
+    };
+  };
+  try {
+    await ui.loadExample('deepforth');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(ui.includeFiles()['asm/bios.asm'],
+               fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8'));
 });
 
 test('the IDE builder scatters the D16SEG copies and disables the board script', () => {
