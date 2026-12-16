@@ -1,10 +1,12 @@
 # FLASHSTATUS — config-flash occupancy
 
-Status: **layout 2026-12-15** on the development board (PUYA P25Q32H,
-32 Mbit = 4 MiB), with the D16D tile build of the same day. The parsed
-bitstream occupies the first 434 KiB, the boot image sits at `0x080000`, the
-BF slice pool uses 62 of its 64 slots at `0x0A0000`, and the IF FAT12 volume
-fills `0x0E0000`–`0x3FFFFF`.
+Status: **layout and Phase 2–5 build 2026-12-16** (PUYA P25Q32H, 32 Mbit =
+4 MiB), with the D16D tile build. The parsed bitstream occupies the first
+434 KiB, the boot image sits at `0x080000`, the BF slice pool uses 60 of its
+64 slots at `0x0A0000`, and the IF FAT12 volume fills `0x0E0000`–`0x3FFFFF`
+with 32 files. Phase 2–5 (resident shell, IF `.EXE` packages, active/special
+slots, Ted special call and FAT attributes) is validated in the host
+simulator and full test suite (1,285 tests pass); the board was not reflashed for this pass.
 
 ## ISA revision B (`LDI` zero-extension) — fit status 2026-12-15
 
@@ -23,10 +25,12 @@ The final 2026-12-15 tile build places, routes and generates a bitstream at
 **4,312/4,320 CLS (8 free)**. Setup TNS is 0 and `dvi_pixel` closes at
 86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
 same image/BF layout; the Phase 1 native BDOS/FAT boot loader adds only
-170 words in the free image tail at 0x6E80-0x6F29 and moves the source-hash
-build id to `e39286a74a3c2aa1`. The board still carries an older pre-Phase-1
-image until the next flash. The JS, WASM and RTL-wasm cores, the IDE and the whole test
-suite also run revision B.
+170 words in the free image tail at 0x6E80-0x6F29. The current kernel build is
+`7d338fb5bf5ff4c0` (payload CRC `0x3983`, 9,514 BIOS words); it adds the
+resident-shell dispatch hook and the special call-far metadata without moving
+the image window. The board still carries an older flashed image until the
+next flash. The JS, WASM and RTL-wasm cores, the IDE and the whole test suite
+also run revision B.
 
 ## Flash layout
 
@@ -35,9 +39,9 @@ suite also run revision B.
 | FPGA bitstream | `0x000000`–`0x06C80D` | 444,430 B (434 KiB) | parsed size of the ASCII `.fs` |
 | free gap | `0x06C80E`–`0x07FFFF` | 79,858 B | below the boot image |
 | boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
-| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 62 used | `0x3E000`, slices 0–61 |
-| BF free | `0x0DE000`–`0x0DFFFF` | 8 KiB | 2 slots |
-| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 30 files, 1067 clusters |
+| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 60 used | `0x3C000`, slices 0–59 |
+| BF free | `0x0DE000`–`0x0DFFFF` | 16 KiB | 4 slots |
+| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 32 files, 686 clusters |
 
 The bitstream `.fs` is 3,557,209 bytes of ASCII; its parsed binary is 444,430
 bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
@@ -47,10 +51,10 @@ bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
 |---|---:|---:|
 | bitstream | 444,430 | 10.60% |
 | boot image (written) | 77,824 | 1.86% |
-| BF slice image | 253,952 | 6.05% |
+| BF slice image | 245,760 | 5.86% |
 | IF volume | 3,276,800 | 78.13% |
-| used | 4,053,006 | **96.63%** |
-| free | 141,298 | 3.37% |
+| used | 4,044,814 | **96.44%** |
+| free | 149,490 | 3.56% |
 
 ## BF slice pool
 
@@ -63,12 +67,12 @@ Lila heap file live on IF.
 | 1 | start | 4 |
 | 5 | bdos | 8 |
 | 13 | boot-dict (DICT) | 3 |
-| 16 | base | 11 |
-| 27 | util-dict (DICT) | 5 |
-| 32 | asm-dict (DICT) | 1 |
-| 33 | lila-dict (DICT) | 17 |
-| 50 | lila-heap (HEAP) | 12 |
-| | **total** | **62** |
+| 16 | base | 8 |
+| 24 | util-dict (DICT) | 6 |
+| 30 | asm-dict (DICT) | 1 |
+| 31 | lila-dict (DICT) | 17 |
+| 48 | lila-heap (HEAP) | 12 |
+| | **total** | **60** |
 
 `buildSlices` refuses a shipping image above 64 slices, so the layout cannot
 silently grow into the IF base.
@@ -93,14 +97,43 @@ Native BDOS tests cover the storage surface needed by the built-in shell:
   these primitives plus slice read/write (11/7); BF rename uses the same
   directory-entry and slice-header rewrite unless rejected at command parse.
 
+## Phase 2–5: resident shell, IF .EXE and special slots
+
+The kernel offers unknown top-level tokens to a resident Forth hook
+(`DS:0xFA00`); `screens/flash/shell.fth` installs `shell-try` and provides
+`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`, `list` and
+`ted`. The default file and execution device is `IF:`; explicit `BF:`,
+`IF:` and `SD:` prefixes select the volume, and `dir` keeps the existing
+wildcard modes and BF listing fallback.
+
+Forth sources, apps, samples and assets live on IF as FAT12 files. Executables
+use the chunked `0xD16E` format (version 1, checksum, entry segment/offset,
+up to 32 segments); the loader validates magic, version, checksum, entry
+point, segment bounds and truncation, then loads chunks into the active slot
+(`0x5000`, optional data `0x6000`) or a special slot and returns to the
+shell. `FORTH.EXE` is a valid active-slot image, and the games
+(`PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`) share `CS=DS=0x5000`.
+
+`TED.EXE` is tagged with FAT attribute `0xE0` (archive `0x20` + special
+`0x40` + resident/callable `0x80`); `0x80` without `0x40` is rejected. Any
+`.EXE` with the special bit is discovered generically and called through
+`call-far` with `CS=0x7000`, `DS=SS=0x8000` and its own stack, preserving the
+caller's active slot, data stack and kernel state. Copy and rename preserve
+the attribute byte; copy, delete and rename flush the IF write-back cache so
+the change survives a remount. The flash writer skips the slice-header
+write-protect check for raw IF cache sectors, including sectors whose first
+word has bit 15 set.
+
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0xaacc`, build `e39286a74a3c2aa1` (the native Phase 1 BDOS/FAT loader lives
-  in the 0x6E80-0x6F29 free kernel gap; image/BF layout is unchanged).
-- Slice image: build `261215-1428 cf482f37`, manifest
-  `artifacts/image/slices.manifest.json` (snapshot re-captured for the new
-  image build id and the boot-finish change).
+  `0x3983`, build `7d338fb5bf5ff4c0` (the native Phase 1 BDOS/FAT loader lives
+  in the 0x6E80-0x6F29 free kernel gap; the shell hook/call-far metadata uses
+  the free DS gap at 0xFA00+ and the kernel 0x2E80 block; image/BF layout is
+  unchanged).
+- Slice image: build `261216-1534 a29e7e47`, 60 slices / 245,760 bytes,
+  manifest `artifacts/image/slices.manifest.json`; the IF volume is 32 files /
+  686 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.

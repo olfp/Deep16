@@ -68,51 +68,54 @@ FLASH608K primitive.
 
 ## Slices in the config flash
 
-The upper 2 MB holds the source/slice image at `0x200000` (sectors 512+):
+The upper part of the 4 MiB flash holds the BF slice pool at `0x0A0000`
+(64 slots of 4 KiB) and the IF FAT12 volume at `0x0E0000`–`0x3FFFFF`
+(3.125 MiB):
 
 ```sh
-npm run flash:slices       # node scripts/make_slices.mjs + openFPGALoader
+npm run flash:slices       # slices at 0x0A0000 + incremental IF at 0x0E0000
+# or manually:
 # openFPGALoader -f --external-flash --file-type bin \
-#   -o 0x200000 artifacts/image/slices.bin
+#   -o 0x0A0000 artifacts/image/slices.bin
 ```
 
-The current image is 197 slices / 806,912 bytes, grouped boot-first:
-directory 0, start 1, the write-protected SYSTEM `bdos` chapter 2–7, the
-snapshot loader `dict` 8–9, the precompiled `boot-dict` 10–11, essentials
-12–18 and the one-slice `bootmenu` 19. The games group follows at 20–38:
-`games` 20–21, Flappy 22–29, Frogger 30–34, Pac-Man 35–38. The optional
-modules are 39–196: `util-dict` 39–42, `asm-dict` 43, `lila-dict` 44–59,
-`utilities` 60, the `bx` boot helper 61, graphics 62–63, audio 64–65,
-`sd-base` 66–67, `sd-expansion` 68–73, `sd-inc` 74, dev 75–79, lilasd 80,
-hello 81, the demo `ping` sample 82 and the 2-second `swoosh` sample 83–88,
-the Snake set 89–117 (`snake-simple` 89–91, `snake-pretty` 92–105,
-`snake-full` 106, `snake-art` 107–117), the on-device LILA compiler
-118–176, `lila-lib` 177–179, `asm` 180–182, `ted` 183–184 and the
-precompiled library heap `lila-heap` 185–196. The native `editor` slice is parked; its replacement
-is `ted`, the type-4 app slice at 183–184, launched from Forth with `ted` (it
-prompts for the text slice). The old `edit`/`devedit` source is retired;
-`utilities` keeps only `type-slice` and `list`. The Pole harness is only in
-the `--with-pole` image, which the default build leaves out.
+The shipping BF image is **60 slices** (245,760 bytes): directory 0, start
+1–4, the write-protected SYSTEM `bdos` chapter 5–12, boot-dict 13–15, base
+16–23, util-dict 24–29, asm-dict 30, lila-dict 31–47 and the 12-slice
+`lila-heap` 48–59. Four BF slots (60–63) remain free before the IF base.
 
-The LILA compiler is a TEXT object, fifty-nine slices long after its
-whole-line comments are dropped from the device slice. The boot loader's `screen` reads
-one slice into `slice-buf` and hands the whole 2,040 cells to the kernel's
-`evaluate-slice` in one call; the tokenizer treats LF as whitespace, so a
-definition may span lines inside a slice. There is no line-length cap and no
-copy of the text in the dictionary: a chain can be as long as the flash
-holds. A definition may also span two slices, because `evaluate-slice` is a
-primitive: it saves and restores the outer input, and no Forth call frame is
-pushed between slices to sit above the compiler's control-flow placeholders.
-(`bd` re-reads the caller's slice after it loads the BDOS chapter, because it
-reads through the same buffer.)
+Every content object lives on IF as a FAT12 file: the Forth sources
+(`BASE.FTH`, `UTIL.FTH`, `SHELL.FTH`, `DEV.FTH`, `SDEXP.FTH`, `LILA.FTH`,
+the chess and snake sources, …), the executable apps (`TED.EXE`,
+`PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`, `FORTH.EXE`), the samples
+(`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the packed
+graphics assets (`ASSETS.BIN`). The host builder `scripts/make_dicts.mjs`
+writes `artifacts/if/` and `artifacts/image/if.bin`; the generated IF volume
+carries 32 files and 686 clusters. `TED.EXE` has FAT attribute `0xE0`; the
+other `.EXE` files use archive `0x20`.
+
+The resident shell can list (`dir`), copy, rename and delete these files and
+run `.EXE` images. The default file and execution device is `IF:`;
+`BF:`, `IF:` and `SD:` prefixes select another device. The executable format
+and active/special slots are described in `FLASHSTATUS.md` and `FLASHFAT.md`.
+
+The LILA compiler is a TEXT object; its whole-line comments are dropped from
+the device slice. The boot loader's `screen` reads one slice into `slice-buf`
+and hands the whole 2,040 cells to the kernel's `evaluate-slice` in one call;
+the tokenizer treats LF as whitespace, so a definition may span lines inside
+a slice. There is no line-length cap and no copy of the text in the
+dictionary: a chain can be as long as the flash holds. A definition may also
+span two slices, because `evaluate-slice` is a primitive: it saves and
+restores the outer input, and no Forth call frame is pushed between slices
+to sit above the compiler's control-flow placeholders.
 
 The optional math/table prelude is loaded with `!lib` (no argument; it always
 loads `lila-lib`). In a fresh Lila session the loop restores the prepared
-`lila-heap` object (145–156) instead of compiling the three source slices;
-the fixed-address snapshot holds the whole heap after `!lib`. Once the session
-has run any line, the guard refuses the snapshot and the source path compiles
-with a dot per line and a final `library loaded`. A missing or stale snapshot
-falls back to that source path.
+`lila-heap` object instead of compiling the source; the fixed-address
+snapshot holds the whole heap after `!lib`. Once the session has run any
+line, the guard refuses the snapshot and the source path compiles with a dot
+per line and a final `library loaded`. A missing or stale snapshot falls
+back to that source path.
 
 The loader's own footprint is the 2,049-cell `slice-buf` (one cell of NUL
 room) and a handful of variables; the source text is interpreted out of the

@@ -248,6 +248,39 @@ Phase 3: complete. Shipping BF is WP except the start chain; write tests use a w
 Phase 4: complete; the content cut and the final 60-slice image boot on the board.
 Phase 5: complete.
 
+### Resident shell, IF .EXE and special slots (2026-12-16)
+
+The resident shell lives in `screens/flash/shell.fth`, loaded with the
+util-dict boot path. Unknown top-level tokens are offered to its hook
+(`DS:0xFA00`) after normal Forth lookup; built-in commands therefore still
+win. It provides `dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`,
+`load`, `list` and `ted` with `IF:` as the default device, explicit `BF:`,
+`IF:` and `SD:` prefixes, and the existing wildcard directory modes.
+
+Executables are `.EXE` files on IF in the chunked `0xD16E` format: magic,
+version, flags, a 16-bit checksum over the chunk descriptors and payload,
+entry segment/offset and up to 32 `{segment, offset, count, words}` chunks.
+The loader validates the header, entry point, segment bounds and truncation
+before copying into the active slot (`0x5000`, data `0x6000`) or a special
+slot and far-calling it. `FORTH.EXE` is a valid active-slot image with code
+at `0x5000` and a data chunk at `0x6000`; `PACMAN.EXE`, `FLAPPY.EXE` and
+`FROGGER.EXE` share the active slot (`CS=DS=0x5000`). `TED.EXE` is special:
+the FAT attribute byte carries `0x40` SPECIAL and `0x80` RESIDENT/CALLABLE
+(archive stays `0x20`, so Ted is `0xE0`); `0x80` without `0x40` is rejected.
+Special `.EXE`s are discovered from the attribute, not a kernel table, and
+`call-far` runs them with `CS=0x7000`, `DS=SS=0x8000` and a separate stack,
+restoring the caller's active slot and data stack.
+
+BDOS open/create accepts an optional attribute byte in the mode word's high
+byte, and close/update preserves it. Shell copy uses it to copy the source
+attribute; rename keeps the entry attribute; `dir` hides only the FAT
+hidden/system bits (`0x06`), not `0x40`/`0x80`. Rename and delete flush the
+IF cache before returning so entries survive a remount. The IF flash flush
+now calls the page programmer without the slice-header bit-15 write-protect
+check, which cannot apply to raw disk sectors and previously dropped a
+block-first sector whose first word had bit 15 set (also affecting copy and
+write `swrite`).
+
 Phase 4 work found two FAT defects:
 
 - The IF block cache changed `f_if_block` *before* flushing, so a dirty block
