@@ -318,7 +318,7 @@ class Deep16D16DImage {
         current.end = Math.max(current.end, end);
       }
     }
-    const HEADER_BASE = 0xFB80;
+    const HEADER_BASE = 0xFB70;
     let cursor = HEADER_BASE;
     for (const r of ranges) {
       r.len = r.end - r.src;

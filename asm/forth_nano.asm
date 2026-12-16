@@ -620,6 +620,12 @@ diag_chars:
     MOV >IN, R0
     LDI 0
     MOV R11, R0
+.ifdef D16BOARD
+    LDI boot_shell_maybe
+    MOV PC, R0
+    NOP
+boot_after_shell_check:
+.endif
 .ifdef CONSOLE_UART
     ; With a boot script in the image the prompt comes from read_line once the
     ; script has run: a script line prints no prompt of its own (the echo is
@@ -3941,7 +3947,11 @@ h_tile_row:
 .endif
 .ifdef D16NANO
 forth_wl:
+  .ifdef D16BOARD
+    .word h_shellcmd          ; shell-cmd is the newest built-in word
+  .else
     .word h_bdos              ; bdos is the newest built-in word on the nano
+  .endif
 .else
 forth_wl:
   .ifdef FPU_WORDS
@@ -20037,8 +20047,15 @@ bbl_done:
     LDI boot_bdos_lr
     MOV R2, R0
     LDS R3, CS, R2
+    MOV LR, R3
+.ifdef D16BOARD
+    LDI boot_shell_prepare
+    MOV PC, R0
+    NOP
+.else
     JMP R3
     NOP
+.endif
 boot_bdos_lr:
     .word 0
 boot_bdos_slice:
@@ -20051,4 +20068,251 @@ boot_bdos_link:
     .word 0
 .endif
 .endif
+.endif
+
+
+; ============================================================
+; Native shell boot/load bridge (D16BOARD only)
+; ============================================================
+.ifdef D16BOARD
+.org 0x40E7
+.code
+boot_shell_prepare:
+    LDI bsb_lr
+    MOV R2, R0
+    STS LR, CS, R2
+    ; Clear the pending native-shell load line length (DS:0xFA20).
+    LDI 0x7D10
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LSI R3, 0
+    ST R3, R2, 0
+    ; Name "shbin\0" in kernel DS:0.
+    LDI 0x0
+    MOV R2, R0
+    LDI 's'
+    ST R0, R2, 0
+    LDI 'h'
+    ST R0, R2, 1
+    LDI 'b'
+    ST R0, R2, 2
+    LDI 'i'
+    ST R0, R2, 3
+    LDI 'n'
+    ST R0, R2, 4
+    LDI 0
+    ST R0, R2, 5
+    ; BDOS 2 lookup("shbin")
+    LSI R1, 0
+    LDI 2
+    MOV R7, R0
+    LSI R10, 0
+    LDI bsb_look_ret
+    MOV R11, R0
+    LDI bdos_call
+    MOV PC, R0
+    NOP
+bsb_look_ret:
+    LSI R1, -1
+    CMP R0, R1
+    JZ bsb_fail
+    NOP
+    MOV R1, R0
+    LDI 3
+    MOV R7, R0
+    LSI R10, 0
+    LDI bsb_load_ret
+    MOV R11, R0
+    LDI bdos_call
+    MOV PC, R0
+    NOP
+bsb_load_ret:
+    ; Load a slice 1 copy into DS:0 and check start-mode 1.
+    LSI R1, 1
+    LSI R4, 0
+    LDI 11
+    MOV R7, R0
+    LSI R10, 0
+    LDI bsb_read_ret
+    MOV R11, R0
+    LDI bdos_call
+    MOV PC, R0
+    NOP
+bsb_read_ret:
+    LSI R2, 0
+    LD R1, R2, 8
+    LDI '1'
+    CMP R1, R0
+    JNZ bsb_fail
+    NOP
+    LD R1, R2, 9
+    LDI ' '
+    CMP R1, R0
+    JNZ bsb_fail
+    NOP
+    LDI 1
+    LDI bsb_store
+    MOV PC, R0
+    NOP
+bsb_fail:
+    LDI 0
+bsb_store:
+    MOV R4, R0
+    LDI boot_shell_flag
+    MOV R2, R0
+    STS R4, CS, R2
+    LDI bsb_lr
+    MOV R2, R0
+    LDS LR, CS, R2
+    JMP LR
+    NOP
+
+boot_shell_maybe:
+    ; The IDE clears boot_ptr when it wants the interactive Forth prompt.
+    LDI boot_ptr
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ boot_shell_check
+    NOP
+    LDI boot_after_shell_check
+    MOV PC, R0
+    NOP
+boot_shell_check:
+    LDI boot_shell_flag
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ boot_shell_go
+    NOP
+    LDI boot_after_shell_check
+    MOV PC, R0
+    NOP
+boot_shell_go:
+    LDI 0
+    MOV R10, R0
+    LDI boot_shell_back
+    MOV R11, R0
+    LDI 0x4800
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LSI R3, 0
+    JML R2
+    NOP
+boot_shell_back:
+    LDI 0x1000
+    MVS DS, R0
+    LDI 0x2000
+    MVS SS, R0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 0x6008
+    MOV R0, R0 << 1
+    SPSW R0
+    NOP
+    LDI sp_top
+    MOV R2, R0
+    LD R0, R2, 0
+    MOV SP, R0
+    LDI in_var
+    MOV R2, R0
+    LSI R3, 0
+    ST R3, R2, 0
+    LDI in_shadow
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI 0
+    MOV >IN, R0
+    LDI tib_kbd
+    MOV TIB, R0
+    LDI boot_after_shell_check
+    MOV PC, R0
+    NOP
+
+bsb_lr:
+    .word 0
+boot_shell_flag:
+    .word 0
+.endif
+
+; ============================================================
+; Forth bridge: shell-cmd ( id -- )
+; Runs the native shell command number id on the rest of the input line and
+; leaves >IN after it. Header and code live in the free flat gaps so no
+; dictionary or catalog address moves.
+; ============================================================
+.ifdef D16BOARD
+.org 0x4433
+h_shellcmd:
+    .word h_bdos
+    .word 9
+    .text "shell-cmd"
+    .word word_shellcmd
+
+.org 0x48A1
+.code
+word_shellcmd:
+    LDI sp0_base
+    MOV R2, R0
+    LD R1, R2, 0
+    CMP SP, R1
+    JZ wshellcmd_under
+    NOP
+    LD R4, SP, 0
+    ADD SP, 1
+    LDI far_r5
+    MOV R2, R0
+    ST R5, R2, 0
+    ST R6, R2, 1
+    ST SP, R2, 3
+    LPSW R3
+    ST R3, R2, 2
+    LDI 0
+    MOV R10, R0
+    LDI shellcmd_back
+    MOV R11, R0
+    LDI 0x10
+    MOV R1, R0
+    LDI 0x4800
+    MOV R0, R0 << 1
+    JML R0
+    NOP
+wshellcmd_under:
+    LDI stack_underflow_error
+    MOV PC, R0
+    NOP
+shellcmd_back:
+    LDI 0x1000
+    MVS DS, R0
+    LDI 0x2000
+    MVS SS, R0
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI line_out
+    MOV R2, R0
+    LSI R3, 1
+    ST R3, R2, 0
+    LDI 0x7D09
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LD R3, R2, 0
+    MOV >IN, R3
+    LDI in_var
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI in_shadow
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI far_r5
+    MOV R2, R0
+    LD R6, R2, 1
+    LD R3, R2, 2
+    LD SP, R2, 3
+    SPSW R3
+    NOP
+    LDI next
+    MOV PC, R0
+    NOP
 .endif

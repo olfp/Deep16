@@ -79,10 +79,11 @@ npm run flash:slices       # slices at 0x0A0000 + incremental IF at 0x0E0000
 #   -o 0x0A0000 artifacts/image/slices.bin
 ```
 
-The shipping BF image is **60 slices** (245,760 bytes): directory 0, start
+The shipping BF image is **63 slices** (258,048 bytes): directory 0, start
 1–4, the write-protected SYSTEM `bdos` chapter 5–12, boot-dict 13–15, base
-16–23, util-dict 24–29, asm-dict 30, lila-dict 31–47 and the 12-slice
-`lila-heap` 48–59. Four BF slots (60–63) remain free before the IF base.
+16–23, util-dict 24–28, asm-dict 29, lila-dict 30–46, the 12-slice
+`lila-heap` 47–58 and the four-slice native shell binary `shbin` 59–62. One
+slot (63) remains free before the IF base.
 
 Every content object lives on IF as a FAT12 file: the Forth sources
 (`BASE.FTH`, `UTIL.FTH`, `SHELL.FTH`, `SHELLUI.FTH`, `DEV.FTH`, `SDEXP.FTH`, `LILA.FTH`,
@@ -91,18 +92,21 @@ the chess and snake sources, …), the executable apps (`TED.EXE`,
 (`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the packed
 graphics assets (`ASSETS.BIN`). The host builder `scripts/make_dicts.mjs`
 writes `artifacts/if/` and `artifacts/image/if.bin`; the generated IF volume
-carries 33 files and 688 clusters. `TED.EXE` has FAT attribute `0xE0`; the
+carries 33 files and 681 clusters. `TED.EXE` has FAT attribute `0xE0`; the
 other `.EXE` files use archive `0x20`.
 
-Boot lands at the resident shell prompt (`shell> `, banner `Deep16 shell`).
-The interactive shell loop is loaded from `SHELLUI.FTH` while the shell runs;
-typing `forth` loads `FORTH.EXE`, prints `Hello DeepForth!`, unloads the shell
-loop with its marker and enters the normal Forth `> ` prompt. Typing `shell`
-at the Forth prompt reloads and re-enters the shell. The shell can list
-(`dir`), copy, rename and delete files and run `.EXE` images. The default file
-and execution device is `IF:`; `BF:`, `IF:` and `SD:` prefixes select another
-device. The executable format and active/special slots are described in
-`FLASHSTATUS.md` and `FLASHFAT.md`.
+Boot lands at the native assembly shell prompt (`shell> `, banner
+`Deep16 shell`). The shell binary `shbin` is loaded from the BF slices at
+segment `0x9000` before any Forth source; it can list (`dir`, `list`), copy,
+rename and delete files, run `.EXE` images (`run`), launch Ted (`ted`), and
+load Forth source (`load`). Typing `forth` boots Forth, prints
+`Hello DeepForth!` and enters the normal Forth `> ` prompt. Typing `shell`
+at the Forth prompt enters the native shell again. The Forth command names
+are wrappers over the same native command bodies through the kernel
+`shell-cmd` bridge; `load` stays Forth-side because it evaluates source. The
+default file and execution device is `IF:`; `BF:`, `IF:` and `SD:` prefixes
+select another device. The executable format and active/special slots are
+described in `FLASHSTATUS.md` and `FLASHFAT.md`.
 
 The LILA compiler is a TEXT object; its whole-line comments are dropped from
 the device slice. The boot loader's `screen` reads one slice into `slice-buf`
@@ -150,10 +154,11 @@ well; the transcript's "Config-flash slices loaded" entry means the id is in
 place (assemble again if it arrived late).
 
 `start` selects the boot path with `start-mode`: 0 is the base-only capture,
-1 loads `util-dict` and enters the shell (`shell> `), 2 loads `util-dict` and
-`asm-dict` and enters Forth, and 3 loads `lila-dict` and enters the Lila
-session. Shell mode reads `SHELLUI.FTH` from IF for the interactive loop;
-`forth` unloads it and enters Forth, and `shell` reloads it. Each delta falls
+1 boots the native shell (`shell> `; `forth` then loads `util-dict` and enters
+Forth), 2 loads `util-dict` and `asm-dict` and enters Forth, and 3 loads
+`lila-dict` and enters the Lila session. Shell mode runs the native `shbin`
+binary; the Forth shell wrappers are loaded with `util-dict` when Forth
+starts. Each delta falls
 back to its source object (`s" asm" need`, `s" lila" need`) if it is missing or
 stale. `graphics`, `audio`, `games` and the other device modules remain
 on-demand: `s" graphics" need`, `s" games" need`, `s" sd-inc" need` and

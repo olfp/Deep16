@@ -65,7 +65,12 @@ const pump = (cap, done) => {
 };
 
 test('the source image reaches the prompt', () => {
-  assert.ok(pump(90_000_000, () => out.endsWith('\n> ')), 'no prompt');
+  assert.ok(pump(90_000_000, () => out.endsWith('shell> ') || out.endsWith('\n> ')),
+            'no prompt');
+  if (out.endsWith('shell> ')) {
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    assert.ok(pump(120_000_000, () => out.endsWith('\n> ')), 'no Forth prompt');
+  }
 });
 
 function type(text) {

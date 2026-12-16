@@ -26,11 +26,10 @@ The final 2026-12-15 tile build places, routes and generates a bitstream at
 86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
 same image/BF layout; the Phase 1 native BDOS/FAT boot loader adds only
 170 words in the free image tail at 0x6E80-0x6F29. The current kernel build is
-`e9923f5701437ae9` (payload CRC `0xdee9`, 9,514 BIOS words); it carries the
-resident-shell dispatch hook and special call-far metadata, and updates the
-input-restore tokenizer mirrors for the shell-to-Forth transition, without
-moving the image window. The board still carries an older flashed image until the
-next flash. The JS, WASM and RTL-wasm cores, the IDE and the whole test suite
+`e625dac0b4609171` (payload CRC `0x3dfe`, 9,516 BIOS words); it loads the
+native `shbin` shell before Forth and carries the shell-cmd bridge, special
+call-far metadata and the input-restore tokenizer mirrors, without moving the
+image window. The JS, WASM and RTL-wasm cores, the IDE and the whole test suite
 also run revision B.
 
 ## Flash layout
@@ -40,9 +39,9 @@ also run revision B.
 | FPGA bitstream | `0x000000`–`0x06C80D` | 444,430 B (434 KiB) | parsed size of the ASCII `.fs` |
 | free gap | `0x06C80E`–`0x07FFFF` | 79,858 B | below the boot image |
 | boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
-| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 60 used | `0x3C000`, slices 0–59 |
-| BF free | `0x0DE000`–`0x0DFFFF` | 16 KiB | 4 slots |
-| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 33 files, 688 clusters |
+| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 63 used | `0x3F000`, slices 0–62 |
+| BF free | `0x0DF000`–`0x0DFFFF` | 4 KiB | 1 slot |
+| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 33 files, 681 clusters |
 
 The bitstream `.fs` is 3,557,209 bytes of ASCII; its parsed binary is 444,430
 bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
@@ -52,7 +51,7 @@ bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
 |---|---:|---:|
 | bitstream | 444,430 | 10.60% |
 | boot image (written) | 77,824 | 1.86% |
-| BF slice image | 245,760 | 5.86% |
+| BF slice image | 258,048 | 6.15% |
 | IF volume | 3,276,800 | 78.13% |
 | used | 4,044,814 | **96.44%** |
 | free | 149,490 | 3.56% |
@@ -100,20 +99,24 @@ Native BDOS tests cover the storage surface needed by the built-in shell:
 
 ## Phase 2–5: resident shell, IF .EXE and special slots
 
-The kernel offers unknown top-level tokens to a resident Forth hook
-(`DS:0xFA00`); `screens/flash/shell.fth` installs `shell-try` and provides
-`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`, `list` and
-`ted`. The default file and execution device is `IF:`; explicit `BF:`,
-`IF:` and `SD:` prefixes select the volume, and `dir` keeps the existing
-wildcard modes and BF listing fallback.
+The kernel loads the native shell binary `shbin` (BF slices 59–62, type-4
+binary at segment `0x9000`) before any Forth source runs. Its interactive loop
+and commands (`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`,
+`list`, `ted`, `help`, `cls`, `forth`, `shell`) are in `asm/shell.asm`; the
+default device is `IF:`, explicit `BF:`, `IF:` and `SD:` prefixes work, and
+the `IF:` directory/run/list fall back to BF slices when the IF volume is
+absent. `screens/flash/shell.fth` is the Forth-side wrapper layer: the Forth
+names call the same native commands through the kernel `shell-cmd` bridge
+(`0x9000:0x0010`), while `load` remains Forth because it evaluates source.
+The resident hook (`DS:0xFA00`) still offers unknown top-level tokens to
+`shell-try`, which now invokes native `run` for `.EXE` names.
 
-Start-mode 1 boots into the shell: `start-tail.fth` runs `s" shell" evaluate`,
-which loads `SHELLUI.FTH` from IF and starts the `shell> ` loop with the
-`Deep16 shell` banner. Typing `forth` loads `FORTH.EXE`, prints
-`Hello DeepForth!`, restores the outer input and returns to the normal Forth
-`> ` prompt. The interactive loop lives in `SHELLUI.FTH` and is removed by
-its marker when Forth starts, keeping the dictionary headroom needed by large
-apps such as `chessui`; `shell` at the Forth prompt reloads it.
+Start-mode 1 boots into the native shell (`shell> `, banner `Deep16 shell`),
+without loading Forth. The kernel starts the Forth boot script only when the
+user types `forth`: it prints `Hello DeepForth!` and enters the normal Forth
+`> ` prompt. `shell` at the Forth prompt call-fars back into the native shell
+without reloading any source; `forth` returns to Forth. Native `load` records
+the line and defers Forth loading until the boot script can evaluate it.
 
 Forth sources, apps, samples and assets live on IF as FAT12 files. Executables
 use the chunked `0xD16E` format (version 1, checksum, entry segment/offset,
@@ -136,13 +139,14 @@ word has bit 15 set.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0xdee9`, build `e9923f5701437ae9` (the native Phase 1 BDOS/FAT loader lives
-  in the 0x6E80-0x6F29 free kernel gap; the shell hook/call-far metadata uses
-  the free DS gap at 0xFA00+ and the kernel 0x2E80 block; image/BF layout is
-  unchanged).
-- Slice image: build `261216-1624 a53e3a6e`, 60 slices / 245,760 bytes,
+  `0x3dfe`, build `e625dac0b4609171` (the native Phase 1 BDOS/FAT loader lives
+  in the 0x6E80-0x6F29 free kernel gap; the shell loader uses 0x40E7, the
+  `shell-cmd` word 0x48A1 and its header 0x4433, the native shell its own
+  0x9000 segment and the shell hook/call-far metadata the free DS gap at
+  0xFA00+ / kernel 0x2E80 block).
+- Slice image: build `261216-1624 919aafe5`, 63 slices / 258,048 bytes,
   manifest `artifacts/image/slices.manifest.json`; the IF volume is 33 files /
-  688 clusters in `artifacts/image/if.bin`.
+  681 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.

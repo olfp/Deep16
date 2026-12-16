@@ -17,7 +17,7 @@ const kernel = assemble(source,
   { defines: { CONSOLE_UART: 1, D16NANO: 1, D16D: 1, CONSOLE_MIRROR: 1 } });
 assert.equal(kernel.success, true, kernel.errors?.join('; '));
 const sym = kernel.symbols;
-const slices = buildSlices();
+const slices = buildSlices({ startMode: 0 });
 const bdosSym = bdosBlockImage().symbols;
 
 // The flat nano image grows its dictionary from 0x6000, which is the same

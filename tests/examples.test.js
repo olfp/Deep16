@@ -38,6 +38,9 @@ const LEGACY = new Set([
   'ill_block.asm',
   // The BIOS implementation, pulled in by forth_nano.asm with `.include`.
   'bios.asm',
+  // The resident native shell binary: it loops reading the keyboard and is
+  // built into the shbin BF slices by scripts/make_slices.mjs.
+  'shell.asm',
 ]);
 
 const EXAMPLES = fs.readdirSync(ASM_DIR)

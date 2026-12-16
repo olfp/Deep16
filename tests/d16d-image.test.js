@@ -76,8 +76,8 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(browser.sys.words[0x0E00], node.sys.words[0x0E00], 'library word matches');
   assert.equal(browser.symbols.h_fdot, 0x417D, 'the Forth header block starts at 0x417D');
   assert.equal(browser.symbols.h_fexp, 0x42ED, 'fexp/flog headers end the 0x417D block');
-  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_bdos,
-               'forth_wl names the newest built-in header (bdos)');
+  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_shellcmd,
+               'forth_wl names the newest built-in header (shell-cmd)');
   assert.notEqual(node.words[0x417D], 0xFFFF, 'the Forth float headers are in the image');
   // The games are slices and only the boot BDOS core is staged, so the old
   // high-tail BDOS source run is free again.

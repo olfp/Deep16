@@ -1,6 +1,6 @@
 // The D16D board boots into the resident shell. The Forth REPL is entered
 // explicitly with `forth`; `shell` returns to the command loop and unloads
-// shellui through its marker so the Forth dictionary has room for large apps.
+// native shell from the Forth prompt; no shellui source is reloaded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootConsole, shipped } from './dict-harness.js';
@@ -39,7 +39,7 @@ test('boot lands in the shell, runs commands, and enters Forth on forth', () => 
 
   const back = h.send('shell', 120_000_000, (s) => s.endsWith('shell> '));
   assert.match(back, /Deep16 shell/);
-  assert.match(back, /Loading shellui/);
+  assert.doesNotMatch(back, /Loading shellui/);
   assert.ok(back.endsWith('shell> '), 'shell returns to the command loop');
 
   const again = h.send('forth', 120_000_000, (s) => s.endsWith('\n> '));

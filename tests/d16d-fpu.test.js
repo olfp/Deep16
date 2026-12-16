@@ -203,5 +203,5 @@ test('the float scanner sits in the declared FPU run, not the PACMAN gap', () =>
   assert.equal(sym.scan_float_probe, 0x40B8, 'the probe follows it');
   assert.ok(sym.fpu_lit_probe_end <= 0x417D, 'scanner and probe stop before the float words');
   assert.equal(image.words[0x4330], 0xFFFF, 'the PACMAN gap carries no FPU code');
-  assert.equal(image.words[0x48A9], 0xFFFF, 'the old probe slot is FILL');
+  assert.notEqual(image.words[0x48A9], 0xFFFF, 'the old probe slot carries the shell-cmd bridge');
 });

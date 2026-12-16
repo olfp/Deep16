@@ -106,6 +106,13 @@ function bootConsole(img, slices, sym) {
   if (!pump(80_000_000, atPrompt)) {
     throw new Error('the board image did not reach the prompt');
   }
+  if (out.endsWith('shell> ')) {
+    const from = out.length;
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    if (!pump(120_000_000, () => out.slice(from).endsWith('\n> '))) {
+      throw new Error('the native shell did not enter Forth');
+    }
+  }
   const type = (text, cap = 30_000_000) => {
     const from = out.length;
     for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));

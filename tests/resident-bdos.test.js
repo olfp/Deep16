@@ -101,7 +101,9 @@ test('native boot loads the full BDOS chapter before the banner', () => {
   // scratch cells set; compare every other word of the chapter.
   const volatile = new Set([
     full.symbols.bd_src_ds, full.symbols.bd_src_dest, full.symbols.bd_src_es,
-    full.symbols.bd_poll,
+    full.symbols.bd_poll, full.symbols.bd_ds, full.symbols.bd_name,
+    full.symbols.bd_left, full.symbols.bd_off, full.symbols.bd_seg,
+    full.symbols.bd_entry, full.symbols.bd_link,
   ]);
   for (const c of full.memoryChanges) {
     if (volatile.has(c.address)) continue;

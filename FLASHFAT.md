@@ -63,7 +63,7 @@ needs the bootstrap work described below.
 | `start-mode` | Path |
 |---:|---|
 | 0 | base only — used by `make_dicts` for the `boot-dict` capture |
-| 1 | Shell: base + `util-dict`, then `SHELLUI.FTH` from IF (`forth` enters Forth) |
+| 1 | Shell: native `shbin`; `forth` loads `util-dict` and enters Forth |
 | 2 | Forth+Asm: base + `util-dict` + `asm-dict` |
 | 3 | Lila: base + `lila-dict` + `lila` |
 
@@ -77,7 +77,7 @@ At the end of `start`:
     snapshot-init @ ?dup if execute then
   then
   0 boot-loaded !
-  start-mode 1 = if util-load s" shell" evaluate then
+  start-mode 1 = if util-load then
   start-mode 2 = if util-load asm-load then
   start-mode 3 = if
     s" lila-dict" load-dict 0= if s" lila" need then
@@ -226,7 +226,7 @@ formatter in the BDOS.
 - [x] `need` reads a moved source from IF via `need-if`/`if-need-xt`; the
       vector is reinstalled after a snapshot boot (`need-if-xt2`).
 - [x] Move the remaining sources/apps/games/samples/assets to IF; the shipping
-      BF image is 60 slices (start, bdos, dicts, base, heap).
+      BF image is 63 slices (start, bdos, dicts, base, heap, shbin).
 - [x] `run`/`ted` load apps from IF; `ted` selects the target volume from the
       launcher's startup block.
 - [x] Retired the BF copies of `sd-inc` and the games menu.
@@ -234,7 +234,7 @@ formatter in the BDOS.
       handles definitions spanning chunks.
 
 ### Phase 5 — final cut
-- [x] BF to 64 slots (shipping image 60; `buildSlices` refuses >64).
+- [x] BF to 64 slots (shipping image 63; `buildSlices` refuses >64).
 - [x] IF at `0x0E0000`–`0x3FFFFF` (unchanged geometry).
 - [x] Rebuild/flash the bitstream and the IF image on the board (2026-12-14).
 - [x] Full suite and docs; board boot verified.
@@ -250,15 +250,18 @@ Phase 5: complete.
 
 ### Resident shell, IF .EXE and special slots (2026-12-16)
 
-The resident shell lives in `screens/flash/shell.fth`, loaded with the
-util-dict boot path; its interactive command loop is `SHELLUI.FTH`, loaded
-from IF at boot and unloaded with its marker when the user enters Forth, so
-the shell loop does not reduce dictionary headroom for large Forth apps.
-Typing `shell` at the Forth prompt reloads it. Unknown top-level tokens are offered to its hook
-(`DS:0xFA00`) after normal Forth lookup; built-in commands therefore still
-win. It provides `dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`,
-`load`, `list` and `ted` with `IF:` as the default device, explicit `BF:`,
-`IF:` and `SD:` prefixes, and the existing wildcard directory modes.
+The resident shell is the native assembly binary `asm/shell.asm` (`shbin` in
+BF slices 59–62, segment `0x9000`), loaded by the kernel before Forth. It
+provides the `shell> ` loop and `dir`, `copy`, `rename`/`ren`,
+`delete`/`del`, `run`, `load`, `list`, `ted`, `help`, `cls`, `forth` and
+`shell`. `screens/flash/shell.fth` is the Forth wrapper layer loaded with
+`util-dict`: its command words call the native implementations through the
+kernel `shell-cmd` primitive (`0x9000:0x0010`), and `load` stays Forth-side
+because it evaluates source. Unknown top-level tokens are still offered to
+the hook (`DS:0xFA00`) after normal Forth lookup; built-in commands win and
+`shell-try` invokes native `run` for `.EXE` names. The default device is
+`IF:`; explicit `BF:`, `IF:` and `SD:` prefixes and wildcard directory modes
+are unchanged, with BF slice fallback when the IF volume is absent.
 
 Executables are `.EXE` files on IF in the chunked `0xD16E` format: magic,
 version, flags, a 16-bit checksum over the chunk descriptors and payload,

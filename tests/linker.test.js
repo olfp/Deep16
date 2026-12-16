@@ -189,8 +189,8 @@ test('the Phase 2c image keeps the linker output stable', () => {
   // boot loader in the free kernel gap and the shell input restore mirror update
   // (the source-hash build id moves; the assembled words besides those changes
   // and the stamped id do not). The CRC changes with the stamped id.
-  assert.equal(img.build, 'e9923f5701437ae9', 'build id changed');
-  assert.equal(crc16(img.words), 0xdee9, 'image bytes changed');
+  assert.equal(img.build, 'e625dac0b4609171', 'build id changed');
+  assert.equal(crc16(img.words), 0x3dfe, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 9514);
+  assert.equal(img.biosWords, 9516);
 });

@@ -151,7 +151,7 @@ const boot = (() => {
   // dictionary): 22M steps today, and the cap leaves headroom for a few more
   // catalog slices. Record `here` at the banner, before the Forth utilities
   // load, so the free count can be checked against the here it printed.
-  for (let i = 0; i < 60_000_000 && !out.includes('> '); i++) {
+  for (let i = 0; i < 60_000_000 && !out.endsWith('shell> ') && !out.endsWith('\n> '); i++) {
     step(1);
     if (bannerHere === null && out.includes(' free')) {
       bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
@@ -161,7 +161,12 @@ const boot = (() => {
   // the Forth-level tests that follow.
   if (out.endsWith('shell> ')) {
     for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-    for (let i = 0; i < 80_000_000 && !out.endsWith('\n> '); i++) step(1);
+    for (let i = 0; i < 120_000_000 && !out.endsWith('\n> '); i++) {
+      step(1);
+      if (bannerHere === null && out.includes(' free')) {
+        bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
+      }
+    }
   }
   return out;
 })();

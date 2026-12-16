@@ -64,6 +64,21 @@ function loadAssembler() {
   return vm.runInThisContext('Deep16Assembler');
 }
 
+let shellBinaryCache = null;
+function buildShellWords() {
+  if (shellBinaryCache) return shellBinaryCache;
+  const source = fs.readFileSync(path.join(ROOT, 'asm', 'shell.asm'), 'utf8');
+  const asm = new (loadAssembler())().assemble(source, {
+    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1, D16BOARD: 1 },
+  });
+  if (!asm.success) throw new Error('asm/shell.asm: ' + asm.errors.join('; '));
+  const words = asm.memoryChanges.map((c) => [c.address, c.value & 0xffff])
+    .sort((a, b) => a[0] - b[0]);
+  const size = words.reduce((m, [a]) => Math.max(m, a), 0) + 1;
+  shellBinaryCache = { words, size };
+  return shellBinaryCache;
+}
+
 function packName(name = '') {
   const cells = new Uint16Array(6);
   const s = name.slice(0, 12);
@@ -359,6 +374,7 @@ export function buildSlices(options = {}) {
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
+      'asm/shell.asm',
     ];
     const buildFiles = [
       'scripts/make_slices.mjs',
@@ -474,7 +490,11 @@ export function buildSlices(options = {}) {
     heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst,
                            'lila-heap', options.libheap.lens ?? []);
   }
-  const contentFirst = heapFirst + heapSlices.length;
+  const shellBinary = buildShellWords();
+  const shellBinFirst = heapFirst + heapSlices.length;
+  const shellBinSlices = binarySlices(shellBinary.words, shellBinFirst, 'shbin',
+                                     0, 0x9000, 0, true);
+  const contentFirst = shellBinFirst + shellBinSlices.length;
 
   // Content payloads are built even when the BF image leaves them off: the
   // IF volume needs the same app, sample and source bytes.
@@ -590,9 +610,10 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
     ...rest.entries,
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
+    entry({ type: TYPES.BINARY, flags: 0, first: shellBinFirst, name: 'shbin' }),
     ...contentEntries,
   ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...rest.slices,
-     ...heapSlices, ...contentSlices];
+     ...heapSlices, ...shellBinSlices, ...contentSlices];
   if (!withContent && slices.length > 64) {
     throw new Error(`the BF image is ${slices.length} slices; the final layout holds 64`);
   }
@@ -661,6 +682,8 @@ export function buildSlices(options = {}) {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },
       } : {}),
+      shbin: { first: shellBinFirst, count: shellBinSlices.length,
+               words: shellBinary.size, segment: '0x9000' },
     },
     dicts: dictBuilt,
   };
