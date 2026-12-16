@@ -286,6 +286,19 @@ d16d_oam_clear:
     MOV PC, R0
     NOP
 d16d_menu_boot:
+.ifdef D16SEG
+.ifdef D16NANO
+    ; Load the full BDOS/FAT chapter from the BF `bdos` slice before any
+    ; Forth code runs. The boot image only stages the read-slice core; the
+    ; resident loader copies the chain into CS=0x4000, so BDOS/FAT services
+    ; are available without the Forth `bd` word.
+    LDI boot_bdos_load
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+.endif
+.endif
 .endif
 
 cursor_on:
@@ -19633,3 +19646,223 @@ word_ps2_init:
     LDI next
     MOV PC, R0
     NOP
+
+; ============================================
+; Native boot loader: resident BDOS/FAT chapter
+; ============================================
+; The boot image stages only the BDOS read-slice core (entry, dispatch,
+; function 11 and its SPI/slice helpers) in the four free flat-image windows.
+; This routine runs before the Forth boot script and copies the full chapter
+; from the BF `bdos` binary slice chain into segment 0x4000. It uses the
+; staged BDOS function 11 with a temporary buffer at DS:0x0000 (the SD/FAT
+; sector-buffer area), validates the first slice header, then follows the
+; slice links exactly like the old Forth `bd` word. A missing or invalid
+; `bdos` entry leaves the staged core in place. It lives in the free tail of
+; the flat image (0x6E80..0x6F29), below the staged BDOS core window at
+; 0x6F5E, so the dictionary, float words and PACMAN gap stay untouched.
+.ifdef D16D
+.ifdef D16SEG
+.ifdef D16NANO
+.org 0x6E80
+.code
+boot_bdos_load:
+    LDI boot_bdos_lr
+    MOV R2, R0
+    STS LR, CS, R2
+    ; Read BF slice 0 (the master directory) into DS:0. The caller's DS is
+    ; 0x1000; the slice helpers use ES=0x8000 for their own sector buffer.
+    LSI R1, 0
+    LSI R4, 0
+    LDI 11
+    MOV R7, R0
+    LSI R10, 0
+    LDI bbl_scan0
+    MOV R11, R0
+    LDI bdos_call
+    MOV PC, R0
+    NOP
+bbl_scan0:
+    ; Entries start at cell 8, eight cells each, 255 slots. Match the
+    ; packed 12-character name "bdos" in cells 2..7.
+    LSI R2, 8
+    LDI 255
+    MOV R5, R0
+bbl_scan:
+    LD R4, R2, 2
+    LDI 0x6462
+    CMP R4, R0
+    JNZ bbl_next
+    NOP
+    LD R4, R2, 3
+    LDI 0x736F
+    CMP R4, R0
+    JNZ bbl_next
+    NOP
+    LD R4, R2, 4
+    LD R3, R2, 5
+    OR R4, R3
+    LD R3, R2, 6
+    OR R4, R3
+    LD R3, R2, 7
+    OR R4, R3
+    AND R4, R4
+    JNZ bbl_next
+    NOP
+    LD R4, R2, 1
+    LSI R0, -1
+    CMP R4, R0
+    JZ bbl_done
+    NOP
+    LDI boot_bdos_slice
+    MOV R2, R0
+    STS R4, CS, R2
+    LDI 0x4000
+    MVS ES, R0
+    LDI bbl_loop
+    MOV PC, R0
+    NOP
+bbl_next:
+    ADD R2, 8
+    SUB R5, 1
+    JNZ bbl_scan
+    NOP
+bbl_loop:
+    ; Read the current slice into DS:0 through BDOS function 11.
+    LDI boot_bdos_slice
+    MOV R2, R0
+    LDS R1, CS, R2
+    LSI R4, 0
+    LDI 11
+    MOV R7, R0
+    LSI R10, 0
+    LDI bbl_loaded
+    MOV R11, R0
+    LDI bdos_call
+    MOV PC, R0
+    NOP
+bbl_loaded:
+    LDI boot_bdos_left
+    MOV R2, R0
+    LDS R5, CS, R2
+    LSI R3, 0
+    CMP R5, R3
+    JNZ bbl_cont
+    NOP
+    ; First slice: validate magic 0xD16B and segment 0x4000, take the word
+    ; count and copy from cell 13 (after the five payload header cells).
+    LSI R2, 0
+    LD R3, R2, 8
+    LDI 0x68B5
+    SL R0, 1
+    ADD R0, 1
+    CMP R3, R0
+    JNZ bbl_done
+    NOP
+    LD R3, R2, 12
+    LDI 0x4000
+    CMP R3, R0
+    JNZ bbl_done
+    NOP
+    LD R5, R2, 11
+    LSI R3, 0
+    CMP R5, R3
+    JZ bbl_done
+    NOP
+    LDI boot_bdos_left
+    MOV R2, R0
+    STS R5, CS, R2
+    LDI 2035
+    MOV R1, R0
+    LDI 13
+    MOV R2, R0
+    LDI bbl_copy
+    MOV PC, R0
+    NOP
+bbl_cont:
+    ; Continuation slices copy from cell 8 up to 2040 words.
+    LDI 2040
+    MOV R1, R0
+    LDI 8
+    MOV R2, R0
+bbl_copy:
+    ; R5 = remaining count (0 on the first/after validation path means use
+    ; boot_bdos_left), R1 = cap, R2 = source cell offset.
+    LDI boot_bdos_left
+    MOV R3, R0
+    LDS R5, CS, R3
+    CMP R5, R1
+    JC bbl_cap_ok
+    NOP
+    MOV R5, R1
+bbl_cap_ok:
+    MOV R6, R5           ; save n
+    LDI boot_bdos_dst
+    MOV R3, R0
+    LDS R3, CS, R3
+bbl_copy_loop:
+    LDS R4, DS, R2
+    STS R4, ES, R3
+    ADD R2, 1
+    ADD R3, 1
+    SUB R5, 1
+    JNZ bbl_copy_loop
+    NOP
+    LDI boot_bdos_dst
+    MOV R2, R0
+    LDS R4, CS, R2
+    ADD R4, R6
+    STS R4, CS, R2
+    LDI boot_bdos_left
+    MOV R2, R0
+    LDS R4, CS, R2
+    SUB R4, R6
+    STS R4, CS, R2
+    ; Follow the slice link from cell 1 of the buffer just read.
+    LSI R2, 0
+    LD R3, R2, 1
+    LDI boot_bdos_link
+    MOV R2, R0
+    STS R3, CS, R2
+    ; Stop when no data remains or the chain ends with 0xFFFF.
+    LDI boot_bdos_left
+    MOV R2, R0
+    LDS R4, CS, R2
+    LSI R3, 0
+    CMP R4, R3
+    JZ bbl_done
+    NOP
+    LDI boot_bdos_link
+    MOV R2, R0
+    LDS R4, CS, R2
+    LSI R0, -1
+    CMP R4, R0
+    JZ bbl_done
+    NOP
+    LDI boot_bdos_slice
+    MOV R2, R0
+    STS R4, CS, R2
+    LDI bbl_loop
+    MOV PC, R0
+    NOP
+bbl_done:
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI boot_bdos_lr
+    MOV R2, R0
+    LDS R3, CS, R2
+    JMP R3
+    NOP
+boot_bdos_lr:
+    .word 0
+boot_bdos_slice:
+    .word 0
+boot_bdos_left:
+    .word 0
+boot_bdos_dst:
+    .word 0
+boot_bdos_link:
+    .word 0
+.endif
+.endif
+.endif

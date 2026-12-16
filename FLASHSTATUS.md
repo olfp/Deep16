@@ -22,9 +22,11 @@ hardware removed and the timer prescaler shared between the millisecond and
 The final 2026-12-15 tile build places, routes and generates a bitstream at
 **4,312/4,320 CLS (8 free)**. Setup TNS is 0 and `dvi_pixel` closes at
 86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
-same word-for-word image layout and build id `fd987a7b065dd9c3`; the board
-still carries the pre-split 2026-12-15 image until the next flash. The JS, WASM and RTL-wasm cores, the IDE and the
-whole test suite also run revision B.
+same image/BF layout; the Phase 1 native BDOS/FAT boot loader adds only
+170 words in the free image tail at 0x6E80-0x6F29 and moves the source-hash
+build id to `e39286a74a3c2aa1`. The board still carries an older pre-Phase-1
+image until the next flash. The JS, WASM and RTL-wasm cores, the IDE and the whole test
+suite also run revision B.
 
 ## Flash layout
 
@@ -71,14 +73,34 @@ Lila heap file live on IF.
 `buildSlices` refuses a shipping image above 64 slices, so the layout cannot
 silently grow into the IF base.
 
+## Phase 1: resident BDOS/FAT and native storage
+
+The kernel now copies the full BDOS/FAT chapter from the BF `bdos` slice
+chain at reset, before the banner and before any Forth source runs. The boot
+image still carries only the four read-slice core windows; the native loader
+replaces the old Forth `bd` call in `boot-finish`. A missing `bdos` entry
+leaves the staged core untouched.
+
+Native BDOS tests cover the storage surface needed by the built-in shell:
+
+- **IF (FAT12):** mount, `find`, create/write across clusters, remount, read
+  back, rename (function 9), delete (38), and a two-handle copy through
+  open/read/write/close (34/35/36/37).
+- **SD (FAT32):** device select (41), SD init (30), mount (33), and the
+  media-check (40) remount sequence after a card swap.
+- **BF slice catalog:** directory read (1), lookup (2), fcreate (27),
+  falloc/ffree (8), and fdelete (28). The shell composes BF delete/copy from
+  these primitives plus slice read/write (11/7); BF rename uses the same
+  directory-entry and slice-header rewrite unless rejected at command parse.
+
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0x2e84`, build `fd987a7b065dd9c3` (unchanged layout; the 2026-12-16
-  `asm/bios.asm` split moves the source-hash build id).
-- Slice image: build `261215-1428 65d072bf`, manifest
+  `0xaacc`, build `e39286a74a3c2aa1` (the native Phase 1 BDOS/FAT loader lives
+  in the 0x6E80-0x6F29 free kernel gap; image/BF layout is unchanged).
+- Slice image: build `261215-1428 cf482f37`, manifest
   `artifacts/image/slices.manifest.json` (snapshot re-captured for the new
-  image build id).
+  image build id and the boot-finish change).
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.

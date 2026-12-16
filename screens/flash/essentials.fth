@@ -167,17 +167,12 @@ create bd-sec 0 ,
 
 \ The top-level effects of the source load, callable again after a snapshot
 \ restore. It must not define words or allot: it runs after `here` is published.
-\ On a snapshot restore the source slice is no longer in slice-buf, so put back
-\ the slice number and re-read that slice before bd saves its link; otherwise
-\ bd would store the link of whatever DICT slice load-dict left in slice-buf.
+\ The native boot loader has already replaced the staged read-slice core with
+\ the full BDOS/FAT chapter before Forth starts, so boot-finish no longer
+\ reads the `bdos` chain itself. `bd` stays available as a manual reload word.
 : boot-finish ( -- )
   boot.msg
-  need-if-xt2 @ if-need-xt !
-  bd-sec @ ?dup if
-    slice-sec !
-    bd-link @ slice-buf 1 cells + !
-  then
-  bd ;
+  need-if-xt2 @ if-need-xt ! ;
 \ The source boot needs the same top-level effects as a snapshot restore.
 : boot-once ( -- ) boot-loaded @ 0= if boot-finish then ;
 ' boot-finish snapshot-init !
