@@ -102,7 +102,8 @@ function bootConsole(img, slices, sym) {
     }
     return done();
   };
-  if (!pump(80_000_000, () => out.endsWith('\n> '))) {
+  const atPrompt = () => out.endsWith('\n> ') || out.endsWith('shell> ');
+  if (!pump(80_000_000, atPrompt)) {
     throw new Error('the board image did not reach the prompt');
   }
   const type = (text, cap = 30_000_000) => {

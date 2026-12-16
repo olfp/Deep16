@@ -186,11 +186,11 @@ test('the Phase 2c image keeps the linker output stable', () => {
   // slice-511 bound, the sd-base boot line, the Forth utilities boot load,
   // the ISA revision B LDI migration (zero-extended 15-bit immediate), the
   // BIOS source split into asm/bios.asm, and the native Phase 1 BDOS/FAT
-  // boot loader in the free kernel gap (the source-hash build id moves; the
-  // assembled words besides that loader and stamped id do not). The CRC
-  // changes with the stamped id.
-  assert.equal(img.build, '7d338fb5bf5ff4c0', 'build id changed');
-  assert.equal(crc16(img.words), 0x3983, 'image bytes changed');
+  // boot loader in the free kernel gap and the shell input restore mirror update
+  // (the source-hash build id moves; the assembled words besides those changes
+  // and the stamped id do not). The CRC changes with the stamped id.
+  assert.equal(img.build, 'e9923f5701437ae9', 'build id changed');
+  assert.equal(crc16(img.words), 0xdee9, 'image bytes changed');
   assert.equal(img.words.length, 28672);
   assert.equal(img.biosWords, 9514);
 });

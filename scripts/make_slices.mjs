@@ -344,6 +344,7 @@ export function buildSlices(options = {}) {
       'screens/flash/games.fth',
       'screens/flash/sd-base.fth',
       'screens/flash/shell.fth',
+      'screens/flash/shellui.fth',
       'screens/flash/sd-expansion.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
@@ -384,6 +385,7 @@ export function buildSlices(options = {}) {
   const games = packSource(read('screens/flash/games.fth'));
   const sdBase = read('screens/flash/sd-base.fth');
   const shell = packSource(read('screens/flash/shell.fth'));
+  const shellUi = read('screens/flash/shellui.fth');
   const base = packSource(essentialsRaw + '\n' + sdBase)
     + `: build-id ." slices ${buildStamp}" cr ;\n`;
   const sdExpansion = read('screens/flash/sd-expansion.fth');
@@ -667,7 +669,7 @@ export function buildSlices(options = {}) {
   const content = {
     sources: {
       base, bx, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
-      'sd-inc': sdInc, dev, shell, lilasd, hello, 'snake-simple': snakeSimple,
+      'sd-inc': sdInc, dev, shell, shellui: shellUi, lilasd, hello, 'snake-simple': snakeSimple,
       'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
       lila, 'lila-lib': lilaLib, asm: asmSource,
       chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,

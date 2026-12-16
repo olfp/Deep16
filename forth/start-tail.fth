@@ -13,7 +13,10 @@
     snapshot-init @ ?dup if execute then
   then
   0 boot-loaded !
-  start-mode 1 = if util-load then
+  start-mode 1 = if
+    util-load
+    s" shell" evaluate
+  then
   start-mode 2 = if util-load asm-load then
   start-mode 3 = if
     s" lila-dict" load-dict 0= if s" lila" need then

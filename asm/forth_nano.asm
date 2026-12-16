@@ -10188,6 +10188,14 @@ rin_ok:
     ADD SP, 2
     MOV >IN, R2
     MOV TIB, R3
+    ; Keep the tokenizer mirrors in step with the restored pointer so
+    ; outer_resume does not adopt a stale offset from the previous line.
+    LDI in_var
+    MOV R4, R0
+    ST R2, R4, 0
+    LDI in_shadow
+    MOV R4, R0
+    ST R2, R4, 0
     SUB SP, 1
     LDI 0
     ST R0, SP, 0            ; restored

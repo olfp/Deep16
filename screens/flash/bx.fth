@@ -11,3 +11,6 @@
   s" shell-init" evaluate ;
 : asm-load ( -- )
   s" asm-dict" load-dict 0= if s" asm" need then ;
+
+\ Placeholder until shell.fth installs the interactive shell loop.
+: shell-boot ;

@@ -157,6 +157,12 @@ const boot = (() => {
       bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
     }
   }
+  // The board boots into the resident shell; enter the Forth REPL once for
+  // the Forth-level tests that follow.
+  if (out.endsWith('shell> ')) {
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    for (let i = 0; i < 80_000_000 && !out.endsWith('\n> '); i++) step(1);
+  }
   return out;
 })();
 // The kernel's cells live in DS=0x1000, not in the flat copy the assembler wrote

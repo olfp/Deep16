@@ -440,17 +440,24 @@ variable xef drop
     2drop s" *" 2 1 zdf ! zdr exit then
   zs zdr ;
 
+\ ---- interactive shell loader -------------------------------------------
+\ The shell command loop is kept in SHELLUI.FTH on IF and compiled into the
+\ main dictionary only while the shell runs. Entering Forth executes the
+\ marker and gives the cells back, so a large Forth program (chessui) still
+\ fits; typing `shell` at the Forth prompt reloads it.
+\ 0xFA0A holds the shellui-loaded flag (the gap before the relocated headers).
+: shell ( -- )
+  0xFA0A @ 0= if
+    s" marker sui" evaluate
+    s" shellui" need
+    0xFA0A @ 0= if s" sui" evaluate exit then
+  then
+  s" shell-boot" evaluate
+  s" sui" evaluate
+  0 0xFA0A ! ;
+
 \ ---- TED launcher ------------------------------------------------------
-: ted-clear ( -- )
-  0x8000 seg-base! 0 0x2F00 es! 0xF000 seg-base! ;
-: ted-start ( a u dev -- )
-  0x8000 seg-base!
-  0x2ED7 0x2F00 es!
-  0x2F01 es!
-  0 0x2F02 es!
-  dup 0x2F03 es!
-  dup 0 ?do over i + c@ 0x2F04 i + es! loop 2drop
-  0xF000 seg-base! ;
+\ ted-clear and ted-start are provided by dev.fth.
 : ted ( "target"? -- )
   bl word count dup 0= if
     2drop ted-clear
@@ -459,9 +466,11 @@ variable xef drop
   zs ted-start
   s" TED.EXE" zex drop 2 zrb ;
 : forth ( -- )
-  s" FORTH.EXE" zex drop 2 zrb ;
+  fat-dev@ >r
+  s" FORTH.EXE" zex drop 2 zrb
+  r> if use-if else use-sd then ;
 
 : shell-init ( -- )
   ['] shell-try 0xFA00 !
-  0 0xFA01 ! 0 0xFA02 ! ;
+  0 0xFA01 ! 0 0xFA02 ! 0 0xFA0A ! ;
 shell-init

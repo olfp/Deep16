@@ -53,6 +53,7 @@ export const SOURCE_FILES = {
   'sd-inc': 'SDINC.FTH',
   dev: 'DEV.FTH',
   shell: 'SHELL.FTH',
+  shellui: 'SHELLUI.FTH',
   lilasd: 'LILASD.FTH',
   hello: 'HELLO.FTH',
   'snake-simple': 'SNAKESI.FTH',

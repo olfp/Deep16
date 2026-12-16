@@ -98,7 +98,7 @@ function machine(words, bytes, layout = image) {
 
 // Boot with the UART mirror and drive the console. The caller gets `type` and
 // `number`, which wait for the DeepForth prompt again.
-export function bootConsole(bytes, { noUtil = false, ready = null } = {}) {
+export function bootConsole(bytes, { noUtil = false, ready = null, stayShell = false } = {}) {
   const layout = noUtil ? noUtilMirror : mirror;
   const sim = machine(layout.words, bytes, layout);
   let out = '';
@@ -114,9 +114,18 @@ export function bootConsole(bytes, { noUtil = false, ready = null } = {}) {
     }
     return done();
   };
-  const booted = ready ? () => out.includes(ready) : () => out.endsWith('\n> ');
+  const atShell = () => out.endsWith('shell> ');
+  const atForth = () => out.endsWith('\n> ');
+  const booted = ready ? () => out.includes(ready) : () => atShell() || atForth();
   if (!pump(120_000_000, booted)) {
     throw new Error('the board image did not reach the prompt');
+  }
+  if (!stayShell && ready === null && atShell()) {
+    const from = out.length;
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    if (!pump(120_000_000, () => out.slice(from).endsWith('\n> '))) {
+      throw new Error('the shell did not enter Forth');
+    }
   }
   const type = (text, cap = 30_000_000) => {
     const from = out.length;
