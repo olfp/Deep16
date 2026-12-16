@@ -585,9 +585,9 @@ class Deep16D16DImage {
       symbols: kres.symbols,
       showcase: { words: sres.memoryChanges.map((c) => [c.address, c.value & 0xFFFF]) },
       flappy: block(fres, 0x5000, packs.flappy, packs.flappySprites),
-      frogger: block(gres, 0x0600, packs.frogger, packs.froggerSprites),
+      frogger: block(gres, 0x5000, packs.frogger, packs.froggerSprites),
       pacman: (() => {
-        const b = block(pres, 0x2000, packs.pacman);
+        const b = block(pres, 0x5000, packs.pacman);
         return b && { ...b, codeEnd: pres.symbols.p_code_end };
       })(),
     };

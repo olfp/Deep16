@@ -45,9 +45,9 @@ export const NANO = !!process.env.D16NANO;
 // packed BSRAM console is built without it (the tile kernel already fills the
 // 16-block budget).
 export const D16D = !!process.env.D16D;
-// Pac-Man is a config-flash slice, not image content: the block is loaded into
-// segment 0x2000 at run time (`run pacman` in essentials.fth). The 0x4330
-// gap it used to occupy stays free; there is no baked-image path.
+// Pac-Man is an IF .EXE, not image content: the shell loads it into the shared
+// active slot 0x5000 at run time. The 0x4330 gap it used to occupy stays free;
+// tests and the renderer may mount the same block there for direct execution.
 // The Pac-Man block uses the free gap that only the segmented (tile) map has;
 // without D16SEG that gap is still kernel data.  Every D16D image is a tile
 // image, so require the segmented map instead of silently corrupting it.

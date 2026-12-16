@@ -6,8 +6,8 @@
 ; into a 32 KB gap buffer, draws through the tile map directly, and keeps
 ; line 24 as the status line.
 ;
-; Loaded as a type-4 app slice into segment 0x0800 and entered at offset 0.
-; The block owns DS=SS=0x9000 while it runs; call-far gives it R10:R11 as the
+; Loaded as the special resident application at CS=0x7000, entry offset 0.
+; The block owns DS=SS=0x8000 while it runs; call-far gives it R10:R11 as the
 ; return pair and runs with I=0. Keys come from BIOS getch (SWI 4), the same
 ; call the games make: the PS/2 FIFO carries raw make events, not ASCII, and
 ; the BIOS decoder applies the active layout and the Ctrl/Caps rules. An empty
@@ -15,8 +15,8 @@
 ; SMV. A BIOS SWI uses the shared scratch registers (R4, R7, R9-R12), so the
 ; two key sites keep nothing live there.
 ;
-; Memory (segment offsets, all relative to DS=SS=0x9000):
-;   0x0000-0x0FFF  code and constants (in CS=0x0800)
+; Memory (segment offsets, all relative to DS=SS=0x8000):
+;   0x0000-0x0FFF  code and constants (in CS=0x7000)
 ;   0x2FB8         bd_count, the cell BDOS 7 reads from the caller's DS
 ;   0x3000-0x30FF  file name, NUL-terminated
 ;   0x3100-0x31FF  status message, NUL-terminated
@@ -30,8 +30,8 @@
 ; No BIOS/BDOS call is used to touch a cell: every write is a direct STS.
 ; =====================================================================
 
-.equ TD_SEG      0x0800
-.equ TD_DATA_SEG 0x9000
+.equ TD_SEG      0x7000
+.equ TD_DATA_SEG 0x8000
 .equ SCR_MAP     0x1000
 .equ SCR_W       82
 .equ SCR_COLS    80
@@ -54,10 +54,9 @@
 .equ MSG_BUF     0x3100
 .equ RAW_BUF     0x3300
 
-; The block runs with CS = 0x0800 (code) and DS = SS = 0x9000 (data), so its
-; cells and text sit at 0x90000..0x9BFFF, clear of the Forth dictionary (which
-; grows from 0x4000), the BDOS chapter at 0x40000, the game segments and the
-; 0xF0000 I/O/tile window. bd_count stays at DS:0x2FB8, which BDOS 7 reads
+; The block runs with CS = 0x7000 (code) and DS = SS = 0x8000 (data), so its
+; cells and text sit at 0x80000..0x8BFFF, clear of the active app slot at
+; 0x5000/0x6000, the BDOS chapter at 0x40000 and the 0xF0000 I/O/tile window. bd_count stays at DS:0x2FB8, which BDOS 7 reads
 ; from the caller's DS; here it falls in the free gap below NAME_BUF, so the
 ; value is written and read in the same segment.
 .equ td_ret10,   0x3C00
@@ -139,7 +138,7 @@
 .org 0
 td_start:
         MVS R0, CS
-        LDI 0x0900              ; 0x0900 << 4 = 0x9000
+        LDI 0x0800              ; 0x0800 << 4 = 0x8000
         SL R0, 4
         MVS DS, R0
         MVS SS, R0

@@ -2413,6 +2413,14 @@ f_rj:
 f_rk:
     .word 0
 
+; New-entry attribute for FAT open/create (reserved bits 6/7 carry the
+; special/resident EXE flag on our IF volume).
+.org 0x07B3
+f_new_attr:
+    .word 0x20
+f_req_attr:
+    .word 0
+
 .org 0x0A00
 .code
 
@@ -4048,7 +4056,12 @@ fat_if_flush:
     STS R0, CS, R2
     LDI 2048
     MOV R3, R0
-    LDI fw_part2
+    ; Raw disk sectors have no slice header, so skip fw_part2's bit-15
+    ; write-protect check: any byte pattern may occur at cache offset 0.
+    LDI bd_tmp
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI fw_unprot
     MOV PC, R0
     NOP
 ifl_hook:
@@ -8555,8 +8568,9 @@ fat_create_name:
     MOV R3, R0
     ADD R3, R7
     ADD R3, 11
-    LDI 0x20
-    MOV R1, R0
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
     STS R1, DS, R3
     LDI f_free_lba_lo
     MOV R6, R0
@@ -8663,6 +8677,16 @@ fat_update_entry:
     LDI f_ent_off
     MOV R2, R0
     LDS R7, CS, R2
+    ; attr byte at +11 (creates/overwrites keep the requested attribute)
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    LDI 11
+    ADD R3, R0
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
     LDI FAT_BUF_B
     MOV R3, R0
     ADD R3, R7
@@ -9837,9 +9861,32 @@ fat_open:
     LDI f_y
     MOV R2, R0
     STS R1, CS, R2
+    ; R4 = mode | (new_attr << 8). Keep the low byte as the read/write mode
+    ; and the high byte as the attribute for creates/overwrites (0 -> 0x20).
+    LDI 0x00FF
+    MOV R3, R0
+    MOV R1, R4
+    AND R1, R3
     LDI f_pick_mode
     MOV R2, R0
-    STS R4, CS, R2
+    STS R1, CS, R2
+    MOV R1, R4
+    SR R1, 8
+    AND R1, R1
+    LDI f_req_attr
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R1, R4
+    SR R1, 8
+    AND R1, R1
+    JNZ fopen_attr_have
+    NOP
+    LDI 0x20
+    MOV R1, R0
+fopen_attr_have:
+    LDI f_new_attr
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_mounted
     MOV R2, R0
     LDS R1, CS, R2
@@ -9933,6 +9980,31 @@ fopen_norm_ok:
     MOV PC, R5
     NOP
 fopen_not_dir:
+    ; Existing file opened for write: a nonzero requested attribute replaces
+    ; the entry's attribute; otherwise keep the attribute found in the dir.
+    LDI f_req_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fopen_attr_explicit
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_new_attr
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fopen_attr_done
+    MOV PC, R0
+    NOP
+fopen_attr_explicit:
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_attr
+    MOV R2, R0
+    STS R1, CS, R2
+fopen_attr_done:
     LDI f_ent_clus_lo
     MOV R6, R0
     MOV R12, R0
@@ -10074,6 +10146,12 @@ fopen_create2:
 fopen_fill:
     LSI R1, 1
     LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_attr
     MOV R2, R0
     STS R1, CS, R2
     LDI f_ent_clus_lo
@@ -11396,6 +11474,13 @@ fdel_touch:
     LINK
     JMP R5
     NOP
+    ; Delete has no handle close to flush the write-back cache.
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
     LSI R0, 0
     MOV R10, R0
     LDI fat_pop
@@ -11726,6 +11811,13 @@ fren_flush:
     MOV PC, R5
     NOP
 fren_ok:
+    ; Persist the directory sector now; there is no open handle to close.
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
     LSI R0, 0
     MOV R10, R0
     LDI fat_pop

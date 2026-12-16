@@ -47,7 +47,6 @@ variable ts-last drop
   loop
   cr ;
 
-: list ( "name" -- ) bl word count find type-slice ;
 
 \ ---- re-entrant chain loader --------------------------------------------
 \ The kernel SCREEN evaluates each slice in place in slice-buf.  A nested
@@ -110,28 +109,6 @@ create chain-next 2 cells allot
   chain-depth @ 1 = if chain-cur @ slice drop then
   chain-depth @ cells need-in + @ >in ! ;
 
-: load ( "name" -- )
-  \ LOAD is NEED without the boot-loaded shortcut: a load the user typed must
-  \ run even when the snapshot covered the boot modules, and a miss should not
-  \ look like a success. The lookup and the load go through the same
-  \ re-entrant CHAIN path, so a slice that LOADs a dependency gets the same
-  \ nested-slice protection NEED gives.
-  bl word count
-  \ Refuse a third level before SLICE-FIND for the same reason NEED does: the
-  \ lookup itself reads the directory through slice-buf.
-  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
-  >in @ chain-depth @ cells need-in + !
-  2dup slice-find
-  dup 0xffff = if
-    drop ." load: no slice " type cr
-  else
-    >r 2drop r>
-    >r ." Loading " sf-a @ sf-l @ type cr r> chain
-  then
-  \ The lookup and any load ran through slice-buf; reload the slice the outer
-  \ interpreter is still reading, exactly as NEED does.
-  chain-depth @ 1 = if chain-cur @ slice drop then
-  chain-depth @ cells need-in + @ >in ! ;
 
 
 \ Publish the current head so the cache is cleared without moving the

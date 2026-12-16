@@ -55,7 +55,7 @@ globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const { buildImage } = await import('./make_image.mjs');
 const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
-const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR } = await import('./make_if_content.mjs');
+const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR, fileAttribute } = await import('./make_if_content.mjs');
 const { buildIfImage } = await import('./make_if_image.mjs');
 const { buildAssetWords } = await import('./make_flash_assets.mjs');
 
@@ -512,7 +512,9 @@ async function main() {
     });
     writeIfContent(IF_CONTENT_DIR, ifFiles);
     const ifImage = buildIfImage({
-      files: Object.entries(ifFiles).map(([name, data]) => ({ name, data })),
+      files: Object.entries(ifFiles).map(([name, data]) => ({
+        name, data, attr: fileAttribute(name),
+      })),
     });
     const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
     fs.writeFileSync(ifPath, ifImage.image);

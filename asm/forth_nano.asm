@@ -150,7 +150,17 @@ forth_start:
     LDI sp0_base
     MOV R2, R0
     ST  SP, R2, 0
-    
+
+.ifdef D16NANO
+    ; Clear the resident shell hook cell (DS:0xFA00) so a kernel booted
+    ; without the shell never calls through stale PSRAM.
+    LDI 0x7D00
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LDI 0
+    ST  R0, R2, 0
+.endif
+
     ; Set up screen segment for output
     LDI 0x0FFF
     INV R0
@@ -1117,7 +1127,11 @@ find_wl:
     LD R2, R2, 0             ; head cell address of this wordlist
     LDI 0
     CMP R2, R0
-    JZ skip_unknown          ; end of the search order: token is unknown
+.ifdef D16NANO
+    JZ parse_unknown         ; end of the search order: token is unknown
+.else
+    JZ skip_unknown
+.endif
     NOP
     LDI found_wl
     MOV R3, R0
@@ -1217,7 +1231,16 @@ find_next_wl:
     MOV PC, R0
     NOP
 
+.ifdef D16NANO
+parse_unknown:
+    LDI shell_dispatch
+    MOV PC, R0
+    NOP
+.endif
+
 skip_unknown:
+    ; Other parsers (', see, forget, ...) reach this entry directly and do not
+    ; hand unknown names to the shell.
     ; Inside a catch an unknown name is the standard's -13, thrown from here so
     ; the handler sees it as the exception it is. With no handler the token is
     ; reported and the line abandoned, exactly as before.
@@ -10753,7 +10776,7 @@ wsegbase_under:
     MOV PC, R0
     NOP
 
-word_callfar:               ; call-far ( seg -- )  JML to seg:0, return here
+word_callfar:               ; call-far ( seg -- )  JML to seg:offset, return here
     LDI sp0_base
     MOV R2, R0
     LD R1, R2, 0
@@ -10775,6 +10798,26 @@ word_callfar:               ; call-far ( seg -- )  JML to seg:0, return here
                             ; LD/ST whose register field is 8 address ES
                             ; instead of DS - a block that keeps a column in
                             ; R8 then reads the wrong segment.
+.ifdef D16NANO
+    ; Shell metadata in DS:0xFA00..: entry offset and special-area flag.
+    LDI 0x7D00
+    MOV R0, R0 << 1         ; 0xFA00
+    MOV R2, R0
+    LD R3, R2, 1            ; entry offset (0 for plain call-far)
+    LD R4, R2, 2            ; special flag
+    AND R4, R4
+    JZ cfar_plain
+    NOP
+    ; Special app: code runs at its own CS, with DS=SS=0x8000 and its own
+    ; stack so the caller's active slot and the kernel state stay untouched.
+    LDI 0x4000
+    MOV R0, R0 << 1         ; 0x8000
+    MVS DS, R0
+    MVS SS, R0
+    LDI 0x7800
+    MOV R0, R0 << 1         ; 0xF000
+    MOV SP, R0
+cfar_plain:
     LDI 0
     MOV R10, R0             ; the far return pair: CS = 0 (the kernel)
     LDI callfar_back
@@ -10782,9 +10825,20 @@ word_callfar:               ; call-far ( seg -- )  JML to seg:0, return here
     LSI R9, 0               ; start mode: 0 = play (games read R9; the old
                             ; menu passed it, and R9 is otherwise a scratch)
     MOV R0, R1              ; target CS
-    LSI R1, 0               ; target PC
+    MOV R1, R3              ; target PC = entry offset
     JML R0
     NOP
+.else
+    LDI 0
+    MOV R10, R0
+    LDI callfar_back
+    MOV R11, R0
+    LSI R9, 0
+    MOV R0, R1
+    LSI R1, 0
+    JML R0
+    NOP
+.endif
 wcallfar_under:
     LDI stack_underflow_error
     MOV PC, R0
@@ -19648,6 +19702,130 @@ word_ps2_init:
     NOP
 
 ; ============================================
+.ifdef D16NANO
+; ---- resident shell dispatch (kept in the free 0x2E80 block) ----------
+.org 0x2E80
+.code
+shell_dispatch:
+    ; The main interpreter's unknown token: inside a catch it is the standard
+    ; -13, otherwise the resident shell gets first refusal on it. A shell hit
+    ; consumes the token and resumes the interpreter at the next word.
+    LDI active_handler
+    MOV R2, R0
+    LD R1, R2, 0
+    LDI 0
+    CMP R1, R0
+    JZ parse_try_shell
+    NOP
+    LDI 0
+    MOV R1, R0
+    SUB R1, 13
+    LDI throw_code
+    MOV PC, R0
+    NOP
+parse_try_shell:
+    LDI state_var
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ shell_to_report
+    NOP
+    LDI inc_state
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ shell_to_report
+    NOP
+    LDI eval_depth
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ shell_to_report
+    NOP
+    LDI 0x7D00
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LD R1, R2, 0             ; hook xt, or 0
+    AND R1, R1
+    JZ shell_to_report
+    NOP
+    ; Remember the token start and length; the hook may move >IN.
+    ST R5, R2, 8
+    ST R11, R2, 9
+    ; Push ( addr len ) for the Forth hook.
+    MOV R3, TIB
+    ADD R3, R5
+    SUB SP, 1
+    ST R3, SP, 0
+    SUB SP, 1
+    ST R11, SP, 0
+    ; Run the hook xt with a synthetic return to word_shell_resume.
+    ; Build the synthetic list in the free high DS cells each time:
+    ; 0xFA04 = xt cell address 0xFA06, 0xFA06 = word_shell_resume.
+    LDI 0x7D00
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LDI word_shell_resume
+    ST R0, R2, 6
+    LDI 6
+    MOV R3, R0
+    ADD R3, R2
+    ST R3, R2, 4
+    LDI ip_ptr
+    MOV R2, R0
+    LDI 0x7D02
+    MOV R3, R0
+    MOV R3, R3 << 1
+    ST R3, R2, 0
+    MOV R10, R1
+    LD R4, R1, 0
+    MOV PC, R4
+    NOP
+
+shell_to_report:
+    LDI sk_report
+    MOV PC, R0
+    NOP
+
+word_shell_resume:
+    ; Entered through NEXT when the shell hook returns its flag on top.
+    LD R1, SP, 0
+    ADD SP, 1
+    AND R1, R1
+    JZ shell_unknown
+    NOP
+    ; Handled: advance >IN past the token and keep interpreting the line.
+    LDI 0x7D00
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LD R3, R2, 8
+    LD R4, R2, 9
+    ADD R3, R4
+    MOV >IN, R3
+    LDI in_var
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI in_shadow
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI interpret_loop
+    MOV PC, R0
+    NOP
+shell_unknown:
+    ; Not a shell command: restore >IN to the token and report it.
+    LDI 0x7D00
+    MOV R0, R0 << 1
+    MOV R2, R0
+    LD R3, R2, 8
+    MOV >IN, R3
+    LD R11, R2, 9
+    LDI sk_report
+    MOV PC, R0
+    NOP
+
+
+.endif
+
 ; Native boot loader: resident BDOS/FAT chapter
 ; ============================================
 ; The boot image stages only the BDOS read-slice core (entry, dispatch,

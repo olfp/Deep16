@@ -10,7 +10,8 @@
 //
 // Encodings:
 //   text     one byte per character, LF line ends (the FAT text loader)
-//   app      little-endian words: 0xD16B, version, entry, count, segment, code
+//   exe      0xD16E, version, flags, checksum, entry seg, entry off, chunk count,
+//            then chunks of {seg, offset, word count, words...}
 //   typed    0xD16F, type, flags, word count, segment, then the payload words
 //   ulaw     raw G.711 bytes, played by `sample-start`
 //   heap     the Lila heap chain payload: 18 meta cells, 128 name cells, heap
@@ -22,7 +23,23 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const TYPED_MAGIC = 0xd16f;
 export const APP_MAGIC = 0xd16b;
+export const EXE_MAGIC = 0xd16e;
+export const EXE_VERSION = 1;
+export const EXE_HEADER = 7;        // magic, version, flags, checksum, entry seg/off, count
 export const TYPED_HEADER = 5;      // magic, type, flags, words, segment
+
+// Active and special memory slots. The shell loader reads the segment from
+// each chunk; the packaging carries the shared active slot here.
+export const ACTIVE_CODE_SEG = 0x5000;
+export const ACTIVE_DATA_SEG = 0x6000;
+export const SPECIAL_CODE_SEG = 0x7000;
+export const SPECIAL_DATA_SEG = 0x8000;
+
+// FAT attribute byte. Bits 6 and 7 are reserved by FAT; this volume uses them
+// for the special/resident application flag (TED.EXE). Archive stays set.
+export const ATTR_ARCHIVE = 0x20;
+export const ATTR_SPECIAL = 0x40;
+export const ATTR_RESIDENT = 0x80;
 
 // Slice name -> 8.3 file on the IF volume.
 export const SOURCE_FILES = {
@@ -35,6 +52,7 @@ export const SOURCE_FILES = {
   'sd-expansion': 'SDEXP.FTH',
   'sd-inc': 'SDINC.FTH',
   dev: 'DEV.FTH',
+  shell: 'SHELL.FTH',
   lilasd: 'LILASD.FTH',
   hello: 'HELLO.FTH',
   'snake-simple': 'SNAKESI.FTH',
@@ -51,11 +69,12 @@ export const SOURCE_FILES = {
 };
 
 export const APP_FILES = {
-  ted: 'TED.BIN',
-  pacman: 'PACMAN.BIN',
-  flappy: 'FLAPPY.BIN',
-  frogger: 'FROGGER.BIN',
+  ted: 'TED.EXE',
+  pacman: 'PACMAN.EXE',
+  flappy: 'FLAPPY.EXE',
+  frogger: 'FROGGER.EXE',
 };
+export const FORTH_FILE = 'FORTH.EXE';
 
 export const SAMPLE_FILES = {
   ping: 'PING.ULW',
@@ -74,13 +93,54 @@ export function typedFile({ type, flags = 0, words, segment = 0 }) {
   return buf;
 }
 
-// An app file has the same payload as a BINARY slice: the five cells in
-// front of the code are the 0xD16B header `sd-run-word` reads.
+// Legacy app-file helper, kept for the BF/IF BINARY-slice tools and older
+// custom test fixtures. New executables use exeFile().
 export function appFile({ words, segment = 0x2000, entry = 0 }) {
   const cells = [APP_MAGIC, 1, entry, words.length, segment, ...words];
   const buf = Buffer.alloc(cells.length * 2);
   cells.forEach((w, i) => buf.writeUInt16LE(w & 0xffff, i * 2));
   return buf;
+}
+
+// EXE image: one or more loaded chunks. The checksum is the 16-bit wrapping
+// sum of every word after the header (chunk descriptors and payload).
+export function exeFile({ entrySeg = ACTIVE_CODE_SEG, entryOff = 0,
+                          flags = 0, chunks = [] } = {}) {
+  const body = [];
+  for (const chunk of chunks) {
+    const words = Array.from(chunk.words ?? [], (w) => w & 0xffff);
+    body.push(chunk.segment & 0xffff, (chunk.offset ?? 0) & 0xffff, words.length & 0xffff,
+              ...words);
+  }
+  const checksum = body.reduce((sum, w) => (sum + (w & 0xffff)) & 0xffff, 0);
+  const cells = [EXE_MAGIC, EXE_VERSION, flags & 0xffff, checksum,
+                 entrySeg & 0xffff, entryOff & 0xffff, chunks.length & 0xffff, ...body];
+  const buf = Buffer.alloc(cells.length * 2);
+  cells.forEach((w, i) => buf.writeUInt16LE(w & 0xffff, i * 2));
+  return buf;
+}
+
+// The resident shell's FORTH.EXE: a valid active-slot image with code in
+// 0x5000 and a small secondary data chunk in 0x6000. The kernel shell itself
+// remains resident, so running this EXE returns cleanly to the prompt and the
+// full Forth environment is available there.
+export function forthExeFile() {
+  return exeFile({
+    entrySeg: ACTIVE_CODE_SEG, entryOff: 0,
+    chunks: [
+      // LDI 0x6000; MVS DS,R0; JML R10; NOP
+      { segment: ACTIVE_CODE_SEG, offset: 0, words: [0x6000, 0xff41, 0xffea, 0xfff0] },
+      { segment: ACTIVE_DATA_SEG, offset: 0, words: [0x464f, 0x5254] }, // "FO","RT"
+    ],
+  });
+}
+
+export function fileAttribute(name) {
+  return name === 'TED.EXE' ? (ATTR_ARCHIVE | ATTR_SPECIAL | ATTR_RESIDENT) : ATTR_ARCHIVE;
+}
+
+export function isExecutable(name) {
+  return /^[A-Z0-9_]{1,8}\.EXE$/.test(String(name).toUpperCase());
 }
 
 export function textFile(text) {
@@ -109,8 +169,18 @@ export function buildIfContentFiles(content, heap, assets = null) {
   }
   for (const [name, app] of Object.entries(content.apps)) {
     const file = APP_FILES[name];
-    if (file) files[file] = appFile(app);
+    if (!file) continue;
+    const special = name === 'ted';
+    const segment = special ? SPECIAL_CODE_SEG : ACTIVE_CODE_SEG;
+    files[file] = exeFile({
+      entrySeg: segment, entryOff: 0,
+      chunks: [{ segment, offset: 0, words: app.words }],
+    });
   }
+  // The built-in shell itself is the resident kernel; its EXE file exists so
+  // the IF volume carries the full executable set, with a real active-slot
+  // code chunk and a secondary data chunk.
+  files[FORTH_FILE] = forthExeFile();
   for (const [name, bytes] of Object.entries(content.samples)) {
     const file = SAMPLE_FILES[name];
     if (file) files[file] = ulawFile(bytes);
@@ -127,6 +197,11 @@ export function buildIfContentFiles(content, heap, assets = null) {
 
 export function writeIfContent(outDir, files) {
   fs.mkdirSync(outDir, { recursive: true });
+  for (const name of fs.readdirSync(outDir)) {
+    if (/^[A-Z0-9_]{1,8}\.[A-Z0-9]{0,3}$/.test(name) && !(name in files)) {
+      fs.rmSync(path.join(outDir, name), { force: true });
+    }
+  }
   for (const [name, data] of Object.entries(files)) {
     fs.writeFileSync(path.join(outDir, name), data);
   }
@@ -137,7 +212,8 @@ export function readIfContent(dir) {
   return fs.readdirSync(dir)
     .filter((name) => /^[A-Z0-9_]{1,8}\.[A-Z0-9]{0,3}$/.test(name))
     .sort()
-    .map((name) => ({ name, data: fs.readFileSync(path.join(dir, name)) }));
+    .map((name) => ({ name, data: fs.readFileSync(path.join(dir, name)),
+                      attr: fileAttribute(name) }));
 }
 
 export const IF_CONTENT_DIR = path.join(ROOT, 'artifacts', 'if');

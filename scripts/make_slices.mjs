@@ -106,6 +106,36 @@ function stripComments(text) {
     .join('\n') + '\n';
 }
 
+// Conservative whitespace packer for the boot-layer Forth sources: keep the
+// token stream and string literals intact, trim indentation and pack lines up
+// to 120 characters so the 64-slice BF budget is not spent on whitespace.
+function packSource(text) {
+  const lines = stripComments(text).split('\n').map((l) => l.trim()).filter(Boolean)
+    .map((line) => {
+      let out = '';
+      let quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') quoted = !quoted;
+        if (!quoted && ch === ' ' && out.endsWith(' ')) continue;
+        out += ch;
+      }
+      return out;
+    });
+  const out = [];
+  let cur = '';
+  for (const l of lines) {
+    if (l.includes('\\')) {
+      if (cur) { out.push(cur); cur = ''; }
+      out.push(l);
+    } else if (!cur) cur = l;
+    else if (cur.length + 1 + l.length <= 127) cur += ' ' + l;
+    else { out.push(cur); cur = l; }
+  }
+  if (cur) out.push(cur);
+  return out.join('\n') + '\n';
+}
+
 // The cuts between the slices of a text source. A slice holds 2040
 // characters and the cut falls on a line boundary: the loader reads one slice
 // at a time and interprets a line at a time, so a line that straddled a cut
@@ -299,7 +329,7 @@ export function buildSlices(options = {}) {
   const startHead = read('forth/start.fth');
   const startTail = read('forth/start-tail.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
-  const utilities = read('screens/flash/utilities.fth');
+  const utilities = packSource(read('screens/flash/utilities.fth'));
   const bx = read('screens/flash/bx.fth');
   const buildStamp = (() => {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
@@ -313,6 +343,7 @@ export function buildSlices(options = {}) {
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
       'screens/flash/sd-base.fth',
+      'screens/flash/shell.fth',
       'screens/flash/sd-expansion.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
@@ -350,10 +381,11 @@ export function buildSlices(options = {}) {
   })();
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
-  const games = read('screens/flash/games.fth');
+  const games = packSource(read('screens/flash/games.fth'));
   const sdBase = read('screens/flash/sd-base.fth');
-  const base = essentialsRaw + '\n' + sdBase
-    + `\n: build-id ." slices ${buildStamp}" cr ;\n`;
+  const shell = packSource(read('screens/flash/shell.fth'));
+  const base = packSource(essentialsRaw + '\n' + sdBase)
+    + `: build-id ." slices ${buildStamp}" cr ;\n`;
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
@@ -481,7 +513,7 @@ export function buildSlices(options = {}) {
     addSource('games', games);
     addApp('flappy', flappy, flappy.seg, gameFlag('flappy'));
     addApp('frogger', frogger, frogger.seg, gameFlag('frogger'));
-    addApp('pacman', pac, 0x2000, gameFlag('pacman'));
+    addApp('pacman', pac, 0x5000, gameFlag('pacman'));
     if (includePole) {
       pole = buildPole();
       addApp('pole', pole, pole.seg, 1);
@@ -492,6 +524,7 @@ export function buildSlices(options = {}) {
     addSource('sd-expansion', sdExpansion);
     addSource('sd-inc', sdInc);
     addSource('dev', dev);
+    addSource('shell', shell);
     addSource('lilasd', lilasd);
     addSource('hello', hello);
     firsts.ping = { first: at, count: sampleSlices(ping.bytes, at, ping.name, ping.rate).length };
@@ -533,6 +566,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: firsts['sd-expansion'].first, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: firsts['sd-inc'].first, name: 'sd-inc' }),
     entry({ type: TYPES.TEXT, first: firsts.dev.first, name: 'dev' }),
+    entry({ type: TYPES.TEXT, first: firsts.shell.first, name: 'shell' }),
     entry({ type: TYPES.TEXT, first: firsts.lilasd.first, name: 'lilasd' }),
     entry({ type: TYPES.TEXT, first: firsts.hello.first, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: firsts.ping.first, name: ping.name }),
@@ -596,6 +630,7 @@ export function buildSlices(options = {}) {
         'sd-expansion': { ...firsts['sd-expansion'], chars: sdExpansion.length },
         'sd-inc': { ...firsts['sd-inc'], chars: sdInc.length },
         dev: { ...firsts.dev, chars: dev.length },
+        shell: { ...firsts.shell, chars: shell.length },
         lilasd: { ...firsts.lilasd, chars: lilasd.length },
         pacman: { ...firsts.pacman, words: pac.max + 1 },
         flappy: { ...firsts.flappy, words: flappy.max + 1 },
@@ -632,14 +667,14 @@ export function buildSlices(options = {}) {
   const content = {
     sources: {
       base, bx, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
-      'sd-inc': sdInc, dev, lilasd, hello, 'snake-simple': snakeSimple,
+      'sd-inc': sdInc, dev, shell, lilasd, hello, 'snake-simple': snakeSimple,
       'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
       lila, 'lila-lib': lilaLib, asm: asmSource,
       chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,
     },
     apps: {
       ted: { words: denseWords(ted.words), segment: ted.seg },
-      pacman: { words: denseWords(pac.words), segment: 0x2000 },
+      pacman: { words: denseWords(pac.words), segment: 0x5000 },
       flappy: { words: denseWords(flappy.words), segment: flappy.seg },
       frogger: { words: denseWords(frogger.words), segment: frogger.seg },
     },

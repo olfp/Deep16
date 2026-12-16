@@ -190,13 +190,13 @@ function boot(scene) {
     sim.registers[15] = 0;
   } else if (scene === 'pacman') {
     place(image.pacman);
-    sim.segmentRegisters = { CS: 0x2000, DS: 0x2000, SS: 0, ES: 0 };
+    sim.segmentRegisters = { CS: image.pacman.seg, DS: image.pacman.seg, SS: 0, ES: 0 };
     sim.registers[10] = 0x04A0;
     sim.registers[11] = RET_PC;
     sim.registers[15] = 0;
   } else if (scene === 'frogger') {
     place(image.frogger);
-    sim.segmentRegisters = { CS: 0x0600, DS: 0x0600, SS: 0, ES: 0 };
+    sim.segmentRegisters = { CS: image.frogger.seg, DS: image.frogger.seg, SS: 0, ES: 0 };
     sim.registers[10] = 0x04A0;
     sim.registers[11] = RET_PC;
     sim.registers[15] = 0;

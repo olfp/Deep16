@@ -22,6 +22,7 @@ create sec-req 3 cells allot       \ { lba_lo, lba_hi, dst|src }
 
 \ Raw sectors only need the card, not the filesystem.
 : sd-ensure-init ( -- status )
+  use-sd
   sd-inited @ if 0 exit then
   sd-init ;
 
@@ -53,7 +54,7 @@ variable sd-col drop
 
 \ The displayed 8.3 name is base (up to 8), a dot when there is an extension,
 \ then the extension (up to 3). Matching walks that display form, so `pac*`
-\ reaches PACMAN.BIN regardless of the extension.
+\ reaches PACMAN.EXE regardless of the extension.
 : fat-base-len ( -- n )
   8 0 do
     find-out i + c@ 0x20 = if i unloop exit then
@@ -159,6 +160,7 @@ variable cp-sh drop
 variable cp-dh drop
 variable cp-n drop
 variable cp-ok drop
+variable cp-attr drop
 variable cp-a drop
 variable cp-len drop
 variable cp-first drop
@@ -207,14 +209,21 @@ variable rn-u drop
   sd-ensure ?dup if -1 exit then
   rename-req 0 9 bdos ;
 
+: sopen-attr ( a u mode attr -- h ) 256 * or sopen ;
 : sd-sd-copy ( -- )
   0 cp-ok !
   cp-src-a @ cp-src-u @ cp-dst-a @ cp-dst-u @ same-name?
   if ." copy: same file" cr exit then
+  sd-need 0= if exit then
+  cp-src-a @ cp-src-u @ find-out sfind 0<> if
+    ." copy: source not found" cr exit then
+  find-out 11 + @ dup 0x80 and if 0x40 and 0x40 = else drop 1 then
+  0= if ." copy: invalid attribute" cr exit then
+  find-out 11 + @ cp-attr !
   cp-src-a @ cp-src-u @ 0 sopen dup 0< if
     drop ." copy: open failed" cr exit
   then cp-sh !
-  cp-dst-a @ cp-dst-u @ 1 sopen dup 0< if
+  cp-dst-a @ cp-dst-u @ 1 cp-attr @ sopen-attr dup 0< if
     drop ." copy: create failed" cr cp-sh @ sclose drop exit
   then cp-dh !
   begin
