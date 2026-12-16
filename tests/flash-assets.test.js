@@ -139,10 +139,10 @@ test('load runs flash install and the CPU-window load together', () => {
 });
 
 test('the slice image ends before the graphics blob', () => {
-  // The browser copies the slice image to 0x200000 and then the graphics blob
-  // into the same flash. At 0x300000 the blob sat on slice 256, so every
-  // object from there up read as graphics data: `load chess` answered ok and
-  // left no words because the header it read was not a slice header.
+  // The graphics blob lives at 0x380000, above the slice image. When the
+  // browser copied slices to 0x200000, the blob at 0x300000 sat on slice 256:
+  // every object from there up read as graphics data and `load chess` left no
+  // words because the header it read was not a slice header.
   const manifest = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json'), 'utf8'));
   const end = Number(manifest.base) + manifest.slices * manifest.slice_bytes;

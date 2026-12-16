@@ -584,17 +584,28 @@ class DeepWebUI {
         }
         this.sliceAssetsPromise = (async () => {
             try {
-                const [response, manifestResponse] = await Promise.all([
+                const [response, manifestResponse, ifResponse] = await Promise.all([
                     fetch('artifacts/image/slices.bin', { cache: 'no-store' }),
                     fetch('artifacts/image/slices.manifest.json', { cache: 'no-store' }),
+                    fetch('artifacts/image/if.bin', { cache: 'no-store' }),
                 ]);
                 if (!response.ok) throw new Error(`HTTP ${response.status} for artifacts/image/slices.bin`);
+                if (!ifResponse.ok) throw new Error(`HTTP ${ifResponse.status} for artifacts/image/if.bin`);
                 const buffer = new Uint8Array(await response.arrayBuffer());
-                const base = 0x200000;
+                const ifBuffer = new Uint8Array(await ifResponse.arrayBuffer());
+                // Match the board flash map: BF slices at 0x0A0000 and the IF
+                // FAT12 volume at 0x0E0000. The shell, dictionaries and .EXE
+                // files the board boots from are only reachable there.
+                const base = 0x0A0000;
+                const ifBase = 0x0E0000;
                 if (base + buffer.length > sim.spiFlash.mem.length) {
                     throw new Error('slice image does not fit in config flash');
                 }
+                if (ifBase + ifBuffer.length > sim.spiFlash.mem.length) {
+                    throw new Error('IF image does not fit in config flash');
+                }
                 sim.spiFlash.mem.set(buffer, base);
+                sim.spiFlash.mem.set(ifBuffer, ifBase);
                 if (manifestResponse.ok) {
                     const manifest = await manifestResponse.json();
                     const id = manifest && manifest.snapshot ? manifest.snapshot.build : undefined;

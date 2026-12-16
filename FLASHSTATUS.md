@@ -6,7 +6,7 @@ Status: **layout and Phase 2–5 build 2026-12-16** (PUYA P25Q32H, 32 Mbit =
 64 slots at `0x0A0000`, and the IF FAT12 volume fills `0x0E0000`–`0x3FFFFF`
 with 32 files. Phase 2–5 (resident shell, IF `.EXE` packages, active/special
 slots, Ted special call and FAT attributes) is validated in the host
-simulator and full test suite (1,285 tests pass); the board was not reflashed for this pass.
+simulator and full test suite (1,286 tests pass); the board was not reflashed for this pass.
 
 ## ISA revision B (`LDI` zero-extension) — fit status 2026-12-15
 

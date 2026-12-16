@@ -65,6 +65,46 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
   assert.equal(result.memoryChanges.length, 0, 'the window was already written');
 });
 
+test('the IDE loads the BF slice image at 0x0A0000 and the IF volume at 0x0E0000', async () => {
+  const ui = makeUi('d16d');
+  ui.sliceAssetsLoaded = false;
+  ui.sliceAssetsPromise = null;
+  ui.imageBuildId = undefined;
+  ui.addTranscriptEntry = () => {};
+  ui.patchImageBuildId = () => {};
+  const slicesFile = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
+  const manifestFile = path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json');
+  const ifFile = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const file = path.resolve(ROOT, String(url));
+    return {
+      ok: fs.existsSync(file),
+      status: fs.existsSync(file) ? 200 : 404,
+      async arrayBuffer() {
+        const b = fs.readFileSync(file);
+        return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+      },
+      async json() { return JSON.parse(fs.readFileSync(file, 'utf8')); },
+    };
+  };
+  try {
+    assert.equal(await ui.loadSliceAssets(), true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const flash = ui.simulator.spiFlash.mem;
+  const slicesBytes = fs.readFileSync(slicesFile);
+  const ifBytes = fs.readFileSync(ifFile);
+  assert.deepEqual(Buffer.from(flash.slice(0x0A0000, 0x0A0000 + slicesBytes.length)), slicesBytes,
+                   'BF slices sit at the board base 0x0A0000');
+  assert.deepEqual(Buffer.from(flash.slice(0x0E0000, 0x0E0000 + ifBytes.length)), ifBytes,
+                   'the IF FAT12 volume sits at 0x0E0000');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.equal(ui.imageBuildId, manifest.snapshot.build >>> 0,
+               'the snapshot build id reaches the IDE kernel cell');
+});
+
 test('the IDE passes its fetched source map as the assembler includeFiles', () => {
   const ui = makeUi('nano');
   ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
