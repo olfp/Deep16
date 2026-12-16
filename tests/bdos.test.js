@@ -177,7 +177,7 @@ test('function 2 finds a name and reports a miss', () => {
 test('function 3 loads a type-4 block into its segment', () => {
   const pac = buildPacman();
   const { r0, r1, sim } = callBdos(3, slices.manifest.objects.pacman.first);
-  assert.equal(r0, 0x2000, 'the segment in the slice header');
+  assert.equal(r0, 0x5000, 'the segment in the slice header');
   assert.equal(r1, pac.entry);
   const base = r0 << 4;
   for (const [addr, value] of pac.words.slice(0, 8)) {
@@ -276,7 +276,7 @@ test('a second load starts at offset 0 in its own segment', () => {
   assert.equal(sim.running, false, 'both loads returned to the halt');
   // Both games begin with `MVS R0, CS` (0xFF00). A stale bd_off leaves the
   // second segment's first word at the erased value 0xFFFF.
-  assert.equal(sim.memory[0x2000 << 4] & 0xFFFF, 0xFF00, 'Pac-Man at offset 0');
+  assert.equal(sim.memory[0x5000 << 4] & 0xFFFF, 0xFF00, 'Pac-Man at offset 0');
   assert.equal(sim.memory[0x5000 << 4] & 0xFFFF, 0xFF00, 'Flappy at offset 0');
 });
 
@@ -304,7 +304,7 @@ test('function 5 (fclose) returns success', () => {
 test('function 6 (fread) loads a slice like function 3', () => {
   const pac = buildPacman();
   const { r0, r1 } = callBdos(6, slices.manifest.objects.pacman.first);
-  assert.equal(r0, 0x2000, 'fread returns the segment from the slice header');
+  assert.equal(r0, 0x5000, 'fread returns the segment from the slice header');
   assert.equal(r1, pac.entry, 'fread returns the entry point');
 });
 

@@ -306,6 +306,28 @@ test('the IF write cache flushes a 512-byte sector', () => {
     assert.equal(m.sim.spiFlash.mem[at + i], (i * 7) & 0xff, `byte ${i}`);
 });
 
+test('the IF write cache flushes a block-first sector whose first word has bit 15 set', () => {
+  // Raw disk data has no slice header. The flash write-protect check in
+  // fw_part2 must not inspect bit 15 of a cache sector's first word: a sector
+  // at a 4 KiB boundary whose first word is e.g. 0x9234 used to be skipped and
+  // later rewritten as zeroes.
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello if\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  const lba = 96;                         // 96 & 7 == 0: first sector of block 12
+  const pattern = (i) => (i === 0 ? 0x34 : i === 1 ? 0x92 : (i * 11 + 3) & 0xff);
+  m.sim.memory[0x330] = lba;
+  m.sim.memory[0x331] = 0;
+  m.sim.memory[0x332] = 0x0400;
+  for (let i = 0; i < 512; i++) m.sim.memory[0x0400 + i] = pattern(i);
+  m.call(32, 0x330);
+  m.call(37, 0);                          // close flushes the block
+  const at = 0x0E0000 + lba * 512;
+  for (const i of [0, 1, 2, 255, 511])
+    assert.equal(m.sim.spiFlash.mem[at + i], pattern(i), `byte ${i}`);
+});
+
 
 test('IF raw read of file cluster sectors', () => {
   const data = Buffer.alloc(1500, 0x5a);

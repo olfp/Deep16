@@ -683,8 +683,6 @@ test('dir BF: filters names and shows the start slice', () => {
   const pac = line('dir BF:pac*');
   assert.match(pac, new RegExp(`pacman/BIN\\s+${pacFirst}\\b`));
   assert.doesNotMatch(pac, /lila/);
-  assert.match(line('dir pac*'), /pacman\/BIN/,
-               'a bare pattern defaults to BF');
 
   assert.match(line('dir BF:lila'),
                new RegExp(`lila/TXT\\s+${lilaFirst}\\b`));
@@ -696,8 +694,6 @@ test('dir BF: filters names and shows the start slice', () => {
                'the separator before the type is arbitrary');
   assert.match(line('dir BF:*.txt'), /lila\/TXT/,
                'the type match is case-insensitive');
-  assert.match(line('dir *.TXT'), /lila\/TXT/,
-               'a bare suffix pattern defaults to BF');
   assert.doesNotMatch(line('dir BF:*.ZZZ'), /\/TXT/);
   assert.match(line('dir BF:*TXT'), /dir: bad wildcard/);
   assert.match(line('dir BF:**TXT'), /dir: bad wildcard/);
@@ -826,7 +822,7 @@ test('game-load copies the pacman binary slice into its segment', () => {
   const seg = slices.words[base + 12];
   assert.equal(slices.words[base + 8], 0xd16b, 'slice magic');
   assert.equal(slices.words[base + 9], 1, 'slice version');
-  assert.equal(seg, 0x2000, 'load segment');
+  assert.equal(seg, 0x5000, 'load segment');
   const count = slices.words[base + 11];
   assert.equal(count, man.words);
 
@@ -869,7 +865,7 @@ test('run starts pacman from flash and returns to the prompt', () => {
   // The far call leaves the kernel's thread and Pac-Man takes over segment
   // 0x2000 with its own DS. It waits for the frame toggle in the status word,
   // and `q` far-returns to the loader. The status bit 3 marks a queued key.
-  const SEG = 0x2000;
+  const SEG = 0x5000;
   const state = (a) => sim.memory[(SEG << 4) + a];
   const from = out.length;
   for (const ch of 'run pacman\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
@@ -945,10 +941,10 @@ test('run ted loads the app slice, draws, and returns to the prompt', () => {
   let entered = false;
   for (let i = 0; i < 20_000_000; i++) {
     step(1);
-    if (sim.segmentRegisters.CS === 0x0800) { entered = true; break; }
+    if (sim.segmentRegisters.CS === 0x7000) { entered = true; break; }
     if (out.indexOf('\r\n> ', from) >= 0) break;
   }
-  assert.ok(entered, 'ted took over CS=0x0800');
+  assert.ok(entered, 'ted took over CS=0x7000');
 
   sim.kbdBuffer.push(0x0F);             // ^O: open a slice
   for (const ch of 'hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));

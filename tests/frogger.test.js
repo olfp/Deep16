@@ -35,7 +35,7 @@ checkFrogger(frogger);
 test('the slice carries the art and sprite packs', () => {
   assert.equal(frogger.seg, FROGGER_SEG);
   assert.ok(frogger.codeMax < FROGGER_LIMIT, 'code below the tile pack');
-  assert.equal(BLOCK + frogger.max + 1 <= 0x10000, true, 'block fits its segment');
+  assert.ok(frogger.max < 0x4000, 'block fits its 64K segment');
   const packAt = (a) => frogger.words.find((w) => w[0] === a)?.[1];
   assert.equal(packAt(0x1000), 0x0A57, 'tile pack magic');
   assert.equal(packAt(0x1000 + 1), froggerArtTiles().length, 'tile count');

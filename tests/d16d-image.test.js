@@ -86,9 +86,7 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(node.words[0x00B5], node.bdosCore.words[0xB5], 'the core tail is staged');
   assert.notEqual(node.words[0x3FE9], 0xffff, 'the literal scanner is in the image');
   assert.equal(browser.symbols.scan_float, 0x3FE9, 'the literal scanner starts at 0x3FE9');
-  assert.equal(node.words[0x4330], 0xffff, 'the PACMAN gap carries no FPU code');
-  // The block (code, map, tables and tile pack) now runs past the BIOS, so
-  // the old flat-image bake path is only a slice loader on the board.
+  assert.equal(node.words[0x4330], 0xffff, 'the legacy PACMAN gap stays free');
 });
 
 test('the showcase does not overwrite any live kernel word', () => {
@@ -104,8 +102,8 @@ test('the showcase does not overwrite any live kernel word', () => {
 test('the slice blocks are built with their load segments', () => {
   const browser = Deep16D16DImage.build(sources);
   assert.equal(browser.flappy.seg, 0x5000);
-  assert.equal(browser.frogger.seg, 0x0600);
-  assert.equal(browser.pacman.seg, 0x2000);
+  assert.equal(browser.frogger.seg, 0x5000);
+  assert.equal(browser.pacman.seg, 0x5000);
   assert.equal(browser.flappy.words[0][0], 0, 'flappy starts at its entry');
   assert.equal(browser.frogger.words[0][0], 0, 'frogger starts at its entry');
   assert.ok(browser.flappy.codeMax < 0x1000, 'flappy code ends below the pack');
