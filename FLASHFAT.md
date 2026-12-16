@@ -63,7 +63,7 @@ needs the bootstrap work described below.
 | `start-mode` | Path |
 |---:|---|
 | 0 | base only — used by `make_dicts` for the `boot-dict` capture |
-| 1 | Forth: base + `util-dict` |
+| 1 | Shell: base + `util-dict`, then `SHELLUI.FTH` from IF (`forth` enters Forth) |
 | 2 | Forth+Asm: base + `util-dict` + `asm-dict` |
 | 3 | Lila: base + `lila-dict` + `lila` |
 
@@ -77,7 +77,7 @@ At the end of `start`:
     snapshot-init @ ?dup if execute then
   then
   0 boot-loaded !
-  start-mode 1 = if util-load then
+  start-mode 1 = if util-load s" shell" evaluate then
   start-mode 2 = if util-load asm-load then
   start-mode 3 = if
     s" lila-dict" load-dict 0= if s" lila" need then
@@ -251,7 +251,10 @@ Phase 5: complete.
 ### Resident shell, IF .EXE and special slots (2026-12-16)
 
 The resident shell lives in `screens/flash/shell.fth`, loaded with the
-util-dict boot path. Unknown top-level tokens are offered to its hook
+util-dict boot path; its interactive command loop is `SHELLUI.FTH`, loaded
+from IF at boot and unloaded with its marker when the user enters Forth, so
+the shell loop does not reduce dictionary headroom for large Forth apps.
+Typing `shell` at the Forth prompt reloads it. Unknown top-level tokens are offered to its hook
 (`DS:0xFA00`) after normal Forth lookup; built-in commands therefore still
 win. It provides `dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`,
 `load`, `list` and `ted` with `IF:` as the default device, explicit `BF:`,

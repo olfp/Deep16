@@ -4,9 +4,9 @@ Status: **layout and Phase 2–5 build 2026-12-16** (PUYA P25Q32H, 32 Mbit =
 4 MiB), with the D16D tile build. The parsed bitstream occupies the first
 434 KiB, the boot image sits at `0x080000`, the BF slice pool uses 60 of its
 64 slots at `0x0A0000`, and the IF FAT12 volume fills `0x0E0000`–`0x3FFFFF`
-with 32 files. Phase 2–5 (resident shell, IF `.EXE` packages, active/special
-slots, Ted special call and FAT attributes) is validated in the host
-simulator and full test suite (1,286 tests pass); the board was not reflashed for this pass.
+with 33 files. Phase 2–5 (resident shell, IF `.EXE` packages, active/special
+slots, Ted special call and FAT attributes) and the shell-first boot path are
+validated in the host simulator and full test suite (1,287 tests pass); the board was not reflashed for this pass.
 
 ## ISA revision B (`LDI` zero-extension) — fit status 2026-12-15
 
@@ -26,9 +26,10 @@ The final 2026-12-15 tile build places, routes and generates a bitstream at
 86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
 same image/BF layout; the Phase 1 native BDOS/FAT boot loader adds only
 170 words in the free image tail at 0x6E80-0x6F29. The current kernel build is
-`7d338fb5bf5ff4c0` (payload CRC `0x3983`, 9,514 BIOS words); it adds the
-resident-shell dispatch hook and the special call-far metadata without moving
-the image window. The board still carries an older flashed image until the
+`e9923f5701437ae9` (payload CRC `0xdee9`, 9,514 BIOS words); it carries the
+resident-shell dispatch hook and special call-far metadata, and updates the
+input-restore tokenizer mirrors for the shell-to-Forth transition, without
+moving the image window. The board still carries an older flashed image until the
 next flash. The JS, WASM and RTL-wasm cores, the IDE and the whole test suite
 also run revision B.
 
@@ -41,7 +42,7 @@ also run revision B.
 | boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
 | BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 60 used | `0x3C000`, slices 0–59 |
 | BF free | `0x0DE000`–`0x0DFFFF` | 16 KiB | 4 slots |
-| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 32 files, 686 clusters |
+| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 33 files, 688 clusters |
 
 The bitstream `.fs` is 3,557,209 bytes of ASCII; its parsed binary is 444,430
 bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
@@ -106,6 +107,14 @@ The kernel offers unknown top-level tokens to a resident Forth hook
 `IF:` and `SD:` prefixes select the volume, and `dir` keeps the existing
 wildcard modes and BF listing fallback.
 
+Start-mode 1 boots into the shell: `start-tail.fth` runs `s" shell" evaluate`,
+which loads `SHELLUI.FTH` from IF and starts the `shell> ` loop with the
+`Deep16 shell` banner. Typing `forth` loads `FORTH.EXE`, prints
+`Hello DeepForth!`, restores the outer input and returns to the normal Forth
+`> ` prompt. The interactive loop lives in `SHELLUI.FTH` and is removed by
+its marker when Forth starts, keeping the dictionary headroom needed by large
+apps such as `chessui`; `shell` at the Forth prompt reloads it.
+
 Forth sources, apps, samples and assets live on IF as FAT12 files. Executables
 use the chunked `0xD16E` format (version 1, checksum, entry segment/offset,
 up to 32 segments); the loader validates magic, version, checksum, entry
@@ -127,13 +136,13 @@ word has bit 15 set.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0x3983`, build `7d338fb5bf5ff4c0` (the native Phase 1 BDOS/FAT loader lives
+  `0xdee9`, build `e9923f5701437ae9` (the native Phase 1 BDOS/FAT loader lives
   in the 0x6E80-0x6F29 free kernel gap; the shell hook/call-far metadata uses
   the free DS gap at 0xFA00+ and the kernel 0x2E80 block; image/BF layout is
   unchanged).
-- Slice image: build `261216-1534 a29e7e47`, 60 slices / 245,760 bytes,
-  manifest `artifacts/image/slices.manifest.json`; the IF volume is 32 files /
-  686 clusters in `artifacts/image/if.bin`.
+- Slice image: build `261216-1624 a53e3a6e`, 60 slices / 245,760 bytes,
+  manifest `artifacts/image/slices.manifest.json`; the IF volume is 33 files /
+  688 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.
