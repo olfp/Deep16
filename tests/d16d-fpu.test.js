@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { loadBrowserScripts, ROOT, bdosSource } from './helpers.js';
+import { loadBrowserScripts, ROOT, bdosSource, makeIncludeResolver } from './helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
                    'js/deep16_simulator.js', 'js/deep16_d16d_image.js');
@@ -26,6 +26,7 @@ const image = Deep16D16DImage.assembleNano({
   bdosBlock: bdosSource(),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = image.result.symbols;
 const LIB = 0x5800;

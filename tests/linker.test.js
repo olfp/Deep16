@@ -30,6 +30,33 @@ test('a flat link reproduces direct assembly word for word', () => {
   assert.deepEqual(Array.from(linked.flatView.words), Array.from(expected));
 });
 
+test('a link forwards includeFiles and resolveInclude to chapter assembly', () => {
+  const viaFiles = linker().link({
+    chapters: [Linker.flat({
+      id: 'flat',
+      sources: ['.org 0\n.include "asm/inc.asm"\n'],
+    })],
+    window: 0x40,
+    includeFiles: { 'asm/inc.asm': '.word 0x1234\n' },
+  });
+  assert.equal(viaFiles.flatView.success, true, viaFiles.flatView.errors.join('; '));
+  assert.equal(viaFiles.flatView.words[0], 0x1234);
+
+  const viaResolver = linker().link({
+    chapters: [Linker.flat({
+      id: 'flat',
+      sources: ['.org 0\n.include "asm/second.asm"\n'],
+    })],
+    window: 0x40,
+    resolveInclude: (request) => {
+      assert.equal(request, 'asm/second.asm');
+      return '.word 0x5678\n';
+    },
+  });
+  assert.equal(viaResolver.flatView.success, true, viaResolver.flatView.errors.join('; '));
+  assert.equal(viaResolver.flatView.words[0], 0x5678);
+});
+
 test('the manifest names the flat chapter and its window', () => {
   const linked = flat('NOP\n', { window: 0x20 });
   assert.equal(linked.manifest.format, 1);

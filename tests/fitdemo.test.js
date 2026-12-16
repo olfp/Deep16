@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ROOT, readTileText, bdosSource } from './helpers.js';
+import { ROOT, readTileText, bdosSource, makeIncludeResolver } from './helpers.js';
 
 for (const file of [
   'js/deep16_assembler.js',
@@ -38,6 +38,7 @@ function makeSimulator() {
     bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
     defines: { CONSOLE_MIRROR: 1, CONSOLE_PS2: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
 
   const sim = new Deep16Simulator();

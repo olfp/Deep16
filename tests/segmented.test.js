@@ -16,7 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage } from './helpers.js';
+import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS } from '../scripts/make_slices.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
@@ -45,6 +45,7 @@ const kernel = assemble(kernelSource,
 const relocated = globalThis.Deep16D16DImage.assembleNano({
   kernel: kernelSource,
   defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = relocated.result.symbols;
 const imageWords = relocated.words;

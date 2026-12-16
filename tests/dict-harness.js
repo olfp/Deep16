@@ -10,7 +10,7 @@ process.env.D16SEG = '1';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ROOT } from './helpers.js';
+import { ROOT, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS, TYPES } from '../scripts/make_slices.mjs';
 
 const { buildImage } = await import('../scripts/make_image.mjs');
@@ -33,6 +33,7 @@ export const symbols = Deep16D16DImage.assembleNano({
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_UART: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 }).result.symbols;
 
 export const shipped = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.bin'));
@@ -67,6 +68,7 @@ export const mirror = Deep16D16DImage.assembleNano({
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
 mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];

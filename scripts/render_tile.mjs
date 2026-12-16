@@ -18,6 +18,7 @@ import { encodePng, writePng } from './lib_png.mjs';
 import { flappyArtPack, pacmanArtPack, froggerArtPack } from './make_tile_font.mjs';
 import { froggerSpritePack } from './make_frogger_sprites.mjs';
 import { birdSpriteWords } from './make_bird_sprite.mjs';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOWCASE_BASE = 0x4A00;
@@ -92,6 +93,7 @@ function boot(scene) {
     packs: { flappy: flappyArtPack(), flappySprites: birdSpriteWords(),
               pacman: pacmanArtPack(), frogger: froggerArtPack(),
               froggerSprites: froggerSpritePack() },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const symbols = new Assembler().assemble(src.showcase).symbols;
 

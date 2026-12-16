@@ -105,7 +105,8 @@ class Deep16D16DImage {
   }
 
   static assembleNano({ kernel, softfloat = null, forthFloat = null, bdosBlock = null,
-                        illBlock = null, defines = {} } = {}) {
+                        illBlock = null, defines = {},
+                        resolveInclude = undefined, includeFiles = undefined } = {}) {
     if (typeof Deep16Assembler !== 'function') throw new Error('Deep16Assembler is not loaded');
     if (typeof kernel !== 'string' || !kernel.trim()) throw new Error('nano image needs kernel source');
     if (softfloat !== null && (typeof softfloat !== 'string' || !softfloat.trim())) {
@@ -156,12 +157,16 @@ class Deep16D16DImage {
 
     // The FPU image carries fexp32/flog32 at 0x6000, so it needs 0x7000 words.
     const WINDOW = (softfloat !== null || defs.D16D) ? 0x7000 : 0x6000;
+    const includeOptions = {};
+    if (resolveInclude !== undefined) includeOptions.resolveInclude = resolveInclude;
+    if (includeFiles !== undefined) includeOptions.includeFiles = includeFiles;
     const linked = new Deep16Linker(Deep16Assembler).link({
       chapters,
       defines: defs,
       window: WINDOW,
       fill: 0xFFFF,
       flatChapter: 'flat',
+      ...includeOptions,
     });
     const result = linked.flatView.result;
     if (!result.success) throw new Error('kernel does not assemble: ' + result.errors.join('; '));
@@ -234,7 +239,8 @@ class Deep16D16DImage {
   // CONSOLE_UART output path, but reads input from the D16nano keyboard FIFO
   // instead of the serial UART.
   static buildNano({ kernel, softfloat = null, forthFloat = null, bdosBlock = null,
-                     illBlock = null, defines = {} } = {}) {
+                     illBlock = null, defines = {},
+                     resolveInclude = undefined, includeFiles = undefined } = {}) {
     const image = this.assembleNano({
       kernel,
       softfloat,
@@ -242,6 +248,8 @@ class Deep16D16DImage {
       bdosBlock,
       illBlock,
       defines: { CONSOLE_MIRROR: 1, CONSOLE_PS2: 1, ...defines },
+      resolveInclude,
+      includeFiles,
     });
     const result = image.result;
     const img = {
@@ -450,9 +458,14 @@ class Deep16D16DImage {
   static build({ kernel, softfloat = null, forthFloat = null, bdosBlock = null,
                  illBlock = null, showcase, flappy, flappyDefs,
                  pacmanMap, pacmanGame, frogger, defines = {}, packs = {},
-                 layouts = null, layoutBase = 0x6a90 } = {}) {
+                 layouts = null, layoutBase = 0x6a90,
+                 resolveInclude = undefined, includeFiles = undefined } = {}) {
     if (typeof kernel !== 'string' || !kernel.trim()) throw new Error('D16D image needs kernel source');
     if (typeof showcase !== 'string') throw new Error('D16D image needs the showcase source');
+    const includeOptions = {};
+    if (resolveInclude !== undefined) includeOptions.resolveInclude = resolveInclude;
+    if (includeFiles !== undefined) includeOptions.includeFiles = includeFiles;
+    const assemblePart = (src) => new Deep16Assembler().assemble(src, includeOptions);
 
     // The board image carries the soft-float library so the D16D ILL handler
     // can execute trapped FPU words from the BIOS segment. Callers that do not
@@ -464,29 +477,31 @@ class Deep16D16DImage {
       bdosBlock,
       illBlock,
       defines: { D16D: 1, ...defines },
+      resolveInclude,
+      includeFiles,
     });
     const kres = kernelImage.result;
     const words = kernelImage.words;
     const outOfWindow = new Set(kernelImage.outOfWindow);
 
-    const sres = new Deep16Assembler().assemble(showcase);
+    const sres = assemblePart(showcase);
     if (!sres.success) throw new Error('showcase does not assemble: ' + sres.errors.join('; '));
 
     let fres = null;
     if (typeof flappy === 'string' && typeof flappyDefs === 'string') {
-      fres = new Deep16Assembler().assemble(`${flappyDefs}\n${flappy}`);
+      fres = assemblePart(`${flappyDefs}\n${flappy}`);
       if (!fres.success) throw new Error('flappy does not assemble: ' + fres.errors.join('; '));
     }
 
     if (typeof pacmanMap !== 'string' || typeof pacmanGame !== 'string') {
       throw new Error('D16D image needs the pacman sources');
     }
-    const pres = new Deep16Assembler().assemble(`${pacmanMap}\n${pacmanGame}`);
+    const pres = assemblePart(`${pacmanMap}\n${pacmanGame}`);
     if (!pres.success) throw new Error('pacman does not assemble: ' + pres.errors.join('; '));
 
     let gres = null;
     if (typeof frogger === 'string') {
-      gres = new Deep16Assembler().assemble(frogger);
+      gres = assemblePart(frogger);
       if (!gres.success) throw new Error('frogger does not assemble: ' + gres.errors.join('; '));
     }
 

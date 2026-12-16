@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
-import { ROOT } from './helpers.js';
+import { ROOT, makeIncludeResolver } from './helpers.js';
 import { flappyArtPack, pacmanArtPack, froggerArtPack } from '../scripts/make_tile_font.mjs';
 import { layoutWords } from '../scripts/make_ps2map.mjs';
 
@@ -35,7 +35,8 @@ const frogger = fs.readFileSync(path.join(ROOT, 'asm', 'showcase', 'frogger_demo
 
 const packs = { flappy: flappyArtPack(), pacman: pacmanArtPack(), frogger: froggerArtPack() };
 const sources = { kernel, softfloat, forthFloat, bdosBlock, illBlock, showcase, flappy, flappyDefs,
-                  pacmanMap, pacmanGame, frogger, packs, layouts: layoutWords() };
+                  pacmanMap, pacmanGame, frogger, packs, layouts: layoutWords(),
+                  resolveInclude: makeIncludeResolver(ROOT) };
 
 test('browser builder matches the Node D16D image word for word', () => {
   const node = buildImage();
@@ -44,6 +45,7 @@ test('browser builder matches the Node D16D image word for word', () => {
   // the browser builder has no source hash to patch. Everything else must match.
   const idCell = Deep16D16DImage.assembleNano({
     kernel, softfloat, forthFloat, bdosBlock, illBlock, defines: { D16D: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   }).result.symbols.image_build_id;
   const a = Array.from(browser.words);
   const b = Array.from(node.words);
@@ -140,6 +142,15 @@ test('the BIOS scatter carries the FPU library to segment 0x3000', () => {
 test('a broken kernel reports the assembler error', () => {
   assert.throws(() => Deep16D16DImage.build({ ...sources, kernel: 'NOT A WORD' }),
                 /kernel does not assemble/);
+});
+
+test('the browser image builder forwards a browser include map', () => {
+  const image = Deep16D16DImage.assembleNano({
+    kernel: '.org 0\n.include "asm/tiny.asm"\n',
+    includeFiles: { 'asm/tiny.asm': '  .word 0xBEEF\n' },
+  });
+  assert.equal(image.result.success, true, image.result.errors.join('; '));
+  assert.equal(image.words[0], 0xBEEF);
 });
 
 test('missing showcase sources are rejected', () => {

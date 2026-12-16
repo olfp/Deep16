@@ -7,6 +7,147 @@ class Deep16Assembler {
         this.aliases = {};
     }
 
+    // ---- .include preprocessing -------------------------------------------
+    // The assembler is browser-safe, so it cannot read files itself. A caller
+    // supplies either options.resolveInclude(path, from) or an includeFiles
+    // map/object of root-relative path -> source text. Includes are expanded
+    // textually before conditional assembly, so defines, labels and .ifdef
+    // blocks span include boundaries. Paths are normalized relative to the
+    // repository root; a path starting with ./ or ../ resolves against the
+    // including file.
+    normalizeIncludePath(request, from = null) {
+        if (typeof request !== 'string' || !request.trim()) {
+            throw new Error('.include path is empty');
+        }
+        let p = request.trim().replace(/\\/g, '/');
+        if (p.startsWith('/')) p = p.replace(/^\/+/, '');
+        if (from && (p.startsWith('./') || p.startsWith('../'))) {
+            const slash = from.lastIndexOf('/');
+            const dir = slash >= 0 ? from.slice(0, slash) : '';
+            p = (dir ? `${dir}/` : '') + p;
+        }
+        const parts = [];
+        for (const seg of p.split('/')) {
+            if (!seg || seg === '.') continue;
+            if (seg === '..') {
+                if (parts.length === 0) {
+                    throw new Error(`.include path escapes the repository root: ${request}`);
+                }
+                parts.pop();
+            } else {
+                parts.push(seg);
+            }
+        }
+        if (parts.length === 0) throw new Error(`Invalid .include path: ${request}`);
+        return parts.join('/');
+    }
+
+    parseIncludeDirective(line) {
+        const clean = this.stripComment(line).trim();
+        const m = /^\.include\b(.*)$/i.exec(clean);
+        if (!m) return null;
+        const rest = m[1].trim();
+        if (!rest.startsWith('"')) throw new Error('.include expects a quoted path');
+        let end = -1;
+        for (let i = 1; i < rest.length; i++) {
+            if (rest[i] === '\\') { i++; continue; }
+            if (rest[i] === '"') { end = i; break; }
+        }
+        if (end < 0) throw new Error('Unterminated string in .include path');
+        const trailing = rest.slice(end + 1).trim();
+        if (trailing) throw new Error(`Unexpected text after .include path: ${trailing}`);
+        return this.parseStringLiteral(rest.slice(0, end + 1));
+    }
+
+    fetchInclude(path, from, options) {
+        if (typeof options.resolveInclude === 'function') {
+            return options.resolveInclude(path, from);
+        }
+        if (options.resolveInclude === null && options.includeFiles == null) {
+            throw new Error(`Cannot resolve .include "${path}": no include resolver provided`);
+        }
+        const files = options.includeFiles;
+        if (files != null) {
+            if (files instanceof Map) {
+                if (files.has(path)) return files.get(path);
+                for (const [key, value] of files) {
+                    try {
+                        if (this.normalizeIncludePath(String(key), from) === path) return value;
+                    } catch { /* ignore non-path keys */ }
+                }
+            } else if (typeof files === 'object') {
+                if (Object.prototype.hasOwnProperty.call(files, path)) return files[path];
+                for (const [key, value] of Object.entries(files)) {
+                    try {
+                        if (this.normalizeIncludePath(key, from) === path) return value;
+                    } catch { /* ignore non-path keys */ }
+                }
+            }
+            throw new Error(`Included file not found: ${path}`);
+        }
+        throw new Error(`Cannot resolve .include "${path}": no include resolver provided`);
+    }
+
+    expandIncludes(source, options, errors) {
+        const out = [];
+        const origins = [];
+        const active = [];
+        const topFile = typeof options.sourceFile === 'string' && options.sourceFile
+            ? this.normalizeIncludePath(options.sourceFile, null) : null;
+        if (topFile) active.push(topFile);
+        const visit = (text, file) => {
+            const lines = text.split('\n');
+            for (let j = 0; j < lines.length; j++) {
+                const raw = lines[j];
+                const clean = this.stripComment(raw).trim();
+                if (/^\.include\b/i.test(clean)) {
+                    const where = file ? `${file}:${j + 1}` : `Line ${j + 1}`;
+                    try {
+                        const request = this.parseIncludeDirective(raw);
+                        const target = this.normalizeIncludePath(request, file);
+                        if (active.includes(target)) {
+                            throw new Error(`Circular .include: ${[...active, target].join(' -> ')}`);
+                        }
+                        const included = this.fetchInclude(target, file, options);
+                        if (typeof included !== 'string') {
+                            throw new Error(`Included source "${target}" is missing or not text`);
+                        }
+                        active.push(target);
+                        try { visit(included, target); }
+                        finally { active.pop(); }
+                    } catch (error) {
+                        errors.push(`${where}: ${error.message}`);
+                        out.push('');
+                        origins.push({ file, line: j + 1 });
+                    }
+                    continue;
+                }
+                out.push(raw);
+                origins.push({ file, line: j + 1 });
+            }
+        };
+        visit(source, topFile);
+        return { lines: out, origins };
+    }
+
+    originAt(index, origins) {
+        const o = origins && origins[index];
+        if (o && o.file) return { file: o.file, line: o.line };
+        return { file: null, line: o ? o.line : index + 1 };
+    }
+
+    // Top-level diagnostics keep the historical "Line 12" prefix; included
+    // lines name their file so an error can be found across includes.
+    errorPrefix(index, origins) {
+        const o = this.originAt(index, origins);
+        return o.file ? `${o.file}:${o.line}` : `Line ${o.line}`;
+    }
+
+    describeLine(index, origins) {
+        const o = this.originAt(index, origins);
+        return o.file ? `${o.file}:${o.line}` : `line ${o.line}`;
+    }
+
     assemble(source, options = {}) {
         this.labels = {};
         this.symbols = {};
@@ -51,10 +192,12 @@ class Deep16Assembler {
         };
 
         if (window.Deep16Debug) console.log('=== ASSEMBLER FIRST PASS ===');
-        // Conditional assembly is resolved first: inactive branches become empty
-        // lines, so both passes below (and their line numbers) see the source
-        // the caller actually asked for.
-        const lines = this.applyConditionals(source.split('\n'), options.defines, errors);
+        // Include files are expanded once, then conditionals are resolved:
+        // inactive branches become empty lines, so both passes below (and
+        // their line origins) see the source the caller actually asked for.
+        const expanded = this.expandIncludes(source, options, errors);
+        const origins = expanded.origins;
+        const lines = this.applyConditionals(expanded.lines, options.defines, errors, origins);
         // A label written twice is always a mistake: the second .org silently
         // re-points the name at new code while callers keep the old address in
         // the same symbol table. Both passes would still "succeed", so catch it
@@ -83,12 +226,14 @@ class Deep16Assembler {
                         // rest of the source sees before the build stops on the
                         // error above. Renaming is the fix.
                         errors.push(
-                            `Duplicate label '${label}' at line ${i + 1}; ` +
-                            `first defined at line ${first.line} (0x${first.address.toString(16)})`);
+                            `Duplicate label '${label}' at ${this.describeLine(i, origins)}; ` +
+                            `first defined at ${first.line} (0x${first.address.toString(16)})`);
                     }
                     this.labels[label] = address;
                     this.symbols[label] = address;
-                    if (!labelDefs.has(label)) labelDefs.set(label, { line: i + 1, address });
+                    if (!labelDefs.has(label)) {
+                        labelDefs.set(label, { line: this.describeLine(i, origins), address });
+                    }
                     segmentMap.set(address, currentSegment);
                     if (window.Deep16Debug) console.log(`LABEL: ${label} at 0x${address.toString(16)}`);
                 } else if (line.startsWith('.word')) {
@@ -289,7 +434,7 @@ class Deep16Assembler {
                     }
                 }
             } catch (error) {
-                errors.push(`Line ${i + 1}: ${error.message}`);
+                errors.push(`${this.errorPrefix(i, origins)}: ${error.message}`);
                 assemblyListing.push({ 
                     address: address,
                     error: error.message,
@@ -335,7 +480,7 @@ class Deep16Assembler {
     // `defines`. It is resolved before either pass: a line in an inactive branch
     // is replaced with an empty string, not removed, so the pass line numbers
     // still match the source. Nesting is tracked on a stack.
-    applyConditionals(lines, defines, errors) {
+    applyConditionals(lines, defines, errors, origins = null) {
         const defined = new Set();
         const add = (name) => { if (typeof name === 'string') defined.add(name.trim().toUpperCase()); };
         if (Array.isArray(defines)) defines.forEach(add);
@@ -366,13 +511,13 @@ class Deep16Assembler {
                 active = active && !defined.has(name);
             } else if (kind === 'else') {
                 const frame = stack[stack.length - 1];
-                if (!frame) { errors.push(`Line ${i + 1}: .else without .if`); continue; }
-                if (frame.seenElse) { errors.push(`Line ${i + 1}: duplicate .else`); continue; }
+                if (!frame) { errors.push(`${this.errorPrefix(i, origins)}: .else without .if`); continue; }
+                if (frame.seenElse) { errors.push(`${this.errorPrefix(i, origins)}: duplicate .else`); continue; }
                 frame.seenElse = true;
                 active = frame.parent && !frame.cond;
             } else { // endif
                 const frame = stack.pop();
-                if (!frame) { errors.push(`Line ${i + 1}: .endif without .if`); continue; }
+                if (!frame) { errors.push(`${this.errorPrefix(i, origins)}: .endif without .if`); continue; }
                 active = frame.parent;
             }
         }

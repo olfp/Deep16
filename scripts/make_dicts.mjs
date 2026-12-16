@@ -35,6 +35,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
@@ -174,6 +175,7 @@ async function main() {
     bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
     defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const sym = mirror.result.symbols;
   for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',

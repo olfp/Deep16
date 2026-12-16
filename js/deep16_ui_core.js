@@ -22,6 +22,8 @@ class DeepWebUI {
         // without another round trip.
         this.tileBuild = null;
         this.d16dSources = null;
+        this.bdosSource = null;
+        this.biosSource = null;
         this.sliceAssetsLoaded = false;
         // 60 Hz display clock and the status word it drives at 0xF0066.
         this.tileClock = null;
@@ -446,6 +448,14 @@ class DeepWebUI {
         sim.memory[(0x1000 << 4) + cell + 1] = (this.imageBuildId >>> 16) & 0xffff;
     }
 
+    // Root-relative sources the assembler `.include` directive can pull in.
+    // The compiler stays browser-safe: it receives this text map instead of
+    // reading files itself.
+    includeFiles() {
+        if (!this.biosSource) return undefined;
+        return { 'asm/bios.asm': this.biosSource };
+    }
+
     // Build the generic nano console image from the editor kernel. The image
     // is flat, but D16SEG execution needs the loader's three physical copies;
     // scatterD16SEG() lays them out in the JS memory exactly as the RTL flash
@@ -458,6 +468,7 @@ class DeepWebUI {
           kernel: kernelSource,
           bdosBlock: this.bdosSource || null,
           defines: this.assembleDefines(),
+          includeFiles: this.includeFiles(),
         });
         this.stampImageBuildId(image);
         Deep16D16DImage.scatterD16SEG(image.words, {
@@ -509,6 +520,7 @@ class DeepWebUI {
           pacmanGame: this.d16dSources.pacmanGame,
           frogger: this.d16dSources.frogger,
           defines: this.assembleDefines(),
+          includeFiles: this.includeFiles(),
         });
         this.stampImageBuildId(image);
         Deep16D16DImage.scatterD16SEG(image.words, {
@@ -2529,7 +2541,10 @@ class DeepWebUI {
             } else if (this.consoleMode() === 'tiles' && this.tileBuild === 'd16d') {
                 result = this.buildD16DImage(source);
             } else {
-                result = this.assembler.assemble(source, { defines: this.assembleDefines() });
+                result = this.assembler.assemble(source, {
+                    defines: this.assembleDefines(),
+                    includeFiles: this.includeFiles(),
+                });
             }
             if (window.Deep16Debug) console.log("Assembly result:", result);
             
@@ -4038,6 +4053,7 @@ class DeepWebUI {
             
             this.tileBuild = (example && example.build) ? example.build : null;
             this.d16dSources = null;
+            this.biosSource = null;
 
             // A new example starts from the reset vector, not from the old
             // program's current PC. The boot ROM then enters the newly built
@@ -4070,6 +4086,12 @@ class DeepWebUI {
                 } catch (error) {
                     this.addTranscriptEntry(`BDOS source failed: ${error.message}`, 'error');
                 }
+                try {
+                    const bios = await fetch('asm/bios.asm', { cache: 'no-store' });
+                    if (bios.ok) this.biosSource = await bios.text();
+                } catch (error) {
+                    this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');
+                }
             }
 
             if (this.tileBuild === 'd16d') {
@@ -4100,6 +4122,12 @@ class DeepWebUI {
                     this.bdosSource = this.d16dSources.bdosBlock;
                 } catch (error) {
                     this.addTranscriptEntry(`D16D sources failed: ${error.message}`, 'error');
+                }
+                try {
+                    const bios = await fetch('asm/bios.asm', { cache: 'no-store' });
+                    if (bios.ok) this.biosSource = await bios.text();
+                } catch (error) {
+                    this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');
                 }
                 this.setConsoleMode('tiles', { rebuild: false });
             }

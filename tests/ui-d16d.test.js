@@ -64,6 +64,14 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
   assert.equal(result.memoryChanges.length, 0, 'the window was already written');
 });
 
+test('the IDE passes its fetched source map as the assembler includeFiles', () => {
+  const ui = makeUi('nano');
+  ui.biosSource = '; browser-side include source\n';
+  assert.deepEqual(ui.includeFiles(), { 'asm/bios.asm': ui.biosSource });
+  const result = ui.buildNanoImage(`.include "asm/bios.asm"\n${kernel}`, { bootScript: false });
+  assert.equal(result.success, true, result.errors.join('; '));
+});
+
 test('the IDE builder scatters the D16SEG copies and disables the board script', () => {
   const ui = makeUi();
   const result = ui.buildD16DImage(kernel, { bootScript: false });

@@ -34,6 +34,7 @@ import { writePs2Layouts, layoutWords, PS2_LAYOUT_BASE, LAYOUT_WORDS,
          LAYOUT_COUNT } from './make_ps2map.mjs';
 import { buildShowcase, checkShowcase, SHOWCASE_SEG_BASE,
          buildPacman, checkPacman, PACMAN_SEG_BASE } from './make_showcase.mjs';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -171,6 +172,7 @@ export function buildImage() {
     window: WINDOW,
     fill: FILL,
     flatChapter: 'flat',
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const res = linked.flatView.result;
   if (!res.success) throw new Error(`${SOURCE_LABEL} does not assemble: ` + res.errors.join('; '));

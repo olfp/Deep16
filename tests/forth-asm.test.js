@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ROOT } from './helpers.js';
+import { ROOT, makeIncludeResolver } from './helpers.js';
 
 process.env.D16NANO = '1';
 process.env.D16D = '1';
@@ -36,6 +36,7 @@ const mirror = D.assembleNano({
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = mirror.result.symbols;
 mirror.words[sym.image_build_id] = image.words[sym.image_build_id];

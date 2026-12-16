@@ -406,3 +406,68 @@ test('the D16D kernel has no duplicate labels and no overlaps', () => {
   assert.equal(res.success, true, res.errors.join('; '));
   assert.deepEqual(res.overlap, [], 'the shipping kernel has no double writes');
 });
+
+// ---- .include preprocessing ----------------------------------------------
+
+test('.include expands another source at the current point', () => {
+  const res = assemble('.org 0\n.include "asm/part.asm"\n  LDI VALUE\n', {
+    includeFiles: { 'asm/part.asm': '.equ VALUE, 42\n  .word 0x1234\n' },
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.deepEqual(res.memoryChanges.map((c) => [c.address, c.value]),
+                   [[0, 0x1234], [1, 42]]);
+  assert.equal(res.symbols.VALUE, 42);
+});
+
+test('.include is recursive and keeps defines and conditionals across files', () => {
+  const res = assemble('.org 0\n.include "asm/outer.asm"\n', {
+    defines: { FLAG: 1 },
+    includeFiles: {
+      'asm/outer.asm': '.include "./inner.asm"\n  LDI INNER\n',
+      'asm/inner.asm': '.equ INNER, 0x55\n.ifdef FLAG\n  .word 0xAA\n.else\n  .word 0xBB\n.endif\n',
+    },
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.deepEqual(res.memoryChanges.map((c) => c.value), [0xAA, 0x55]);
+  assert.equal(res.symbols.INNER, 0x55);
+});
+
+test('.include reports cycles with the file chain', () => {
+  const res = assemble('.org 0\n.include "asm/a.asm"\n', {
+    includeFiles: {
+      'asm/a.asm': '.include "asm/b.asm"\n',
+      'asm/b.asm': '.include "asm/a.asm"\n',
+    },
+  });
+  assert.equal(res.success, false);
+  assert.match(res.errors.join('; '), /Circular \.include: asm\/a\.asm -> asm\/b\.asm -> asm\/a\.asm/);
+});
+
+test('.include reports missing files and missing resolvers', () => {
+  const missing = assemble('.org 0\n.include "asm/a.asm"\n', {
+    includeFiles: { 'asm/a.asm': '.include "asm/missing.asm"\n' },
+  });
+  assert.equal(missing.success, false);
+  assert.match(missing.errors.join('; '), /asm\/a\.asm:1: Included file not found: asm\/missing\.asm/);
+
+  const noResolver = assemble('.org 0\n.include "asm/a.asm"\n', { resolveInclude: null });
+  assert.equal(noResolver.success, false);
+  assert.match(noResolver.errors.join('; '), /no include resolver provided/);
+});
+
+test('an error inside an include names that file, and later lines keep their source line', () => {
+  const res = assemble('.org 0\n.include "asm/bad.asm"\n  BADOP\n', {
+    includeFiles: { 'asm/bad.asm': '  BADINSTR\n' },
+  });
+  assert.equal(res.success, false);
+  assert.match(res.errors.join('; '), /asm\/bad\.asm:1: Unknown instruction: BADINSTR/);
+  assert.match(res.errors.join('; '), /Line 3: Unknown instruction: BADOP/);
+});
+
+test('an includeFiles Map resolves the same paths as a plain object', () => {
+  const res = assemble('.org 0\n.include "asm/part.asm"\n', {
+    includeFiles: new Map([['asm/part.asm', '  .word 0xBEEF\n']]),
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.equal(res.memoryChanges[0].value, 0xBEEF);
+});
