@@ -2045,3 +2045,56 @@ halts with `uart = HEAP!` after the one retry.
 | `HeapOom.Mod` | oversized `Heap.Alloc(30000)` collects once, retries, then `uart = HEAP!`, halted |
 | `GcTest` / `GcTest2` / `GcSweep` / `GcSweep2` / `GcStale` / `GcCoalesce` / `GcSplit` | unchanged |
 | `Pointers` / `HeapProbe` / `DescMap` | pass with the new `Gc.asm Heap.asm HeapCore.asm` link line |
+
+
+## 43. M2 target library: slice write, rename and workflow checks
+
+The M2 simulator side is now exercised by real programs over both file
+backends. The additions span the three library modules and one bridge bug
+found while wiring the slice writer.
+
+### 43.1 BdosStub enters BDOS with ES = DS
+
+`fwrite` (BDOS 7) reads its source cells through `ES`, taking `R4` as a
+caller-DS offset. In the app-slice layout `DS=0x9000` and `ES=0`, so the raw
+call would read the low kernel image instead of the fixture buffer. `BdosStub`
+now saves the caller's `ES`, sets `ES = DS` before the far jump for both
+`Call` and `Call4`, and restores `ES` after return. The original stack frame
+offsets were shifted by the extra saved cell; existing BDOS, SD and IF
+fixtures remained unchanged.
+
+### 43.2 Library additions
+
+| Module | Addition | BDOS / behaviour |
+|---|---|---|
+| `Files` | `Text* = 3`, `Binary* = 4` | type constants for `Create` |
+| `Files` | `Find(name, r1)` | BDOS 2 lookup; first slice or `0xFFFF` with `r1 = 2` |
+| `Files` | `WriteSlice(slice, src, cells, r1)` | BDOS 7; saves/restores the shared `DS:0x2FB8` count cell around the call, source is a raw 2,048-cell slice image |
+| `Sd` | `Rename(old, new, err)` | BDOS 9; normalises its direct `FAT_E*` result to `0` or `-1` with the code in `err` |
+| `Strings` | `Append`, `Extract`, `Insert`, `Delete`, `Pos`, `Cap` | address-based NUL-terminated operations matching the existing `Length`/`Copy`/`Compare` convention |
+
+`WriteSlice` preserves the header cells (0..7) in the caller's source buffer;
+`FilesWrite.Mod` reads a newly created slice first, edits cells 8.. onward,
+writes the whole slice back with count 2048, and confirms `Size` sees the
+trimmed text length.
+
+### 43.3 Verified fixtures
+
+| Fixture | Result |
+|---|---|
+| `StringsOps.Mod` | `strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1` |
+| `FilesWrite.Mod` (`--slice`) | `files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
+| `SdWorkflow.Mod` (`--sd`) | `m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1` |
+
+The workflow fixture creates and writes `M2WORK.TXT`, renames it to
+`M2DONE.TXT`, verifies the old name is missing with `ErrNotFound`, verifies the
+new name keeps 700 bytes byte-for-byte, rejects a rename onto existing
+`HELLO.TXT` with `ErrExists = 10`, then deletes the file and confirms the
+missing-name path. Existing `Hello`, `OutTest`, `ImportOut`, `BdosTest`,
+`FilesTest`, `FilesRoundTrip`, `SdRoundTrip`, `IfRoundTrip`, `StringsTest` and
+all heap/collector fixtures still pass with the updated modules and stub.
+
+What remains for full M2 sign-off: the same three programs on hardware over
+the serial console, which waits on the standalone image/vector work tracked in
+`BIOSGAPS.md`. The simulator criterion is covered by `Hello`/`Control` and the
+file round-trip/workflow fixtures above.

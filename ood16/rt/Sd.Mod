@@ -101,6 +101,22 @@ MODULE Sd;
     RETURN Bdos.Call(38, SYSTEM.ADR(name), err)
   END Delete;
 
+  (* BDOS 9: rename an 8.3 entry in place on the selected FAT volume.
+     Unlike functions 30..41 this handler returns the FAT_E* code in R0
+     directly, so normalise it to 0/-1 with the code in err. *)
+  PROCEDURE Rename*(old, new: ARRAY OF CHAR; VAR err: INTEGER): INTEGER;
+    VAR req: Req; res: INTEGER;
+  BEGIN
+    req.a := SYSTEM.ADR(old);
+    req.b := SYSTEM.ADR(new);
+    res := Bdos.Call(9, SYSTEM.ADR(req), err);
+    IF res # 0 THEN
+      err := res;
+      RETURN -1
+    END;
+    RETURN 0
+  END Rename;
+
   PROCEDURE Find*(name: ARRAY OF CHAR; VAR entry: Entry;
                   VAR err: INTEGER): INTEGER;
     VAR req: FindReq;

@@ -60,12 +60,15 @@ in declaration order.
 | `GuardOk.Mod` | `IS` base/extension tests and successful downcast | `isExt:1 isBase:1 r:7` |
 | `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
 | `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
+| `StringsOps.Mod` | `Pos`, `Extract`, `Append`, `Insert`, `Delete`, `Cap` | `uart = strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1\x0a` |
 | `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
 | `Big2.Mod` | `l := 100000`, 32-bit literal | `l:(34464, 1)` `r:1` |
 | `Hello.Mod` | string literal + `Out.String`/`Out.Ln` over BIOS SWI | `uart = hello from ood16\x0a` |
 | `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
 | `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:223` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+| `FilesWrite.Mod` | app slice (`--slice`): Find + WriteSlice + ReadSlice + Size | `uart = files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1\x0a` |
+| `SdWorkflow.Mod` | SD FAT32 (`--sd`): create/write/rename/reject exists/read/delete | `uart = m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1\x0a` |
 | `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
 | `IfRoundTrip.Mod` | internal flash FAT12 (`--if`): mount, find/next, read, create/write/remount/read-back, delete | see `OOD16VOC.md` §39 |
 
@@ -192,3 +195,35 @@ break first.
 
 Fixtures are kept here rather than in the voc fork because they are ood16's
 test inputs; the fork carries only the compiler.
+
+
+M2 library checks:
+
+```sh
+~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bios.Mod
+~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bdos.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Out.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Files.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Sd.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Strings.Mod
+
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/StringsOps.Mod
+node ood16/link-asm.mjs strings.asm StringsOps.asm Strings.asm Out.asm \
+     ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --slice strings.asm
+
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/FilesWrite.Mod
+node ood16/link-asm.mjs files.asm FilesWrite.asm Files.asm Out.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --slice files.asm
+
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/SdWorkflow.Mod
+node ood16/link-asm.mjs sd.asm SdWorkflow.asm Sd.asm Out.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/run-asm.mjs --sd sd.asm
+```
+
+`Files.WriteSlice` uses BDOS's shared `DS:0x2FB8` cell for the cell count and
+restores its previous value; the fixture keeps its 2,048-cell buffer below
+that address. `Sd.Rename` wraps BDOS 9's direct `FAT_E*` result into the usual
+0/`-1` plus `err` convention.
