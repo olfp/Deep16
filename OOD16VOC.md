@@ -2220,3 +2220,16 @@ cancel handling without hardware.
 Together with `build-exe.mjs`'s captured compiler diagnostics, this is the
 host side of M3 ready before the board is available: `.Mod -> .asm -> .EXE`
 and `.Mod`/`.asm` transfer over the serial stream.
+### 45.3 Reset-gfx and .EXE output
+
+BIOS function 25 `reset-gfx` previously cleared both tilemap banks and homed
+the console cells. The shell calls it after an active-slot `.EXE` returns, so
+it erased everything the program had printed. Function 25 now restores the
+graphics state (raster IRQ, OAM, palettes, scroll/control registers, bank 0)
+but preserves the tilemap contents and console cursor/CSI cells. A new BIOS
+function 27 `cls` performs the clear-screen path (both tilemap banks plus
+console cell reset); the Forth `cls` word and shell `cls` command use it, and
+game/slice runners call `cls` after `reset-gfx` when returning to a prompt.
+`.EXE` returns call only `reset-gfx`, so output like `HELLO`/`M2TEST` remains on
+the screen.
+

@@ -13,6 +13,20 @@ import { buildExeFromLinkedAsm } from '../ood16/make-exe.mjs';
 
 const EXE_DIR = path.join(ROOT, 'ood16', 'exe');
 
+function tilemapText(sim) {
+  const rows = [];
+  for (let r = 0; r < 26; r++) {
+    let line = '';
+    for (let c = 0; c < 80; c++) {
+      const w = sim.memory[0xF1000 + r * 82 + c] & 0xffff;
+      const glyph = w & 0x1ff;
+      line += (w & 0x8000) && glyph < 128 ? String.fromCharCode(32 + glyph) : ' ';
+    }
+    rows.push(line);
+  }
+  return rows.join('\n');
+}
+
 function customIf(exes) {
   const files = exes.map((name) => ({
     name,
@@ -44,7 +58,13 @@ test('the M2 .EXE set runs from the shell and returns to the prompt', () => {
   h.sim.spiFlash.mem.set(customIf(names), 0x0E0000);
   h.sim.sdCard.sectors = buildVolume();
   const run = (cmd) => h.send(cmd, 60_000_000, (s) => s.endsWith('shell> '));
-  assert.match(run('HELLO'), /hello from ood16\n/);
+  const helloOut = run('HELLO');
+  assert.match(helloOut, /hello from ood16\n/);
+  const screenAfterHello = tilemapText(h.sim);
+  assert.match(screenAfterHello, /hello from ood16/,
+               '.EXE output stays on the console tilemap after reset-gfx');
+  assert.match(screenAfterHello, /shell> /,
+               'the shell prompt follows the preserved output');
   assert.match(run('CONTROL'), /CONTROL\r\nshell> $/);
   assert.match(run('OUTTEST'), /hi 0    42   -7  -32768\nliteral/);
   assert.match(run('IMPOUT'), /Hi\n/);

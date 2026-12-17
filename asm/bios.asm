@@ -25,7 +25,7 @@
 .ifdef CONSOLE_UART
 .ifdef D16D
 .equ BIOS_UART_READY, 13
-.equ BIOS_FN_COUNT, 27             ; 25 = reset-gfx, 26 = reset-audio
+.equ BIOS_FN_COUNT, 28             ; 25 = reset-gfx, 26 = reset-audio, 27 = cls
 .else
 .equ BIOS_UART_READY, 6
 .equ BIOS_FN_COUNT, 24              ; ..22 plus f23 SIC write
@@ -138,6 +138,7 @@ BIOS_JTABLE:
     .word bios_f24
     .word bios_f25
     .word bios_f26
+    .word bios_f27
 .endif
 .endif
 
@@ -3609,16 +3610,16 @@ ps2_mark:
     NOP
 
 ; ---- 25: reset-gfx -------------------------------------------------------
-; Restore the D16D FiT scene to the power-on console state. No parameters,
-; no defined result. R5/R6 (>IN/TIB) are not touched.
+; Restore the D16D FiT graphics scene around the console without clearing the
+; screen. No parameters, no defined result. R5/R6 (>IN/TIB) are not touched.
 ;   - disarms the raster IRQ source and clears its SIC pending bit
 ;   - hides all 64 OAM descriptors (128 words at 0xF6000)
 ;   - restores every palette set: default RGB332 in text/art/sprite banks,
 ;     zero in the spare bank
-;   - clears both 82x26 tilemap banks
-;   - resets controls 0..7, the per-row fine-scroll table, the row-31
-;     scroll window, and leaves the hardware cursor enabled at 0,0
-;   - homes the BIOS console cursor/CSI cells
+;   - leaves both 82x26 tilemap banks and the BIOS console cursor/CSI cells
+;     intact so output printed before the call stays visible
+;   - resets controls 2..7 and the per-row fine-scroll table/row-31 window,
+;     restores control 0/1 from the console cells and selects bank 0
 ;   - restores ES to the I/O segment 0xF000
 .code
 bios_f25:
@@ -3693,7 +3694,9 @@ rg_rows:
     MOV R3, R0
     STS R3, ES, R2
 
-    ; controls 0..7 cleared, then cursor enabled at 0,0 and page register 1
+    ; controls 0..7 cleared, then control 0/1 restored from the console
+    ; cells so output already on the map keeps its cursor position. Controls
+    ; 2..7 stay zero: scroll/page/scene/raster reset, display and write bank 0.
     LSI R4, 0
     LSI R2, 0
     LDI 8
@@ -3704,50 +3707,27 @@ rg_ctrl:
     SUB R7, 1
     JNZ rg_ctrl
     NOP
-    LSI R3, 1
+    ; control 0 = row<<8 | col<<1 | enable from bios_tile_row/tile_col
+    LDI bios_tile_row
+    MOV R7, R0
+    LDS R9, CS, R7
+    MOV R10, R9
+    SL R10, 8
+    LDI bios_tile_col
+    MOV R7, R0
+    LDS R3, CS, R7
+    MOV R0, R3
+    SL R0, 1
+    OR R10, R0
+    ADD R10, 1
     LSI R2, 0
-    STS R3, ES, R2            ; control 0: cursor row 0, col 0, enable
-    LSI R2, 8
-    LSI R3, 1
-    STS R3, ES, R2            ; control 4: write page 1, display page 0
-
-    ; clear both tilemap banks, ending on write page 0 / display page 0
-    LSI R10, 2
-rg_maps:
-    LDI 0x7880
-    MOV R0, R0 << 1
-    MVS ES, R0                ; ES = 0xF100 tilemap
-    LSI R3, 0
-    LSI R2, 0
-    LDI 2132
-    MOV R4, R0
-rg_map:
-    STS R3, ES, R2
-    ADD R2, 1
-    SUB R4, 1
-    JNZ rg_map
-    NOP
-    LDI 0x7900
-    MOV R0, R0 << 1
-    MVS ES, R0
-    LSI R2, 8
-    LSI R3, 0
-    STS R3, ES, R2            ; control 4 = 0
-    SUB R10, 1
-    JNZ rg_maps
-    NOP
-
-    ; kernel console cursor cells and CSI parser state back to zero
-    LSI R2, 0
-    LDI bios_out_col
-    MOV R3, R0
-    LSI R4, 12
-rg_cells:
-    STS R2, CS, R3
-    ADD R3, 1
-    SUB R4, 1
-    JNZ rg_cells
-    NOP
+    STS R10, ES, R2
+    ; control 1 = row offset from bios_tile_off
+    LDI bios_tile_off
+    MOV R7, R0
+    LDS R10, CS, R7
+    LSI R2, 2
+    STS R10, ES, R2
 
     LDI 0x0FFF
     INV R0
@@ -4214,6 +4194,72 @@ ra_sfx:
     ADD R3, 1
     SUB R4, 1
     JNZ ra_sfx
+    NOP
+
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; leave the caller's I/O segment
+    LSI R0, 0
+    RETI
+    NOP
+
+; ---- 27: cls -------------------------------------------------------------
+; Clear both 82x26 tilemap banks and home the D16D console to 0,0. No
+; parameters, no defined result. This is the explicit CLS path: reset-gfx
+; preserves the console map so a program's output survives returning to the
+; shell. Callers that want a blank screen after reset-gfx call cls.
+.code
+bios_f27:
+    ; select write bank 1 first, so the loop below ends on bank 0/bank 0
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF200
+    LSI R2, 8
+    LSI R3, 1
+    STS R3, ES, R2            ; control 4 = write page 1, display page 0
+    LSI R10, 2
+cls_maps:
+    LDI 0x7880
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF100 tilemap
+    LSI R3, 0
+    LSI R2, 0
+    LDI 2132
+    MOV R4, R0
+cls_map:
+    STS R3, ES, R2
+    ADD R2, 1
+    SUB R4, 1
+    JNZ cls_map
+    NOP
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0
+    LSI R2, 8
+    LSI R3, 0
+    STS R3, ES, R2            ; control 4 = 0 (write page 0, display page 0)
+    SUB R10, 1
+    JNZ cls_maps
+    NOP
+
+    ; controls 0 and 1: cursor enabled at 0,0, no row scroll offset
+    LSI R3, 1
+    LSI R2, 0
+    STS R3, ES, R2            ; control 0 = 1 (enable, row 0, col 0)
+    LSI R3, 0
+    LSI R2, 2
+    STS R3, ES, R2            ; control 1 = 0 (row offset)
+
+    ; kernel console cursor cells and CSI parser state back to zero
+    LSI R2, 0
+    LDI bios_out_col
+    MOV R3, R0
+    LSI R4, 12
+cls_cells:
+    STS R2, CS, R3
+    ADD R3, 1
+    SUB R4, 1
+    JNZ cls_cells
     NOP
 
     LDI 0x0FFF

@@ -4702,6 +4702,11 @@ sh_rbf_ok:
     LINK
     JMP R4
     NOP
+    ; A BF slice is a game/app: reset-gfx keeps the map, so clear it before
+    ; returning to the shell/Forth prompt. The .EXE path below deliberately
+    ; skips this to keep the program's own output visible.
+    LDI 27
+    SWI
 sh_rbf_ret:
     LD LR, SP, 0
     ADD SP, 1
@@ -4891,7 +4896,8 @@ sh_rt_ret:
 sh_sprites_off:
     SUB SP, 1
     ST LR, SP, 0
-    ; restore the full console scene (tilemap, controls, palette, OAM)
+    ; restore the graphics scene (palette, controls, OAM) without clearing
+    ; the tilemap, so .EXE output printed before returning stays visible
     LDI 25
     SWI
     LD LR, SP, 0
@@ -5011,7 +5017,7 @@ sh_cmd_help:
     NOP
 
 sh_cmd_cls:
-    LDI 1
+    LDI 27
     SWI
     JMP LR
     NOP

@@ -6517,29 +6517,25 @@ scrstore_ok:
 ; are about 10,000 steps - and it is the routine that owns the buffer, so this
 ; is where the work belongs.
 ;
-; Function code 1 is binit, which clears 80x25 and homes the cursor. Reusing it
-; avoids a second copy of the clear loop in the kernel; the price is that cls
-; also homes the cursor and re-sets ES and SCR, which is what a Forth cls is
-; expected to do anyway.
-;
-; One thing binit leaves behind has to be undone: it puts the cursor attribute
-; back on, so the top-left cell would show a reversed block. Blank that one
-; cell. The cursor itself stays at the top left, which is the point of cls.
+; On D16D, function 27 is the explicit CLS call: it clears both tilemap banks
+; and homes the console. reset-gfx (function 25) only restores the graphics
+; state and leaves the map alone, so callers that want a blank screen must call
+; cls separately. On the other profiles function 1 (binit) remains the clear
+; path.
 ;
 ; There is no general swi word, and there should not be one: this is a job the
 ; kernel does for the program, not a door left open for it. ( value -- ) is how
 ; the !-family words here work; cls leaves nothing behind.
 word_cls:
 .ifdef D16D
-    ; binit clears the map but does not reset the scroll offset. Home the
-    ; offset first, so its ESC[H publishes row 0 in the right window.
-    LDI 18                 ; BIOS tile-home
-    SWI
-.endif
+    LDI 27
+    SWI                     ; BIOS cls: clear both banks + home cursor
+    NOP
+    NOP
+.else
     LDI 1
-    SWI                     ; BIOS binit, with no parameters: the function
-                            ; number is the whole call. On the terminal that is
-                            ; home + erase display + erase scrollback.
+    SWI                     ; BIOS binit: home + erase display/scrollback
+.endif
 .ifndef CONSOLE_UART
     LDI ' '                 ; the bitmap build: and now the cell binit left its
     MOV R1, R0              ; cursor on

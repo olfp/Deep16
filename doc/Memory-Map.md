@@ -368,7 +368,7 @@ PS/2 layouts.
 | `0x004d`–`0x0083` | `sfx_*` | BIOS-owned sound state/table |
 | `0x0084` | `bios_pal_set` | default palette seed |
 | `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table (`layoutWords()`) |
-| `0x02c4`–`0x0d12` | function code | dense BIOS span is 3,347 words; one format-2 entry (12-bit count max 4,095); `bios_f26` (`reset-audio`) at `0x0ce4` |
+| `0x02c4`–`0x0d31` | function code | dense BIOS span is 3,374 words; one format-2 entry (12-bit count max 4,095); `bios_f26` (`reset-audio`) at `0x0cd2`, `bios_f27` (`cls`) at `0x0d01` |
 | `0x0879` / `0x080b` | `bios_div16_call` / `bios_sdiv32` | division helpers shared with the system chapter |
 | `0x0bb3` | `ps2_decode` | raw PS/2 event -> ASCII decoder |
 | `SYS_BASE=0x1000` | system chapter | `ill_handler` at `0x1060`, `i2f` at `0x1241`, `u2f` at `0x1280`, `f2i` at `0x1285`, `f_unpack` at `0x11f2`, `fexp32` at `0x1955`, `flog32` at `0x1b89`; span `0x1000`–`0x1d94` (3,477 words) |
@@ -393,7 +393,8 @@ The BIOS jump table (`BIOS_JTABLE`) holds these 26 chapter-relative offsets:
 | 10 | `0x096E` | `bios_sfx_tick` | 23 | `0x070F` | `bios_f23` |
 | 11 | `0x0981` | `bios_sfx_pump` | 24 | `0x0B20` | `bios_f24` |
 | 12 | `0x09D6` | `bios_kbd_read` | 25 | `0x0B44` | `bios_f25` |
-| | | | 26 | `0x0CE4` | `bios_f26` (`reset-audio`) |
+| | | | 26 | `0x0CD2` | `bios_f26` (`reset-audio`) |
+| | | | 27 | `0x0D01` | `bios_f27` (`cls`) |
 
 The format-2 table has 18 entries for the D16D image: 1 DS mirror, 1 BIOS,
 6 system chunks, 4 BDOS core windows, 4 relocated-header windows and 2 high-DS

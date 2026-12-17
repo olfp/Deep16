@@ -230,9 +230,10 @@ test('reset-gfx restores the console scene after a game dirties it', () => {
       }
     }
   }
-  // The prompt after reset-gfx paints only the first two map rows.
-  for (let r = 2; r < 26; r++) for (let c = 0; c < 82; c++) {
-    assert.equal(sim.memory[0xf1000 + r * 82 + c], 0, `tilemap ${r},${c}`);
+  // reset-gfx restores the graphics scene without clearing the tilemap: the
+  // sentinel cells beyond the command line must still be intact.
+  for (let r = 20; r < 26; r++) for (let c = 0; c < 82; c++) {
+    assert.equal(sim.memory[0xf1000 + r * 82 + c], 0x1234, `tilemap ${r},${c} preserved`);
   }
   assert.equal(sim.memory[0xf2002], 0, 'control 1 row offset');
   assert.equal(sim.memory[0xf2004], 0, 'control 2 scroll_x');
@@ -242,6 +243,25 @@ test('reset-gfx restores the console scene after a game dirties it', () => {
   assert.equal(sim.memory[0xf200c], 0, 'control 6 per-row scroll/window');
   assert.equal(sim.memory[0xf200e], 0, 'control 7 raster line');
   assert.equal(sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF, 0x8000, 'console text attribute reset');
+  assert.ok(sim.running);
+});
+
+test('cls clears both tilemap banks and homes the console', () => {
+  for (let i = 0; i < 2132; i++) sim.memory[0xf1000 + i] = 0x1234;
+  sim.memory[0xf2000] = 0xbeef;
+  sim.memory[0xf2002] = 7;
+  sim.memory[0xf2008] = 1;
+  const t = line('cls');
+  assert.match(t, / ok/);
+  // cls returns, then the interpreter prints " ok" on the cleared map; rows
+  // below that (the rest of the fresh screen) must all be zero.
+  for (let r = 2; r < 26; r++) for (let c = 0; c < 82; c++) {
+    assert.equal(sim.memory[0xf1000 + r * 82 + c], 0, `tilemap ${r},${c} cleared`);
+  }
+  assert.equal(sim.memory[0xf2000] & 1, 1, 'control 0: cursor enabled after cls');
+  assert.notEqual(sim.memory[0xf2000], 0xbeef, 'control 0 rewritten by cls');
+  assert.equal(sim.memory[0xf2002], 0, 'control 1 row offset cleared');
+  assert.equal(sim.memory[0xf2008], 0, 'control 4 write/display page 0');
   assert.ok(sim.running);
 });
 
@@ -966,9 +986,9 @@ test('run starts pacman from flash and returns to the prompt', () => {
     if (out.indexOf('\r\n> ', from) >= 0) break;
   }
   assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
-  // The game drew the maze, then its exit called reset-gfx, which cleared
-  // both tilemap banks and restored the console palette/controls. The shell's
-  // reply paints only the first few rows above the prompt.
+  // The game drew the maze, then its exit called reset-gfx and cls, which
+  // cleared both tilemap banks and restored the console palette/controls. The
+  // shell's reply paints only the first few rows above the prompt.
   let tiles = 0;
   for (let r = 0; r < 26; r++) for (let c = 0; c < 82; c++) {
     const cell = sim.memory[0xF1000 + r * 82 + c] & 0xfff;
@@ -1069,9 +1089,11 @@ test('the BIOS chapter has no overlapping writes', () => {
   assert.deepEqual(biosChapter.overlap ?? [], [], 'no BIOS word is emitted twice');
   assert.equal(sym.bios_entry, 0, 'BIOS chapter entry');
   assert.equal(sym.ill_trampoline, 0x4D24, 'flat ILL trampoline slot');
-  assert.ok(sym.bios_f26 < 0x1000, 'the BIOS chapter is dense below 4K words');
+  assert.ok(sym.bios_f27 < 0x1000, 'the BIOS chapter is dense below 4K words');
   assert.equal(sym.bios_f26, biosChapter.symbols.bios_f26, 'reset-audio follows reset-gfx in the BIOS chapter');
+  assert.equal(sym.bios_f27, biosChapter.symbols.bios_f27, 'cls follows reset-audio in the BIOS chapter');
   assert.ok(sym.bios_f26 > sym.bios_f25, 'f26 is the reset-audio entry');
+  assert.ok(sym.bios_f27 > sym.bios_f26, 'f27 is the cls entry');
 });
 
 test('the ILL handler runs from the BIOS copy and divtest passes', () => {
@@ -1093,7 +1115,7 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // sequence; function 24 performs one bounded step, and the kernel polls it
   // before the banner and the boot script. The console poll points keep
   // advancing a late sequence afterwards.
-  assert.equal(sym.BIOS_FN_COUNT, 27, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step + 25 reset-gfx + 26 reset-audio');
+  assert.equal(sym.BIOS_FN_COUNT, 28, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step + 25 reset-gfx + 26 reset-audio + 27 cls');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x1000, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x1000, 'f8 inside the BIOS');
   assert.ok(sym.bios_f24 > sym.bios_f23 && sym.bios_f24 < 0x1000,
@@ -1159,7 +1181,7 @@ test('the I2S and SIC register calls live in the BIOS tail', () => {
             `SIC at 0x${sym.bios_f15.toString(16)}`);
   assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x1000,
             `SIC alias at 0x${sym.bios_f23.toString(16)}`);
-  assert.equal(sym.BIOS_FN_COUNT, 27, 'f25 is reset-gfx and f26 is reset-audio');
+  assert.equal(sym.BIOS_FN_COUNT, 28, 'f25 is reset-gfx, f26 is reset-audio and f27 is cls');
 });
 
 // ---- the 2-second background sample -------------------------------------

@@ -216,6 +216,7 @@ test('the format-2 table scatters the same chapters as the direct overlay', () =
   Deep16D16DImage.scatterD16SEG(image.words, { table: image.chapterTable, memory: table });
   for (const address of [0x13000, 0x30000, 0x30000 + image.bios.symbols.bios_f25,
                          0x30000 + image.bios.symbols.bios_f26,
+                         0x30000 + image.bios.symbols.bios_f27,
                          0x30000 + image.sys.symbols.i2f, 0x30000 + image.sys.symbols.fexp32,
                          0x40000, 0x400B5, 0x401EA, 0x40588, 0x406D2]) {
     assert.equal(table[address], direct[address], `address 0x${address.toString(16)}`);

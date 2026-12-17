@@ -260,7 +260,10 @@ M2TEST str=1 files=1 size=5 gone=-1 ok=1
 
 `make-exe.mjs` targets the shell's active slot (`CS=0xC000`, `DS=SS=0xD000`),
 saves the shell return pair in `DS:0x1FE0/0x1FE1`, and replaces the entry's
-`HLT` with `JML R10`. Traps call the linked `Ood16_Trap` helper: it reports
+`HLT` with `JML R10`. On return the shell calls BIOS `reset-gfx` (function 25),
+which restores graphics state without clearing the tilemap, so the program's
+console output stays visible. Clear-screen is now the separate BIOS `cls`
+(function 27); traps call the linked `Ood16_Trap` helper: it reports
 `NIL!`/`BOUND!`/`GUARD!`/`ASSERT!` and returns to `shell> ` in an `.EXE` (or
 halts under the flat harness). `.Mod`/`.asm` upload can use the host XMODEM
 sender:

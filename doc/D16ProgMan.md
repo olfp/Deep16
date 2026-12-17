@@ -169,12 +169,20 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 24 | `ps2-step` | — | `R0` = setup state (`0` idle) | D16D |
 | 25 | `reset-gfx` | — | — | D16D |
 | 26 | `reset-audio` | — | — | D16D |
+| 27 | `cls` | — | — | D16D |
 
-`BIOS_FN_COUNT` is 27 for the D16D build (entries 0..26). Functions 14 and 15
-carry the I2S and SIC operations; entry 25 is `reset-gfx` and entry 26 is
-`reset-audio`; the screen build has only entries 0–5. See §5 and the chapter contract in §5.1.
+`BIOS_FN_COUNT` is 28 for the D16D build (entries 0..27). Functions 14 and 15
+carry the I2S and SIC operations; entry 25 is `reset-gfx`, entry 26 is
+`reset-audio` and entry 27 is `cls`; the screen build has only entries 0–5.
+See §5 and the chapter contract in §5.1.
 
 ### 2.1.1 BIOS chapter contract (D16D)
+
+Entry 25 (`reset-gfx`) restores the D16D graphics state (raster IRQ off,
+OAM hidden, default palettes, scroll/scene controls and bank 0 selected) while
+preserving the tilemap and BIOS console cursor cells, so output printed before
+it stays visible. Entry 27 (`cls`) is the explicit clear: it empties both
+tilemap banks, homes the console cursor and resets the console cells.
 
 Entry 26 (`reset-audio`) stops and silences every audio source: it clears
 SIC audio enable/pending, disables and resets the I2S FIFO, clears the
@@ -198,7 +206,7 @@ The jump table is in-segment: `BIOS_JTABLE` holds the 26 offsets below.
 | `0x004d`–`0x0083` | `sfx_*` | sound state, step table and default palette seed start (`bios_pal_set` at `0x0084`) |
 | `0x0084` | `bios_pal_set` | default palette seed |
 | `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table |
-| `0x02c4`–`0x0d12` | function code | 27 routines and helpers; dense span 3,347 words (reset-audio at `0x0ce4`) |
+| `0x02c4`–`0x0d31` | function code | 28 routines and helpers; dense span 3,374 words (reset-audio at `0x0cd2`, cls at `0x0d01`) |
 
 Function dispatch offsets pinned by `tests/bios-contract.test.js`:
 
@@ -217,14 +225,15 @@ Function dispatch offsets pinned by `tests/bios-contract.test.js`:
 | 10 | `bios_sfx_tick` | `0x096E` | 23 | `bios_f23` | `0x070F` |
 | 11 | `bios_sfx_pump` | `0x0981` | 24 | `bios_f24` | `0x0B20` |
 | 12 | `bios_kbd_read` | `0x09D6` | 25 | `bios_f25` | `0x0B44` |
-| | | | 26 | `bios_f26` | `0x0CE4` |
+| | | | 26 | `bios_f26` | `0x0CD2` |
+| | | | 27 | `bios_f27` (`cls`) | `0x0D01` |
 
 Shared ABI pins live in `asm/bios_abi.inc`:
 
 | Pin | Value | Owner / consumer |
 |---|---:|---|
 | `BIOS_SEG` / `BIOS_ENTRY` | `0x3000` / `0x0000` | `swi_to_bios`, vector contracts |
-| `BIOS_FN_COUNT` / `BIOS_UART_READY` | `27` / `13` | BIOS dispatch and kernel SWI callers |
+| `BIOS_FN_COUNT` / `BIOS_UART_READY` | `28` / `13` | BIOS dispatch and kernel SWI callers |
 | `BIOS_TEXT_ATTR` | `0x0030` | BIOS-owned cell; Forth `text-attr@`/`text-attr!` and `reset-gfx` reach it through the `ES=0x3000` window |
 | `SYS_BASE` / `SYS_ILL_HANDLER` | `0x1000` / `0x1060` | dense system chapter at `CS=0x3000`; flat ILL trampoline at `0x4D24` far-jumps here |
 | `BIOS_PS2_LAYOUT_CELL` | `0xFFC1` | high-DS layout selector written by Forth, read by BIOS |

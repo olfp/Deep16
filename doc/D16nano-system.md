@@ -1226,6 +1226,9 @@ callerâ€™s `R0`; parameters in `R1`..`R3`; the answer comes back in the handlerâ
 | 14 | `i2s` | I2S register access |
 | 15 | `sic` | SIC register access |
 | 24 | `ps2-step` | one PS/2 setup step |
+| 25 | `reset-gfx` | restore graphics state without clearing the map |
+| 26 | `reset-audio` | stop audio sources and clear sound state |
+| 27 | `cls` | clear both tilemap banks and home the console |
 
 BDOS is a far call, not an `SWI`: jump to `CS=0x4000, PC=0`, with `R0` = function,
 `R1`/`R4` = arguments, and `R10:R11` = return `CS:PC`. It preserves

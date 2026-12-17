@@ -7,7 +7,7 @@
 ; ============================================================
 .equ BIOS_SEG, 0x3000
 .equ BIOS_ENTRY, 0x0000
-.equ BIOS_FN_COUNT, 27
+.equ BIOS_FN_COUNT, 28
 .equ BIOS_UART_READY, 13
 ; Console text attribute cell in the BIOS-owned data block (CS offset).
 .equ BIOS_TEXT_ATTR, 0x0030

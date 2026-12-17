@@ -571,6 +571,7 @@ variable cui-scene-save
   cui-restore-state
   reset-gfx
   reset-audio
+  cls
   quit ;
 
 : cui-key ( -- c )
@@ -696,7 +697,7 @@ variable cui-scene-save
   s" Q   Quit" 16 32 0 cui-type!
   cui-setup-wait
   cui-setup-key @
-  dup [char] Q = if cui-restore-state reset-gfx reset-audio quit then
+  dup [char] Q = if cui-restore-state reset-gfx reset-audio cls quit then
   dup [char] A = if -1 cui-attract-req ! -1 cui-setup-done? ! then
   dup [char] W = if 1 compcolor ! 0 cui-flip? ! then
   dup [char] B = if -1 compcolor ! -1 cui-flip? ! then
@@ -847,6 +848,7 @@ variable cui-scene-save
       cui-restore-state
       reset-gfx
       reset-audio
+      cls
       exit
     then
   again ;

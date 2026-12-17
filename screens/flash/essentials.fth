@@ -222,7 +222,8 @@ variable gentry drop
 
 \ Hide every sprite: OAM holds 64 descriptors of two words each at 0xF600.
 \ The boot path also clears OAM, so a reset cannot leave a game sprite behind;
-\ slice-run calls reset-gfx after a game returns to restore the whole scene.
+\ slice-run calls reset-gfx after a game returns to restore the graphics scene
+\ without clearing the console, then cls wipes the game screen for the prompt.
 0xF600 constant oam-seg
 : sprites-off ( -- )
   oam-seg seg-base!
@@ -231,7 +232,7 @@ variable gentry drop
 : slice-run ( a u -- )
   game-load dup 0= if drop exit then
   call-far
-  reset-gfx reset-audio ;
+  reset-gfx reset-audio cls ;
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;

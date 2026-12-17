@@ -199,4 +199,4 @@ create sy 840 cells allot
   until
   .game-over
   begin key? 0= while frame-wait repeat key drop
-  reset-gfx reset-audio ;
+  reset-gfx reset-audio cls ;
