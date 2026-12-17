@@ -18809,6 +18809,12 @@ word_gfx_copy:              ; gfx-cp ( src off u -- )
 word_resetgfx:              ; reset-gfx ( -- ) reset the D16D tile scene
     LDI 25
     SWI
+    ; text_attr is kernel-owned; keep it out of the BIOS chapter (BIOSGAPS 2.2)
+    LDI text_attr
+    MOV R3, R0
+    LDI 0x4000
+    MOV R0, R0 << 1
+    ST R0, R3, 0
     LDI next
     MOV PC, R0
     NOP

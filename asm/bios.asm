@@ -3557,7 +3557,7 @@ ps2_mark:
 ;   - clears both 82x26 tilemap banks
 ;   - resets controls 0..7, the per-row fine-scroll table, the row-31
 ;     scroll window, and leaves the hardware cursor enabled at 0,0
-;   - homes the kernel console cells and resets text_attr to pair 0/style 0
+;   - homes the BIOS console cursor/CSI cells
 ;   - restores ES to the I/O segment 0xF000
 .org 0x688B
 .code
@@ -3688,13 +3688,6 @@ rg_cells:
     SUB R4, 1
     JNZ rg_cells
     NOP
-
-    ; console text attribute: pair 0, style 0
-    LDI text_attr
-    MOV R3, R0
-    LDI 0x4000
-    MOV R0, R0 << 1
-    ST R0, R3, 0
 
     LDI 0x0FFF
     INV R0
