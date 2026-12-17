@@ -1916,3 +1916,91 @@ it: `IfRoundTrip`, `SdRoundTrip`, `FilesRoundTrip`, `Hello`, `OutTest`,
 `ImportOut` and `GcTest` all pass under the merged main + app-slice harness.
 `ood16/run-asm.mjs` continues to find `swi_to_bios` by symbol, so the new
 kernel layout does not change the app-slice boot.
+
+## 41. M1 runtime hardening: checks, traps, and collector accounting
+
+This pass closes the M1 checks the backend had been deferring and adds the
+stress fixture that makes the collector's accounting visible in the simulator.
+The voc fork changes are in `OPV16.Mod`; the fixtures and runtime changes are
+in `ood16/`.
+
+### 41.1 Traps through the ILL vector
+
+Runtime failures are raised as a two-word sequence: load a trap code into `R0`
+and execute `NIO`, the non-implemented-opcode SYS instruction that raises the
+ILL trap. The trap enters the shadow bank with `CS=0` and jumps through vector
+0; `ood16/stubs/TrapStub.asm` is assembled at `CS=0:0xF000`, copied there by
+`run-asm.mjs`, and installed as vector 0. It reads the caller's `R0` with
+`SMV R0, AR0`, prints a short name through the UART (`NIL!`, `BOUND!`,
+`GUARD!`, `ASSERT!`, or `TRAP!`), and halts.
+
+`link-asm.mjs` now starts code at `0x10` by default (and emits
+`ood16_entry`), reserving the segment-0 vector page and leaving `0xF000` free
+for the handler. `run-asm.mjs` takes the entry from `ood16_entry`, so the same
+linked image works flat and in the app slice at `CS=0x0800`.
+
+The checks emitted by `OPV16` are:
+
+| Construct | Emission | Trap code |
+|---|---|---|
+| pointer dereference `p^`, `p.f`, `p^[i]` | `CMP R0, 0; JNZ ok; LDI 1; NIO` | 1 (`NIL`) |
+| fixed-array index `a[i]` | runtime check `0 <= i < n` before address arithmetic | 2 (`BOUND`) |
+| pointer downcast `p(T)` | `Rt_TypeGuard(p, T)` descriptor-chain check, then trap if zero | 3 (`GUARD`) |
+| `p IS T` | `Rt_TypeGuard(p, T)` result normalized to 0/1; NIL answers FALSE | none |
+| `WITH` fallthrough | trap on the no-match path when there is no ELSE | 3 (`GUARD`) |
+| failed `ASSERT` / `HALT` | `LDI 4; NIO`; disabled assertions emit nothing | 4 (`ASSERT`) |
+
+`NilCheck` and `BoundsCheck` respect the existing `nilchk`/`inxchk` target
+options; guards respect `typchk`. Type descriptors gained a second metadata
+word: `[size, base descriptor, pointer bitmap...]`. `Gc.MarkChildren` now reads
+its bitmap at descriptor offset 2 (`DescBits = 2`), and the emitter records
+the base record descriptor for every allocated record type and for local type
+declarations so an `IS` target or guard works without a variable of that type.
+
+`Rt_TypeGuard` is a leaf stub in `RtStub.asm`. It drops its two actuals,
+returns the pointer when its header's descriptor chain reaches the target
+descriptor (including the target itself), and returns 0 for NIL or a mismatch.
+
+### 41.2 Verified fixtures
+
+| Fixture | Result |
+|---|---|
+| `TrapNil.Mod` | `r := p.x` on an unassigned pointer halts with `uart = NIL!\x0a` |
+| `TrapBounds.Mod` | `i := 5; a[i] := 1` on `ARRAY 4` halts with `uart = BOUND!\x0a` |
+| `TrapAssert.Mod` | `ASSERT(1 = 2, 20)` halts with `uart = ASSERT!\x0a`, before `x := 9` |
+| `TrapGuard.Mod` | downcasting a `Base` object to `Ext` halts with `uart = GUARD!\x0a` |
+| `GuardOk.Mod` | `b IS Ext` and `b IS Base` are true, `b(Ext).x + y = 7`; descriptor chain `ExtDesc -> BaseDesc` |
+| `GcStress.Mod` | 7 batches of 100 41-cell objects (`totalCells = 28700` > heap capacity) with 7 collections: `collections=7`, `markedSum=21`, `liveAtEnd=123`, `freeAtEnd=4100`, `topFirst=topEnd`, `balanced=TRUE`, `ok=1` |
+
+`GcStress` also adds accounting to the runtime: `Gc.LiveCells()` counts each
+marked block's object cells plus its header, `Heap.FreeCells()` walks the free
+list and sums block lengths including headers, and `Heap.Base()` exposes the
+heap's first cell. The fixture asserts
+
+```
+liveAtEnd + freeAtEnd = topEnd - Heap.Base()
+```
+
+after all seven collections, and asserts that the coalesced free block serves
+every batch after the first without moving the heap top. The stress fixture
+still uses the existing 16-bit signed `INTEGER` heap pointers and `Limit =
+7F00H`; it passes by reclaiming and reusing cells, so the 32-bit approach
+pointer remains the next heap improvement rather than a prerequisite for M1.
+
+### 41.3 What remains
+
+* The ILL trap protocol above is installed by `run-asm.mjs` with ood16's own
+  `TrapStub.asm`. The merged BIOS handler still treats unknown NIO as a no-op,
+  and the standalone ood16 image/vector ownership waits on the BIOS chapter
+  work recorded in `BIOSGAPS.md`.
+* `Neguard` assignment checks for record VAR parameters and `WITH` checking
+  without a pointer guard are not implemented; the pointer guard and `IS`
+  paths are.
+* Bounds checks cover statically sized arrays. Open/dynamic arrays still carry
+  only a data address, with no length cell to compare against.
+* Descriptor-chain guards cover record types within one linked image. Cross-
+  module imported base types would need descriptors emitted for every module's
+  exported record types under one type-identity scheme.
+* Allocation still does not invoke `Gc.Collect` on exhaustion; the fixture
+  calls it explicitly. A real 32-bit heap top would also lift the `0x7F00`
+  ceiling and allow a collection trigger in `Heap.Alloc`.

@@ -42,15 +42,21 @@ in declaration order.
 | `LongNeg.Mod` | `-1` as a pair, 32-bit compare | `0:65535 1:65535`, `2:0 3:0`, `4:11` |
 | `Pointers.Mod` | `NEW`, `p^`, `NIL` | `0:0x2004 1:0x2006 2:0 3:110`, records there |
 | `HeapProbe.Mod` | three allocations, one cell each | `0:0x2005 1:0x2007 2:0x2009`, descriptor `0x2003:1` |
-| `DescMap.Mod` | pointer map of `RECORD next: Node; tag: INTEGER` | descriptor `[2, 1]` |
-| `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x400` `v:100` `w:50` |
+| `DescMap.Mod` | descriptor of `RECORD next: Node; tag: INTEGER` | `[size:2 base:0 map:1]` |
+| `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x1800` `v:100` `w:50` |
 | `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x17FD` `sp:0x1800` `v:1234` |
 | `GcTest2.Mod` | a **global** pointer is a root | `m:1` `r:9` |
+| `GcStress.Mod` | 28700 allocated cells over 7 collections; accounting balanced | `markedSum:21` `liveAtEnd:123` `freeAtEnd:4100` `reused:TRUE` `balanced:TRUE` `ok:1` |
 | `GcSweep.Mod` | a dropped block is freed and reused | `m:1`, second allocation at the dropped address |
 | `GcSweep2.Mod` | a pointer that only passed through a temporary | `m:1`, `reused:TRUE` (heap top unchanged) |
 | `GcStale.Mod` | an unassigned local in a reused frame | `nilAtEntry:1`, `m:0` |
 | `GcCoalesce.Mod` | two adjacent frees merge into one block | `merged:TRUE` |
 | `GcSplit.Mod` | one 6-cell hole serves two 2-cell requests | `split:TRUE` |
+| `TrapNil.Mod` | NIL dereference through the ILL vector | `uart = NIL!\x0a`, halted |
+| `TrapBounds.Mod` | fixed-array bounds failure | `uart = BOUND!\x0a`, halted |
+| `TrapAssert.Mod` | failed `ASSERT` | `uart = ASSERT!\x0a`, halted |
+| `TrapGuard.Mod` | failed pointer downcast | `uart = GUARD!\x0a`, halted |
+| `GuardOk.Mod` | `IS` base/extension tests and successful downcast | `isExt:1 isBase:1 r:7` |
 | `BdosTest.Mod` | far call to BDOS fn 0, `R0` and `R1` back | `version:1`, `id:0x4244` |
 | `StringsTest.Mod` | `Length`, `Copy`, `Compare` on NUL-terminated strings | `la:2 same:0 diff:8` |
 | `FilesTest.Mod` | `R4` through `Call4` via gfx-write/read | `r:0x1234` |
@@ -77,15 +83,25 @@ node ood16/run-asm.mjs --slice rt.asm
 
 See `OOD16VOC.md` §36 for the layout and the bridge fixes it uncovered.
 
-`GcTest.Mod` needs the collector and the two stubs:
+`Heap` and `Gc`: compile `Rt.Mod` with `-S` once for its symbol file,
+compile `Heap.Mod` and `Gc.Mod`, then link both modules and `RtStub.asm`
+(`RtStub.asm` also carries `Rt_TypeGuard`):
 
 ```sh
+~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Rt.Mod
+~/voc-ood16/install/bin/voc -OD ood16/rt/Heap.Mod
 ~/voc-ood16/install/bin/voc -OD ood16/rt/Gc.Mod
 ~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/GcTest.Mod
-node ood16/link-asm.mjs linked.asm GcTest.asm Gc.asm \
-     ood16/stubs/HeapStub.asm ood16/stubs/RtStub.asm
+node ood16/link-asm.mjs linked.asm GcTest.asm Gc.asm Heap.asm \
+     ood16/stubs/RtStub.asm
 node ood16/run-asm.mjs linked.asm     # r = 7, Gc.Marked() = 1
 ```
+
+Run `GcStress.Mod` the same way in place of `GcTest.Mod` to check the
+multi-collection accounting; run `TrapNil`, `TrapBounds`, `TrapAssert` or
+`TrapGuard` with `Heap.asm` and `RtStub.asm` to see the trap names. The
+harness installs `TrapStub.asm` at `CS=0:0xF000` as the ILL vector for every
+run, and `link-asm.mjs` starts code at `0x10` so vectors never overlap it.
 | `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the

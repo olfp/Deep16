@@ -24,10 +24,11 @@ if (args.length < 2) {
   process.exit(2);
 }
 
-// --base <hex> starts the code somewhere other than 0. The flash harness needs
-// 0x100 because physical 0..2 are the ILL/IRQ/SWI vectors.
+// --base <hex> starts the code somewhere other than 0x10. The first 0x10 words
+// are reserved so the segment-0 interrupt vectors (0..2) and the trap handler
+// at 0xF000 never overlap a program's first instructions.
 const out = args[0];
-let base = 0;
+let base = 0x10;
 const inputs = [];
 for (let i = 1; i < args.length; i++) {
   if (args[i] === '--base') base = Number(args[++i]);
@@ -69,6 +70,7 @@ for (const m of modules) {
   if (!m.stub) text += `.equ ${m.name}_D, ${hex(m.base)}\n`;
 }
 text += `.equ ood16_HEAP, ${hex(heap)}\n`;
+text += `.equ ood16_entry, ${hex(base)}\n`;
 text += `.org 0x${base.toString(16)}\n`;
 text += "; the heap starts after every module's statics\n";
 text += 'LWI ood16_HEAP\nMOV R11, R0\n';

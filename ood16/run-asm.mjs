@@ -45,9 +45,6 @@ const withIf = args.includes('--if');
 const withSlice = args.includes('--slice') || withSd || withIf;
 const withFlash = args.includes('--flash') || withSlice;
 const withBdos = args.includes('--bdos') || withFlash;
-// Flat flash mode writes the SWI vector at physical 2, so the program must not
-// start there; slice mode runs at CS=0x0800 offset 0.
-const entryPc = (!withSlice && withFlash) ? 0x0100 : 0x0000;
 const file = args.find((a) => !a.startsWith('--'));
 
 const src = fs.readFileSync(file, 'utf8');
@@ -57,8 +54,22 @@ if (!res.success) {
   process.exit(1);
 }
 
+// link-asm.mjs emits the startup address as ood16_entry; older hand-written
+// inputs start at 0. The code is copied to a slice at the same offset, so one
+// value serves both layouts.
+const entryPc = res.symbols.ood16_entry ?? 0;
+
 const SLICE_SEG = 0x0800;
 const SLICE_DS = 0x9000;
+
+// The ood16 trap handler lives at CS=0:0xF000 and is installed as vector 0
+// for every run, so a NIL/bounds/guard/assert NIO trap reports and halts.
+const trapBlock = assemble(fs.readFileSync(path.join(ROOT, 'ood16', 'stubs', 'TrapStub.asm'), 'utf8'));
+if (!trapBlock.success) throw new Error('TrapStub.asm: ' + trapBlock.errors.join('; '));
+function installTrapHandler(mem) {
+  for (const ch of trapBlock.memoryChanges) mem[ch.address] = ch.value & 0xFFFF;
+  mem[0] = 0xF000;
+}
 
 let image;
 let slices = null;
@@ -109,6 +120,7 @@ if (withSlice) {
     slices = buildSlices({ content: false, startMode: 0 });
   }
 }
+installTrapHandler(image);
 
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);
@@ -129,7 +141,7 @@ sim.psw = 0;
 sim.running = true;
 
 let steps = 0;
-const maxSteps = (withSd || withIf) ? 40_000_000 : withFlash ? 8_000_000 : 200_000;
+const maxSteps = (withSd || withIf) ? 40_000_000 : withFlash ? 8_000_000 : 2_000_000;
 while (sim.running && steps < maxSteps) { sim.step(); steps++; }
 
 const base = ((withSlice ? SLICE_DS : DS) << 4) + DATA;

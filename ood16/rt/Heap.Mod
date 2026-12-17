@@ -17,7 +17,7 @@ MODULE Heap;
     Limit = 7F00H;
 
   VAR
-    top, free: INTEGER;
+    top, free, base: INTEGER;
 
   (* 0 until the first allocation: the heap base is link-time data, so it is
      taken from the runtime on demand instead of relying on module init order *)
@@ -30,9 +30,28 @@ MODULE Heap;
   BEGIN SYSTEM.PUT(a, v)
   END MemPut;
 
+  PROCEDURE Base*(): INTEGER;
+  BEGIN
+    IF base = 0 THEN base := Rt.HeapBase() END;
+    RETURN base
+  END Base;
+
   PROCEDURE Top*(): INTEGER;
   BEGIN RETURN top
   END Top;
+
+  (* Total cells in the free list, headers included. Walked on demand so the
+     allocator has no second counter that can drift from the list itself. *)
+  PROCEDURE FreeCells*(): INTEGER;
+    VAR p, n: INTEGER;
+  BEGIN
+    n := 0; p := free;
+    WHILE p # 0 DO
+      n := n + MemAt(p + 1);
+      p := MemAt(p + 2)
+    END;
+    RETURN n
+  END FreeCells;
 
   PROCEDURE SetFree*(p: INTEGER);
   BEGIN free := p
@@ -41,7 +60,9 @@ MODULE Heap;
   PROCEDURE Alloc*(size: INTEGER): INTEGER;
     VAR p, prev, next, bsize: INTEGER;
   BEGIN
-    IF top = 0 THEN top := Rt.HeapBase() END;
+    IF top = 0 THEN
+      top := Rt.HeapBase(); base := top
+    END;
     (* first fit over what the collector released. A free block starts at its
        header, holds its length (header included) in the first cell and the next
        free block in the second, so the request - which also counts the header -

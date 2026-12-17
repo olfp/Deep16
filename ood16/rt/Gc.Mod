@@ -15,10 +15,11 @@ MODULE Gc;
     DataLo = 2000H;    (* the linker's first module data base *)
     StackTop = 1800H;  (* where the frame area starts, clear of the code *)
     MarkBit = 4000H;   (* bit 14: free in every descriptor address *)
+    DescBits = 2;      (* descriptor words: [size, base descriptor, bitmap...] *)
 
   VAR
     heapLo, heapHi: INTEGER;
-    marked: INTEGER;
+    marked, markedCells: INTEGER;
     runP, runLen: INTEGER;
     inList: BOOLEAN;
 
@@ -48,7 +49,7 @@ MODULE Gc;
   BEGIN
     k := 0;
     WHILE k < size DO
-      w := MemAt(d + 1 + (k DIV 16));
+      w := MemAt(d + DescBits + (k DIV 16));
       IF BitSet(w, k - (k DIV 16) * 16) THEN Mark(MemAt(p + k)) END;
       INC(k)
     END
@@ -68,6 +69,7 @@ MODULE Gc;
     IF h >= heapLo THEN RETURN END;
     MemPut(p - 1, h + MarkBit);
     INC(marked);
+    markedCells := markedCells + MemAt(h) + 1;   (* object cells + header *)
     MarkChildren(p, h, MemAt(h))
   END Mark;
 
@@ -135,10 +137,16 @@ MODULE Gc;
   BEGIN RETURN marked
   END Marked;
 
+  (* Live cells include each object's header, so it can be compared with
+     Heap.FreeCells() and Heap.Top() - Heap.Base(). *)
+  PROCEDURE LiveCells*(): INTEGER;
+  BEGIN RETURN markedCells
+  END LiveCells;
+
   PROCEDURE Collect*;
     VAR i: INTEGER;
   BEGIN
-    marked := 0;
+    marked := 0; markedCells := 0;
     heapHi := Heap.Top();
     (* roots: the frame area... *)
     i := Rt.SP();

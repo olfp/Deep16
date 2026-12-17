@@ -50,6 +50,39 @@ Rt_HeapBase:
         JMP R14
         NOP
 
+; Rt_TypeGuard(p, targetDesc): return p when the object's descriptor chain
+; reaches targetDesc, else 0. Both actuals are on the stack at entry:
+; [SP] = targetDesc, [SP+1] = p. The callee drops both. Descriptors are
+; [size, base descriptor, pointer bitmap...], so the chain walk follows the
+; word at offset 1 and exits at a zero base.
+Rt_TypeGuard:
+        LD R2, R13, 0           ; target descriptor
+        LD R3, R13, 1           ; pointer value
+        ADD R13, 2              ; drop both actuals
+        LDI 0                   ; R0 = 0 (not found / NIL)
+        CMP R3, 0
+        JZ Rt_TypeGuard_ret
+        NOP
+        SUB R3, 1
+        LD R1, R3, 0            ; descriptor = Mem[p-1]
+        ADD R3, 1               ; restore p for the success return
+Rt_TypeGuard_loop:
+        CMP R1, R2
+        JZ Rt_TypeGuard_found
+        NOP
+        CMP R1, 0
+        JZ Rt_TypeGuard_ret
+        NOP
+        LD R1, R1, 1            ; base descriptor
+        CMP R1, R1
+        JZ Rt_TypeGuard_loop
+        NOP
+Rt_TypeGuard_found:
+        MOV R0, R3
+Rt_TypeGuard_ret:
+        JMP R14
+        NOP
+
 ; Rt_Fail: say so on the console, then stop.
 Rt_Fail:
         LDI 0x7800
