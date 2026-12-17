@@ -1,5 +1,5 @@
 {
-  "build_id": "261216-1804 919aafe5",
+  "build_id": "261217-0901 d5fbfc04",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 63,
@@ -19,7 +19,7 @@
     "base": {
       "first": 16,
       "count": 8,
-      "chars": 14092
+      "chars": 14090
     },
     "lila-heap": {
       "first": 47,
@@ -30,7 +30,7 @@
     "shbin": {
       "first": 59,
       "count": 4,
-      "words": 8150,
+      "words": 8135,
       "segment": "0x9000"
     },
     "utilities": {
@@ -56,7 +56,7 @@
     "sd-expansion": {
       "first": 89,
       "count": 8,
-      "chars": 14202
+      "chars": 14200
     },
     "sd-inc": {
       "first": 97,
@@ -143,12 +143,12 @@
     "chessui": {
       "first": 241,
       "count": 12,
-      "chars": 23365
+      "chars": 23339
     },
     "ted": {
       "first": 63,
       "count": 2,
-      "words": 3821,
+      "words": 3813,
       "segment": "0x7000"
     }
   },
@@ -160,10 +160,10 @@
       "words": 5469,
       "start": 21437,
       "end": 26906,
-      "build": -433726784,
+      "build": -829334307,
       "check": [
-        5623,
-        608
+        46831,
+        18044
       ]
     },
     {
@@ -173,10 +173,10 @@
       "words": 9038,
       "start": 26906,
       "end": 35944,
-      "build": -433726784,
+      "build": -829334307,
       "check": [
-        18113,
-        24687
+        59282,
+        9343
       ]
     },
     {
@@ -186,7 +186,7 @@
       "words": 1289,
       "start": 35944,
       "end": 37233,
-      "build": -433726784,
+      "build": -829334307,
       "check": [
         25565,
         62389
@@ -199,7 +199,7 @@
       "words": 33403,
       "start": 26906,
       "end": 60309,
-      "build": -433726784,
+      "build": -829334307,
       "check": [
         36623,
         30411
@@ -207,8 +207,8 @@
     }
   ],
   "snapshot": {
-    "image_build": "e625dac0b4609171",
-    "build": 3861240512,
+    "image_build": "ce915cddfa6c68a9",
+    "build": 3465632989,
     "dict_base": 18978,
     "start": 21437,
     "end": 26906,
@@ -219,8 +219,8 @@
     "count": 3,
     "limit": 61312,
     "free_after": 34406,
-    "source_steps": 9588451,
-    "snapshot_steps": 5416279,
+    "source_steps": 9592108,
+    "snapshot_steps": 5417234,
     "deltas": [
       {
         "name": "util-dict",
