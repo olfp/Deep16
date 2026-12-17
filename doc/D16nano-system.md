@@ -803,7 +803,7 @@ consumes it and keeps waiting.
 ### 5.4 Software decoder and layouts
 
 `ps2_decode` lives in the boot image at word `0x699C`; the layout tables start
-at `0x6A90`. Another layout is data, not RTL: `scripts/make_ps2map.mjs`
+in BIOS data at `CS=0x3000:0x00C4`. Another layout is data, not RTL: `scripts/make_ps2map.mjs`
 generates two 128-word halves per layout:
 
 | Offset | Contents |

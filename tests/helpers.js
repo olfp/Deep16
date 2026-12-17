@@ -74,7 +74,20 @@ export function assemble(source, options = {}) {
   if (opts.resolveInclude === undefined && opts.includeFiles === undefined) {
     opts.resolveInclude = makeIncludeResolver(ROOT);
   }
-  return new A().assemble(source, opts);
+  const res = new A().assemble(source, opts);
+  // D16D direct kernel assemblies no longer contain the BIOS chapter. Merge
+  // the BIOS chapter's symbols and mark the result so buildMemory() places
+  // the BIOS/system chapters in the simulator image; the full image builders
+  // perform the same placement through the format-2 chapter table.
+  if (res && res.success && opts.defines && opts.defines.D16D &&
+      res.symbols && res.symbols.BIOS_TEXT_ATTR !== undefined &&
+      res.symbols.bios_entry === undefined) {
+    const bios = biosBlockImage(opts.defines);
+    res.symbols = { ...bios.symbols, ...res.symbols };
+    res._biosChapter = true;
+    res._biosDefines = opts.defines;
+  }
+  return res;
 }
 
 export { makeIncludeResolver, readAsmSource };
@@ -128,28 +141,58 @@ export function placeBdos(mem) {
   return mem;
 }
 
-// The system chapter (phase 3): the ILL handler at CS=0x3000, offset 0x0600,
-// plus the FloatLib at 0x0E00/0x1600 and the i2f/f2i far-return stubs.
-let sysImageCache = null;
-function systemSoftfloat(text) {
-  return `.equ ill_restore_shared, 0x0728\n` + text
-    .replace(/^\.org 0x5800$/m, '.org 0x0E00')
-    .replace(/^\.org 0x6000$/m, '.org 0x1600');
-}
-export function sysBlockImage() {
-  if (sysImageCache) return sysImageCache;
-  const ill = fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8');
-  const soft = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
-  const res = assemble(ill + '\n' + systemSoftfloat(soft), {
-    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1, FPU_KERNEL: 1 },
-  });
-  if (!res.success) throw new Error('ill_block.asm: ' + res.errors.join('; '));
-  sysImageCache = res;
+// The BIOS chapter (D16D): dense segment-relative image at CS=0x3000,
+// entry offset 0. It carries its own data block and PS/2 layout tables.
+const biosImageCache = new Map();
+export function biosBlockImage(defines = null) {
+  const defsIn = defines ?? { D16SEG: 1, D16BOARD: 1 };
+  const seg = !!(defsIn.D16SEG || defsIn.D16BOARD);
+  const key = `${defsIn.CONSOLE_MIRROR ? 'mirror' : 'plain'}-${seg ? 'seg' : 'flat'}`;
+  if (biosImageCache.has(key)) return biosImageCache.get(key);
+  const source = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
+  const defs = { CONSOLE_UART: 1, D16NANO: 1, D16D: 1 };
+  if (defsIn.CONSOLE_MIRROR) defs.CONSOLE_MIRROR = 1;
+  if (seg) { defs.D16SEG = 1; defs.D16BOARD = 1; }
+  const res = assemble(source, { defines: defs });
+  if (!res.success) throw new Error('asm/bios.asm: ' + res.errors.join('; '));
+  biosImageCache.set(key, res);
   return res;
 }
 
-export function placeSys(mem) {
-  for (const ch of sysBlockImage().memoryChanges) {
+export function placeBios(mem, res = biosBlockImage()) {
+  for (const ch of res.memoryChanges) {
+    mem[0x30000 + ch.address] = ch.value & 0xFFFF;
+  }
+  return mem;
+}
+
+// The system chapter (phase 3): dense ILL handler + FloatLib at CS=0x3000
+// starting at SYS_BASE (0x1000). Cross-chapter BIOS symbols are imported as
+// constants from the BIOS chapter, matching the builder's linker imports.
+const sysImageCache = new Map();
+export function sysBlockImage(defines = null) {
+  const defsIn = defines ?? { D16SEG: 1, D16BOARD: 1 };
+  const seg = !!(defsIn.D16SEG || defsIn.D16BOARD);
+  const key = `${defsIn.CONSOLE_MIRROR ? 'mirror' : 'plain'}-${seg ? 'seg' : 'flat'}`;
+  if (sysImageCache.has(key)) return sysImageCache.get(key);
+  const bio = biosBlockImage(defines).symbols;
+  const ill = fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8');
+  const soft = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
+  const pro = `.equ bios_div16_call, ${bio.bios_div16_call}\n` +
+              `.equ bios_sdiv32, ${bio.bios_sdiv32}\n` +
+              `.equ ill_pc_save_bios, ${bio.ill_pc_save_bios}\n`;
+  const defs = { CONSOLE_UART: 1, D16NANO: 1, D16D: 1,
+                 FPU_KERNEL: 1, SYS_RELATIVE: 1 };
+  if (defsIn.CONSOLE_MIRROR) defs.CONSOLE_MIRROR = 1;
+  if (seg) { defs.D16SEG = 1; defs.D16BOARD = 1; }
+  const res = assemble(pro + ill + '\n' + soft, { defines: defs });
+  if (!res.success) throw new Error('ill_block.asm: ' + res.errors.join('; '));
+  sysImageCache.set(key, res);
+  return res;
+}
+
+export function placeSys(mem, res = sysBlockImage()) {
+  for (const ch of res.memoryChanges) {
     mem[0x30000 + ch.address] = ch.value & 0xFFFF;
   }
   return mem;
@@ -159,13 +202,15 @@ export function placeSys(mem) {
 export function buildMemory(res, fill = 0xFFFF) {
   const mem = new Array(MEM_WORDS).fill(fill);
   for (const ch of res.memoryChanges) mem[ch.address] = ch.value & 0xFFFF;
+  const defs = res._biosDefines ?? {};
+  if (res._biosChapter) placeBios(mem, biosBlockImage(defs));
   if (res.symbols && res.symbols.bdos_seg_cell) {
     for (const ch of bdosBlockImage().memoryChanges) {
       mem[0x40000 + ch.address] = ch.value & 0xFFFF;
     }
   }
   if (res.symbols && res.symbols.ill_trampoline) {
-    for (const ch of sysBlockImage().memoryChanges) {
+    for (const ch of sysBlockImage(defs).memoryChanges) {
       mem[0x30000 + ch.address] = ch.value & 0xFFFF;
     }
   }

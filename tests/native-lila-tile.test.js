@@ -30,7 +30,7 @@ test('a Lila string prints on the non-mirror tile console', () => {
   // The Lila profile starts at the post-boot dictionary, before the Forth
   // utilities load, so boot the no-util kernel (same console, same map).
   Deep16D16DImage.scatterD16SEG(noUtilImage.words, {
-    bdos: noUtilImage.bdos, sys: noUtilImage.sys, memory: sim.memory,
+    bdos: noUtilImage.bdos, sys: noUtilImage.sys, bios: noUtilImage.bios, memory: sim.memory,
     headerRanges: noUtilImage.headerRanges, dictFree: noUtilImage.dictFree,
   });
   sim.spiFlash.mem.set(withStartMode(shipped, 0), SCREEN_BASE);

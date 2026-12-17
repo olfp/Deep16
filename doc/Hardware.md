@@ -14,7 +14,7 @@ the board still boots to the prompt with no keyboard attached.
   prefix, bits 13:10 are Caps/Alt/Ctrl/Shift, and bits 7:0 are the scan code.
 - **Map (software):** the BIOS decoder in `asm/forth_nano.asm`
   (`ps2_decode`, image `0x699C`) maps the event through the layout tables at
-  image `0x6A90`. `scripts/make_ps2map.mjs` generates the tables; the default
+  BIOS data at `CS=0x3000:0x00C4`. `scripts/make_ps2map.mjs` generates the tables; the default
   is **German QWERTZ** (index 0) and US QWERTY is index 1. y/z are at each
   other's US positions in DE, and the umlauts/ß carry their Latin-1 codes
   (`0xE4/0xF6/0xFC/0xDF`). Extended arrows/Home/End emit

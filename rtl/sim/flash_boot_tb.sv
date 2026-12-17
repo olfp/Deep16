@@ -1,9 +1,10 @@
 // flash_boot_tb - the full config-flash boot loader into a PSRAM write model.
 //
 // The flash model answers the 0x03 reads from image.flash.hex (written at
-// 0x080000); the PSRAM model stores the flat image, the DS copy and the BIOS
-// copy. The loader must finish with done=1, err=0 and the entry word equal to
-// the image word at 0x0100.
+// 0x080000); the PSRAM model stores the flat image and the format-2 chapter
+// copies. The loader must finish with done=1, err=0 and the entry word equal to
+// the image word at 0x0100. Format 1 is flat-only: the DS/BIOS/system/BDOS
+// copies stay erased, which proves the loader has no hidden range copies.
 module flash_boot_tb (
   input  logic        clk,
   input  logic        rst,
@@ -14,16 +15,19 @@ module flash_boot_tb (
   output logic [15:0] exp_0000,
   output logic [15:0] exp_0100,
   output logic [15:0] exp_3000,
-  output logic [15:0] exp_bios4a00,
-  output logic [15:0] exp_bios5800,
-  output logic [15:0] exp_bios6000,
   output logic [15:0] got_0100,
   output logic [15:0] got_0000,
   output logic [15:0] got_3000,
   output logic [15:0] got_ds3000,
-  output logic [15:0] got_bios4a00,
-  output logic [15:0] got_bios5800,
-  output logic [15:0] got_bios6000,
+  output logic [15:0] exp_ds3000,
+  output logic [15:0] exp_bios_entry,
+  output logic [15:0] got_bios_entry,
+  output logic [15:0] exp_bios_attr,
+  output logic [15:0] got_bios_attr,
+  output logic [15:0] exp_bios_tail,
+  output logic [15:0] got_bios_tail,
+  output logic [15:0] exp_sys_base,
+  output logic [15:0] got_sys_base,
   output logic [15:0] exp_bdos_entry,
   output logic [15:0] got_bdos_entry,
   output logic [15:0] exp_bdos_tail,
@@ -67,6 +71,45 @@ module flash_boot_tb (
   logic [31:0] flash32 [0:WORDS-1];
   initial $readmemh("image.flash.hex", flash32);
   wire is_format2 = (flash32[1] & 32'hFFFF) == 32'd2;
+
+  // Locate the chapter-table sources by id, so the test checks the table copy
+  // itself rather than any hardcoded flat range.
+  logic [15:0] e_src_bios, e_count_bios, e_src_sys, e_src_bdos;
+  always_comb begin
+    integer i;
+    logic [31:0] ew0, ew1, ew2;
+    e_src_bios  = 16'd0;
+    e_count_bios = 16'd0;
+    e_src_sys   = 16'd0;
+    e_src_bdos  = 16'd0;
+    for (i = 0; i < 18; i = i + 1) begin
+      if (i < flash32[5][4:0]) begin
+        ew0 = flash32[8 + i * 3];
+        ew1 = flash32[8 + i * 3 + 1];
+        ew2 = flash32[8 + i * 3 + 2];
+        // The entry stores srcPairStart; flags[0] selects the odd word.
+        case (ew0[23:16])
+          8'd2: begin
+            e_src_bios = (ew1[31:16] << 1) + {15'd0, ew2[16]};
+            e_count_bios = ew2[15:0];
+          end
+          8'd6: if (ew1[15:0] == 16'h1000)
+            e_src_sys = (ew1[31:16] << 1) + {15'd0, ew2[16]};
+          8'd3: if (ew1[15:0] == 16'h0000)
+            e_src_bdos = (ew1[31:16] << 1) + {15'd0, ew2[16]};
+          default: ;
+        endcase
+      end
+    end
+  end
+
+  function automatic [15:0] img_word(input [15:0] a);
+    logic [31:0] p;
+    begin
+      p = flash32[64 + (a >> 1)];
+      img_word = a[0] ? p[31:16] : p[15:0];
+    end
+  endfunction
 
   logic [23:0] hdr;
   logic [2:0]  bitcnt, bytecnt, dbit;
@@ -115,20 +158,24 @@ module flash_boot_tb (
   assign got_0100   = psram[20'h00100];
   assign got_3000   = psram[20'h03000];
   assign got_ds3000 = psram[20'h13000];
-  assign got_bios4a00 = psram[20'h2B600 + 20'h4A00];
-  assign got_bios5800 = psram[20'h2B600 + 20'h5800];
-  assign got_bios6000 = psram[20'h2B600 + 20'h6000];
-  assign exp_0000     = flash32[64] & 16'hFFFF;
-  assign exp_0100     = flash32[64 + 128] & 16'hFFFF;
-  assign exp_3000     = flash32[64 + 16'h1800] & 16'hFFFF;
-  assign exp_bios4a00 = flash32[64 + 16'h2500] & 16'hFFFF;
-  assign exp_bios5800 = flash32[64 + 16'h2C00] & 16'hFFFF;
-  assign exp_bios6000 = flash32[64 + 16'h3000] & 16'hFFFF;
-  // Format 2 carries the dense BDOS chapter. Format 1 remains the legacy
-  // flat/BIOS image and does not stage chapters.
-  assign exp_bdos_entry = is_format2 ? (flash32[64] & 16'hFFFF) : 16'h0000;
+  assign exp_0000   = flash32[64] & 16'hFFFF;
+  assign exp_0100   = flash32[64 + 128] & 16'hFFFF;
+  assign exp_3000   = flash32[64 + 16'h1800] & 16'hFFFF;
+  assign exp_ds3000 = is_format2 ? exp_3000 : 16'h0000;
+
+  assign got_bios_entry = psram[20'h30000];
+  assign got_bios_attr  = psram[20'h30030];
+  assign got_bios_tail  = psram[20'h30000 + {4'd0, e_count_bios} - 20'd1];
+  assign exp_bios_entry = is_format2 ? img_word(e_src_bios) : 16'h0000;
+  assign exp_bios_attr  = is_format2 ? img_word(e_src_bios + 16'h0030) : 16'h0000;
+  assign exp_bios_tail  = is_format2 ? img_word(e_src_bios + e_count_bios - 16'd1) : 16'h0000;
+
+  assign got_sys_base = psram[20'h31000];
+  assign exp_sys_base = is_format2 ? img_word(e_src_sys) : 16'h0000;
+
+  // Format 2 carries the dense BDOS chapter; format 1 stages no chapters.
   assign got_bdos_entry = psram[20'h40000];
-  // The boot image stages only the read-slice core; word 0xB5 is its tail.
-  assign exp_bdos_tail  = is_format2 ? (flash32[64 + 16'h5A] >> 16) : 16'h0000;
+  assign exp_bdos_entry = is_format2 ? img_word(e_src_bdos) : 16'h0000;
   assign got_bdos_tail  = psram[20'h400B5];
+  assign exp_bdos_tail  = is_format2 ? img_word(e_src_bdos + 16'h00B5) : 16'h0000;
 endmodule

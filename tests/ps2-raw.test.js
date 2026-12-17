@@ -7,9 +7,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, loadBrowserScripts, MEM_WORDS, ROOT, placeBdos, placeSys } from './helpers.js';
+import { assemble, biosBlockImage, buildMemory, loadBrowserScripts, MEM_WORDS, ROOT, placeBdos, placeBios, placeSys, sysBlockImage } from './helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
-import { layoutWords, makeEvent, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
+import { makeEvent } from '../scripts/make_ps2map.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -25,12 +25,10 @@ const BIOS_SEG = 0x3000;
 function boot() {
   const mem = new Array(MEM_WORDS).fill(0xffff);
   for (const c of kernel.memoryChanges) mem[c.address] = c.value & 0xffff;
-  const tables = layoutWords();
-  for (let i = 0; i < tables.length; i++) mem[PS2_LAYOUT_BASE + i] = tables[i];
   for (let w = 0x3000; w <= 0x57dc; w++) mem[(DS_SEG << 4) + w] = mem[w];
-  for (let w = 0x4a00; w <= 0x6fff; w++) mem[(BIOS_SEG << 4) + (w - 0x4a00)] = mem[w];
+  placeBios(mem, biosBlockImage(kernel._biosDefines));
   placeBdos(mem);
-  placeSys(mem);
+  for (const ch of sysBlockImage(kernel._biosDefines).memoryChanges) mem[0x30000 + ch.address] = ch.value & 0xffff;
   mem[(DS_SEG << 4) + sym.boot_ptr] = 0;       // no baked script: straight to the prompt
   mem[(DS_SEG << 4) + sym.ps2_layout] = 0;     // DE
 

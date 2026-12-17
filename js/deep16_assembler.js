@@ -211,7 +211,8 @@ class Deep16Assembler {
 
             try {
                 if (line.startsWith('.org')) {
-                    const orgValue = this.parseImmediate(line.split(/\s+/)[1], true); // First pass only
+                    const orgExpr = this.stripComment(line).trim().substring(4).trim();
+                    const orgValue = this.parseImmediate(orgExpr, true); // First pass only
                     address = orgValue;
                 } else if (line.startsWith('.code')) {
                     currentSegment = 'code';
@@ -317,7 +318,8 @@ class Deep16Assembler {
 
             try {
                 if (lineLower.startsWith('.org')) {
-                    const orgValue = this.parseImmediate(line.split(/\s+/)[1], false);
+                    const orgExpr = this.stripComment(line).trim().substring(4).trim();
+                    const orgValue = this.parseImmediate(orgExpr, false);
                     address = orgValue;
                     assemblyListing.push({ address: address, line: originalLine, segment: currentSegment });
                 } else if (lineLower.startsWith('.code')) {

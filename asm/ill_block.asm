@@ -1,24 +1,140 @@
 ; ============================================================
-; ill_block.asm - the ILL handler for the CS=0x3000 system chapter
+; ill_block.asm - the ILL handler for the dense CS=0x3000 system chapter
 ;
-; The trap forces CS'=0 and vector 0 is a 16-bit PC, so the CS=0 entry
-; trampoline at 0x4D24 far-jumps here (CS=0x3000, offset 0x0600). The code is
-; the same block that used to sit at flat 0x5000; the linker places this
-; relative chapter at 0x30000 + offset, which is exactly the BIOS copy's old
-; destination.
-;
-; Cross-chapter values are the flat addresses the copy arithmetic expects:
-;   ill_fpu          0x5F1B (the flat softfloat, still copied by the BIOS copy)
-;   ill_pc_save_bios 0x57DF (BIOS data cell, copied to CS:0x13DF)
-;   BIOS_BASE        0x4A00
-; The internal PC-relative deltas are preserved by the -0x4A00 origin shift.
+; Assembles relative to the system chapter base SYS_BASE (asm/bios_abi.inc).
+; The flat ILL trampoline at CS=0 vector 0 far-jumps to SYS_BASE; the handler
+; runs from the system chapter and reaches the BIOS division routines through
+; linker-imported chapter symbols.
 ; ============================================================
-.equ BIOS_BASE, 0x4A00
-.equ ill_pc_save_bios, 0x57DF
-.equ ill_fpu, 0x151B
-.equ bios_div16_call, 0x55E4
-.equ bios_sdiv32, 0x5576
-.org 0x0600
+.include "asm/bios_abi.inc"
+.org SYS_BASE
+.code
+; ---- table dispatch helpers -------------------------------------------
+; These cannot sit after ill_return any more: the DIV flag code pushed the
+; handler past its fixed 0x51A0 IRQ neighbour, and the D16D showcase menu is
+; already laid sparsely over 0x4D34..0x547F. Split them across the two holes
+; that both the kernel image and the menu leave free (0x4E4C..0x4EAF and
+; 0x5143..0x519F). Both are inside the 0x4A00..0x57FF BIOS copy.
+.code
+    NOP                         ; the target-1 pad for the PC-relative jump
+ill_get_dispatch:
+    MOV R3, PC
+    LDI ill_get_table - ill_get_dispatch - 1
+    ADD R3, R0
+    ADD R3, R1
+    LD R2, R3, 0
+    MOV PC, R2
+    NOP
+
+; Put: R1 = index, R2 = value, LR = continuation.
+ill_put_dispatch:
+    MOV R3, PC
+    LDI ill_put_table - ill_put_dispatch - 1
+    ADD R3, R0
+    ADD R3, R1
+    LD R0, R3, 0
+    MOV PC, R0
+    NOP
+
+; ---- get stubs ---------------------------------------------------------
+ill_get_r0:
+    SMV R2, AR0
+    JMP LR
+    NOP
+ill_get_r1:
+    SMV R2, AR1
+    JMP LR
+    NOP
+ill_get_r2:
+    SMV R2, AR2
+    JMP LR
+    NOP
+ill_get_r3:
+    SMV R2, AR3
+    JMP LR
+    NOP
+ill_get_r4:
+    MOV R2, R4
+    JMP LR
+    NOP
+ill_get_r5:
+    MOV R2, R5
+    JMP LR
+    NOP
+ill_get_r6:
+    MOV R2, R6
+    JMP LR
+    NOP
+ill_get_r7:
+    MOV R2, R7
+    JMP LR
+    NOP
+ill_get_r8:
+    MOV R2, R8
+    JMP LR
+    NOP
+ill_get_r9:
+    MOV R2, R9
+    JMP LR
+    NOP
+ill_get_r10:
+    MOV R2, R10
+    JMP LR
+    NOP
+ill_get_r11:
+    MOV R2, R11
+    JMP LR
+    NOP
+ill_get_r12:
+    MOV R2, R12
+    JMP LR
+    NOP
+ill_get_r13:
+    SMV R2, AR13
+    JMP LR
+    NOP
+ill_get_r14:
+    SMV R2, AR14
+    JMP LR
+    NOP
+ill_get_r15:
+.ifdef D16D
+    LDI ill_pc_save_bios
+.else
+    LDI ill_pc_save
+.endif
+    LD R2, R0, 0
+    JMP LR
+    NOP
+
+ill_return:
+    ; Restore R0'..R3' and SP' from the entry save, then return.
+.ifdef D16D
+    MVS R1, CS
+    MVS DS, R1                   ; the save area is in the BIOS copy
+.else
+    LDI 0
+    MVS DS, R0
+.endif
+    MVS SS, R0
+ill_ret_addr_lr:
+    LDI ill_save_sp
+    MOV R1, R0
+    LD R13, R1, 0               ; SP' = S-5
+    LD R0, SP, 0                ; R0 = the old SP' (S)
+    ADD SP, 1
+    LD R3, SP, 0
+    ADD SP, 1
+    LD R2, SP, 0
+    ADD SP, 1
+    LD R1, SP, 0
+    ADD SP, 1
+    LD R0, SP, 0                ; the caller's R0'
+    ADD SP, 1                   ; SP' = S
+    RETI
+    NOP
+
+.org SYS_BASE + 0x60
 .code
 ill_handler:
     ; ARCHREV §3: the shadow bank persists across traps. Save R0'..R3' and SP'
@@ -61,7 +177,7 @@ ill_save_addr_lr:
     SMV R13, AR13               ; SP' = caller's data stack
     MOV R3, LR                  ; R3 = interrupted PC (after the trapped word)
 .ifdef D16D
-    LDI ill_pc_save_bios - BIOS_BASE
+    LDI ill_pc_save_bios
 .else
     LDI ill_pc_save
 .endif
@@ -203,7 +319,7 @@ ill_after_d16_rs:
     LD R7, SP, 0
     ADD SP, 1
 .ifdef D16D
-    LDI bios_div16_call - BIOS_BASE
+    LDI bios_div16_call
 .else
     LDI div16_call
 .endif
@@ -329,7 +445,7 @@ ill_after_d32_rs:
     LD R4, SP, 0
     ADD SP, 1
 .ifdef D16D
-    LDI bios_sdiv32 - BIOS_BASE
+    LDI bios_sdiv32
 .else
     LDI sdiv32
 .endif
@@ -446,135 +562,8 @@ ill_unk_ret_lr:
     MOV PC, R1
     NOP
 
-; ---- table dispatch helpers -------------------------------------------
-; These cannot sit after ill_return any more: the DIV flag code pushed the
-; handler past its fixed 0x51A0 IRQ neighbour, and the D16D showcase menu is
-; already laid sparsely over 0x4D34..0x547F. Split them across the two holes
-; that both the kernel image and the menu leave free (0x4E4C..0x4EAF and
-; 0x5143..0x519F). Both are inside the 0x4A00..0x57FF BIOS copy.
-.org 0x044C
-.code
-    NOP                         ; the target-1 pad for the PC-relative jump
-ill_get_dispatch:
-    MOV R3, PC
-    LDI ill_get_table - ill_get_dispatch - 1
-    ADD R3, R0
-    ADD R3, R1
-    LD R2, R3, 0
-    MOV PC, R2
-    NOP
-
-; Put: R1 = index, R2 = value, LR = continuation.
-ill_put_dispatch:
-    MOV R3, PC
-    LDI ill_put_table - ill_put_dispatch - 1
-    ADD R3, R0
-    ADD R3, R1
-    LD R0, R3, 0
-    MOV PC, R0
-    NOP
-
-; ---- get stubs ---------------------------------------------------------
-ill_get_r0:
-    SMV R2, AR0
-    JMP LR
-    NOP
-ill_get_r1:
-    SMV R2, AR1
-    JMP LR
-    NOP
-ill_get_r2:
-    SMV R2, AR2
-    JMP LR
-    NOP
-ill_get_r3:
-    SMV R2, AR3
-    JMP LR
-    NOP
-ill_get_r4:
-    MOV R2, R4
-    JMP LR
-    NOP
-ill_get_r5:
-    MOV R2, R5
-    JMP LR
-    NOP
-ill_get_r6:
-    MOV R2, R6
-    JMP LR
-    NOP
-ill_get_r7:
-    MOV R2, R7
-    JMP LR
-    NOP
-ill_get_r8:
-    MOV R2, R8
-    JMP LR
-    NOP
-ill_get_r9:
-    MOV R2, R9
-    JMP LR
-    NOP
-ill_get_r10:
-    MOV R2, R10
-    JMP LR
-    NOP
-ill_get_r11:
-    MOV R2, R11
-    JMP LR
-    NOP
-ill_get_r12:
-    MOV R2, R12
-    JMP LR
-    NOP
-ill_get_r13:
-    SMV R2, AR13
-    JMP LR
-    NOP
-ill_get_r14:
-    SMV R2, AR14
-    JMP LR
-    NOP
-ill_get_r15:
-.ifdef D16D
-    LDI ill_pc_save_bios - BIOS_BASE
-.else
-    LDI ill_pc_save
-.endif
-    LD R2, R0, 0
-    JMP LR
-    NOP
-
-ill_return:
-    ; Restore R0'..R3' and SP' from the entry save, then return.
-.ifdef D16D
-    MVS R1, CS
-    MVS DS, R1                   ; the save area is in the BIOS copy
-.else
-    LDI 0
-    MVS DS, R0
-.endif
-    MVS SS, R0
-ill_ret_addr_lr:
-    LDI ill_save_sp
-    MOV R1, R0
-    LD R13, R1, 0               ; SP' = S-5
-    LD R0, SP, 0                ; R0 = the old SP' (S)
-    ADD SP, 1
-    LD R3, SP, 0
-    ADD SP, 1
-    LD R2, SP, 0
-    ADD SP, 1
-    LD R1, SP, 0
-    ADD SP, 1
-    LD R0, SP, 0                ; the caller's R0'
-    ADD SP, 1                   ; SP' = S
-    RETI
-    NOP
-
 ; ---- put stubs ---------------------------------------------------------
 ; The second hole holds the put stubs, both tables and the save cells.
-.org 0x0743
 ill_put_r0:
     SMV AR0, R2
     JMP LR
@@ -695,7 +684,6 @@ ill_flags:
 ; The f2i stub therefore reuses R2 (which already holds the far-return
 ; segment 0) to point ES at segment 0, and addresses the kernel cell through
 ; R0 instead of R3.
-.org 0x049F
 .code
 fpu_sys_i2f_ret:
     LDI 0

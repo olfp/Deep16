@@ -49,14 +49,17 @@
    0 split-val gfx! raster-off 0 raster-line! 0 0x200A gfx! 0 0x2006 gfx! ;
 
 \ ---- text/art/sprite palette banks (BDOS 14 via pal-bank!) ---------------
+\ BIOS-owned console attribute cell access (CS=0x3000 offset 0x0030).
+: text-attr@ ( -- n )  0x3000 seg-base! bios-text-attr es@ 0xF000 seg-base! ;
+: text-attr! ( n -- )  0x3000 seg-base! bios-text-attr es! 0xF000 seg-base! ;
 : pal! ( bg ink pair -- )        0 pal-bank! ;
 : art-pal! ( bg ink pair -- )    1 pal-bank! ;
 : sprite-pal! ( bg ink pair -- ) 2 pal-bank! ;
-: attr ( pair -- )      7 and 12 lshift 0x8000 or  text-attr @ 0x0E00 and or  text-attr ! ;
-: style ( flags -- )    7 and 9 lshift  text-attr @ 0xF1FF and or  text-attr ! ;
-: attr! ( pair flags -- ) 7 and 9 lshift swap 7 and 12 lshift or 0x8000 or text-attr ! ;
-: attr@ ( -- pair )     text-attr @ 12 rshift 7 and ;
-: style@ ( -- flags )   text-attr @ 9 rshift 7 and ;
+: attr ( pair -- )      7 and 12 lshift 0x8000 or  text-attr@ 0x0E00 and or  text-attr! ;
+: style ( flags -- )    7 and 9 lshift  text-attr@ 0xF1FF and or  text-attr! ;
+: attr! ( pair flags -- ) 7 and 9 lshift swap 7 and 12 lshift or 0x8000 or text-attr! ;
+: attr@ ( -- pair )     text-attr@ 12 rshift 7 and ;
+: style@ ( -- flags )   text-attr@ 9 rshift 7 and ;
 
 \ ---- I2S sound (BIOS f14 via sfx!/sfx-ctl!) ------------------------------
 : sfx-reset ( -- )    2 sfx-ctl! ;

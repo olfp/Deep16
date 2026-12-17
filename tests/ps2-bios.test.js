@@ -15,7 +15,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, loadBrowserScripts, MEM_WORDS, ROOT } from './helpers.js';
+import { assemble, loadBrowserScripts, MEM_WORDS, ROOT, placeBios } from './helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
 
@@ -32,7 +32,7 @@ function machine() {
   const mem = new Array(MEM_WORDS).fill(0xFFFF);
   for (const c of kernel.memoryChanges) if (c.address < 0x7000) mem[c.address] = c.value & 0xFFFF;
   for (let w = 0x3000; w <= 0x57dc; w++) mem[(DS << 4) + w] = mem[w];
-  for (let w = 0x4a00; w <= 0x6fff; w++) mem[(BIOS << 4) + (w - 0x4a00)] = mem[w];
+  placeBios(mem);
 
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);

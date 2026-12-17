@@ -35,7 +35,7 @@ const frogger = fs.readFileSync(path.join(ROOT, 'asm', 'showcase', 'frogger_demo
 
 const packs = { flappy: flappyArtPack(), pacman: pacmanArtPack(), frogger: froggerArtPack() };
 const sources = { kernel, softfloat, forthFloat, bdosBlock, illBlock, showcase, flappy, flappyDefs,
-                  pacmanMap, pacmanGame, frogger, packs, layouts: layoutWords(),
+                  pacmanMap, pacmanGame, frogger, packs,
                   resolveInclude: makeIncludeResolver(ROOT) };
 
 test('browser builder matches the Node D16D image word for word', () => {
@@ -59,6 +59,8 @@ test('browser builder matches the Node D16D image word for word', () => {
                    'BDOS chapter matches');
   assert.deepEqual(Array.from(browser.sys.words), Array.from(node.sys.words),
                    'system chapter matches');
+  assert.deepEqual(Array.from(browser.bios.words), Array.from(node.bios.words),
+                   'BIOS chapter matches');
   assert.equal(browser.dictFree, node.dictFree);
   assert.equal(browser.biosEntry, node.biosEntry);
   assert.deepEqual(
@@ -69,24 +71,20 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(node.fpu, true, 'the Node build carries the FPU library');
   assert.equal(browser.fpuWords, true, 'the browser build carries the Forth words');
   assert.equal(node.fpuWords, true, 'the Node build carries the Forth words');
-  // Phase 4a stages the system chapter at 0x4A00 + offset for the BIOS
-  // window: 0x5800 carries f_unpack and 0x6000 carries fexp32.
-  assert.equal(node.words[0x5800], node.sys.words[0x0E00], 'the flat 0x5800 slot is the staged library');
-  assert.equal(node.words[0x6000], node.sys.words[0x1600], 'the flat 0x6000 slot is the staged fexp32');
-  assert.equal(browser.sys.words[0x0E00], node.sys.words[0x0E00], 'library word matches');
+  // BIOS and system chapters are staged into free flat source runs and copied
+  // to CS=0x3000 by the format-2 chapter table.
+  assert.equal(node.words[node.biosWindow.src], node.bios.words[0], 'BIOS staged at its chapter offset');
+  assert.equal(browser.sys.words[0x1000], node.sys.words[0x1000], 'system chapter entry matches');
   assert.equal(browser.symbols.h_fdot, 0x417D, 'the Forth header block starts at 0x417D');
   assert.equal(browser.symbols.h_fexp, 0x42ED, 'fexp/flog headers end the 0x417D block');
   assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_shellcmd,
                'forth_wl names the newest built-in header (shell-cmd)');
   assert.notEqual(node.words[0x417D], 0xFFFF, 'the Forth float headers are in the image');
-  // The games are slices and only the boot BDOS core is staged, so the old
-  // high-tail BDOS source run is free again.
-  assert.equal(node.words[0x6FFF], 0xFFFF, 'the old BDOS tail is free');
-  assert.equal(node.words[0x6FFE], 0xFFFF, 'the old BDOS tail is free');
+  assert.equal(node.words[node.sysWindows[0].src], node.sys.words[node.sysWindows[0].base], 'system staged');
   assert.equal(node.words[0x00B5], node.bdosCore.words[0xB5], 'the core tail is staged');
   assert.notEqual(node.words[0x3FE9], 0xffff, 'the literal scanner is in the image');
   assert.equal(browser.symbols.scan_float, 0x3FE9, 'the literal scanner starts at 0x3FE9');
-  assert.equal(node.words[0x4330], 0xffff, 'the legacy PACMAN gap stays free');
+  assert.deepEqual(node.collisions, [], 'staging only uses free flat words');
 });
 
 test('the showcase does not overwrite any live kernel word', () => {
@@ -123,18 +121,19 @@ test('the image is code plus the showcase, not graphics', () => {
 test('the BIOS scatter carries the FPU library to segment 0x3000', () => {
   const image = Deep16D16DImage.build(sources);
   const memory = [];
-  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
+  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, bios: image.bios, memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
   assert.notEqual(image.bdos.words[0], 0xFFFF, 'the BDOS entry is in the chapter');
   assert.equal(memory[0x40000 + 0], image.bdos.words[0],
                'the scatter placed the BDOS chapter at 0x40000');
-  // 0x5800 - 0x4A00 = 0x0E00, and 0x30000 + 0x0E00 = 0x30E00.
-  assert.equal(memory[0x30E00], image.sys.words[0x0E00], 'f_unpack reached the system copy');
-  // fexp32 sits at 0x6000: 0x6000 - 0x4A00 = 0x1600, so 0x31600.
-  assert.equal(memory[0x31600], image.sys.words[0x1600], 'fexp32 reached the system copy');
-  const libEnd = image.symbols.fpu_lib_end;
-  assert.equal(memory[0x30E00 + (libEnd - 0x5800 - 1)], image.sys.words[0x0E00 + (libEnd - 0x5800 - 1)],
-               'the last library word too');
-  assert.equal(memory[0x32290], image.words[0x6C90], 'the tail below 0x7000 is copied as the loader does');
+  const bsym = image.bios.symbols;
+  const ssym = image.sys.symbols;
+  assert.equal(memory[0x30000], image.bios.words[0], 'BIOS entry at CS:0');
+  assert.equal(memory[0x30000 + bsym.bios_text_attr], 0x8000, 'BIOS-owned text attribute cell');
+  assert.equal(memory[0x30000 + ssym.f_unpack], image.sys.words[ssym.f_unpack], 'f_unpack at system base');
+  assert.equal(memory[0x30000 + ssym.fexp32], image.sys.words[ssym.fexp32], 'fexp32 in system copy');
+  assert.equal(memory[0x30000 + ssym.ill_handler], image.sys.words[ssym.ill_handler], 'ILL handler');
+  assert.equal(memory[0x30000 + bsym.bios_div16_call], image.bios.words[bsym.bios_div16_call],
+               'BIOS division copy');
 });
 
 test('a broken kernel reports the assembler error', () => {
@@ -164,12 +163,18 @@ test('the board loader stages both chapters in free flat words', () => {
                    `BDOS window 0x${win.src.toString(16)} + ${i}`);
     }
   }
-  // The system chapter sits at 0x4A00 + offset, so the BIOS window carries it.
-  for (const offset of [0x049f, 0x0600, 0x0e00, 0x1600, 0x1a75]) {
-    assert.equal(image.words[0x4A00 + offset], image.sys.words[offset],
-                 `system stage 0x${offset.toString(16)}`);
+  assert.equal(image.biosWindows.length, 1, 'one BIOS chapter source window');
+  assert.equal(image.biosWindows[0].count, image.biosWords, 'BIOS window count');
+  for (let i = 0; i < image.biosWindows[0].count; i++) {
+    assert.equal(image.words[image.biosWindows[0].src + i], image.bios.words[i], `BIOS stage ${i}`);
   }
-  assert.equal(image.words[0x4330], 0xFFFF, 'the PACMAN gap stays free');
+  for (const win of image.sysWindows) {
+    for (let i = 0; i < win.count; i++) {
+      assert.equal(image.words[win.src + i], image.sys.words[win.base + i],
+                   `system stage 0x${(win.base + i).toString(16)}`);
+    }
+  }
+  assert.deepEqual(image.collisions, [], 'staging claims only free flat words');
 });
 
 
@@ -178,7 +183,7 @@ test('the D16D flash header uses the format-2 chapter table', () => {
   const flash = flashImage(image);
   assert.equal(flash.words[1], FLASH_FORMAT_CHAPTERS, 'format 2');
   assert.equal(flash.words[2], flash.words.length, 'word 2 is the total 32-bit words');
-  assert.equal(flash.words[5], 13, 'DS, system, four BDOS, four header and three data entries');
+  assert.equal(flash.words[5], 18, 'DS, BIOS, six system, four BDOS, four header and two data entries');
   assert.equal(flash.words[6], crc16FlashHeader(flash.words), 'header CRC');
   // First entry: the DS mirror at seg 0x1000, base/src pair 0x3000/0x1800.
   assert.equal(flash.words[8] & 0xFFFF, 0x1000);
@@ -187,10 +192,16 @@ test('the D16D flash header uses the format-2 chapter table', () => {
   assert.equal(flash.words[9] >>> 16, 0x1800);
   assert.equal(flash.words[10] & 0xFFFF, image.dictFree - 0x3000);
   assert.equal(flash.words[10] >>> 16, 0);
-  // Third entry starts the BDOS windows at seg 0x4000, base 0.
-  assert.equal(flash.words[14] & 0xFFFF, 0x4000);
-  assert.equal(flash.words[15] & 0xFFFF, 0x0000);
-  assert.equal(flash.words[16] & 0xFFFF, 0xC5);
+  // The second entry is the BIOS chapter at CS=0x3000, base 0.
+  assert.equal(flash.words[11] & 0xFFFF, 0x3000);
+  assert.equal(flash.words[11] >>> 16, 2);
+  assert.equal(flash.words[12] & 0xFFFF, 0x0000);
+  assert.equal(flash.words[13] & 0xFFFF, image.biosWords);
+  // The BDOS windows follow the DS, BIOS and system entries.
+  const bdosAt = 8 + (2 + image.sysWindows.length) * 3;
+  assert.equal(flash.words[bdosAt] & 0xFFFF, 0x4000);
+  assert.equal(flash.words[bdosAt + 1] & 0xFFFF, 0x0000);
+  assert.equal(flash.words[bdosAt + 2] & 0xFFFF, 0xC5);
   const legacy = flashImage(image, { format: FLASH_FORMAT });
   assert.equal(legacy.words[1], FLASH_FORMAT, 'format 1 still available');
   assert.equal(legacy.words[2], image.words.length);
@@ -201,9 +212,12 @@ test('the format-2 table scatters the same chapters as the direct overlay', () =
   const image = Deep16D16DImage.build(sources);
   const direct = [];
   const table = [];
-  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdosCore, sys: image.sys, memory: direct, headerRanges: image.headerRanges, dictFree: image.dictFree });
+  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdosCore, sys: image.sys, bios: image.bios, memory: direct, headerRanges: image.headerRanges, dictFree: image.dictFree });
   Deep16D16DImage.scatterD16SEG(image.words, { table: image.chapterTable, memory: table });
-  for (const address of [0x13000, 0x30E00, 0x31600, 0x40000, 0x400B5, 0x401EA, 0x40588, 0x406D2]) {
+  for (const address of [0x13000, 0x30000, 0x30000 + image.bios.symbols.bios_f25,
+                         0x30000 + image.bios.symbols.bios_f26,
+                         0x30000 + image.sys.symbols.i2f, 0x30000 + image.sys.symbols.fexp32,
+                         0x40000, 0x400B5, 0x401EA, 0x40588, 0x406D2]) {
     assert.equal(table[address], direct[address], `address 0x${address.toString(16)}`);
   }
 });

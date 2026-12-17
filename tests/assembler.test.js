@@ -397,9 +397,14 @@ test('strictOverlap still allows an identical second write', () => {
 // the old division stubs, sfx_table, ill_pc_save_bios). Any overlap here is a
 // new regression, not a baseline to grow.
 test('the D16D kernel has no duplicate labels and no overlaps', () => {
-  const source = ['forth_nano.asm', 'softfloat.asm', 'forth_float.asm']
+  // D16D is linked from the flat kernel, BIOS and system chapters; each chapter
+  // is assembled once and must be free of duplicate labels or rewound .org
+  // writes. The flat Forth float words import the system chapter symbols.
+  const source = ['forth_nano.asm', 'forth_float.asm']
     .map((f) => fs.readFileSync(`${ROOT}/asm/${f}`, 'utf8')).join('\n');
-  const res = assemble(source, {
+  const pro = '.equ i2f, 0x1241\n.equ u2f, 0x1280\n.equ f2i, 0x1285\n' +
+              '.equ fpu_sys_i2f_ret, 0x11e1\n.equ fpu_sys_f2i_ret, 0x11e9\n';
+  const res = assemble(pro + source, {
     defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1,
                FPU_KERNEL: 1, FPU_WORDS: 1 },
   });

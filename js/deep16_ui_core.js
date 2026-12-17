@@ -24,6 +24,8 @@ class DeepWebUI {
         this.d16dSources = null;
         this.bdosSource = null;
         this.biosSource = null;
+        this.biosAbiSource = null;
+        this.biosCompatSource = null;
         this.sliceAssetsLoaded = false;
         // 60 Hz display clock and the status word it drives at 0xF0066.
         this.tileClock = null;
@@ -452,8 +454,11 @@ class DeepWebUI {
     // The compiler stays browser-safe: it receives this text map instead of
     // reading files itself.
     includeFiles() {
-        if (!this.biosSource) return undefined;
-        return { 'asm/bios.asm': this.biosSource };
+        const files = {};
+        if (this.biosSource) files['asm/bios.asm'] = this.biosSource;
+        if (this.biosAbiSource) files['asm/bios_abi.inc'] = this.biosAbiSource;
+        if (this.biosCompatSource) files['asm/bios_compat.asm'] = this.biosCompatSource;
+        return Object.keys(files).length ? files : undefined;
     }
 
     // Build the generic nano console image from the editor kernel. The image
@@ -514,6 +519,7 @@ class DeepWebUI {
           forthFloat: this.d16dSources.forthFloat,
           bdosBlock: this.d16dSources.bdosBlock || this.bdosSource || null,
           illBlock: this.d16dSources.illBlock || null,
+          bios: this.biosSource || null,
           showcase: this.d16dSources.showcase,
           flappy: this.d16dSources.flappy,
           pacmanMap: this.d16dSources.pacmanMap,
@@ -4065,6 +4071,8 @@ class DeepWebUI {
             this.tileBuild = (example && example.build) ? example.build : null;
             this.d16dSources = null;
             this.biosSource = null;
+            this.biosAbiSource = null;
+            this.biosCompatSource = null;
 
             // A new example starts from the reset vector, not from the old
             // program's current PC. The boot ROM then enters the newly built
@@ -4098,8 +4106,14 @@ class DeepWebUI {
                     this.addTranscriptEntry(`BDOS source failed: ${error.message}`, 'error');
                 }
                 try {
-                    const bios = await fetch('asm/bios.asm', { cache: 'no-store' });
+                    const [bios, abi, compat] = await Promise.all([
+                        fetch('asm/bios.asm', { cache: 'no-store' }),
+                        fetch('asm/bios_abi.inc', { cache: 'no-store' }),
+                        fetch('asm/bios_compat.asm', { cache: 'no-store' }),
+                    ]);
                     if (bios.ok) this.biosSource = await bios.text();
+                    if (abi.ok) this.biosAbiSource = await abi.text();
+                    if (compat.ok) this.biosCompatSource = await compat.text();
                 } catch (error) {
                     this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');
                 }
@@ -4135,8 +4149,14 @@ class DeepWebUI {
                     this.addTranscriptEntry(`D16D sources failed: ${error.message}`, 'error');
                 }
                 try {
-                    const bios = await fetch('asm/bios.asm', { cache: 'no-store' });
+                    const [bios, abi, compat] = await Promise.all([
+                        fetch('asm/bios.asm', { cache: 'no-store' }),
+                        fetch('asm/bios_abi.inc', { cache: 'no-store' }),
+                        fetch('asm/bios_compat.asm', { cache: 'no-store' }),
+                    ]);
                     if (bios.ok) this.biosSource = await bios.text();
+                    if (abi.ok) this.biosAbiSource = await abi.text();
+                    if (compat.ok) this.biosCompatSource = await compat.text();
                 } catch (error) {
                     this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');
                 }

@@ -44,6 +44,8 @@ function makeUi(tileBuild = 'd16d') {
   ui.tileBuild = tileBuild;
   ui.bdosSource = bdosSource();
   ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
+  ui.biosAbiSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios_abi.inc'), 'utf8');
+  ui.biosCompatSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios_compat.asm'), 'utf8');
   ui.d16dSources = { softfloat, forthFloat, bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'), showcase, flappy, pacmanMap, pacmanGame, frogger };
   ui.tileStepsPerTick = 6000;
@@ -60,8 +62,8 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
   const result = ui.buildD16DImage(kernel);
   assert.equal(result.success, true, result.errors.join('; '));
   assert.equal(result.image.words.length, 0x7000);
-  assert.equal(ui.simulator.memory[0x4A00], result.image.words[0x4A00]);
-  assert.ok(result.symbols.bios_entry, 'kernel symbols survive for the panel');
+  assert.equal(ui.simulator.memory[0x30000], result.image.bios.words[0]);
+  assert.equal(result.symbols.bios_entry, 0, 'the BIOS chapter entry is offset 0');
   assert.equal(result.memoryChanges.length, 0, 'the window was already written');
 });
 
@@ -108,7 +110,11 @@ test('the IDE loads the BF slice image at 0x0A0000 and the IF volume at 0x0E0000
 test('the IDE passes its fetched source map as the assembler includeFiles', () => {
   const ui = makeUi('nano');
   ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
-  assert.deepEqual(ui.includeFiles(), { 'asm/bios.asm': ui.biosSource });
+  assert.deepEqual(ui.includeFiles(), {
+    'asm/bios.asm': ui.biosSource,
+    'asm/bios_abi.inc': ui.biosAbiSource,
+    'asm/bios_compat.asm': ui.biosCompatSource,
+  });
   const result = ui.buildNanoImage(kernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
 });
@@ -157,7 +163,7 @@ test('the IDE builder scatters the D16SEG copies and disables the board script',
   assert.equal(ui.simulator.memory[0x10000 + 0x3000],
                result.image.words[0x3000], 'the DS copy matches the flat image');
   assert.equal(ui.simulator.memory[0x30000],
-               result.image.words[0x4A00], 'the BIOS copy matches the flat image');
+               result.image.bios.words[0], 'the BIOS copy starts at the chapter entry');
 });
 
 test('a missing showcase source fails rather than assembling the kernel alone', () => {

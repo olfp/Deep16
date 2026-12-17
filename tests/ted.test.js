@@ -8,7 +8,7 @@ import path from 'node:path';
 import { assemble, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildTed } from '../scripts/make_showcase.mjs';
-import { layoutWords, makeEvent, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
+import { makeEvent } from '../scripts/make_ps2map.mjs';
 import { buildVolume, DATA } from './fat-fixture.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
@@ -33,14 +33,10 @@ const RETURN_OFF = 0x0F00;     // free tail word of ted's slice: the exit halt
 
 function boot(sectors = null) {
   const mem = buildMemory(kernel);
-  // The board's loader copies the DS cells and the BIOS block into their
-  // runtime segments and overlays the PS/2 layout tables into the BIOS tail,
-  // then boot installs the SWI vector. ted calls BIOS getch (SWI 4), so a
-  // direct boot needs the same path: the raw FIFO is events, not ASCII.
-  const tables = layoutWords();
-  for (let i = 0; i < tables.length; i++) mem[PS2_LAYOUT_BASE + i] = tables[i];
+  // buildMemory places the flat kernel, DS data, BIOS/system/BDOS chapters;
+  // boot installs the SWI vector. ted calls BIOS getch (SWI 4), so a direct
+  // boot needs the same path: the raw FIFO holds events, not ASCII.
   for (let w = 0x3000; w <= 0x57dc; w++) mem[(DS_SEG << 4) + w] = mem[w];
-  for (let w = 0x4a00; w <= 0x6fff; w++) mem[(BIOS_SEG << 4) + (w - 0x4a00)] = mem[w];
   mem[(DS_SEG << 4) + sym.ps2_layout] = 0;   // DE, the default layout
   mem[2] = sym.swi_to_bios;                  // SWI bridge entry
   for (const c of bdos.memoryChanges) mem[0x40000 + c.address] = c.value & 0xFFFF;

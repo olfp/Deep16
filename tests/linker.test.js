@@ -182,15 +182,13 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
-  // Moved by the pre-banner PS/2 wait, the fast-path state machine, the
-  // slice-511 bound, the sd-base boot line, the Forth utilities boot load,
-  // the ISA revision B LDI migration (zero-extended 15-bit immediate), the
-  // BIOS source split into asm/bios.asm, and the native Phase 1 BDOS/FAT
-  // boot loader in the free kernel gap and the shell input restore mirror update
-  // (the source-hash build id moves; the assembled words besides those changes
-  // and the stamped id do not). The CRC changes with the stamped id.
-  assert.equal(img.build, 'ffa5edae023c94a3', 'build id changed');
-  assert.equal(crc16(img.words), 0x1db6, 'image bytes changed');
+  // The D16D BIOS/system chapters are now standalone dense relative chapters
+  // linked at CS=0x3000 (BIOS entry offset 0; system at SYS_BASE=0x1000) and
+  // staged into free flat runs for the format-2 table. The source-hash build
+  // id changes with the chapter sources; the layout is otherwise pinned here.
+  assert.equal(img.build, 'ce6aa3d24cdeb4c3', 'build id changed');
+  assert.equal(crc16(img.words), 0x8605, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 9516);
+  assert.equal(img.biosWords, 3347);
+  assert.equal(img.biosEntry, 0);
 });

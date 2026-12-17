@@ -1,12 +1,5 @@
 .equ fpu_lib_end, 0x6476
-.equ i2f_sys, 0x0E4F
-.equ u2f_sys, 0x0E8E
-.equ f2i_sys, 0x0E93
-.equ fpu_sys_i2f_ret, 0x049F
-.equ fpu_sys_f2i_ret, 0x04A7
 .equ fpu_far_ret, 0x2F36
-.equ fpu_far_i2f, 0x46DC
-.equ fpu_far_f2i, 0x46EA
 ; asm/forth_float.asm - Forth surface for the soft-float library
 ;
 ; Included after asm/softfloat.asm when FPU_WORDS is defined. The words use
@@ -323,9 +316,9 @@ word_s2f:
     LD R10, SP, 0              ; the LDI below writes R0
 .ifdef D16D
 s2f_call:
-    LDI i2f_sys
+    LDI i2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -355,9 +348,9 @@ word_f2s:
     LD R3, SP, 1
 .ifdef D16D
 f2s_call:
-    LDI f2i_sys
+    LDI f2i
     MOV R7, R0
-    LDI 0x46EA
+    LDI fpu_far_f2i
     MOV R8, R0
     LINK
     JMP R8
@@ -1136,9 +1129,9 @@ fd_print:
     MOV R9, R6                 ; park TIB
 .ifdef D16D
 fd_i2f:
-    LDI f2i_sys
+    LDI f2i
     MOV R7, R0
-    LDI 0x46EA
+    LDI fpu_far_f2i
     MOV R8, R0
     LINK
     JMP R8
@@ -1176,9 +1169,9 @@ fd_cell_7:
     MOV R9, R6
 .ifdef D16D
 fd_frac_i2f:
-    LDI i2f_sys
+    LDI i2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -1236,9 +1229,9 @@ fd_cell_12:
     MOV R9, R6
 .ifdef D16D
 fd_frac_f2i:
-    LDI f2i_sys
+    LDI f2i
     MOV R7, R0
-    LDI 0x46EA
+    LDI fpu_far_f2i
     MOV R8, R0
     LINK
     JMP R8
@@ -1780,9 +1773,9 @@ sf_build:
     MOV R9, R6
 .ifdef D16D
 sf_u2f_int_lo:
-    LDI u2f_sys
+    LDI u2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -1807,9 +1800,9 @@ sf_u2f_int_lo:
     MOV R9, R6
 .ifdef D16D
 sf_u2f_int_hi:
-    LDI u2f_sys
+    LDI u2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -1850,9 +1843,9 @@ sf_int_low_only:
     MOV R9, R6
 .ifdef D16D
 sf_u2f_frac_lo:
-    LDI u2f_sys
+    LDI u2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -1878,9 +1871,9 @@ sf_u2f_frac_lo:
     MOV R9, R6
 .ifdef D16D
 sf_u2f_frac_hi:
-    LDI u2f_sys
+    LDI u2f
     MOV R7, R0
-    LDI 0x46DC
+    LDI fpu_far_i2f
     MOV R8, R0
     MOV R0, R10
     LINK
@@ -2120,7 +2113,7 @@ fpu_far_i2f:
     MOV LR, R0
     LDI 0x3000
     MOV R10, R0
-    LDI i2f_sys
+    LDI i2f
     MOV R11, R0
     MOV R0, R1
     JML R10
@@ -2134,7 +2127,7 @@ fpu_far_f2i:
     MOV LR, R0
     LDI 0x3000
     MOV R10, R0
-    LDI f2i_sys
+    LDI f2i
     MOV R11, R0
     JML R10
     NOP

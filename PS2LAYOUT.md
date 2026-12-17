@@ -172,7 +172,7 @@ large hole left after the showcase overlay and the FPU.
 | Range (word address) | Use |
 |---|---|
 | `0x699C..0x6A8F` | `ps2_decode` and its small fixed tables (244 words maximum) |
-| `0x6A90..0x6F8F` | five layout entries × 256 words |
+| `CS=0x3000:0x00C4` | embedded layout entries × 256 words (DE/US today) |
 | `0x6F90..0x6FFF` | slack / future header |
 
 Reasons for this home:
@@ -288,7 +288,7 @@ BSRAM; adding a layout is a data-only image change.
 - Export `layoutWords()` (the 256-word entries) and a reference
   `decodeEvent(event, layout)` used by tests. `ps2MapWords()` and
   `ps2map.hex` go away; the pROM consumer is gone.
-- `scripts/make_image.mjs` overlays `layoutWords()` at `0x6A90` for D16D and
+- `scripts/make_image.mjs` overlays `layoutWords()` at `CS=0x3000:0x00C4` for D16D and
   asserts the range. The data is in the image, so `buildMemory(res)` in tests
   can load it by overlaying the same words.
 - Default is layout 0 (DE). A Forth word in `forth/start.fth` or
@@ -356,7 +356,7 @@ have repacked). Do not claim a free block until the SDPB count drops.
 - `scripts/build_gowin_tile_flash.sh`: drop `ps2map.hex` from the asset stamp.
 - `scripts/flash_gowin_tile_flash.sh`: drop the same file from verification.
 - `scripts/build_ps2_sim.sh`: no map generation, no `artifacts/image` cwd.
-- `scripts/make_image.mjs`: overlay the layout data at `0x6A90`; assert the
+- `scripts/make_image.mjs`: overlay the layout data at `CS=0x3000:0x00C4`; assert the
   decoder end and table end; include the tables in the image manifest/build
   hash.
 - Delete `artifacts/image/ps2map.hex` and any stale pROM init references.

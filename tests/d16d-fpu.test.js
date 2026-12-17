@@ -29,31 +29,28 @@ const image = Deep16D16DImage.assembleNano({
   resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = image.result.symbols;
-const LIB = 0x5800;
-const FEXP = 0x6000;
-const BIOS_LIB = 0x30000 + (LIB - 0x4A00);   // 0x30E00
-const BIOS_FEXP = 0x30000 + (FEXP - 0x4A00); // 0x31600
-const BIOS_HANDLER = 0x30000 + (0x5000 - 0x4A00);
+const ssym = image.sys.symbols;
+const BIOS_LIB = 0x30000 + ssym.f_unpack;
+const BIOS_FEXP = 0x30000 + ssym.fexp32;
+const BIOS_HANDLER = 0x30000 + ssym.ill_handler;
 
 assert.equal(sym.ill_trampoline, 0x4D24, 'the D16D trap vector is the BIOS trampoline');
-assert.equal(image.words[LIB], 0xFFFF, 'the un-staged flat library is FILL');
-assert.notEqual(image.sys.words[0x0E00], 0xFFFF, 'the library is in the system chapter');
-assert.equal(image.words[FEXP], 0xFFFF, 'un-staged flat fexp32 is FILL');
-assert.notEqual(image.sys.words[0x1600], 0xFFFF, 'fexp32 is in the system chapter');
+assert.equal(sym.SYS_ILL_HANDLER, ssym.ill_handler, 'trampoline target is the system handler');
+assert.notEqual(image.sys.words[ssym.f_unpack], 0xFFFF, 'the library is in the system chapter');
+assert.notEqual(image.sys.words[ssym.fexp32], 0xFFFF, 'fexp32 is in the system chapter');
 
 function boot() {
   const sim = new globalThis.Deep16Simulator();
-  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, memory: sim.memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
+  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, bios: image.bios, memory: sim.memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
   // The vector is installed by the kernel boot. Install the same value here;
   // this test starts below the boot so it can run in a few hundred steps.
   sim.memory[0] = sym.ill_trampoline;
 
-  // Prove the BIOS copy, not the flat copy, is what executes.
-  assert.equal(sim.memory[BIOS_LIB], image.sys.words[0x0E00], 'f_unpack is at 0x30E00');
-  assert.equal(sim.memory[BIOS_FEXP], image.sys.words[0x1600], 'fexp32 is at 0x31600');
-  assert.equal(sim.memory[BIOS_HANDLER], image.sys.words[0x0600],
+  // Prove the CS=0x3000 system copy, not a flat copy, is what executes.
+  assert.equal(sim.memory[BIOS_LIB], image.sys.words[ssym.f_unpack], 'f_unpack is at the system base');
+  assert.equal(sim.memory[BIOS_FEXP], image.sys.words[ssym.fexp32], 'fexp32 is in the system chapter');
+  assert.equal(sim.memory[BIOS_HANDLER], image.sys.words[ssym.ill_handler],
                'the ILL handler is in the system chapter');
-  assert.equal(image.words[0x5000], 0xFFFF, 'the un-staged flat ILL range is FILL');
   for (let a = 0x5000; a < 0x7000; a++) sim.memory[a] = 0xFFFF;
 
   sim.d16nano = true;
@@ -202,6 +199,6 @@ test('the float scanner sits in the declared FPU run, not the PACMAN gap', () =>
   assert.equal(sym.scan_float, 0x3FE9, 'the literal scanner starts at the freed BDOS slice head');
   assert.equal(sym.scan_float_probe, 0x40B8, 'the probe follows it');
   assert.ok(sym.fpu_lit_probe_end <= 0x417D, 'scanner and probe stop before the float words');
-  assert.equal(image.words[0x4330], 0xFFFF, 'the PACMAN gap carries no FPU code');
+  assert.deepEqual(image.collisions ?? [], [], 'no flat code overlaps');
   assert.notEqual(image.words[0x48A9], 0xFFFF, 'the old probe slot carries the shell-cmd bridge');
 });

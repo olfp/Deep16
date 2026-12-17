@@ -85,6 +85,8 @@ function savedRegs(sim) {
   return Array.from({ length: 9 }, (_, i) => sim.memory[0x0300 + i] & 0xFFFF);
 }
 
+const biosCell = (sim, name) => sim.memory[0x30000 + sym.bios_entry + sym[name]] & 0xFFFF;
+
 test('function 9 starts an effect and preserves the shared registers', () => {
   const sim = run(2, 6);
   assert.equal(sim.i2s.enable, true, 'enable');
@@ -93,7 +95,7 @@ test('function 9 starts an effect and preserves the shared registers', () => {
   const samples = sim.i2s.drain(128 / 21093.75);
   assert.equal(samples.length, 128);
   assert.ok(samples.some((v) => v !== 0), 'the effect generated audible samples');
-  assert.equal(sim.memory[sym.sfx_frames] & 0xFFFF, 6, 'six frames queued');
+  assert.equal(biosCell(sim, "sfx_frames"), 6, 'six frames queued');
   assert.deepEqual(savedRegs(sim), PATTERNS, 'R4-R12 survived the call');
 });
 
@@ -101,23 +103,23 @@ test('function 10 runs the effect down and stops it', () => {
   const one = run(1, 2, 1);
   assert.equal(one.i2s.enable, true, 'still playing');
   assert.equal(one.i2s.loop, true, 'still looping');
-  assert.equal(one.memory[sym.sfx_frames] & 0xFFFF, 1, 'one frame left');
+  assert.equal(biosCell(one, "sfx_frames"), 1, 'one frame left');
 
   const two = run(1, 2, 2);
   assert.equal(two.i2s.enable, false, 'stopped at the last frame');
-  assert.equal(two.memory[sym.sfx_frames] & 0xFFFF, 0, 'counter cleared');
+  assert.equal(biosCell(two, "sfx_frames"), 0, 'counter cleared');
 });
 
 test('effect 0 stops the sound and clears the counter', () => {
   const sim = run(0, 10, 1);
   assert.equal(sim.i2s.enable, false);
-  assert.equal(sim.memory[sym.sfx_frames] & 0xFFFF, 0);
+  assert.equal(biosCell(sim, "sfx_frames"), 0);
 });
 
 test('an out-of-range effect is treated as stop', () => {
   const sim = run(9, 10);
   assert.equal(sim.i2s.enable, false);
-  assert.equal(sim.memory[sym.sfx_frames] & 0xFFFF, 0);
+  assert.equal(biosCell(sim, "sfx_frames"), 0);
 });
 
 test('function 11 streams a decaying noise flap sample by sample', () => {
@@ -156,12 +158,12 @@ loop:
   for (let i = 0; i < 6_000_000 && sim.running; i++) sim.step();
   assert.equal(sim.running, false, 'the stub returned to HALT');
 
-  assert.equal(sim.memory[sym.sfx_stream] & 0xFFFF, 1, 'stream stays active');
-  assert.equal(sim.memory[sym.sfx_phase] & 0xFFFF, 128, 'the FIFO filled');
+  assert.equal(biosCell(sim, "sfx_stream"), 1, 'stream stays active');
+  assert.equal(biosCell(sim, "sfx_phase"), 128, 'the FIFO filled');
   assert.equal(sim.i2s.count, 128, '128 streamed samples queued');
   assert.equal(sim.i2s.full(), true, 'the FIFO reports full');
-  const env = sim.memory[sym.sfx_env] & 0xFFFF;
+  const env = biosCell(sim, "sfx_env");
   assert.ok(env > 0 && env < 0x2000, `envelope decayed (0x${env.toString(16)})`);
-  assert.notEqual(sim.memory[sym.sfx_lfsr] & 0xFFFF, 0xACE1, 'the LFSR advanced');
-  assert.notEqual(sim.memory[sym.sfx_filt] & 0xFFFF, 0, 'the low-pass produced samples');
+  assert.notEqual(biosCell(sim, "sfx_lfsr"), 0xACE1, 'the LFSR advanced');
+  assert.notEqual(biosCell(sim, "sfx_filt"), 0, 'the low-pass produced samples');
 });

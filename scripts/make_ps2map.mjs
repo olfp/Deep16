@@ -2,15 +2,16 @@
 // scripts/make_ps2map.mjs - PS/2 Set-2 keyboard layouts for the software decoder.
 //
 // The receiver (rtl/ps2_rx.sv) no longer carries a character table. It emits a
-// 16-bit raw make event and the BIOS decoder (asm/forth_nano.asm) maps it
-// through one of the layouts below:
+// 16-bit raw make event and the BIOS decoder (asm/bios.asm) maps it through
+// one of the layouts below:
 //
 //     plain[code] = base | shifted << 8        (128 words)
 //     alt[code]   = altgr | altgr_shift << 8   (128 words)
 //
-// A layout entry is therefore 256 words (512 bytes). The image carries the
-// entries at PS2_LAYOUT_BASE = 0x6A90, in the free BIOS-image tail; see
-// PS2LAYOUT.md. The default is German QWERTZ (index 0).
+// A layout entry is therefore 256 words (512 bytes). D16D embeds the entries
+// in BIOS-owned data at CS=0x3000:bios_ps2_layout (0x00C4); the legacy flat
+// compatibility BIOS keeps its old 0x6A90 overlay. The default is German
+// QWERTZ (index 0).
 //
 // The Set-2 make code is a physical key position, so a layout is a per-code
 // pair table, not a list of letters. DE and US prove the two extremes; FR/UK/ES

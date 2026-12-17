@@ -3054,6 +3054,9 @@ pac_exit:
     ; reset the whole D16D scene: palette, tilemap, controls and OAM
     LDI 25
     SWI
+    ; stop sound effects, FIFO, sample window and the audio IRQ as well
+    LDI 26
+    SWI
     LDI ST_RET10
     MOV R2, R0
     LD R10, R2, 0

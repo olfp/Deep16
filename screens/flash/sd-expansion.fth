@@ -440,7 +440,7 @@ variable sd-rchunk drop
   r> sclose drop
   sd-io!
   sd-rseg @ call-far
-  reset-gfx ;
+  reset-gfx reset-audio ;
 
 \ ---- typed-object files ------------------------------------------------
 \ Header: 0xD16F, type, flags, word count, destination segment, then the
@@ -492,7 +492,7 @@ variable ob-n drop
   r> sclose drop
   0xF000 seg-base!
   ob-type @ dup 4 = if
-    drop ob-seg @ call-far
+    drop ob-seg @ call-far reset-gfx reset-audio
   then
   ob-type @ ;
 
