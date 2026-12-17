@@ -40,6 +40,7 @@
     "flash:slices": "bash scripts/flash_slices.sh",
     "flash:slices:pole": "SLICES_WITH_POLE=1 bash scripts/flash_slices.sh",
     "flash:image": "bash scripts/flash_gowin_image.sh",
+    "hw-smoke": "node ood16/hw-smoke.mjs",
     "sim:i2s": "bash scripts/build_i2s_sim.sh",
     "sim:sic": "bash scripts/build_sic_sim.sh",
     "sim:irq": "bash scripts/build_core3_irq_sim.sh",

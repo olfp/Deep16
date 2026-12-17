@@ -1,0 +1,146 @@
+# ood16 hardware smoke runbook — Tang Nano 9K / D16D
+
+This is the host-side checklist for validating the M2 ood16 `.EXE` set on the
+board. The board's tile screen remains the primary console; the UART is also
+accepted as a second input stream by the resident shell, and the first UART
+byte enables BIOS serial mirror bit 6 so the host gets the shell and `.EXE`
+transcript.
+
+## 1. What you need
+
+- Tang Nano 9K board connected over USB serial/JTAG and powered.
+- macOS: `openFPGALoader` installed, Node.js, and the board serial port
+  (typically `/dev/cu.usbserial-*` or `/dev/cu.usbmodem*`; list with
+  `ls /dev/cu.*`).
+- Linux equivalent: `/dev/ttyUSB0` or `/dev/ttyACM0` (the scripts detect
+  `stty -F` vs `-f` for you).
+- Repo checkout on branch `ood16-investigation`, synced with `origin`.
+- Optional SD card in the board's slot, formatted FAT32 at the root, for the
+  `--sd` tests. `SDWORK.EXE` creates/deletes its own file. `SDCOPY.EXE` expects
+  two source files in the root:
+  - `HELLO.TXT` — 5 bytes (`hello
+`, matching the simulator fixture)
+  - `BIG.BIN` — 1500 bytes with bytes `A`..`Z` repeating
+    (`for i in range(1500): bytes([0x41 + i % 26])`)
+
+## 2. Build and flash
+
+From the repo on the MacBook:
+
+```sh
+git fetch origin
+git checkout ood16-investigation
+git pull --ff-only
+npm run flash:image
+```
+
+`flash:image` rebuilds `artifacts/image/image.flash.bin` with the D16D board
+defines, writes it at config-flash `0x080000`, then runs `scripts/flash_slices.sh`
+to write the slice pool at `0x0A0000` and the generated IF volume at `0x0E0000`.
+Power-cycle the board after it finishes. If the FPGA bitstream itself changed,
+use `npm run synth:tile && npm run flash:tile` instead (it does a full image +
+slices + bitstream write).
+
+The IF volume is built by `scripts/make_dicts.mjs` and includes every
+`ood16/exe/*.EXE`; verify locally if needed:
+
+```sh
+node scripts/make_dicts.mjs
+ls -lh artifacts/image/if.bin
+```
+
+## 3. Run the host smoke runner
+
+At the tile screen the board should be at the resident `shell> ` prompt. Then:
+
+```sh
+# Core set: diagnostic output, BF files, Strings, M2TEST and the four traps.
+node ood16/hw-smoke.mjs --port /dev/cu.usbserial-XXXX --log hw-smoke.log
+
+# Also run the SD tests (requires the FAT32 card and fixture files above).
+node ood16/hw-smoke.mjs --port /dev/cu.usbserial-XXXX --sd --log hw-smoke-sd.log
+```
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--port <device>` | Serial port device (required) |
+| `--baud 115200` | Baud rate (default `115200`) |
+| `--sync-timeout 20` | Seconds to keep sending CR until `shell> ` appears |
+| `--timeout 20` | Per-command timeout in seconds |
+| `--sd` / `--all` | Include `SDWORK` and `SDCOPY` |
+| `--only HELLO,TRAPNIL` | Run just the named tests |
+| `--keep-going` | Continue after a failure instead of stopping |
+| `--log <file>` | Write the raw serial transcript |
+| `--list` | Print all tests and expected markers without opening a port |
+
+The runner sends blank CRs until the shell prompt is mirrored, then sends each
+command one at a time and waits for both its expected marker and the next
+`shell> `. A pass prints `PASS <NAME>` on stderr; a failure prints `FAIL
+<NAME>` with the last part of that command's output and exits non-zero. The
+raw board output is echoed to stdout and saved with `--log`.
+
+## 4. Expected markers
+
+| Test | Expected marker |
+|---|---|
+| `HELLO` | `hello from ood16` |
+| `CONTROL` | `CONTROL` followed directly by the `shell> ` prompt |
+| `OUTTEST` | `hi 0    42   -7  -32768` |
+| `IMPOUT` | `Hi` |
+| `STRINGS` | `strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1` |
+| `FILESWRT` | `files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
+| `FILERR` | `filerr del=-1 delErr=8 size=-1 sizeErr=6 find=-1 findErr=2 write=-1 writeErr=6 ok=1` |
+| `M2TEST` | `M2TEST str=1 files=1 size=5 gone=-1 ok=1` |
+| `TRAPNIL` | `NIL!`, then `shell> ` |
+| `TRAPBND` | `BOUND!`, then `shell> ` |
+| `TRAPGRD` | `GUARD!`, then `shell> ` |
+| `TRAPAST` | `ASSERT!`, then `shell> ` |
+| `SDWORK` | `m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1` |
+| `SDCOPY` | `sdcopy mount=0 hello=5 helloSize=5 helloRead=5 big=1500 bigSize=1500 bigRead=1500 bad=0 miss=-1 missErr=5 deleted=0 gone=-1 goneErr=5` |
+
+## 5. Manual fallback (PS/2 keyboard)
+
+If the serial runner cannot be used, use the PS/2 keyboard at the tile screen
+and type the test names one at a time at `shell> `:
+
+```text
+HELLO
+CONTROL
+OUTTEST
+IMPOUT
+STRINGS
+FILESWRT
+FILERR
+M2TEST
+TRAPNIL
+TRAPBND
+TRAPGRD
+TRAPAST
+SDWORK
+SDCOPY
+```
+
+Output appears on the tile console; the `.EXE` programs return to `shell> `.
+`TRAP*` programs print their trap name and return via the saved shell return
+pair.
+
+## 6. Troubleshooting
+
+- **`no shell prompt on the serial port`** — confirm the board is powered and
+  booted to `shell> ` on the tile screen; confirm the port is the board's UART
+  (not another USB serial adapter) and no other terminal holds it; try
+  `--sync-timeout 30`. On macOS, `stty` uses `-f` automatically.
+- **Old firmware ignores UART input** — this runner relies on the shell's UART
+  input fallback and BIOS mirror bit 6. Re-run `npm run flash:image` (or
+  `npm run flash:tile` if the bitstream changed) so the boot image and slices
+  are current.
+- **`SD: card not ready` or `SDCOPY` bad/miss values** — check the SD card is
+  FAT32 and the two fixture files are in the root; run without `--sd` first to
+  verify the non-SD set, then `--only SDWORK` / `--only SDCOPY`.
+- **A trap test hangs** — the `.EXE` trap helper expects the shell return pair
+  saved at `DS:0x1FE0/0x1FE1`; confirm the board is running the current
+  `FLASH` image and the `.EXE` came from the current IF volume.
+- **Transcript needed** — rerun with `--log hw-smoke.log`; the raw serial
+  bytes (including echo and prompts) are preserved for inspection.

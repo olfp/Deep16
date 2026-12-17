@@ -57,29 +57,29 @@ test('the BIOS chapter is dense and pins its owned data block', () => {
   assert.equal(sym.bios_text_attr, 0x30);
   assert.equal(sym.bios_out_col, 0x31);
   assert.equal(sym.bios_ps2_layout, 0xc4);
-  assert.equal(sym.ps2_decode, 0xba1);
+  assert.equal(sym.ps2_decode, 0xbaf);
   assert.equal(sym.ill_pc_save_bios, 0x4c);
-  assert.equal(sym.bios_div16_call, 0x879);
-  assert.equal(sym.bios_sdiv32, 0x80b);
+  assert.equal(sym.bios_div16_call, 0x887);
+  assert.equal(sym.bios_sdiv32, 0x819);
   assert.equal(sym.bios_pal_set, 0x84);
   let max = 0;
   for (const c of res.memoryChanges) max = Math.max(max, c.address);
-  assert.equal(max, 0xD31, 'dense BIOS span ends at 0x0D31');
+  assert.equal(max, 0xD3F, 'dense BIOS span ends at 0x0D3F');
   assert.ok(max + 1 <= 0xFFF, 'one format-2 entry holds the BIOS chapter');
 });
 
 test('the jump table pins all 28 function entries', () => {
   const expected = [
-    ['bios_f0', 0x2c4], ['bios_f1', 0x4a3], ['bios_f2', 0x512],
-    ['bios_f3', 0x51d], ['bios_f4', 0x534], ['bios_f5', 0x5c1],
-    ['bios_f6', 0x554], ['bios_f7', 0x727], ['bios_f8', 0x732],
-    ['bios_sfx', 0x88e], ['bios_sfx_tick', 0x96e], ['bios_sfx_pump', 0x981],
-    ['bios_kbd_read', 0x9d6], ['bios_uart_ready', 0x4fa],
-    ['bios_f14', 0x6ab], ['bios_f15', 0x6e9], ['bios_f16', 0x696],
-    ['bios_f17', 0x659], ['bios_f18', 0x65e], ['bios_f19', 0x664],
-    ['bios_f20', 0x66a], ['bios_f21', 0x678], ['bios_f22', 0x682],
-    ['bios_f23', 0x70f], ['bios_f24', 0xb20], ['bios_f25', 0xb44],
-    ['bios_f26', 0xcd2], ['bios_f27', 0xd01],
+    ['bios_f0', 0x2c4], ['bios_f1', 0x4b1], ['bios_f2', 0x520],
+    ['bios_f3', 0x52b], ['bios_f4', 0x542], ['bios_f5', 0x5cf],
+    ['bios_f6', 0x562], ['bios_f7', 0x735], ['bios_f8', 0x740],
+    ['bios_sfx', 0x89c], ['bios_sfx_tick', 0x97c], ['bios_sfx_pump', 0x98f],
+    ['bios_kbd_read', 0x9e4], ['bios_uart_ready', 0x508],
+    ['bios_f14', 0x6b9], ['bios_f15', 0x6f7], ['bios_f16', 0x6a4],
+    ['bios_f17', 0x667], ['bios_f18', 0x66c], ['bios_f19', 0x672],
+    ['bios_f20', 0x678], ['bios_f21', 0x686], ['bios_f22', 0x690],
+    ['bios_f23', 0x71d], ['bios_f24', 0xb2e], ['bios_f25', 0xb52],
+    ['bios_f26', 0xce0], ['bios_f27', 0xd0f],
   ];
   assert.equal(expected.length, 28);
   const words = new Array(0x1000).fill(0xFFFF);
@@ -90,6 +90,60 @@ test('the jump table pins all 28 function entries', () => {
     assert.equal(sym[name], offset, `${name} offset`);
     assert.equal(words[table + i], offset, `jump table entry ${i} -> ${name}`);
   });
+});
+
+test('BIOS f2 mirrors a byte to the UART only when ECHO_FLAG bit 6 is set', () => {
+  const pinned = new globalThis.Deep16Assembler().assemble(`
+.equ SYS_ILL_HANDLER, 0x1060
+.equ BIOS_ENTRY, 0
+.org 0
+    .word ill_tramp
+    .word 0
+    .word swi_tramp
+.org 0x0200
+ill_tramp:
+    LDI 0x3000
+    MOV R2, R0
+    LDI SYS_ILL_HANDLER
+    MOV R3, R0
+    JML R2
+    NOP
+swi_tramp:
+    LDI 0x3000
+    MOV R2, R0
+    LDI BIOS_ENTRY
+    MOV R3, R0
+    JML R2
+    NOP
+.org 0x0300
+start:
+    LDI 'A'
+    MOV R1, R0
+    LDI 2
+    SWI
+    HLT
+`);
+  assert.equal(pinned.success, true, pinned.errors.join('; '));
+  for (const flags of [0x0000, 0x0040]) {
+    const mem = new Array(MEM_WORDS).fill(0xFFFF);
+    placeBios(mem, biosBlockImage(BIOS_DEFINES));
+    placeSys(mem, sysBlockImage(BIOS_DEFINES));
+    for (const c of pinned.memoryChanges) mem[c.address] = c.value & 0xFFFF;
+    mem[0xF0064] = flags;
+    const sim = new globalThis.Deep16Simulator();
+    sim.loadProgram(mem);
+    Object.assign(sim.segmentRegisters, { CS: 0, DS: 0, SS: 0, ES: 0 });
+    sim.shadowRegisters.R13 = 0x5200;
+    sim.psw = 0;
+    sim.d16nano = true;
+    sim.running = true;
+    sim.registers[15] = pinned.symbols.start;
+    for (let i = 0; i < 200000 && sim.running; i++) sim.step();
+    assert.equal(sim.running, false, 'program halted');
+    const uart = Buffer.from(sim.uartTx).toString('latin1');
+    if (flags === 0) assert.equal(uart, '', 'tile-only path writes no UART bytes');
+    else assert.equal(uart, 'A', 'bit 6 mirrors the console byte to the UART');
+  }
 });
 
 test('the PS/2 layout table is embedded in BIOS data', () => {

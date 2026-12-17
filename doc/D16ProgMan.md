@@ -194,7 +194,7 @@ the Forth word `reset-audio` is the matching wrapper (no-op on non-D16D).
 copied to `CS=0x3000`; it owns its dispatch table, function bodies, PS/2
 decoder, palette seed, PS/2 layout tables and state cells. All internal
 references are chapter offsets and all BIOS data is reached through `CS`.
-The jump table is in-segment: `BIOS_JTABLE` holds the 26 offsets below.
+The jump table is in-segment: `BIOS_JTABLE` holds the 28 offsets below.
 
 | Chapter offset | Name | Meaning |
 |---:|---|---|
@@ -206,27 +206,27 @@ The jump table is in-segment: `BIOS_JTABLE` holds the 26 offsets below.
 | `0x004d`–`0x0083` | `sfx_*` | sound state, step table and default palette seed start (`bios_pal_set` at `0x0084`) |
 | `0x0084` | `bios_pal_set` | default palette seed |
 | `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table |
-| `0x02c4`–`0x0d31` | function code | 28 routines and helpers; dense span 3,374 words (reset-audio at `0x0cd2`, cls at `0x0d01`) |
+| `0x02c4`–`0x0d3f` | function code | 28 routines and helpers; dense span 2,684 words (reset-audio at `0x0ce0`, cls at `0x0d0f`) |
 
 Function dispatch offsets pinned by `tests/bios-contract.test.js`:
 
 | # | Symbol | Offset | # | Symbol | Offset |
 |---:|---|---:|---:|---|---:|
-| 0 | `bios_f0` | `0x02C4` | 13 | `bios_uart_ready` | `0x04FA` |
-| 1 | `bios_f1` | `0x04A3` | 14 | `bios_f14` | `0x06AB` |
-| 2 | `bios_f2` | `0x0512` | 15 | `bios_f15` | `0x06E9` |
-| 3 | `bios_f3` | `0x051D` | 16 | `bios_f16` | `0x0696` |
-| 4 | `bios_f4` | `0x0534` | 17 | `bios_f17` | `0x0659` |
-| 5 | `bios_f5` | `0x05C1` | 18 | `bios_f18` | `0x065E` |
-| 6 | `bios_f6` | `0x0554` | 19 | `bios_f19` | `0x0664` |
-| 7 | `bios_f7` | `0x0727` | 20 | `bios_f20` | `0x066A` |
-| 8 | `bios_f8` | `0x0732` | 21 | `bios_f21` | `0x0678` |
-| 9 | `bios_sfx` | `0x088E` | 22 | `bios_f22` | `0x0682` |
-| 10 | `bios_sfx_tick` | `0x096E` | 23 | `bios_f23` | `0x070F` |
-| 11 | `bios_sfx_pump` | `0x0981` | 24 | `bios_f24` | `0x0B20` |
-| 12 | `bios_kbd_read` | `0x09D6` | 25 | `bios_f25` | `0x0B44` |
-| | | | 26 | `bios_f26` | `0x0CD2` |
-| | | | 27 | `bios_f27` (`cls`) | `0x0D01` |
+| 0 | `bios_f0` | `0x02C4` | 13 | `bios_uart_ready` | `0x0508` |
+| 1 | `bios_f1` | `0x04B1` | 14 | `bios_f14` | `0x06B9` |
+| 2 | `bios_f2` | `0x0520` | 15 | `bios_f15` | `0x06F7` |
+| 3 | `bios_f3` | `0x052B` | 16 | `bios_f16` | `0x06A4` |
+| 4 | `bios_f4` | `0x0542` | 17 | `bios_f17` | `0x0667` |
+| 5 | `bios_f5` | `0x05CF` | 18 | `bios_f18` | `0x066C` |
+| 6 | `bios_f6` | `0x0562` | 19 | `bios_f19` | `0x0672` |
+| 7 | `bios_f7` | `0x0735` | 20 | `bios_f20` | `0x0678` |
+| 8 | `bios_f8` | `0x0740` | 21 | `bios_f21` | `0x0686` |
+| 9 | `bios_sfx` | `0x089C` | 22 | `bios_f22` | `0x0690` |
+| 10 | `bios_sfx_tick` | `0x097C` | 23 | `bios_f23` | `0x071D` |
+| 11 | `bios_sfx_pump` | `0x098F` | 24 | `bios_f24` | `0x0B2E` |
+| 12 | `bios_kbd_read` | `0x09E4` | 25 | `bios_f25` | `0x0B52` |
+| | | | 26 | `bios_f26` | `0x0CE0` |
+| | | | 27 | `bios_f27` (`cls`) | `0x0D0F` |
 
 Shared ABI pins live in `asm/bios_abi.inc`:
 
@@ -239,8 +239,8 @@ Shared ABI pins live in `asm/bios_abi.inc`:
 | `BIOS_PS2_LAYOUT_CELL` | `0xFFC1` | high-DS layout selector written by Forth, read by BIOS |
 | `BIOS_SHOWCASE_SEG` / `_ENTRY` / `_HEADER` | `0x04A0` / `0x0334` / `0x03E4` | flat-staged menu block; BIOS f6 far-jumps to it and the menu returns to `CS=0x3000:R12` |
 
-The `ill_pc_save_bios`, `bios_div16_call` (`0x0879`) and `bios_sdiv32`
-(`0x080B`) offsets are imports into the system chapter; the Forth scanner's
+The `ill_pc_save_bios`, `bios_div16_call` (`0x0887`) and `bios_sdiv32`
+(`0x0819`) offsets are imports into the system chapter; the Forth scanner's
 direct float calls import `i2f`/`u2f`/`f2i` and the system return cells from
 `asm/ill_block.asm` + `asm/softfloat.asm`. `CONSOLE_MIRROR=1` only swaps the
 BIOS mirror path; it does not move dictionary addresses.
@@ -704,7 +704,7 @@ The BIOS does not use a single error word: `getch`/`constat` use
 | Kernel code | `CS=0x0000` |
 | Kernel data | `DS=0x1000` |
 | Data stack | `SS=0x2000` |
-| BIOS chapter | `CS=0x3000`, dense offsets `0x0000`–`0x0D12` (3,347 words, entry 0) |
+| BIOS chapter | `CS=0x3000`, dense offsets `0x0000`–`0x0D3F` (3,392 words, entry 0) |
 | System chapter | `CS=0x3000:SYS_BASE` `0x1000`–`0x1D94` (`ill_handler` `0x1060`, `i2f` `0x1241`, `fexp32` `0x1955`) |
 | ILL trampoline / SWI | flat vector 0 → `0x4D24` → `CS=0x3000:0x1060`; vector 2 → `swi_to_bios` → `CS=0x3000:0` |
 | Showcase menu | flat image `0x4A00` staged, executed as `CS=0x04A0` (entered by BIOS f6) |
@@ -757,7 +757,7 @@ All are offsets in `ES=0xF000` unless noted.
 | `0x0046` | UART control (b0 reset RX, b1 reset TX) | serial setup |
 | `0x0060` | keyboard/console status (b0 ready) | `getch`, `getstr`, `constat` |
 | `0x0062` | keyboard/console data | `getch`, `getstr` |
-| `0x0064` | echo flag (bit 7 also selects the serial mirror) | `getstr`, `uart-ready` |
+| `0x0064` | echo flag (bit 6 = BIOS shell/serial mirror, bit 7 = Forth kernel serial mirror) | `getstr`, `uart-ready`, `put_char` |
 | `0x0066` | display/PS2 status (bits 5/6 CLK/DATA, bit 7 frame toggle) | PS/2 send/start |
 | `0x0080` | SPI control | `spi-ctrl` |
 | `0x0082` | SPI status (b0 busy) | `spi-poll` |

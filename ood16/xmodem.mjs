@@ -94,8 +94,16 @@ export function sendXmodem({ data, read, write, blockSize = 128, retries = 10,
   throw new Error('xmodem: EOT was not acknowledged');
 }
 
-export function createSerialIO(device, baud = '115200') {
-  const stty = spawnSync('stty', ['-F', device, 'raw', '-echo', baud], { encoding: 'utf8' });
+// stty spells the device flag differently on GNU/Linux (-F) and macOS (-f).
+export function sttyArgs(device, baud = '115200', platform = process.platform) {
+  return [platform === 'darwin' ? '-f' : '-F', device, 'raw', '-echo', String(baud)];
+}
+
+export function createSerialIO(device, baud = '115200', {
+  platform = process.platform, spawnSyncImpl = spawnSync,
+} = {}) {
+  const stty = spawnSyncImpl('stty', sttyArgs(device, baud, platform), { encoding: 'utf8' });
+  if (stty.error) throw new Error(`stty ${device}: ${stty.error.message}`);
   if (stty.status !== 0) throw new Error(`stty ${device}: ${stty.stderr || stty.stdout}`);
   const fd = fs.openSync(device, fs.constants.O_RDWR | fs.constants.O_NOCTTY);
   return {

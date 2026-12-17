@@ -273,3 +273,20 @@ node ood16/xmodem.mjs --port /dev/ttyUSB0 ood16/fixtures/M2Test.Mod
 ```
 
 See `OOD16VOC.md` §§44–45.
+
+### Hardware smoke runner
+
+On a D16D board with a freshly flashed `npm run flash:image` image, run the
+resident-shell `.EXE` smoke set from the host over USB serial:
+
+```sh
+ls /dev/cu.*                 # macOS: board serial device
+node ood16/hw-smoke.mjs --port /dev/cu.usbserial-XXXX --log hw-smoke.log
+node ood16/hw-smoke.mjs --port /dev/cu.usbserial-XXXX --sd --keep-going
+```
+
+The shell accepts UART input as a second console stream; the first UART byte
+enables BIOS serial mirror bit 6 so shell and `.EXE` output is captured. See
+`ood16/HARDWARE-RUNBOOK.md` for flashing, expected markers, SD setup and
+troubleshooting.
+

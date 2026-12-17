@@ -359,9 +359,25 @@ uart_tx_keep:
     NOP
 .else
   .ifdef D16D
-    ; The board's console is the tile screen. The UART mirror for `serial`
-    ; lives in the kernel's put_char path, where the ready poll runs with I=1;
-    ; BIOS putstr/binit/getstr must not wait on TX here.
+    ; The board's console is the tile screen. Kernel put_char mirrors through
+    ; ECHO_FLAG bit 7; the shell/hardware bridge uses bit 6 as a separate
+    ; BIOS-side mirror flag so serial smoke tests can capture shell and .EXE
+    ; output without duplicating the kernel path. With bit 6 clear this stays
+    ; a zero-cost tile-only path.
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; ES = 0xF000 (MMIO)
+    LDI ECHO_FLAG
+    MOV R2, R0
+    LDS R3, ES, R2
+    LDI 0x0040
+    MOV R2, R0
+    AND R3, R2
+    JZ utx_mirror_return
+    NOP
+    LDI uart_mirror
+    MOV PC, R0
+    NOP
   .else
     LDI uart_mirror
     MOV PC, R0

@@ -47,3 +47,23 @@ test('boot lands in the shell, runs commands, and enters Forth on forth', () => 
   assert.ok(again.endsWith('\n> '));
   assert.equal(h.number('depth . cr'), 0);
 });
+
+
+test('the shell accepts UART input and mirrors its transcript for hardware smoke', () => {
+  const h = bootConsole(shipped, { stayShell: true });
+  const push = (text) => {
+    for (const ch of text) h.sim.uartRxPush(ch === '\n' ? 13 : ch.charCodeAt(0));
+  };
+  let from = h.out().length;
+  push('\n');                       // first UART byte also enables BIOS mirror bit 6
+  assert.ok(h.pump(20_000_000, () => h.out().slice(from).endsWith('shell> ')),
+            'a CR sync produces a serial shell prompt');
+  from = h.out().length;
+  push('help\n');
+  assert.ok(h.pump(40_000_000, () => h.out().slice(from).endsWith('shell> ')),
+            'a UART command runs and returns to the prompt');
+  const out = h.out().slice(from);
+  assert.match(out, /^help\r\ncommands: dir copy rename\/ren delete\/del run load list ted forth shell cls/);
+  assert.match(out, /shell> $/);
+  assert.equal(h.sim.segmentRegisters.DS, 0x9000, 'shell stays in its own segment');
+});

@@ -388,15 +388,18 @@ This is the preferred lightweight alternative to an external USB-host MCU
 
 ## Serial stream: `serial` and `xmodem`
 
-The D16D console is the tile screen and the PS/2 keyboard. The UART
-(`0xF0040` status, `0xF0042` data) is a separate byte stream, not the console;
-the serial output mirror is compiled out on the board (the simulator/tests
-define `CONSOLE_MIRROR` so they can still capture it).
+The D16D tile console is the primary screen and the PS/2 keyboard is the
+primary input. The UART (`0xF0040` status, `0xF0042` data) is a separate byte
+stream; the BIOS mirrors console output to it only when ECHO_FLAG bit 6 is set
+(the simulator/tests define `CONSOLE_MIRROR` so they capture every byte).
 
-- `mirror-on` / `mirror-off` (tools) set ECHO_FLAG bit 7, which makes
-  `uart_tx` also send the console output to the serial stream. That is a
-  capture aid, and it separates a console-input fault from a DVI display
-  fault: the same text appears on both.
+- The resident shell also polls the UART when no PS/2 key is available. The
+  first UART byte enables ECHO_FLAG bit 6, so `ood16/hw-smoke.mjs` can drive
+  the shell and `.EXE` smoke tests over the board's USB serial connection and
+  capture the transcript. Forth's `put_char` uses bit 7 for its own serial
+  mirror so the two paths do not duplicate bytes.
+- The old `mirror-on` / `mirror-off` tools set ECHO_FLAG bit 7 in the removed
+  edit slice; the hardware smoke path now uses bit 6 via shell UART input.
 - `serial` (tools slice 21..24) polls the UART, echoes printable input and
   CR/LF back to the serial port, and interprets each line with `evaluate`
   until Ctrl-D (`catch` reports a bad line and the session continues). The

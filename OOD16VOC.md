@@ -2233,3 +2233,23 @@ game/slice runners call `cls` after `reset-gfx` when returning to a prompt.
 `.EXE` returns call only `reset-gfx`, so output like `HELLO`/`M2TEST` remains on
 the screen.
 
+
+
+## 46. Hardware smoke runner and serial shell bridge
+
+`ood16/hw-smoke.mjs` drives the resident shell over USB serial so the M2
+`.EXE` set can be checked from the host on board day. The shell now polls the
+UART RX status/data registers (`0xF0040`/`0xF0042`) whenever the PS/2 keyboard
+has no key; the first UART byte sets ECHO_FLAG bit 6, and BIOS `uart_tx_keep`
+mirrors console bytes to the UART when that bit is set. Bit 7 remains the
+Forth kernel `put_char` mirror, so the two paths do not duplicate bytes.
+
+The runner syncs by sending CR until it sees `shell> `, then sends each test
+name, matches its expected marker and waits for the next prompt. It captures
+the raw transcript with `--log`, supports `--sd` for `SDWORK`/`SDCOPY`,
+`--only`/`--keep-going`, and uses platform-correct `stty` flags (`-f` on
+macOS, `-F` on Linux). `ood16/HARDWARE-RUNBOOK.md` carries the flash sequence,
+SD fixture requirements, expected markers and troubleshooting. Tests cover the
+planner and fake-transport timeouts/failures, a PTY-backed CLI run against a
+fake shell, the BIOS bit-6 mirror path, the shell UART input path, and the
+`xmodem.mjs` CLI over a PTY.

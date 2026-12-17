@@ -1,8 +1,8 @@
 {
-  "build_id": "261217-1513 48b63a89",
+  "build_id": "261217-1513 a5588981",
   "base": "0xa0000",
   "slice_bytes": 4096,
-  "slices": 63,
+  "slices": 64,
   "write_protected": true,
   "objects": {
     "start": {
@@ -29,124 +29,124 @@
     },
     "shbin": {
       "first": 59,
-      "count": 4,
-      "words": 8137,
+      "count": 5,
+      "words": 8172,
       "segment": "0x9000"
     },
     "utilities": {
-      "first": 83,
+      "first": 84,
       "count": 1,
       "chars": 1687
     },
     "graphics": {
-      "first": 84,
+      "first": 85,
       "count": 2,
       "chars": 3271
     },
     "audio": {
-      "first": 86,
+      "first": 87,
       "count": 3,
       "chars": 4965
     },
     "games": {
-      "first": 65,
+      "first": 66,
       "count": 1,
       "chars": 989
     },
     "sd-expansion": {
-      "first": 89,
+      "first": 90,
       "count": 8,
       "chars": 14242
     },
     "sd-inc": {
-      "first": 97,
+      "first": 98,
       "count": 1,
       "chars": 713
     },
     "dev": {
-      "first": 98,
+      "first": 99,
       "count": 6,
       "chars": 10437
     },
     "shell": {
-      "first": 104,
+      "first": 105,
       "count": 2,
       "chars": 3511
     },
     "lilasd": {
-      "first": 106,
+      "first": 107,
       "count": 6,
       "chars": 10735
     },
     "pacman": {
-      "first": 79,
+      "first": 80,
       "count": 4,
       "words": 7808
     },
     "flappy": {
-      "first": 66,
+      "first": 67,
       "count": 8,
       "words": 14336
     },
     "frogger": {
-      "first": 74,
+      "first": 75,
       "count": 5,
       "words": 9993
     },
     "hello": {
-      "first": 112,
+      "first": 113,
       "count": 1,
       "chars": 366
     },
     "ping": {
-      "first": 113,
+      "first": 114,
       "count": 1,
       "samples": 2442,
       "rate": 2
     },
     "swoosh": {
-      "first": 114,
+      "first": 115,
       "count": 6,
       "samples": 22311,
       "rate": 2
     },
     "lila": {
-      "first": 120,
+      "first": 121,
       "count": 61,
       "chars": 123010
     },
     "lila-lib": {
-      "first": 181,
+      "first": 182,
       "count": 3,
       "chars": 5769
     },
     "asm": {
-      "first": 184,
+      "first": 185,
       "count": 3,
       "chars": 5783
     },
     "chess": {
-      "first": 187,
+      "first": 188,
       "count": 13,
       "chars": 26105
     },
     "chessui-art": {
-      "first": 200,
+      "first": 201,
       "count": 40,
       "chars": 78679
     },
     "chess-sound": {
-      "first": 240,
+      "first": 241,
       "count": 1,
       "chars": 1417
     },
     "chessui": {
-      "first": 241,
+      "first": 242,
       "count": 12,
       "chars": 23403
     },
     "ted": {
-      "first": 63,
+      "first": 64,
       "count": 2,
       "words": 3813,
       "segment": "0x7000"
@@ -160,10 +160,10 @@
       "words": 5476,
       "start": 21421,
       "end": 26897,
-      "build": 1602997547,
+      "build": 702974106,
       "check": [
-        11462,
-        20152
+        11418,
+        19991
       ]
     },
     {
@@ -173,7 +173,7 @@
       "words": 9043,
       "start": 26897,
       "end": 35940,
-      "build": 1602997547,
+      "build": 702974106,
       "check": [
         35245,
         45346
@@ -186,7 +186,7 @@
       "words": 1289,
       "start": 35940,
       "end": 37229,
-      "build": 1602997547,
+      "build": 702974106,
       "check": [
         21465,
         22433
@@ -199,7 +199,7 @@
       "words": 33403,
       "start": 26897,
       "end": 60300,
-      "build": 1602997547,
+      "build": 702974106,
       "check": [
         18949,
         691
@@ -207,8 +207,8 @@
     }
   ],
   "snapshot": {
-    "image_build": "5f8bcd2b821cc116",
-    "build": 1602997547,
+    "image_build": "29e6889ad9f9df67",
+    "build": 702974106,
     "dict_base": 18962,
     "start": 21421,
     "end": 26897,
@@ -219,8 +219,8 @@
     "count": 3,
     "limit": 61312,
     "free_after": 34415,
-    "source_steps": 9600415,
-    "snapshot_steps": 5419898,
+    "source_steps": 9715519,
+    "snapshot_steps": 5535002,
     "deltas": [
       {
         "name": "util-dict",

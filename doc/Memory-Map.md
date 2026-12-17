@@ -191,7 +191,7 @@ loader. The dictionary then continues at `0x6000`.
 | `divtest_ok_str` | `0x532E` | `divtest ok` string |
 | `ps2_layout` | `DS=0xFFC1` | active PS/2 layout index cell (DE 0, US 1) |
 | `ps2_save_r2` / `ps2_save_r9` | `CS=0x3000:0x0044` / `0x0045` | f5 state parked across the decoder |
-| `ps2_decode` | `CS=0x3000:0x0BB3` | raw event -> ASCII decoder |
+| `ps2_decode` | `CS=0x3000:0x0BAF` | raw event -> ASCII decoder |
 | PS/2 layout tables | `CS=0x3000:0x00C4` | `bios_ps2_layout`, `layoutWords()`: 2 × 256 words (DE/US) |
 | `ps2_r5` | `CS=0x3000:0x0040` | PS/2 sender's saved R5/R6/LR/count cells |
 | `sfx_sv` | `CS=0x3000:0x004D` | SFX saved R4-R12 cells; `sfx_frames` at `0x0056` |
@@ -201,7 +201,7 @@ loader. The dictionary then continues at `0x6000`.
 | `bd_count` | `0x2FB8` | cell count for BDOS 23 (`snd-cpy`), 26 (`gfx-cp`) and 7 (`fwrite`) |
 | `bdos_fwrite` | `0x49C3` | BDOS 7: erase and program one 4 KiB slice |
 | `word_slice_write` | `0x4988` | `slice-write ( src slice u -- r )`, the Forth entry for BDOS 7 |
-| `bios_f23` | `CS=0x3000:0x070F` | atomic SIC write: `R1` = mask, `R2` = `0xB0`/`0xB2` |
+| `bios_f23` | `CS=0x3000:0x071D` | atomic SIC write: `R1` = mask, `R2` = `0xB0`/`0xB2` |
 
 The D16D showcase is now only the menu: a four-word header at `0x3E4`
 (`0x0D16`, format 1, entry `0x334`), a trampoline at `0x334`, the menu code at
@@ -265,7 +265,7 @@ the palette window at `0xF6080` (set 0, bank 0). It leaves the console font
 (tiles 0–95) and the bird sprite (group 24) alone.
 
 The `0x4350` gap is still free (`dict_free = 0x3FA3`), and the D16D BIOS owns
-its code and data inside the dense `CS=0x3000:0x0000`–`0x0CE3` chapter: the
+its code and data inside the dense `CS=0x3000:0x0000`–`0x0D3F` chapter: the
 physics/PS/2/sound routines and their cells are chapter-relative, not in the
 flat `0x4A00..` window. The legacy flat compatibility BIOS (non-D16D) still
 uses the old `0x4A00` layout. Frogger is the
@@ -317,7 +317,7 @@ was dropped for the read port):
 | `CS=0x0000` | `0x00000` | kernel code `0x0100`–`0x2FFF` (D16D dictionary ceiling `0x3FA3`), zero page/vectors, flat ILL trampoline `0x4D24`, IRQ handler `0x51A0`, `divtest` `0x5300`, flat-staged showcase `0x4A00` |
 | `DS=0x1000` | `0x10000` | kernel data and boot script `0x3000`–`0x3FA3`; dictionary `0x3FA3`–`0xEF7F`; high headers `0xFB70`–`0xFFB7`; keyboard/strings `0xF000`–`0xF085` |
 | `SS=0x2000` | `0x20000` | data stack, DS offset top `0xF000` (64K word window) |
-| `CS=0x3000` | `0x30000` | BIOS chapter `0x0000`–`0x0CE3` (entry 0, data block `0x0030`, PS/2 layouts `0x00C4`), then the dense system chapter `0x1000`–`0x1D94` (`ill_handler` `0x1060`, softfloat `f_unpack` `0x11F2`, `fexp32` `0x1955`) |
+| `CS=0x3000` | `0x30000` | BIOS chapter `0x0000`–`0x0D3F` (entry 0, data block `0x0030`, PS/2 layouts `0x00C4`), then the dense system chapter `0x1000`–`0x1D94` (`ill_handler` `0x1060`, softfloat `f_unpack` `0x11F2`, `fexp32` `0x1955`) |
 | `CS=0x04A0` | `0x04A00` | D16D showcase menu (flat-staged; header `0x03E4`, entry `0x0334`) |
 | `ES=0xF000` | `0xF0000` | MMIO, boot ROM `0xFFFF0`–`0xFFFFF` |
 
@@ -355,7 +355,7 @@ Notes:
 
 `asm/bios.asm` is an independently assemblable dense chapter with origin 0.
 Its ABI pins are in `asm/bios_abi.inc`; `tests/bios-contract.test.js` pins
-the standalone assembly, the 26 entry offsets, the data block and the embedded
+the standalone assembly, the 28 entry offsets, the data block and the embedded
 PS/2 layouts.
 
 | Offset / pin | Name | Meaning / owner |
@@ -368,33 +368,33 @@ PS/2 layouts.
 | `0x004d`–`0x0083` | `sfx_*` | BIOS-owned sound state/table |
 | `0x0084` | `bios_pal_set` | default palette seed |
 | `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table (`layoutWords()`) |
-| `0x02c4`–`0x0d31` | function code | dense BIOS span is 3,374 words; one format-2 entry (12-bit count max 4,095); `bios_f26` (`reset-audio`) at `0x0cd2`, `bios_f27` (`cls`) at `0x0d01` |
-| `0x0879` / `0x080b` | `bios_div16_call` / `bios_sdiv32` | division helpers shared with the system chapter |
-| `0x0bb3` | `ps2_decode` | raw PS/2 event -> ASCII decoder |
+| `0x02c4`–`0x0d3f` | function code | dense BIOS span is 2,684 words; one format-2 entry (12-bit count max 4,095); `bios_f26` (`reset-audio`) at `0x0ce0`, `bios_f27` (`cls`) at `0x0d0f` |
+| `0x0887` / `0x0819` | `bios_div16_call` / `bios_sdiv32` | division helpers shared with the system chapter |
+| `0x0baf` | `ps2_decode` | raw PS/2 event -> ASCII decoder |
 | `SYS_BASE=0x1000` | system chapter | `ill_handler` at `0x1060`, `i2f` at `0x1241`, `u2f` at `0x1280`, `f2i` at `0x1285`, `f_unpack` at `0x11f2`, `fexp32` at `0x1955`, `flog32` at `0x1b89`; span `0x1000`–`0x1d94` (3,477 words) |
 | `SYS_ILL_HANDLER=0x1060` | vector 0 target | flat `ill_trampoline` at `0x4d24` far-jumps to `CS=0x3000:0x1060` |
 | `BIOS_PS2_LAYOUT_CELL=0xFFC1` | shared high-DS cell | Forth writes layout index (DE 0, US 1); BIOS reads it |
 | `0x04A0` / `0x0334` / `0x03E4` | showcase segment / entry / header | menu stays flat-staged at image `0x4A00`, BIOS f6 far-jumps to `CS=0x04A0` |
 
-The BIOS jump table (`BIOS_JTABLE`) holds these 26 chapter-relative offsets:
+The BIOS jump table (`BIOS_JTABLE`) holds these 28 chapter-relative offsets:
 
 | # | Offset | Symbol | # | Offset | Symbol |
 |---:|---:|---|---:|---:|---|
-| 0 | `0x02C4` | `bios_f0` | 13 | `0x04FA` | `bios_uart_ready` |
-| 1 | `0x04A3` | `bios_f1` | 14 | `0x06AB` | `bios_f14` |
-| 2 | `0x0512` | `bios_f2` | 15 | `0x06E9` | `bios_f15` |
-| 3 | `0x051D` | `bios_f3` | 16 | `0x0696` | `bios_f16` |
-| 4 | `0x0534` | `bios_f4` | 17 | `0x0659` | `bios_f17` |
-| 5 | `0x05C1` | `bios_f5` | 18 | `0x065E` | `bios_f18` |
-| 6 | `0x0554` | `bios_f6` | 19 | `0x0664` | `bios_f19` |
-| 7 | `0x0727` | `bios_f7` | 20 | `0x066A` | `bios_f20` |
-| 8 | `0x0732` | `bios_f8` | 21 | `0x0678` | `bios_f21` |
-| 9 | `0x088E` | `bios_sfx` | 22 | `0x0682` | `bios_f22` |
-| 10 | `0x096E` | `bios_sfx_tick` | 23 | `0x070F` | `bios_f23` |
-| 11 | `0x0981` | `bios_sfx_pump` | 24 | `0x0B20` | `bios_f24` |
-| 12 | `0x09D6` | `bios_kbd_read` | 25 | `0x0B44` | `bios_f25` |
-| | | | 26 | `0x0CD2` | `bios_f26` (`reset-audio`) |
-| | | | 27 | `0x0D01` | `bios_f27` (`cls`) |
+| 0 | `0x02C4` | `bios_f0` | 13 | `0x0508` | `bios_uart_ready` |
+| 1 | `0x04B1` | `bios_f1` | 14 | `0x06B9` | `bios_f14` |
+| 2 | `0x0520` | `bios_f2` | 15 | `0x06F7` | `bios_f15` |
+| 3 | `0x052B` | `bios_f3` | 16 | `0x06A4` | `bios_f16` |
+| 4 | `0x0542` | `bios_f4` | 17 | `0x0667` | `bios_f17` |
+| 5 | `0x05CF` | `bios_f5` | 18 | `0x066C` | `bios_f18` |
+| 6 | `0x0562` | `bios_f6` | 19 | `0x0672` | `bios_f19` |
+| 7 | `0x0735` | `bios_f7` | 20 | `0x0678` | `bios_f20` |
+| 8 | `0x0740` | `bios_f8` | 21 | `0x0686` | `bios_f21` |
+| 9 | `0x089C` | `bios_sfx` | 22 | `0x0690` | `bios_f22` |
+| 10 | `0x097C` | `bios_sfx_tick` | 23 | `0x071D` | `bios_f23` |
+| 11 | `0x098F` | `bios_sfx_pump` | 24 | `0x0B2E` | `bios_f24` |
+| 12 | `0x09E4` | `bios_kbd_read` | 25 | `0x0B52` | `bios_f25` |
+| | | | 26 | `0x0CE0` | `bios_f26` (`reset-audio`) |
+| | | | 27 | `0x0D0F` | `bios_f27` (`cls`) |
 
 The format-2 table has 18 entries for the D16D image: 1 DS mirror, 1 BIOS,
 6 system chunks, 4 BDOS core windows, 4 relocated-header windows and 2 high-DS
@@ -501,7 +501,7 @@ receiver (`rtl/ps2_rx.sv`) pushes a **raw make event**:
 | 8 | reserved |
 | 7:0 | Set-2 make code |
 
-The BIOS decoder (`ps2_decode`, `CS=0x3000:0x0BB3`) maps the event through the
+The BIOS decoder (`ps2_decode`, `CS=0x3000:0x0BAF`) maps the event through the
 BIOS data tables at `CS=0x3000:0x00C4`; DE is layout 0 and US is 1. The active index
 is the word at DS `0xFFC1` on the D16D board (legacy flat fallback `0x57DC`).
 An ASCII host, such

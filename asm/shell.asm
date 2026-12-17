@@ -329,8 +329,50 @@ sh_rl_loop:
     MOV R3, R0               ; key
     LSI R1, -1
     CMP R3, R1
-    JZ sh_rl_loop
+    JZ sh_rl_poll_uart
     NOP
+    LDI sh_rl_have_key
+    MOV PC, R0
+    NOP
+sh_rl_poll_uart:
+    ; The shell console is the PS/2 keyboard, but the UART is also accepted
+    ; as a second input stream for host-side smoke automation. The first UART
+    ; byte switches on BIOS serial mirror bit 6 (ECHO_FLAG bit 6) so the
+    ; shell/.EXE transcript is visible on the host serial port.
+    MVS R12, ES
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; ES = 0xF000 (MMIO)
+    LDI 0x0040
+    MOV R4, R0
+    LDS R7, ES, R4            ; UART status
+    LDI 1
+    MOV R4, R0
+    AND R7, R4
+    JZ sh_rl_uart_none
+    NOP
+    LDI 0x0042
+    MOV R4, R0
+    LDS R3, ES, R4            ; UART data byte
+    LDI 0x00FF
+    MOV R4, R0
+    AND R3, R4
+    LDI 0x0064                ; ECHO_FLAG
+    MOV R4, R0
+    LDS R7, ES, R4
+    LDI 0x0040
+    OR R7, R0
+    STS R7, ES, R4
+    MVS ES, R12
+    LDI sh_rl_have_key
+    MOV PC, R0
+    NOP
+sh_rl_uart_none:
+    MVS ES, R12
+    LDI sh_rl_loop
+    MOV PC, R0
+    NOP
+sh_rl_have_key:
     LDI 13
     MOV R1, R0
     CMP R3, R1

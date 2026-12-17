@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import { ROOT } from './helpers.js';
 import {
   ACK, C, CAN, EOT, NAK, SOH, crc16Xmodem, sendXmodem, xmodemPacket,
@@ -77,6 +78,90 @@ test('build-exe discovers fixture imports and surfaces compiler diagnostics', ()
       voc: fake, quiet: true,
     }), /fixture\.Mod: error: bad line/);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+const hasPythonPty = spawnSync('python3', ['-c', 'import pty, select'], { encoding: 'utf8' }).status === 0;
+
+test('xmodem CLI sends a file over a real PTY to a fake receiver', { skip: !hasPythonPty }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ood16-xmodem-pty-'));
+  const received = path.join(dir, 'received.bin');
+  const source = path.join(dir, 'source.bin');
+  fs.writeFileSync(source, Buffer.from('hello'));
+  const pyReceiver = String.raw`
+import os, pty, select, sys, time
+master, slave = pty.openpty()
+print("PTY " + os.ttyname(slave), flush=True)
+time.sleep(0.2)
+os.write(master, b"C")
+buf = b""
+received = b""
+while True:
+    r, _, _ = select.select([master], [], [], 10)
+    if not r:
+        break
+    data = os.read(master, 4096)
+    if not data:
+        break
+    buf += data
+    while buf:
+        if buf[0] == 0x01:
+            if len(buf) < 133:
+                break
+            pkt = buf[:133]
+            buf = buf[133:]
+            received += pkt[3:131]
+            os.write(master, b"\x06")
+        elif buf[0] == 0x04:
+            buf = buf[1:]
+            os.write(master, b"\x06")
+            open(sys.argv[1], "wb").write(received)
+            sys.exit(0)
+        else:
+            buf = buf[1:]
+`;
+  const child = spawn('python3', ['-u', '-c', pyReceiver, received], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
+  child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      const deadline = Date.now() + 5000;
+      const poll = () => {
+        const m = /^PTY (.+)$/m.exec(stdout);
+        if (m) { resolve(m[1].trim()); return; }
+        if (child.exitCode !== null && child.exitCode !== 0) {
+          reject(new Error(`receiver exited ${child.exitCode}: ${stderr}`));
+          return;
+        }
+        if (Date.now() > deadline) {
+          reject(new Error(`receiver did not report a PTY: ${stderr}`));
+          return;
+        }
+        setTimeout(poll, 10);
+      };
+      poll();
+    });
+    const res = spawnSync(process.execPath, [
+      path.join(ROOT, 'ood16', 'xmodem.mjs'),
+      '--port', port,
+      source,
+    ], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
+    assert.match(res.stdout, /sent 5 bytes in 1 blocks/);
+    const deadline = Date.now() + 3000;
+    while (!fs.existsSync(received) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(fs.existsSync(received), `receiver did not write ${received}; stderr: ${stderr}`);
+    assert.equal(fs.readFileSync(received).subarray(0, 5).toString(), 'hello');
+  } finally {
+    child.kill('SIGTERM');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
