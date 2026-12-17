@@ -18,10 +18,12 @@
 // Both imply --slice.
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, buildMemory, loadBrowserScripts, placeBdos, ROOT } from '../tests/helpers.js';
+import {
+  assemble, biosBlockImage, buildMemory, loadBrowserScripts, placeBdos,
+  placeBios, placeSys, ROOT, sysBlockImage,
+} from '../tests/helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
 import { buildIfImage } from '../scripts/make_if_image.mjs';
-import { layoutWords, PS2_LAYOUT_BASE } from '../scripts/make_ps2map.mjs';
 import { buildVolume } from '../tests/fat-fixture.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_simulator.js');
@@ -76,19 +78,18 @@ let slices = null;
 let segments = { CS: 0, DS, SS, ES: 0 };
 
 if (withSlice) {
-  // The ted boot: kernel flat image at low memory, its DS mirror, the BIOS
-  // block at CS=0x3000, the SWI vector, the BDOS chapter and the slice image.
+  // The ted boot: the kernel flat image at low memory, the BIOS and system
+  // chapters at CS=0x3000 (placed by helpers.buildMemory), the SWI vector,
+  // the BDOS chapter and the slice image.
+  const kernelDefs = { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 };
   const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
-    defines: { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+    defines: kernelDefs,
   });
   if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
   image = buildMemory(kernel);
   const sym = kernel.symbols;
-  const tables = layoutWords();
-  for (let i = 0; i < tables.length; i++) image[PS2_LAYOUT_BASE + i] = tables[i];
-  for (let w = 0x3000; w <= 0x57dc; w++) image[(0x1000 << 4) + w] = image[w];
-  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
-  image[(0x1000 << 4) + sym.ps2_layout] = 0;
+  placeBios(image, biosBlockImage(kernelDefs));
+  placeSys(image, sysBlockImage(kernelDefs));
   image[2] = sym.swi_to_bios;
   placeBdos(image);
 
@@ -110,12 +111,13 @@ if (withSlice) {
   image = buildMemory(res);
   if (withBdos) placeBdos(image);
   if (withFlash) {
+    const kernelDefs = { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 };
     const kernel = assemble(fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'), {
-      defines: { CONSOLE_UART: 1, CONSOLE_MIRROR: 1, D16NANO: 1, D16SEG: 1, D16D: 1 },
+      defines: kernelDefs,
     });
     if (!kernel.success) throw new Error('forth_nano.asm: ' + kernel.errors.join('; '));
-    const kmem = buildMemory(kernel);
-    for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = kmem[w];
+    placeBios(image, biosBlockImage(kernelDefs));
+    placeSys(image, sysBlockImage(kernelDefs));
     image[2] = kernel.symbols.swi_to_bios;
     slices = buildSlices({ content: false, startMode: 0 });
   }
