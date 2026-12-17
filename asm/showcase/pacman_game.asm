@@ -3051,12 +3051,9 @@ pac_wf_loop:
     NOP
 
 pac_exit:
-    LDI 0x7900
-    MOV R0, R0 << 1
-    MVS ES, R0
-    LSI R2, 0x0A
-    LSI R3, 0
-    STS R3, ES, R2             ; palette set 0 for the menu
+    ; reset the whole D16D scene: palette, tilemap, controls and OAM
+    LDI 25
+    SWI
     LDI ST_RET10
     MOV R2, R0
     LD R10, R2, 0

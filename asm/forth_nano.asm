@@ -18071,10 +18071,19 @@ sread_r11:
 ; at the head of the chain would move text_attr off the catalog's 0x3C1F.
 .org 0x4440
 h_sread:
-    .word h_gfx_copy
+    .word h_resetgfx
     .word 11
     .text "serial-read"
     .word word_serialread
+
+; reset-gfx lives in the gap below fitdemo's code; link it into the chain
+; between serial-read and gfx-copy without moving any relocated range.
+.org 0x446B
+h_resetgfx:
+    .word h_gfx_copy
+    .word 9
+    .text "reset-gfx"
+    .word word_resetgfx
 
 ; fitdemo's header follows the same pattern: it lives in the free image gap,
 ; so adding the primitive does not move the dictionary or any pinned catalog
@@ -18792,6 +18801,27 @@ word_gfx_copy:              ; gfx-cp ( src off u -- )
     LDI bdos_word_call
     MOV PC, R0
     NOP
+
+
+.ifdef D16D
+.org 0x4758
+.code
+word_resetgfx:              ; reset-gfx ( -- ) reset the D16D tile scene
+    LDI 25
+    SWI
+    LDI next
+    MOV PC, R0
+    NOP
+.else
+; Non-D16D builds have no tile scene; keep the word as a no-op so shared
+; Forth sources (essentials, chessui, snake) compile there too.
+.org 0x4171
+.code
+word_resetgfx:              ; reset-gfx ( -- )
+    LDI next
+    MOV PC, R0
+    NOP
+.endif
 
 .org 0x4640
 h_bslice:

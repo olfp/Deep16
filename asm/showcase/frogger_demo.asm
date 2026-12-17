@@ -2861,41 +2861,9 @@ fr_game_over:
     NOP
 
 fr_exit:
-    ; clear the per-row table and return the menu to palette set 0
-    LDI 0x7900
-    MOV R0, R0 << 1
-    MVS ES, R0
-    LSI R2, 0x0A
-    LSI R3, 0
-    STS R3, ES, R2
-    LSI R6, 0
-fr_x_loop:
-    MOV R2, R6
-    SL R2, 3
-    LSI R3, 0x0C
-    STS R2, ES, R3
-    ADD R6, 1
-    LDI 26
-    MOV R3, R0
-    CMP R6, R3
-    JNC fr_x_done
-    NOP
-    LDI fr_x_loop
-    MOV PC, R0
-    NOP
-fr_x_done:
-    LSI R2, 8
-    LSI R3, 0
-    STS R3, ES, R2             ; display and write bank 0 for the menu
-    LSI R2, 2
-    LSI R3, 0
-    STS R3, ES, R2             ; scroll_x = 0
-    ; Let the bank-0 swap latch before the menu draws into it.
-    LDI fr_wait
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
+    ; reset the whole D16D scene: palette, tilemap, controls and OAM
+    LDI 25
+    SWI
     LDI FR_RET10
     MOV R2, R0
     LD R10, R2, 0
