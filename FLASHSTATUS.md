@@ -1,8 +1,8 @@
 # FLASHSTATUS — config-flash occupancy
 
-Status: **layout and Phase 2–5 build 2026-12-16** (PUYA P25Q32H, 32 Mbit =
+Status: **layout and Phase 2–5 build 2026-12-17** (PUYA P25Q32H, 32 Mbit =
 4 MiB), with the D16D tile build. The parsed bitstream occupies the first
-434 KiB, the boot image sits at `0x080000`, the BF slice pool uses 60 of its
+434 KiB, the boot image sits at `0x080000`, the BF slice pool uses 63 of its
 64 slots at `0x0A0000`, and the IF FAT12 volume fills `0x0E0000`–`0x3FFFFF`
 with 33 files. Phase 2–5 (resident shell, IF `.EXE` packages, active/special
 slots, Ted special call and FAT attributes) and the shell-first boot path are
@@ -26,7 +26,7 @@ The final 2026-12-15 tile build places, routes and generates a bitstream at
 86.871 MHz against 74.250 MHz. The source split (`asm/bios.asm`) keeps the
 same image/BF layout; the Phase 1 native BDOS/FAT boot loader adds only
 170 words in the free image tail at 0x6E80-0x6F29. The current kernel build is
-`e625dac0b4609171` (payload CRC `0x3dfe`, 9,516 BIOS words); it loads the
+`ce6aa3d24cdeb4c3` (payload CRC `0x8605`, 3,347 BIOS chapter words); it loads the
 native `shbin` shell before Forth and carries the shell-cmd bridge, special
 call-far metadata and the input-restore tokenizer mirrors, without moving the
 image window. The JS, WASM and RTL-wasm cores, the IDE and the whole test suite
@@ -41,7 +41,7 @@ also run revision B.
 | boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
 | BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 63 used | `0x3F000`, slices 0–62 |
 | BF free | `0x0DF000`–`0x0DFFFF` | 4 KiB | 1 slot |
-| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 33 files, 681 clusters |
+| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 33 files, 682 clusters |
 
 The bitstream `.fs` is 3,557,209 bytes of ASCII; its parsed binary is 444,430
 bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
@@ -68,22 +68,24 @@ Lila heap file live on IF.
 | 5 | bdos | 8 |
 | 13 | boot-dict (DICT) | 3 |
 | 16 | base | 8 |
-| 24 | util-dict (DICT) | 6 |
-| 30 | asm-dict (DICT) | 1 |
-| 31 | lila-dict (DICT) | 17 |
-| 48 | lila-heap (HEAP) | 12 |
-| | **total** | **60** |
+| 24 | util-dict (DICT) | 5 |
+| 29 | asm-dict (DICT) | 1 |
+| 30 | lila-dict (DICT) | 17 |
+| 47 | lila-heap (HEAP) | 12 |
+| 59 | shbin (BINARY) | 4 |
+| | **total** | **63** |
 
 `buildSlices` refuses a shipping image above 64 slices, so the layout cannot
 silently grow into the IF base.
 
 ## Phase 1: resident BDOS/FAT and native storage
 
-The kernel now copies the full BDOS/FAT chapter from the BF `bdos` slice
-chain at reset, before the banner and before any Forth source runs. The boot
-image still carries only the four read-slice core windows; the native loader
-replaces the old Forth `bd` call in `boot-finish`. A missing `bdos` entry
-leaves the staged core untouched.
+The kernel now copies the full 42-function BDOS/FAT chapter from the BF
+`bdos` slice chain (slices 5–12) at reset, before the banner and before any
+Forth source runs. The boot image still carries only the four read-slice core
+windows; the native loader (`boot_bdos_load`) replaces the old Forth `bd`
+call in `boot-finish`, which remains available as a manual reload fallback. A
+missing `bdos` entry leaves the staged core untouched.
 
 Native BDOS tests cover the storage surface needed by the built-in shell:
 
@@ -102,7 +104,8 @@ Native BDOS tests cover the storage surface needed by the built-in shell:
 The kernel loads the native shell binary `shbin` (BF slices 59–62, type-4
 binary at segment `0x9000`) before any Forth source runs. Its interactive loop
 and commands (`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`,
-`list`, `ted`, `help`, `cls`, `forth`, `shell`) are in `asm/shell.asm`; the
+`list`, `ted`, `help`, `cls`, `forth`, `shell`) are in `asm/shell.asm` — see
+[`doc/Boitshell.md`](doc/Boitshell.md); the
 default device is `IF:`, explicit `BF:`, `IF:` and `SD:` prefixes work, and
 the `IF:` directory/run/list fall back to BF slices when the IF volume is
 absent. `screens/flash/shell.fth` is the Forth-side wrapper layer: the Forth
@@ -139,14 +142,14 @@ word has bit 15 set.
 ## Build and protection
 
 - Boot image: format 2, 64-word header + 14,400 32-bit words, payload CRC-16
-  `0x3dfe`, build `e625dac0b4609171` (the native Phase 1 BDOS/FAT loader lives
+  `0x8605`, build `ce6aa3d24cdeb4c3` (the native Phase 1 BDOS/FAT loader lives
   in the 0x6E80-0x6F29 free kernel gap; the shell loader uses 0x40E7, the
   `shell-cmd` word 0x48A1 and its header 0x4433, the native shell its own
   0x9000 segment and the shell hook/call-far metadata the free DS gap at
   0xFA00+ / kernel 0x2E80 block).
-- Slice image: build `261216-1624 919aafe5`, 63 slices / 258,048 bytes,
+- Slice image: build `261217-1246 4d26cb7b`, 63 slices / 258,048 bytes,
   manifest `artifacts/image/slices.manifest.json`; the IF volume is 33 files /
-  681 clusters in `artifacts/image/if.bin`.
+  682 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-15, merged `main` with LDI rev B and timer CLS
   recovery): Logic 8,565/8,640 (6,614 LUT + 883 ALU), CLS 4,312/4,320 (8
   free), BSRAM 26/26, registers 2,862/6,771, DSP 0.5/10, rPLL 2/2.
@@ -167,7 +170,8 @@ npm run flash:tile     # bitstream + boot image + slices + IF
 The scripts build and write only; they do not read the flash back. The IF write
 compares the new image with a copy of the bytes last written and rewrites only
 the prefix up to the last change, rounded to a 4 KB sector (see
-`USERFLASH.md`). `flash:tile` still checks the tile asset stamp before writing.
+[`doc/User-Flash.md`](doc/User-Flash.md)). `flash:tile` still checks the tile
+asset stamp before writing.
 
 ## Sources
 

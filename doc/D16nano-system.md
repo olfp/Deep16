@@ -1,7 +1,7 @@
 # Deep16 on the Tang Nano 9K (D16nano) — system guide
 
-Status: describes the implementation in the working tree at commit `aeffea0`
-(2026-12-13). The behavioural reference remains
+Status: describes the implementation in the working tree at 2026-12-17
+(BIOS/BDOS chapters split, native resident shell). The behavioural reference remains
 [`Deep16-Arch.md`](Deep16-Arch.md); this document explains how that
 architecture is actually built on the board, where the implementation differs
 from the specification, and how the keyboard, audio and FiT graphics
@@ -54,8 +54,9 @@ tile build is the only board build that produces a persistent image.
               ┌─────────────▼────────┐   ┌──────────▼──────────────┐
               │  PSRAM (HyperRAM)    │   │  Config flash (4 MB)     │
               │  51 MHz controller   │   │  bitstream 0             │
-              │  serial word bridge  │   │  boot image 0x100000     │
-              └──────────────────────┘   │  slices 0x200000         │
+              │  serial word bridge  │   │  boot image 0x080000     │
+              └──────────────────────┘   │  BF slices 0x0A0000      │
+                                         │  IF FAT12  0x0E0000      │
                                          └──────────────────────────┘
                             │
         ┌───────────────────┼───────────────────┬───────────────────┐
@@ -105,7 +106,8 @@ segment” is 64 Ki **words** (128 KiB of storage).
 | I2S transmitter | `rtl/deep16_i2s.sv` |
 | FiT tile engine | `rtl/dvi/dvi_tile.sv` |
 | Flash loader | `rtl/flash/flash_boot.sv` |
-| Kernel / BIOS / ILL / BDOS | `asm/forth_nano.asm`, `asm/ill_block.asm`, `asm/bdos_block.asm` |
+| Kernel / BIOS / ILL / BDOS | `asm/forth_nano.asm`, `asm/bios.asm`, `asm/ill_block.asm`, `asm/bdos_block.asm` |
+| Native resident shell | `asm/shell.asm` (`shbin`, BF slices 59–62) |
 | Soft float | `asm/softfloat.asm` |
 | Forth float surface | `asm/forth_float.asm` |
 | PS/2 layouts | `scripts/make_ps2map.mjs` |
@@ -199,10 +201,11 @@ segments below. Addresses are segment-relative unless marked physical.
 | Segment | Physical | Contents |
 |---|---|---|
 | `CS=0x0000` | `0x00000` | vectors, zero page, Forth kernel `0x0100`–`0x2D49`, ILL/IRQ handlers, `divtest` |
-| `DS=0x1000` | `0x10000` | kernel data/boot script `0x3000`–`0x3FB9`; dictionary from `0x3FBA`; return stack `0x2000`–`0x2FF0` |
+| `DS=0x1000` | `0x10000` | kernel data/boot script `0x3000`–`0x3FA3`; dictionary from `0x3FA3`; return stack `0x2000`–`0x2FF0` |
 | `SS=0x2000` | `0x20000` | Forth data stack, top offset `0xF000` |
-| `CS=0x3000` | `0x30000` | BIOS + D16D showcase + ILL handler (offset `0x0600`) + soft-float library (offset `0x0E00`/`0x1600`) |
-| `CS=0x4000` | `0x40000` | BDOS entry, jump table and all handlers |
+| `CS=0x3000` | `0x30000` | dense BIOS chapter `0x0000`–`0x0D12`; dense system chapter `SYS_BASE=0x1000`–`0x1D94` (ILL handler `0x1060`, soft-float) |
+| `CS=0x4000` | `0x40000` | BDOS entry, jump table and all 42 handlers (the full chapter is copied from BF `bdos`) |
+| `CS=0x9000` | `0x90000` | native resident shell (`shbin`); `DS=SS=0x9000` while it runs |
 | `CS=0xE000` | `0xE0000` | sound window (μ-law table and sample payload) |
 | `ES=0xF000` | `0xF0000` | MMIO: tile engine, UART, keyboard, timer, SPI, I2S, SIC, boot ROM |
 
@@ -216,10 +219,10 @@ Important DS offsets on the board:
 |---|---|
 | `0x0000`–`0x1FFF` | free (SD sector buffers live in the dictionary) |
 | `0x2000`–`0x2FF0` | return stack, growing down; ~4,080 frames |
-| `0x3000`–`0x3FB9` | kernel data and the baked boot script |
-| `0x3FBA`–`0xEF7F` | dictionary, growing up |
+| `0x3000`–`0x3FA3` | kernel data and the baked boot script |
+| `0x3FA3`–`0xEF7F` | dictionary, growing up |
 | `0xF000`–`0xF085` | keyboard/string block |
-| `0xFB80`–`0xFFB7` | relocated headers |
+| `0xFB70`–`0xFFB7` | relocated headers |
 | `0xFFC1` | active PS/2 layout index on the board |
 
 The return stack is deliberately **not** its own segment: `docol`, `exit`,
@@ -233,19 +236,21 @@ with `LD`/`ST` through `DS`. It must stay below the dictionary.
 | PSRAM device | 64 Mbit HyperRAM package, die 0 used |
 | PSRAM die | 4 MB = 2 M words |
 | CPU-visible PSRAM window | `0x00000`–`0xFFFFF` (1 M words) |
-| Boot image | 28,672 words (`0x0000`–`0x6FFF`) |
-| Runtime dictionary | `DS=0x1000`, offsets `0x3FBA`–`0xEF7F` (physical `0x13FBA`–`0x1EF7F`), grows up |
+| Boot image | 28,672 words (`0x0000`–`0x6FFF`), 14,400 32-bit flash words (76 KiB written) |
+| Runtime dictionary | `DS=0x1000`, offsets `0x3FA3`–`0xEF7F` (physical `0x13FA3`–`0x1EF7F`), grows up |
 | Boot ROM | `0x0FFFF0`–`0x0FFFFF` |
-| Config flash | 4 MB (P25Q32H), bitstream at 0, boot image at `0x100000`, slices at `0x200000` |
-| Boot image header | magic `'D16F'`, format 2, 14,400 32-bit words, CRC-16/CCITT-FALSE |
+| Config flash | 4 MB (P25Q32H): bitstream at 0, boot image at `0x080000`, BF slices at `0x0A0000` (64 × 4 KiB), IF FAT12 at `0x0E0000`–`0x3FFFFF` |
+| Boot image header | magic `'D16F'`, format 2, 14,400 32-bit words, CRC-16/CCITT-FALSE, 18 chapter-table entries |
 | Boot image source | config flash (the `USER_FLASH` build has no BSRAM boot image) |
 
 The loader (`rtl/flash/flash_boot.sv`) reads the image over the shared SPI
-master at 1 MB, copies it to PSRAM, computes the payload CRC and compares it
-with the header, checks the word at `0x0100`, then releases the core. A bad
-header, CRC or entry word sets `boot_err` and holds the CPU in reset (steady
-heartbeat LED). The on-die FLASH608K is no longer read by the tile build; it is
-only the installer fallback.
+master at `0x080000`, copies it to PSRAM, computes the payload CRC and compares
+it with the header, walks the format-2 chapter table (DS mirror, BIOS/system at
+`CS=0x3000`, BDOS read-slice core at `CS=0x4000`, relocated headers and high-DS
+cells), checks the entry word, then releases the core. A bad header, CRC or
+entry word sets `boot_err` and holds the CPU in reset (steady heartbeat LED).
+The on-die FLASH608K is no longer read by the tile build; it is only the
+installer fallback.
 
 In the `USER_FLASH` build there is **no BSRAM boot image**: the config flash is
 the only image source. (The older non-`USER_FLASH` packed path used 16 BSRAM
@@ -255,7 +260,7 @@ line buffers and the I2S FIFO.
 
 The flat `0x6000`–`0x6FFF` words are staging for the PS/2 decoder, the layout
 tables and the soft-float copy; the runtime dictionary lives at `DS=0x1000`
-offset `0x3FBA`, which is physical `0x13FBA`. They do not collide. The loader’s
+offset `0x3FA3`, which is physical `0x13FA3`. They do not collide. The loader’s
 28,672-word window and the DS dictionary are different physical regions.
 
 ### 3.4 MMIO map
@@ -1190,23 +1195,38 @@ Example:
 1. Reset: `CS=0xFFFF`, `PC=0` → physical `0xFFFF0` boot ROM.
 2. The ROM zeroes DS/SS, loads `0x0100` into `R1`, writes the entry at physical
    0..2, and jumps to `0000:0100`.
-3. The kernel starts at `0x0100`, installs the SWI/ILL/IRQ vectors, clears the
-   console and probes a word outside the image for PSRAM. On success the
-   `D16BOARD` path sets `HERE` and the dictionary base to `dict_free` and the
-   ceiling to DS `0xEF80`; otherwise the dictionary stays below the BIOS.
-4. The config-flash loader has already copied the image into PSRAM; the core
-   was held in reset until the CRC and entry check passed.
-5. The baked boot script is interpreted; its definitions are added to the
-   dictionary.
-6. The REPL/BIOS takes over: `SWI` dispatches through `bios_entry`, and the
-   console is the FiT tile screen with the PS/2 keyboard.
+3. The config-flash loader (`rtl/flash/flash_boot.sv`) has already copied the
+   flat image and the format-2 chapter table into PSRAM: DS mirror, dense BIOS
+   and system chapters at `CS=0x3000`, the four-window BDOS read-slice core at
+   `CS=0x4000`, relocated headers and high-DS cells.
+4. The kernel starts at `0x0100`, installs the SWI/ILL/IRQ vectors, configures
+   `PSW` (`ER=8`, `DE=1`), sets the ILL save stack, calls BIOS `binit`, polls
+   BIOS `ps2-step` (f24) until the PS/2 setup is idle, clears the OAM
+   descriptors and homes the tile cursor. On PSRAM the `D16BOARD` path sets
+   `HERE` and the dictionary base to `dict_free` with ceiling DS `0xEF80`.
+5. `boot_bdos_load` copies the full 42-function BDOS/FAT chapter from the BF
+   `bdos` slice chain (slices 5–12) into `CS=0x4000`; a missing/invalid chain
+   leaves the staged read-slice core.
+6. `boot_shell_prepare` loads the BF `shbin` binary into segment `0x9000` and
+   checks the first line of the BF `start` slice (`start-mode`). With mode 1
+   (shipping default) the kernel enters the native shell before the Forth boot
+   script; typing `forth` returns to the kernel continuation and runs the
+   script. Modes 0, 2 and 3 skip the shell. The baked boot script runs
+   `1 screen` (the `start` chain) then `start-path`, which restores
+   `boot-dict` or compiles `base`, then loads `util-dict`/`asm-dict`/
+   `lila-dict` or their source fallbacks according to `start-mode`.
+7. `SWI` dispatches through `bios_entry`; the console is the FiT tile screen
+   with the PS/2 keyboard, and the shell or Forth REPL awaits input. See
+   [`Boitshell.md`](Boitshell.md) for the full sequence and variants.
 
 ### 8.2 BIOS and BDOS
 
 The BIOS is entered with `SWI` (vector 2). The function number is in the
 caller’s `R0`; parameters in `R1`..`R3`; the answer comes back in the handler’s
 `R0`, read with `SMV Rx, AR0`. The handler runs in the shadow bank with
-`I=0`. Functions used by the board include:
+`I=0`. The D16D BIOS has 27 functions (`BIOS_FN_COUNT=27`, 0..26); the
+call-level table and chapter offsets are in
+[`D16ProgMan.md`](D16ProgMan.md). Functions used by the board include:
 
 | # | Name | Purpose |
 |---:|---|---|
@@ -1216,7 +1236,7 @@ caller’s `R0`; parameters in `R1`..`R3`; the answer comes back in the handler�
 | 3 | `putstr` | NUL-terminated string |
 | 4 | `getch` | decoded key or `0xFFFF` |
 | 5 | `getstr` | line input |
-| 6 | `gfx` | D16D graphics reset |
+| 6 | `gfx` | run the D16D showcase menu (returns to console) |
 | 7 | `ps2-send` | PS/2 host sender |
 | 8 | `ps2-init` | re-run keyboard init |
 | 9 | `sfx` | start/stop an effect |
@@ -1225,40 +1245,56 @@ caller’s `R0`; parameters in `R1`..`R3`; the answer comes back in the handler�
 | 12 | `kbd-read` | pop/decoded keyboard ring |
 | 14 | `i2s` | I2S register access |
 | 15 | `sic` | SIC register access |
+| 20–22 | `spi-ctrl`, `spi-start`, `spi-poll` | SPI master |
 | 24 | `ps2-step` | one PS/2 setup step |
+| 25 | `reset-gfx` | restore the D16D FiT scene |
+| 26 | `reset-audio` | stop SIC/I2S audio and clear sound state |
 
-BDOS is a far call, not an `SWI`: jump to `CS=0x4000, PC=0`, with `R0` = function,
-`R1`/`R4` = arguments, and `R10:R11` = return `CS:PC`. It preserves
-`DS`/`SS`/`ES` and may clobber `R2`–`R9`. The chapter has **41 functions
-(0..40)** for the D16nano build: 0..29 are the file/slice calls, 30..40 are the
-SD/FAT32 layer, and 24..26 are the graphics register helpers.
+BDOS is a far call, not an `SWI`: jump to `CS=0x4000, PC=0`, with `R0` =
+function, `R1`/`R4` = arguments, and `R10:R11` = return `CS:PC`. It preserves
+`DS`/`SS`/`ES` and may clobber `R2`–`R9`. The D16D chapter has **42 functions
+(0..41)**: 0..29 are the base/slice calls (8 = BF `falloc`/`ffree`, 9 = FAT
+short-name rename), 30..41 are the SD/FAT layer and FAT device select, and
+24..26 are the graphics register helpers. The detailed table, request layouts
+and error codes are in [`D16ProgMan.md`](D16ProgMan.md).
 
-### 8.3 Kernel and slices
+### 8.3 Kernel, BF slices and IF files
 
 The canonical kernel is `asm/forth_nano.asm` (a working Forth REPL with
-interactive keyboard input on all three cores). The board image adds:
+interactive keyboard input on all three cores), with the dense BIOS chapter in
+`asm/bios.asm`, the ILL/soft-float system chapter in `asm/ill_block.asm` +
+`asm/softfloat.asm`, the BDOS chapter in `asm/bdos_block.asm`, and the native
+resident shell in `asm/shell.asm`. The board image adds:
 
-* the ILL/FPU system chapter,
-* the soft-float library,
+* the ILL/FPU system chapter and soft-float library,
 * the PS/2 decoder and layout tables,
-* the D16D showcase menu and games,
-* the BDOS chapter.
+* the D16D showcase menu (callable through BIOS f6, not a boot step),
+* the BDOS chapter and native shell `shbin`.
 
-Source modules and games live in the config-flash **slice area** at `0x200000`.
-Each slice is 4 KB = 2,048 cells; the master directory is slice 0, and
-`start.fth`, `essentials.fth`, `edit.fth`, `graphics.fth`, `games.fth`,
-`audio.fth`, `chess.fth`, `snake*.fth` and the rest are loaded on demand with
-`need`/`load`. The SD card is a separate FAT32 store over the SPI master
-(functions 30..40); it supports root-only 8.3 names, one open handle, and
-create/overwrite/extend/delete.
+The config flash holds BF slices at `0x0A0000` (64 × 4 KB; the shipping image
+uses 63 slices for the boot layer: `start`, `bdos`, `boot-dict`, `base`,
+`util-dict`, `asm-dict`, `lila-dict`, `lila-heap`, `shbin`) and the IF FAT12
+volume at `0x0E0000`–`0x3FFFFF`. Sources, apps, samples, assets and `LILA.HEP`
+live on IF as 8.3 files. The native shell provides `dir`, `list`, `copy`,
+`rename`/`ren`, `delete`/`del`, `run`, `load`, `ted`, `help`, `cls`, `forth`
+and `shell` with `IF:` as the default device and explicit `BF:`/`IF:`/`SD:`
+prefixes; the Forth prompt wraps the same native commands. Since the 2026-12-16
+consolidation the old BF content slices and the boot menu are gone; games
+(`PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`) are chunked `0xD16E`
+executables on IF. See [`Boitshell.md`](Boitshell.md).
+
+The SD card is a separate FAT32 store over the SPI master (functions 30..41);
+the FAT core supports root-only 8.3 names, two handles, media-check/remount,
+and create/overwrite/extend/delete for both SD and IF.
 
 ### 8.4 D16D showcase
 
-The D16D build is the board’s persistent demo image: a showcase menu and the
-Flappy/Pac-Man/Frogger/Pole games. It is the reference for the FiT engine and
-the PS/2/audio paths. The image is **not** the packed 16-block form; it is the
-full 608 Kbit config-flash image with the kernel, system chapter and BDOS
-chapter.
+The D16D tile build is the persistent config-flash image. The showcase menu
+and its Flappy/Pac-Man/Frogger/Pole content remain as the BIOS f6 demo path
+and as game sources, while the board boots to the native shell (or
+Forth/Lila by `start-mode`). The tile build is the reference for the FiT
+engine and the PS/2/audio paths; it is a format-2 config-flash image with the
+kernel, dense BIOS/system chapters, BDOS chapter and staged BDOS core.
 
 ---
 
@@ -1272,7 +1308,7 @@ development machine it is at `/Applications/GowinIDE.app`; override with
 
 ```sh
 npm run synth:tile      # image + bitstream: deep16_board_tile_flash.fs
-npm run flash:tile      # bitstream + boot image + slices, then power-cycle
+npm run flash:tile      # bitstream + boot image + slices + IF, then power-cycle
 ```
 
 `synth:tile` runs `scripts/build_gowin_tile_flash.sh`, which:
@@ -1281,10 +1317,13 @@ npm run flash:tile      # bitstream + boot image + slices, then power-cycle
 2. runs `fpga/gowin/build_tile_flash.tcl`,
 3. stamps the graphics assets (`tilefont.hex`, bird sprites, palettes, font).
 
-`flash:tile` writes the bitstream at flash 0, the boot image at `0x100000` and
-the slices at `0x200000` with `openFPGALoader`. The first 2 MB are
-block-protected; run `cf-unprotect` on the running console first and confirm
-`cf-status hex . decimal` reads 0. Power-cycle after flashing.
+`flash:tile` writes the bitstream at flash 0, the boot image at `0x080000`,
+the BF slices at `0x0A0000` and the IF volume at `0x0E0000` with
+`openFPGALoader`. The P25Q32H configuration area can be protected with
+`BP = 0x38`; the development board normally runs unprotected (`cf-status`
+reads 0). If it is protected, run `cf-unprotect` on the running console first
+for a full `flash:tile` (the block protect does not cover the BF/IF regions).
+Power-cycle after flashing.
 
 For a simulator-only image:
 
@@ -1371,8 +1410,8 @@ Code and tests are authoritative. The main discrepancies a reader will hit:
 | `doc/Deep16-FPU.md` §2.3 | CPU config register at `0xF0010` | not implemented; reads `0xFFFF` |
 | `doc/Deep16-FPU.md` §5.3 | `XOR R4, 0x8000`, `AND R2, 0x7FFF` | invalid encodings; use `XOR R4, 15`, `CLRB R2, 15` |
 | `PS2LAYOUT.md` | active layout at DS `0x57DC`, up to five layouts | board uses DS `0xFFC1`; two layouts (DE, US) |
-| `MEMMAP.md` §8.2 | 24,576-word boot image | loader window is 28,672 words (`0x0000`–`0x6FFF`) |
-| `HARDWARE.md` | `binit` calls `ps2_init` before the banner | current reset path uses BIOS f24 `ps2-step` until idle; f8 re-runs init |
+| `doc/Memory-Map.md` §8.2 | 24,576-word boot image | loader window is 28,672 words (`0x0000`–`0x6FFF`) |
+| `doc/Hardware.md` | `binit` calls `ps2_init` before the banner | current reset path uses BIOS f24 `ps2-step` until idle; f8 re-runs init |
 
 The last row is a moving target: the PS/2 init was made non-blocking for the
 board so a missing keyboard cannot stall the boot. The externally visible
@@ -1394,14 +1433,15 @@ missing keyboard times out.
   sprites, raster.
 * [`../PS2LAYOUT.md`](../PS2LAYOUT.md) — PS/2 raw event transport and decoder
   design.
-* [`../HARDWARE.md`](../HARDWARE.md) — PS/2, I2S, timer, SPI, SD, board
+* [`Hardware.md`](Hardware.md) — PS/2, I2S, timer, SPI, SD, board
   measurements.
-* [`../MEMMAP.md`](../MEMMAP.md) — address map, MMIO, PSRAM, flash.
-* [`../MEMLAYOUT.md`](../MEMLAYOUT.md) — segment audit and collision history.
-* [`../D16PRGMAN.md`](../D16PRGMAN.md) — BIOS/BDOS call reference.
-* [`../FORTH.md`](../FORTH.md) — Forth words, including graphics, sound and
-  float.
+* [`Memory-Map.md`](Memory-Map.md) — address map, MMIO, PSRAM, flash.
+* [`Memory-Layout.md`](Memory-Layout.md) — segment audit and collision history.
+* [`D16ProgMan.md`](D16ProgMan.md) — BIOS/BDOS call reference.
+* [`Boitshell.md`](Boitshell.md) — boot flow, loading variants and shell
+  commands.
+* [`Forth.md`](Forth.md) — Forth words, including graphics, sound and float.
 * [`../rtl/dvi/README.md`](../rtl/dvi/README.md) — DVI timing, TMDS, pins.
 * [`../rtl/psram/README.md`](../rtl/psram/README.md) — PSRAM controller and
   bridge.
-* [`../USERFLASH.md`](../USERFLASH.md) — config-flash layout and flashing.
+* [`User-Flash.md`](User-Flash.md) — config-flash layout and flashing.

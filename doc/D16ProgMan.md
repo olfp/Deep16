@@ -1,6 +1,6 @@
 # D16PRGMAN — Deep16 Programmer's Manual: BIOS and BDOS
 
-Status: **draft 1**, 2026-12-05. This manual documents the two system-call
+Status: **draft 2**, 2026-12-17. This manual documents the three system-call
 layers of the current DeepForth image:
 
 - the **BIOS** chapter at `CS=0x3000`, entry offset `0` (`asm/bios.asm`,
@@ -12,9 +12,10 @@ layers of the current DeepForth image:
 The source of truth is `asm/bios.asm` / `asm/bios_abi.inc` (BIOS and shared ABI
 pins), `asm/ill_block.asm` + `asm/softfloat.asm` (system chapter) and
 `asm/bdos_block.asm` (BDOS). Register and instruction details are in
-`doc/Deep16-Prog-Man.md`; the memory map is in `MEMMAP.md` and `MEMLAYOUT.md`.
-This note is the call-level reference: function numbers, registers, results
-and errors.
+`doc/Deep16-Prog-Man.md`; the memory map is in `doc/Memory-Map.md` and
+`doc/Memory-Layout.md`. Boot and shell behaviour is in
+[`Boitshell.md`](Boitshell.md). This note is the call-level reference: function
+numbers, registers, results and errors.
 
 > **Scope.** The tables below are the D16D board build
 > (`D16NANO=1 D16D=1 D16SEG=1`). Other builds fill unavailable entries with
@@ -87,9 +88,9 @@ BDOS is **not** an `SWI`. It is a long-jump target so the Forth kernel, the
 BIOS segment and user programs can reach it without sharing a register bank.
 
 ```text
-R0      function code (0..29)
-R1      first argument
-R4      second argument (where a function has one)
+R0      function code (0..41 on D16D; 0..26 on the non-nano build)
+R1      first argument, or request pointer in the caller's DS
+R4      second argument, or request pointer where a function has one
 R10:R11 return CS:PC pair, set by the caller
 ```
 
@@ -176,6 +177,15 @@ carry the I2S and SIC operations; entry 25 is `reset-gfx` and entry 26 is
 
 ### 2.1.1 BIOS chapter contract (D16D)
 
+Entry 25 (`reset-gfx`) restores the D16D FiT scene to the power-on console
+state: it disarms the raster IRQ source and clears its SIC pending bit, hides
+all 64 OAM descriptors, restores every palette set to its default seed,
+clears both 82 × 26 tilemap banks, resets the tile controls and row/scroll
+window, homes the BIOS console cursor/CSI cells and leaves the hardware cursor
+enabled at `0,0`. It returns no value and restores `ES` to `0xF000`. Games and
+the shell call it on app exit; the Forth word `reset-gfx` wraps it (no-op on
+non-D16D).
+
 Entry 26 (`reset-audio`) stops and silences every audio source: it clears
 SIC audio enable/pending, disables and resets the I2S FIFO, clears the
 sample-player header in the `0xE000` sound window and clears the BIOS
@@ -186,7 +196,7 @@ the Forth word `reset-audio` is the matching wrapper (no-op on non-D16D).
 copied to `CS=0x3000`; it owns its dispatch table, function bodies, PS/2
 decoder, palette seed, PS/2 layout tables and state cells. All internal
 references are chapter offsets and all BIOS data is reached through `CS`.
-The jump table is in-segment: `BIOS_JTABLE` holds the 26 offsets below.
+The jump table is in-segment: `BIOS_JTABLE` holds the 27 offsets below.
 
 | Chapter offset | Name | Meaning |
 |---:|---|---|
@@ -481,8 +491,8 @@ Returns `R0 = 1` and `R1` = received byte when the transfer finished, or
 | 5 | `fclose` | — | `R0 = 0`, `R1 = 0` | compatibility stub |
 | 6 | `load` | `R1` = first slice | same as 3 | alias |
 | 7 | `fwrite` | `R1` = slice, `R4` = source offset, `bd_count` = cells | `R0` = cells, or `0xFFFF`/4, 5 or 6 | flash write |
-| 8 | unknown | — | `R0 = 0xFFFF`, `R1 = 1` | reserved |
-| 9 | retired | — | `R0 = 0xFFFF`, `R1 = 1` | PS/2 moved to BIOS f8 |
+| 8 | `falloc` / `ffree` | `R1` = request `{op, nameZ, prev, buf}` | `R0` = new slice (alloc) or 0 (free); `0xFFFF`/9, 10 or 11 | BF continuation chain: op 0 alloc after `prev`, op 1 free continuation, op 2 free any slice |
+| 9 | `rename` | `R1` = request `{oldZ, newZ}` | `R0 = 0` ok, else FAT error code | short 8.3 rename in place on one FAT volume (`10` = destination exists) |
 | 10 | `serial-read` | `R1` = destination, `R4` = pairs | `R0` = complete pairs stored | UART pairs |
 | 11 | `read-slice` | `R1` = slice, `R4` = destination offset | `R0 = 0`, `R1 = 0` | 4 KiB copy |
 | 12 | `spi-ctrl` | `R1` = control, `R4` = divider | `R0 = 0`, `R1 = 0` | BIOS f20 |
@@ -503,9 +513,21 @@ Returns `R0 = 1` and `R1` = received byte when the transfer finished, or
 | 27 | `fcreate` | `R1` = name, `R4` = type | `R0` = new slice, or `0xFFFF`/7 | |
 | 28 | `fdelete` | `R1` = name | `R0 = 0`, `R1 = 0`, or `0xFFFF`/8 | |
 | 29 | `fsize` | `R1` = slice | `R0` = length/count/2040, or `0xFFFF`/6 | |
+| 30 | `sd-init` | `R1` = 0 | `R0 = 0` ready, else failing stage | reset/identify the SD card |
+| 31 | `sd-read` | `R1` = request `{lba_lo, lba_hi, dst}` | `R0 = 0` ok, `1` error | 512-byte raw sector read into caller `DS:dst` |
+| 32 | `sd-write` | `R1` = request `{lba_lo, lba_hi, src}` | `R0 = 0` ok, `1` error | 512-byte raw sector write from caller `DS:src` |
+| 33 | `fat-mount` | `R1` = 0 SD, 1 IF, `0xFFFF` keep current | `R0 = 0`, `R1 = 0`; error `0xFFFF`/FAT code | mount FAT12 (IF) or FAT32 (SD) |
+| 34 | `fat-open` | `R1` = NUL-terminated name, `R4` = mode \| attr << 8 | `R0` = handle 0/1; error `0xFFFF`/FAT code | mode low byte 0 read, 1 create/truncate; optional attribute high byte |
+| 35 | `fat-read` | `R1` = request `{handle, dst, len}` | `R0` = bytes read (0 EOF), or `0xFFFF`/FAT code | |
+| 36 | `fat-write` | `R1` = request `{handle, src, len}` | `R0` = bytes written, or `0xFFFF`/FAT code | |
+| 37 | `fat-close` | `R1` = handle | `R0 = 0`, `R1 = 0`; error `0xFFFF`/FAT code | flush directory entry / IF write-back cache |
+| 38 | `fat-delete` | `R1` = NUL-terminated name | `R0 = 0`, `R1 = 0`; error `0xFFFF`/FAT code | delete file, cluster chain and LFN entries |
+| 39 | `fat-find` | `R1` = request `{nameZ or 0, out}` | `R0 = 0` entry, `1` end, `0xFFFF`/FAT code | fill the 16-cell record at `out`; `nameZ = 0` = next entry |
+| 40 | `media-check` | `R1` = 0 (SD) | `R0 = 0` same, `1` changed, `2` absent/invalid | 1 s quiet period, then volume-serial compare |
+| 41 | `fat-dev` | `R1` = 0 SD, 1 IF, `0xFFFF` query | `R0` = 0/current device, `R1 = 0` | selecting clears mount state and drops open handles |
 
-`BDOS_FN_COUNT` is 30 on the D16D board (`D16NANO=1`). The non-nano build has
-27 entries (0..26); 27–29 are absent.
+`BDOS_FN_COUNT` is 42 on the D16D board (`D16NANO=1`, entries 0..41). The
+non-nano build has 27 entries (0..26); 27–41 are absent (`0xFFFF`/1).
 
 `bd_count` is the shared cell at `DS:0x2FB8`. Functions 7, 23 and 26 read the
 cell count from it; a zero `bd_count` in `fwrite` means 2,048 cells.
@@ -525,7 +547,11 @@ A slice header occupies cells 0–7:
 
 Slice types: `0x00` empty, `0x01` test, `0x02` sprite, `0x03` text, `0x04`
 binary, `0x05` PCM, `0x06` font, `0x07` directory, `0x08` packed, `0x09` RLL,
-`0x0A` μ-law, `0x0B` chunk, `0x0C` screen, `0x0D` system, `0x0E` dictionary.
+`0x0A` μ-law, `0x0B` chunk, `0x0C` screen, `0x0D` system, `0x0E` dictionary,
+`0x0F` heap. Flag bits in header/directory word 0: bit 0 is the application
+flag and bit 1 is the game flag (`0x0200`); ULAW rate codes use the low flag
+bits. The shipping 64-slot BF pool is described in
+[`Boitshell.md`](Boitshell.md).
 
 The **directory** is slice 0. `directory` (function 1) reads it into segment
 `0x8000` and returns `R0 = 0`, `R1 = 0x8000`. Entries start at offset 8 and
@@ -547,6 +573,23 @@ An entry whose low byte is `0xFF` is the end of the directory.
 directory and returns `R0` = first slice, or `R0 = 0xFFFF` with `R1 = 2` when
 the name is absent. Names compare up to 12 characters or until the shorter
 NUL.
+
+#### 8 `falloc` / `ffree` — BF continuation-slice chain
+
+`R1` = pointer to a four-cell request in the caller's `DS`:
+`{op, nameZ, prev, buf}`. It manages continuation slices for multi-slice BF
+objects:
+
+- `op = 0`: allocate a continuation after `prev`, pack `nameZ`, write the
+  payload image from `buf` (or only the 8 header cells when `buf = 0`), link
+  it after `prev` and return the new slice in `R0`.
+- `op = 1`: free one continuation slice (`prev` field = slice); clears its
+  header and returns `0`.
+- `op = 2`: free any slice, including a first slice; clears its header and
+  returns `0`.
+
+Errors are `0xFFFF` with `R1 = 9` (no free slice), `10` (bad argument) or
+`11` (not a continuation).
 
 #### 3 / 6 `load` — load a type-4 binary block
 
@@ -576,8 +619,9 @@ Errors:
 #### 27 `fcreate` — create a slice
 
 `R1` = NUL-terminated name in the caller's `DS`, `R4` = type. Allocates a
-slice from the top, writes its header and a directory entry, and returns
-`R0` = new slice, `R1 = 0`. Failure returns `0xFFFF`/7 when no slice is free.
+slice from the top of the BF pool, writes its header and a directory entry,
+and returns `R0` = new slice, `R1 = 0`. Failure returns `0xFFFF`/7 when no
+slice is free.
 
 #### 28 `fdelete` — clear a directory entry
 
@@ -663,6 +707,51 @@ The graphics register window is at `0xF0000 + offset`.
 The write/copy calls return `0`/`0`. These are the calls behind the Forth
 words `gfx@`, `gfx!` and `gfx-cp`.
 
+### 3.6 SD and FAT calls (30–41)
+
+These functions are present in the D16NANO BDOS chapter
+(`BDOS_FN_COUNT=42`). Request blocks and NUL-terminated names live in the
+caller's `DS`. Names are normalised to uppercase FAT 8.3 form; paths and
+subdirectories are not supported. The volume is selected with function 41
+(`0` SD, `1` IF); selecting clears the mount flag and drops open handles. The
+FAT layer has two handles (`0` and `1`), with the active handle kept in the
+chapter and the other swapped in on demand.
+
+- **30 `sd-init`** — resets and identifies the SD card. `R0 = 0` when ready,
+  otherwise the failing stage (`1` CMD0, `2` CMD8 echo, `3` init poll).
+- **31 `sd-read`** — `R1` = request `{ lba_lo, lba_hi, dst }`; reads 512
+  bytes from the selected raw sector into caller `DS:dst`. Returns `0` on
+  success, `1` on I/O error.
+- **32 `sd-write`** — `R1` = request `{ lba_lo, lba_hi, src }`; writes 512
+  bytes from caller `DS:src`. Returns `0` on success, `1` on I/O error.
+- **33 `fat-mount`** — mounts FAT12 (`IF`, device 1) or FAT32 (`SD`, device
+  0); `R1 = 0xFFFF` mounts the current device. Returns `0`/`0` or
+  `0xFFFF`/FAT code.
+- **34 `fat-open`** — `R1` = NUL-terminated name, `R4` = mode in the low byte
+  (`0` read, `1` create/truncate) with an optional attribute byte in the high
+  byte. Zero attribute keeps an existing attribute on overwrite and defaults
+  new files to `0x20`. Returns handle `0` or `1`, or `0xFFFF`/FAT code.
+- **35 `fat-read`** — `R1` = request `{ handle, dst, len }`; reads up to
+  `len` bytes into caller `DS:dst`, returns bytes read (`0` = EOF) or
+  `0xFFFF`/FAT code.
+- **36 `fat-write`** — `R1` = request `{ handle, src, len }`; writes up to
+  `len` bytes from caller `DS:src`, returns bytes written or `0xFFFF`/FAT
+  code.
+- **37 `fat-close`** — `R1` = handle; flushes the directory entry and IF
+  write-back cache. Returns `0`/`0` or `0xFFFF`/FAT code.
+- **38 `fat-delete`** — `R1` = NUL-terminated name; deletes the file, its
+  cluster chain and its LFN entries. Returns `0`/`0` or `0xFFFF`/FAT code.
+- **39 `fat-find`** — `R1` = request `{ nameZ or 0, out }`. With a name it
+  finds that file; `nameZ = 0` advances to the next directory entry. Returns
+  `R0 = 0` and fills the 16-cell record at `out` (`11`-byte 8.3 name, attr,
+  cluster low, cluster high, size low, size high), `R0 = 1` at end of
+  directory, or `0xFFFF`/FAT code on error.
+- **40 `media-check`** — `R1 = 0` (SD). After a one-second quiet period it
+  rereads the BPB volume serial and returns `R0 = 0` same volume, `1` changed,
+  `2` absent/invalid. The Forth core (`sd-base`) owns the remount policy.
+- **41 `fat-dev`** — `R1 = 0` select SD, `1` select IF, `0xFFFF` query the
+  current device. Returns `R0 = 0` (or the current device on query), `R1 = 0`.
+
 ---
 
 ## 4. Error codes
@@ -679,10 +768,32 @@ BDOS signals an error with `R0 = 0xFFFF`; `R1` is the code:
 | 6 | `fwrite`: cell count above 2,048; `fsize`: slice out of range |
 | 7 | `fcreate`: no free slice |
 | 8 | `fdelete`: name absent |
+| 9 | `falloc`: no free slice |
+| 10 | `falloc`: bad argument |
+| 11 | `falloc`: slice is not a continuation |
 
-`bdos_unknown` (code 8, and the retired 9) returns `R0 = 0xFFFF`, `R1 = 1`.
-The BIOS does not use a single error word: `getch`/`constat` use
-`0xFFFF`/`-1` for "no data yet", and `ps2-send` uses `0` for "no keyboard".
+`bdos_unknown` (code 8, and the retired 9 on older builds) returns
+`R0 = 0xFFFF`, `R1 = 1`. The BIOS does not use a single error word:
+`getch`/`constat` use `0xFFFF`/`-1` for "no data yet", and `ps2-send` uses `0`
+for "no keyboard".
+
+The SD/FAT layer (functions 30–41, plus the BDOS 9 rename call) uses FAT result
+codes `1`–`10` instead of the list above. Functions 33–39 wrap a code as
+`R0 = 0xFFFF`, `R1 = code`; BDOS 9 returns the FAT code directly in `R0`;
+function 40 returns its status directly in `R0`.
+
+| FAT code | Meaning |
+|---:|---|
+| 1 | `FAT_ENOCARD` — no card |
+| 2 | `FAT_EMOUNT` — not mounted / mount failed |
+| 3 | `FAT_ELAYOUT` — unsupported FAT layout |
+| 4 | `FAT_ENAME` — invalid/unsupported name |
+| 5 | `FAT_ENOTFOUND` — not found |
+| 6 | `FAT_ESTATE` — bad handle or state (for example a directory) |
+| 7 | `FAT_EFULL` — no free handle or allocation entry |
+| 8 | `FAT_EIO` — I/O error |
+| 9 | `FAT_ERO` — read-only |
+| 10 | `FAT_EEXIST` — destination exists |
 
 ---
 
@@ -700,6 +811,7 @@ The BIOS does not use a single error word: `getch`/`constat` use
 | ILL trampoline / SWI | flat vector 0 → `0x4D24` → `CS=0x3000:0x1060`; vector 2 → `swi_to_bios` → `CS=0x3000:0` |
 | Showcase menu | flat image `0x4A00` staged, executed as `CS=0x04A0` (entered by BIOS f6) |
 | BDOS | `CS=0x4000` (chapter at `0x40000`, offset 0) |
+| Native shell | `CS=DS=SS=0x9000`, BF `shbin` slices 59–62 (loaded before Forth in start mode 1) |
 | I/O | `ES=0xF000` |
 | Directory copy | `0x8000:0x0008` |
 | Sample window | `0xE0000 + offset` |
@@ -708,10 +820,13 @@ The BIOS does not use a single error word: `getch`/`constat` use
 The BIOS and system chapters are staged as flat source runs and copied into
 `CS=0x3000` by the format-2 chapter table; the BIOS entry is offset 0 and the
 system chapter starts at `SYS_BASE=0x1000`. The boot image stages only the
-read-slice BDOS core (version and `read-slice`); the full BDOS chapter is
-brought in from the `bdos` slice by `bd`, so the directory, file and device
-calls become available after that load. The BIOS is available before any
-slice.
+read-slice BDOS core (entry, dispatch, function 11 and SPI/slice helpers); the
+full 42-function BDOS chapter is copied natively from the BF `bdos` slice
+chain (slices 5–12) into `CS=0x4000` by `boot_bdos_load` before the banner,
+the shell or any Forth source runs. A missing or invalid `bdos` entry leaves
+the staged core in place; the Forth word `bd` remains available as a manual
+reload fallback. The BIOS is available before any slice. Startup order and
+shell routing are described in [`Boitshell.md`](Boitshell.md).
 
 ### 5.2 Screen build
 
@@ -725,13 +840,19 @@ is the flat in-image entry at `0x2D4A` with 27 functions. This build has no
 - `D16NANO` flat compatibility (non-D16D): the legacy flat BIOS wrapper
   (`asm/bios_compat.asm`) sits at `CS=0x04A0`; the D16D chapter model uses the
   dense `CS=0x3000` BIOS and `SYS_BASE=0x1000` system chapters in every test,
-  including the flat-map harness.
+  including the flat-map harness. The `bdos_block.asm` chapter keeps the
+  42-function table when built with `D16NANO` and 27 functions otherwise; the
+  flat in-kernel legacy BDOS entry (`asm/forth_nano.asm`, non-`D16D`) has 30
+  entries with `D16NANO` (0..29).
 - A `CONSOLE_UART` build without D16D keeps function 6 as `uart-ready`, leaves
   7–15 as the unknown stub, and keeps f23 as the old direct SIC write;
   `constat` stays at 16.
 - D16D has 14 = `i2s`, 15 = `sic`, and 23 = the deprecated SIC write alias.
 - `CONSOLE_MIRROR=1` (JS simulator / IDE): same function numbers; the PS/2
   setup and its pump calls are compiled out, so the machine stays idle.
+- The D16D build loads the native shell `shbin` from BF before Forth when
+  `start-mode` is 1; the build-time variants and shell commands are in
+  [`Boitshell.md`](Boitshell.md).
 - `D16MINI` serial: see `D16MINI.md` for its relocated BIOS layout; the
   console function numbers and the SWI convention stay the same.
 
@@ -854,10 +975,17 @@ the streaming noise effect (id 3) is active.
 
 ## 7. Related documents
 
-- `FORTH.md` — the Forth kernel and the words that wrap these calls.
-- `COMPFORTH.md` — boot flow and the filesystem/BDOS history.
-- `USERFLASH.md` — the config-flash slice image and the directory.
-- `PS2LAYOUT.md` — scan-code tables and the PS/2 decoder.
-- `MEMMAP.md`, `MEMLAYOUT.md` — the full memory and segment map.
-- `HARDWARE.md`, `GFX.md` — the MMIO registers behind BDOS 14–26.
-- `doc/Deep16-Prog-Man.md` — the instruction set and delay-slot rules.
+- [`Boitshell.md`](Boitshell.md) — boot flow, loading variants and shell
+  commands.
+- [`Forth.md`](Forth.md) — the Forth kernel and the words that wrap these
+  calls.
+- [`../COMPFORTH.md`](../COMPFORTH.md) — boot flow and filesystem history.
+- [`User-Flash.md`](User-Flash.md) — config-flash layout, slices, IF volume
+  and flashing.
+- [`../PS2LAYOUT.md`](../PS2LAYOUT.md) — scan-code tables and the PS/2 decoder.
+- [`Memory-Map.md`](Memory-Map.md), [`Memory-Layout.md`](Memory-Layout.md) —
+  the full memory and segment map.
+- [`Hardware.md`](Hardware.md), [`../GFX.md`](../GFX.md) — the MMIO registers
+  behind BDOS 14–26.
+- [`Deep16-Prog-Man.md`](Deep16-Prog-Man.md) — the instruction set and
+  delay-slot rules.
