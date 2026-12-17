@@ -3,14 +3,18 @@
 Status: **draft 1**, 2026-12-05. This manual documents the two system-call
 layers of the current DeepForth image:
 
-- the **BIOS** at `CS=0x3000` on the D16D board (flat source block
-  `0x4A00..0x6FFF`), reached with `SWI`;
+- the **BIOS** chapter at `CS=0x3000`, entry offset `0` (`asm/bios.asm`,
+  dense segment-relative chapter), reached with `SWI`;
+- the **system chapter** at `CS=0x3000:SYS_BASE` (`0x1000`): ILL helper stubs
+  and handler at `0x1060`, followed by the soft-float library;
 - the **BDOS** chapter at `CS=0x4000`, reached with a far jump.
 
-The source of truth is `asm/forth_nano.asm` (BIOS) and `asm/bdos_block.asm`
-(BDOS). Register and instruction details are in `doc/Deep16-Prog-Man.md`; the
-memory map is in `MEMMAP.md` and `MEMLAYOUT.md`. This note is the call-level
-reference: function numbers, registers, results and errors.
+The source of truth is `asm/bios.asm` / `asm/bios_abi.inc` (BIOS and shared ABI
+pins), `asm/ill_block.asm` + `asm/softfloat.asm` (system chapter) and
+`asm/bdos_block.asm` (BDOS). Register and instruction details are in
+`doc/Deep16-Prog-Man.md`; the memory map is in `MEMMAP.md` and `MEMLAYOUT.md`.
+This note is the call-level reference: function numbers, registers, results
+and errors.
 
 > **Scope.** The tables below are the D16D board build
 > (`D16NANO=1 D16D=1 D16SEG=1`). Other builds fill unavailable entries with
@@ -163,9 +167,74 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 22 | `spi-poll` | — | `R0 = 1` done, `R1` = byte; `R0 = 0` busy | UART |
 | 23 | `sic-write` (deprecated) | `R1` = value, `R2` = offset | `R0 = 0` | UART |
 | 24 | `ps2-step` | — | `R0` = setup state (`0` idle) | D16D |
+| 25 | `reset-gfx` | — | — | D16D |
+| 26 | `reset-audio` | — | — | D16D |
 
-`BIOS_FN_COUNT` is 25 for the D16D build. Functions 14 and 15 carry the I2S
-and SIC operations; the screen build has only entries 0–5. See §5.
+`BIOS_FN_COUNT` is 27 for the D16D build (entries 0..26). Functions 14 and 15
+carry the I2S and SIC operations; entry 25 is `reset-gfx` and entry 26 is
+`reset-audio`; the screen build has only entries 0–5. See §5 and the chapter contract in §5.1.
+
+### 2.1.1 BIOS chapter contract (D16D)
+
+Entry 26 (`reset-audio`) stops and silences every audio source: it clears
+SIC audio enable/pending, disables and resets the I2S FIFO, clears the
+sample-player header in the `0xE000` sound window and clears the BIOS
+`sfx_frames..sfx_phase` cells. Games call it alongside `reset-gfx` on exit;
+the Forth word `reset-audio` is the matching wrapper (no-op on non-D16D).
+
+`asm/bios.asm` is a standalone dense chapter assembled at origin `0` and
+copied to `CS=0x3000`; it owns its dispatch table, function bodies, PS/2
+decoder, palette seed, PS/2 layout tables and state cells. All internal
+references are chapter offsets and all BIOS data is reached through `CS`.
+The jump table is in-segment: `BIOS_JTABLE` holds the 26 offsets below.
+
+| Chapter offset | Name | Meaning |
+|---:|---|---|
+| `0x0000` | `bios_entry` | SWI entry / dispatch (offset 0) |
+| `0x0030` | `bios_text_attr` | console text attribute cell (`BIOS_TEXT_ATTR`), `0x8000 | pair<<12 | style<<9` |
+| `0x0031`–`0x003f` | `bios_out_*`, `bios_csi_*`, `bios_gs_*`, `bios_utx_lr` | console/CSI/getstr/uart state |
+| `0x0040`–`0x004b` | `ps2_*` state | PS/2 sender/decoder cells, layout-old cell |
+| `0x004c` | `ill_pc_save_bios` | interrupted PC cell shared with the system chapter |
+| `0x004d`–`0x0083` | `sfx_*` | sound state, step table and default palette seed start (`bios_pal_set` at `0x0084`) |
+| `0x0084` | `bios_pal_set` | default palette seed |
+| `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table |
+| `0x02c4`–`0x0d12` | function code | 27 routines and helpers; dense span 3,347 words (reset-audio at `0x0ce4`) |
+
+Function dispatch offsets pinned by `tests/bios-contract.test.js`:
+
+| # | Symbol | Offset | # | Symbol | Offset |
+|---:|---|---:|---:|---|---:|
+| 0 | `bios_f0` | `0x02C4` | 13 | `bios_uart_ready` | `0x04FA` |
+| 1 | `bios_f1` | `0x04A3` | 14 | `bios_f14` | `0x06AB` |
+| 2 | `bios_f2` | `0x0512` | 15 | `bios_f15` | `0x06E9` |
+| 3 | `bios_f3` | `0x051D` | 16 | `bios_f16` | `0x0696` |
+| 4 | `bios_f4` | `0x0534` | 17 | `bios_f17` | `0x0659` |
+| 5 | `bios_f5` | `0x05C1` | 18 | `bios_f18` | `0x065E` |
+| 6 | `bios_f6` | `0x0554` | 19 | `bios_f19` | `0x0664` |
+| 7 | `bios_f7` | `0x0727` | 20 | `bios_f20` | `0x066A` |
+| 8 | `bios_f8` | `0x0732` | 21 | `bios_f21` | `0x0678` |
+| 9 | `bios_sfx` | `0x088E` | 22 | `bios_f22` | `0x0682` |
+| 10 | `bios_sfx_tick` | `0x096E` | 23 | `bios_f23` | `0x070F` |
+| 11 | `bios_sfx_pump` | `0x0981` | 24 | `bios_f24` | `0x0B20` |
+| 12 | `bios_kbd_read` | `0x09D6` | 25 | `bios_f25` | `0x0B44` |
+| | | | 26 | `bios_f26` | `0x0CE4` |
+
+Shared ABI pins live in `asm/bios_abi.inc`:
+
+| Pin | Value | Owner / consumer |
+|---|---:|---|
+| `BIOS_SEG` / `BIOS_ENTRY` | `0x3000` / `0x0000` | `swi_to_bios`, vector contracts |
+| `BIOS_FN_COUNT` / `BIOS_UART_READY` | `27` / `13` | BIOS dispatch and kernel SWI callers |
+| `BIOS_TEXT_ATTR` | `0x0030` | BIOS-owned cell; Forth `text-attr@`/`text-attr!` and `reset-gfx` reach it through the `ES=0x3000` window |
+| `SYS_BASE` / `SYS_ILL_HANDLER` | `0x1000` / `0x1060` | dense system chapter at `CS=0x3000`; flat ILL trampoline at `0x4D24` far-jumps here |
+| `BIOS_PS2_LAYOUT_CELL` | `0xFFC1` | high-DS layout selector written by Forth, read by BIOS |
+| `BIOS_SHOWCASE_SEG` / `_ENTRY` / `_HEADER` | `0x04A0` / `0x0334` / `0x03E4` | flat-staged menu block; BIOS f6 far-jumps to it and the menu returns to `CS=0x3000:R12` |
+
+The `ill_pc_save_bios`, `bios_div16_call` (`0x0879`) and `bios_sdiv32`
+(`0x080B`) offsets are imports into the system chapter; the Forth scanner's
+direct float calls import `i2f`/`u2f`/`f2i` and the system return cells from
+`asm/ill_block.asm` + `asm/softfloat.asm`. `CONSOLE_MIRROR=1` only swaps the
+BIOS mirror path; it does not move dictionary addresses.
 
 ### 2.2 Console calls
 
@@ -626,18 +695,23 @@ The BIOS does not use a single error word: `getch`/`constat` use
 | Kernel code | `CS=0x0000` |
 | Kernel data | `DS=0x1000` |
 | Data stack | `SS=0x2000` |
-| BIOS | `CS=0x3000` (flat source `0x4A00..0x6FFF`) |
+| BIOS chapter | `CS=0x3000`, dense offsets `0x0000`–`0x0D12` (3,347 words, entry 0) |
+| System chapter | `CS=0x3000:SYS_BASE` `0x1000`–`0x1D94` (`ill_handler` `0x1060`, `i2f` `0x1241`, `fexp32` `0x1955`) |
+| ILL trampoline / SWI | flat vector 0 → `0x4D24` → `CS=0x3000:0x1060`; vector 2 → `swi_to_bios` → `CS=0x3000:0` |
+| Showcase menu | flat image `0x4A00` staged, executed as `CS=0x04A0` (entered by BIOS f6) |
 | BDOS | `CS=0x4000` (chapter at `0x40000`, offset 0) |
 | I/O | `ES=0xF000` |
 | Directory copy | `0x8000:0x0008` |
 | Sample window | `0xE0000 + offset` |
 | Graphics window | `0xF0000 + offset` |
 
-The BIOS copy lives in the flat image and is copied to `CS=0x3000` by the
-loader. The boot image stages only the read-slice BDOS core (version and
-`read-slice`); the full BDOS chapter is brought in from the `bdos` slice by
-`bd`, so the directory, file and device calls become available after that
-load. The BIOS is available before any slice.
+The BIOS and system chapters are staged as flat source runs and copied into
+`CS=0x3000` by the format-2 chapter table; the BIOS entry is offset 0 and the
+system chapter starts at `SYS_BASE=0x1000`. The boot image stages only the
+read-slice BDOS core (version and `read-slice`); the full BDOS chapter is
+brought in from the `bdos` slice by `bd`, so the directory, file and device
+calls become available after that load. The BIOS is available before any
+slice.
 
 ### 5.2 Screen build
 
@@ -648,8 +722,10 @@ is the flat in-image entry at `0x2D4A` with 27 functions. This build has no
 
 ### 5.3 Other UART / nano variants
 
-- `D16NANO` flat: the BIOS is at `CS=0x04A0`; the BDOS is the same chapter at
-  `CS=0x4000`.
+- `D16NANO` flat compatibility (non-D16D): the legacy flat BIOS wrapper
+  (`asm/bios_compat.asm`) sits at `CS=0x04A0`; the D16D chapter model uses the
+  dense `CS=0x3000` BIOS and `SYS_BASE=0x1000` system chapters in every test,
+  including the flat-map harness.
 - A `CONSOLE_UART` build without D16D keeps function 6 as `uart-ready`, leaves
   7–15 as the unknown stub, and keeps f23 as the old direct SIC write;
   `constat` stays at 16.

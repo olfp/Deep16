@@ -47,9 +47,10 @@ variable spi-div-val drop
 : cf-protect ( -- ) cf-wren  2 cs! 1 spi! 0x38 spi!  0 cs! cf-wait ;
 : cf-unprotect ( -- ) cf-wren  2 cs! 1 spi! 0x00 spi!  0 cs! cf-wait ;
 
-\ The console attribute cell: 0x8000 | text pair << 12 | style << 9. The editor
-\ needs it without loading graphics, so it lives here with the console words.
-0x3C64 constant text-attr
+\ The console attribute cell is BIOS-owned: 0x8000 | text pair << 12 |
+\ style << 9, at CS=0x3000 offset 0x0030 (asm/bios_abi.inc BIOS_TEXT_ATTR).
+\ Forth reaches it through the ES window; BIOS keeps it in its own data block.
+0x0030 constant bios-text-attr
 
 create dir-tmp 8 cells allot
 variable game-mark drop
@@ -230,7 +231,7 @@ variable gentry drop
 : slice-run ( a u -- )
   game-load dup 0= if drop exit then
   call-far
-  reset-gfx ;
+  reset-gfx reset-audio ;
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;

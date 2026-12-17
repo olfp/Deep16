@@ -46,6 +46,7 @@ function makeSimulator() {
     bootPtr: image.symbols.boot_ptr,
     bdos: image.bdos,
     sys: image.sys,
+    bios: image.bios,
     memory: sim.memory,
   });
 

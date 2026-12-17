@@ -7,16 +7,16 @@
 // exercises the parts the map can break: the dictionary, the data stack, the
 // return stack, the SD driver and source loaded from a card.
 //
-// The scatter below mirrors flash_boot.sv with D16SEG:
-//   - the flat image at 0x00000 (kernel code, vectors, ILL/divtest code)
-//   - image words 0x3000..0x57DC at DS 0x1000 (kernel data, BIOS/demo data)
-//   - image words 0x4A00..0x5FFF at CS 0x3000 (BIOS code + demo + FPU library)
+// The scatter below mirrors the format-2 loader with D16SEG:
+//   - the flat kernel image at 0x00000
+//   - kernel data at DS=0x1000
+//   - the BIOS chapter at CS=0x3000:0 and the dense system chapter at SYS_BASE
 // The rest of PSRAM is erased (0xFFFF), like the model and a fresh part.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage, makeIncludeResolver } from './helpers.js';
+import { assemble, bdosBlockImage, biosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS } from '../scripts/make_slices.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
@@ -26,10 +26,6 @@ const WINDOW = 0x7000;
 const DS_SEG = 0x1000;
 const SS_SEG = 0x2000;
 const BIOS_SEG = 0x3000;
-const DS_LO = 0x3000;          // first image word copied to DS
-const DS_HI = 0x57dc;          // last one flash_boot copies
-const BIOS_LO = 0x4a00;        // the BIOS/demo block in the flat image
-const BIOS_HI = 0x6fff;        // FPU, the PS/2 decoder and the layout tables
 // The return stack is a DS window: LD/ST through DS is the only way the kernel
 // reaches it, so it cannot be a segment of its own.
 const RSTACK_TOP = 0x2ff0;
@@ -42,30 +38,26 @@ const kernel = assemble(kernelSource,
                                      CONSOLE_MIRROR: 1 } });
 // The board image, with the built-in headers and high DS cells relocated the
 // same way the loader and the Node builder do it.
+const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
+const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
+const bdosBlock = fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8');
+const illBlock = fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8');
 const relocated = globalThis.Deep16D16DImage.assembleNano({
-  kernel: kernelSource,
+  kernel: kernelSource, softfloat, forthFloat, bdosBlock, illBlock,
   defines: { D16D: 1, CONSOLE_MIRROR: 1 },
   resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = relocated.result.symbols;
 const imageWords = relocated.words;
+const biosChapter = biosBlockImage(kernel._biosDefines);
 
 function scattered() {
   const mem = new Array(MEM_WORDS).fill(0xffff);
-  for (let a = 0; a < imageWords.length; a++) mem[a] = imageWords[a];
-  const img = (a) => mem[a];
-  for (let w = DS_LO; w <= sym.dict_free - 1; w++) mem[(DS_SEG << 4) + w] = img(w);
-  for (const r of [
-    ...relocated.headerRanges,
-    { src: 0x4D20, len: 1, dst: 0xFFC0 },
-    { src: 0x57DC, len: 1, dst: 0xFFC1 },
-    { src: 0x52C0, len: 0x86, dst: 0xF000 },
-  ]) {
-    for (let i = 0; i < r.len; i++) mem[(DS_SEG << 4) + r.dst + i] = img(r.src + i);
-  }
-  for (let w = BIOS_LO; w <= BIOS_HI; w++) mem[(BIOS_SEG << 4) + (w - BIOS_LO)] = img(w);
+  globalThis.Deep16D16DImage.scatterD16SEG(imageWords, {
+    bios: relocated.bios, sys: relocated.sys, memory: mem,
+    headerRanges: relocated.headerRanges, dictFree: sym.dict_free,
+  });
   placeBdosCore(mem);
-  placeSys(mem);
   return mem;
 }
 
@@ -223,7 +215,7 @@ test('reset-gfx restores the console scene after a game dirties it', () => {
   sim.memory[0xf200a] = 0x0f00;
   sim.memory[0xf200c] = 0x0100;
   sim.memory[0xf200e] = 40;
-  sim.memory[(DS_SEG << 4) + sym.text_attr] = 0xdc00;
+  sim.memory[0x30000 + sym.bios_text_attr] = 0xdc00;
 
   const t = line('reset-gfx');
   assert.match(t, / ok/);
@@ -249,7 +241,41 @@ test('reset-gfx restores the console scene after a game dirties it', () => {
   assert.equal(sim.memory[0xf200a], 0, 'control 5 scene');
   assert.equal(sim.memory[0xf200c], 0, 'control 6 per-row scroll/window');
   assert.equal(sim.memory[0xf200e], 0, 'control 7 raster line');
-  assert.equal(ds(sym.text_attr), 0x8000, 'console text attribute reset');
+  assert.equal(sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF, 0x8000, 'console text attribute reset');
+  assert.ok(sim.running);
+});
+
+test('reset-audio silences the BIOS sound state, I2S, audio IRQ and sample window', () => {
+  // Dirty every audio source: an active effect, a streaming state, I2S
+  // enabled with FIFO data/IRQ, an enabled audio IRQ source and a running
+  // sample-player window.
+  sim.memory[0x30000 + sym.sfx_frames] = 40;
+  sim.memory[0x30000 + sym.sfx_filt] = 0x1234;
+  sim.memory[0x30000 + sym.sfx_stream] = 1;
+  sim.memory[0x30000 + sym.sfx_lfsr] = 0xABCD;
+  sim.memory[0x30000 + sym.sfx_env] = 0x2000;
+  sim.memory[0x30000 + sym.sfx_phase] = 9;
+  for (let i = 0; i < 5; i++) sim.memory[0xE0000 + i] = 0x100 + i;
+  sim.i2sWrite(0, 0x1234);
+  sim.i2sWrite(0, 0x5678);
+  sim.i2sWrite(2, 9);                 // enable + FIFO-low IRQ
+  sim.sicEnable |= 4;
+  sim.sicPending |= 4;
+
+  const t = line('reset-audio');
+  assert.match(t, / ok/);
+  for (const name of ['sfx_frames', 'sfx_filt', 'sfx_stream', 'sfx_lfsr', 'sfx_env', 'sfx_phase']) {
+    assert.equal(sim.memory[0x30000 + sym[name]], 0, `${name} cleared`);
+  }
+  for (let i = 0; i < 5; i++) assert.equal(sim.memory[0xE0000 + i], 0, `sound window ${i} cleared`);
+  assert.equal(sim.i2s.enable, false, 'I2S disabled');
+  assert.equal(sim.i2s.irqEnable, false, 'FIFO-low IRQ disabled');
+  assert.equal(sim.i2s.loop, false, 'loop cleared');
+  assert.equal(sim.i2s.count, 0, 'FIFO reset');
+  assert.equal(sim.i2s.underrun, false, 'underrun cleared');
+  assert.equal(sim.sicEnable & 4, 0, 'SIC audio source disabled');
+  assert.equal(sim.sicPending & 4, 0, 'SIC audio pending cleared');
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES is the I/O segment again');
   assert.ok(sim.running);
 });
 
@@ -455,14 +481,15 @@ test('getstr is a pump: Return completes the line the REPL is polling for', () =
   assert.ok(sim.running);
 });
 
-test('the catalog\'s ATTR cell is the kernel\'s text_attr', () => {
+test('the catalog\'s ATTR cell is the BIOS-owned bios_text_attr', () => {
   // The catalog is Forth source and cannot see assembler symbols, so the cell
-  // is a literal there. Pin the two together or a kernel edit silently makes
-  // ATTR write the wrong cell (it did once).
+  // offset is a literal there. Pin it to the BIOS chapter's fixed ABI cell.
   const src = fs.readFileSync(path.join(ROOT, 'screens', 'flash', 'essentials.fth'), 'utf8');
-  const m = src.match(/0x([0-9A-Fa-f]+) constant text-attr/);
-  assert.ok(m, 'essentials defines text-attr');
-  assert.equal(parseInt(m[1], 16), sym.text_attr, 'catalog constant matches the kernel symbol');
+  const m = src.match(/0x([0-9A-Fa-f]+) constant bios-text-attr/);
+  assert.ok(m, 'essentials defines bios-text-attr');
+  assert.equal(parseInt(m[1], 16), sym.bios_text_attr, 'catalog constant matches the BIOS symbol');
+  assert.equal(sym.bios_entry, 0, 'BIOS chapter entry is offset 0');
+  assert.equal(sym.bios_text_attr, 0x30, 'fixed BIOS ABI cell offset');
 });
 
 test('the palette words write the three banks and the console pair', () => {
@@ -476,25 +503,25 @@ test('the palette words write the three banks and the console pair', () => {
   assert.equal(sim.memory[0xF60AA], 0xE0, 'sprite pair 5 paper (entry 10)');
   assert.equal(sim.memory[0xF60AB], 0x1C, 'sprite pair 5 ink (entry 11)');
   line('5 attr');
-  assert.equal(ds(sym.text_attr), 0xD000, 'ATTR composes 0x8000 | pair << 12');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0xD000, 'ATTR composes 0x8000 | pair << 12');
   assert.equal(number(line('attr@ . cr'), 'attr@ . cr'), 5);
 
   // STYLE preserves the pair; ATTR preserves the style; ATTR! sets both.
   line('4 style');
-  assert.equal(ds(sym.text_attr), 0xD800, 'STYLE adds underline bit 2');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0xD800, 'STYLE adds underline bit 2');
   assert.equal(number(line('style@ . cr'), 'style@ . cr'), 4);
   line('2 style');
-  assert.equal(ds(sym.text_attr), 0xD400, 'STYLE replaces underline with bold bit 1');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0xD400, 'STYLE replaces underline with bold bit 1');
   line('5 6 attr!');
-  assert.equal(ds(sym.text_attr), 0xDC00, 'ATTR! sets pair 5 and both style bits');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0xDC00, 'ATTR! sets pair 5 and both style bits');
   assert.equal(number(line('attr@ . cr'), 'attr@ . cr'), 5);
   assert.equal(number(line('style@ . cr'), 'style@ . cr'), 6);
   line('0 attr');
-  assert.equal(ds(sym.text_attr), 0x8C00, 'ATTR keeps the style bits');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0x8C00, 'ATTR keeps the style bits');
   line('0 style');
-  assert.equal(ds(sym.text_attr), 0x8000, 'STYLE 0 clears the style bits');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0x8000, 'STYLE 0 clears the style bits');
   line('1 style');
-  assert.equal(ds(sym.text_attr), 0x8200, 'STYLE adds the italic page bit 0');
+  assert.equal((sim.memory[0x30000 + sym.bios_text_attr] & 0xFFFF), 0x8200, 'STYLE adds the italic page bit 0');
   assert.equal(number(line('style@ . cr'), 'style@ . cr'), 1);
   line('0 style');
   assert.ok(sim.running);
@@ -1038,32 +1065,25 @@ test('run ted loads the app slice, draws, and returns to the prompt', () => {
   assert.ok(sim.running);
 });
 
-test('the BIOS code blocks do not overlap', () => {
-  // .org rewinds the address counter silently, so a routine that grows into a
-  // later fixed block overwrites code instead of failing. This caught gfx_back
-  // running into the ILL trampoline at 0x4CF4 (the flat build hid it because
-  // gfx_cells was four words shorter there).
-  const seen = new Set();
-  const duplicate = [];
-  for (const c of kernel.memoryChanges) {
-    if (c.address >= 0x4a00 && c.address < 0x4d00) {
-      if (seen.has(c.address)) duplicate.push(c.address);
-      seen.add(c.address);
-    }
-  }
-  assert.deepEqual(duplicate, [], 'no BIOS word is emitted twice');
-  assert.ok(sym.ill_trampoline >= 0x4d1c && sym.ill_trampoline < 0x4d34,
-            'the ILL trampoline sits after f16 and before the showcase menu');
+test('the BIOS chapter has no overlapping writes', () => {
+  assert.deepEqual(biosChapter.overlap ?? [], [], 'no BIOS word is emitted twice');
+  assert.equal(sym.bios_entry, 0, 'BIOS chapter entry');
+  assert.equal(sym.ill_trampoline, 0x4D24, 'flat ILL trampoline slot');
+  assert.ok(sym.bios_f26 < 0x1000, 'the BIOS chapter is dense below 4K words');
+  assert.equal(sym.bios_f26, biosChapter.symbols.bios_f26, 'reset-audio follows reset-gfx in the BIOS chapter');
+  assert.ok(sym.bios_f26 > sym.bios_f25, 'f26 is the reset-audio entry');
 });
 
 test('the ILL handler runs from the BIOS copy and divtest passes', () => {
   // The D16D trap vector points at a trampoline that enters the BIOS copy of
   // the handler (CS=0x3000, offset 0x600); its DIV/DIV32 traps call the BIOS
   // division copies, not the kernel routines.
-  assert.equal(sym.ill_handler, undefined, 'the flat ILL handler is gone under D16D');
-  assert.equal(sysBlockImage().symbols.ill_handler, 0x0600, 'the handler is in the system chapter');
-  assert.ok(sym.ill_trampoline >= 0x4a00 && sym.ill_trampoline < 0x5000, 'trampoline in the BIOS gap');
-  assert.ok(sym.bios_div16_call >= 0x5550 && sym.bios_div16_call < 0x5600, 'BIOS div16 copy');
+  assert.equal(kernel.symbols.ill_handler, undefined, 'the flat ILL handler is gone under D16D');
+  assert.equal(sym.ill_handler, sym.SYS_ILL_HANDLER, 'the handler is at the system chapter entry');
+  assert.equal(sysBlockImage(kernel._biosDefines).symbols.ill_handler, 0x1060,
+               'system chapter handler offset');
+  assert.equal(sym.ill_trampoline, 0x4D24, 'trampoline in the flat image');
+  assert.ok(sym.bios_div16_call > 0 && sym.bios_div16_call < 0x1000, 'BIOS div16 copy');
   assert.match(line('divtest'), /divtest ok/, 'the relocated ILL DIV trap agrees with the software divide');
 });
 
@@ -1073,29 +1093,20 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // sequence; function 24 performs one bounded step, and the kernel polls it
   // before the banner and the boot script. The console poll points keep
   // advancing a late sequence afterwards.
-  assert.equal(sym.BIOS_FN_COUNT, 26, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step + 25 reset-gfx');
-  assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
-  assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
-  assert.ok(sym.bios_f24 > sym.bios_f23 && sym.bios_f24 < 0x7000,
-            `f24 in the BIOS tail at 0x${sym.bios_f24.toString(16)}`);
+  assert.equal(sym.BIOS_FN_COUNT, 27, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step + 25 reset-gfx + 26 reset-audio');
+  assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x1000, 'f7 inside the BIOS');
+  assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x1000, 'f8 inside the BIOS');
+  assert.ok(sym.bios_f24 > sym.bios_f23 && sym.bios_f24 < 0x1000,
+            `f24 inside the dense BIOS at 0x${sym.bios_f24.toString(16)}`);
 
-  // The state cells sit in the free run after the decoder and layout table,
-  // above the DSP/soft-float staging but below the relocated f16 copy.
-  assert.ok(sym.ps2_st_state >= 0x6c90 && sym.ps2_st_state < 0x6da0,
+  // The state cells sit in the single BIOS data block.
+  assert.ok(sym.ps2_st_state >= 0x30 && sym.ps2_st_state < sym.bios_f0,
             `state cells at 0x${sym.ps2_st_state.toString(16)}`);
   assert.equal(sym.ps2_st_deadline, sym.ps2_st_state + 1, 'deadline cell follows state');
   assert.equal(sym.ps2_st_count, sym.ps2_st_state + 2, 'count cell follows deadline');
   assert.equal(sym.ps2_st_toggle, sym.ps2_st_state + 3, 'toggle cell follows count');
-  assert.ok(sym.ps2_pump >= sym.ps2_start && sym.ps2_pump < sym.bios_f16, 'pump below f16');
-
-  // The cells sit at a fixed .org after the routine; growing the routine must
-  // not run into f16 (a .org silently rewinds and overwrites code).
-  const lastCode = Math.max(...kernel.memoryChanges
-    .filter((c) => c.address >= sym.ps2_start && c.address < sym.bios_f16)
-    .map((c) => c.address));
-  assert.ok(lastCode < sym.bios_f16,
-    `PS/2 code 0x${lastCode.toString(16)} runs into f16 at 0x${sym.bios_f16.toString(16)}`);
-  assert.ok(sym.bios_f16 >= 0x6da0 && sym.bios_f16 <= 0x6fff, 'f16 above the state machine');
+  assert.ok(sym.ps2_pump >= sym.ps2_start && sym.ps2_pump < sym.bios_f24, 'pump before f24');
+  assert.ok(sym.bios_f16 >= sym.bios_entry && sym.bios_f16 < 0x1000, 'f16 inside the BIOS chapter');
 
   // The old flat and BDOS copies are gone: one implementation, in the BIOS.
   assert.equal(sym.ps2_init, undefined, 'ps2_init is no longer BIOS code');
@@ -1105,24 +1116,24 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   const bios = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
   assert.doesNotMatch(src + bios, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
   assert.doesNotMatch(src, /bios_entry:/, 'the BIOS source lives in bios.asm');
-  assert.match(src, /\.include "asm\/bios\.asm"/, 'forth_nano includes the BIOS');
+  assert.match(src, /\.include "asm\/bios_compat\.asm"/, 'non-D16D compatibility includes the flat BIOS');
 
   // Function 8 arms it; the four console poll points advance it under D16D,
   // while the simulator/IDE mirror build leaves the machine idle.
-  assert.match(bios, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
+  assert.match(bios, /bios_f8:[\s\S]*?LDI ps2_start/,
                'f8 starts the BIOS state machine');
-  assert.match(bios, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f16:[\s\S]*?LDI ps2_pump/,
                'constat pumps the state machine');
-  const pumps = bios.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
+  const pumps = bios.match(/LDI ps2_pump/g) ?? [];
   assert.ok(pumps.length >= 5,
     `getch/getstr/constat/kbd-read and f24 advance the sequence (${pumps.length} call sites)`);
-  assert.match(bios, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f24:[\s\S]*?LDI ps2_pump/,
                'f24 steps the state machine');
   assert.ok(src.indexOf('LDI ps2_wait_boot') > 0 &&
             src.indexOf('LDI ps2_wait_boot') < src.indexOf('hello_msg'),
             'the kernel waits for the setup before the banner');
   const f1 = bios.slice(bios.indexOf('bios_f1:'), bios.indexOf('bios_uart_ready:'));
-  assert.match(f1, /LDI ps2_start - BIOS_BASE/,
+  assert.match(f1, /LDI ps2_start/,
                'binit arms the sequence without waiting');
 
   // `ps2` calls BIOS function 8 and no longer goes through BDOS function 9.
@@ -1142,13 +1153,13 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
 test('the I2S and SIC register calls live in the BIOS tail', () => {
   // The register handlers share the free run after f16. Keep them inside the
   // copied BIOS block and below the image window.
-  assert.ok(sym.bios_f14 >= 0x6db5 && sym.bios_f14 < 0x7000,
+  assert.ok(sym.bios_f14 >= sym.bios_entry && sym.bios_f14 < 0x1000,
             `I2S at 0x${sym.bios_f14.toString(16)}`);
-  assert.ok(sym.bios_f15 > sym.bios_f14 && sym.bios_f15 < 0x7000,
+  assert.ok(sym.bios_f15 > sym.bios_f14 && sym.bios_f15 < 0x1000,
             `SIC at 0x${sym.bios_f15.toString(16)}`);
-  assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x7000,
+  assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x1000,
             `SIC alias at 0x${sym.bios_f23.toString(16)}`);
-  assert.equal(sym.BIOS_FN_COUNT, 26, 'f25 is reset-gfx, no other growth');
+  assert.equal(sym.BIOS_FN_COUNT, 27, 'f25 is reset-gfx and f26 is reset-audio');
 });
 
 // ---- the 2-second background sample -------------------------------------

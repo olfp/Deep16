@@ -89,7 +89,8 @@ class Deep16Linker {
         image[offset] = change.value & 0xFFFF;
         wordCount++;
       }
-      return { chapter, physicalBase, image, outside, wordCount };
+      return { chapter, physicalBase, image, outside, wordCount,
+               symbols: resolved[i].result.symbols };
     });
 
     const flatIndex = flatChapter
@@ -175,6 +176,7 @@ class Deep16Linker {
         ...chapterInfo[i],
         words: entry.image,
         outOfWindow: [...entry.outside].sort((a, b) => a - b),
+        symbols: entry.symbols,
       })),
       symbols,
       flatView,
@@ -253,10 +255,17 @@ class Deep16Linker {
         throw new Error(`chapter '${chapter.id}' does not fit the 20-bit address space`);
       }
       if (segments.has(chapter.seg)) {
-        throw new Error(`chapters '${segments.get(chapter.seg)}' and '${chapter.id}' ` +
-                        `both claim segment 0x${chapter.seg.toString(16)}`);
+        const previous = segments.get(chapter.seg);
+        // Two segment-relative chapters may share a CS segment when their
+        // offsets are disjoint (BIOS at 0 and the system chapter at SYS_BASE);
+        // merge() still rejects any address collision.
+        if (!(chapter.relative && previous.relative)) {
+          throw new Error(`chapters '${previous.id}' and '${chapter.id}' ` +
+                          `both claim segment 0x${chapter.seg.toString(16)}`);
+        }
+      } else {
+        segments.set(chapter.seg, { id: chapter.id, relative: !!chapter.relative });
       }
-      segments.set(chapter.seg, chapter.id);
     }
   }
 

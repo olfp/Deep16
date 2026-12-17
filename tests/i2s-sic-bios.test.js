@@ -40,9 +40,6 @@ function run(fn, r1 = 0, r2 = 0, pre = null) {
 `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
   const mem = buildMemory(kernel);
-  // The board loader copies the flat BIOS block to CS=0x3000. The test does
-  // the same; the ILL/softfloat chapter is not needed here.
-  for (let w = 0x4a00; w <= 0x6fff; w++) mem[0x30000 + (w - 0x4a00)] = mem[w];
   for (const c of stub.memoryChanges) mem[c.address] = c.value & 0xFFFF;
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);

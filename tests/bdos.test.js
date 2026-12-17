@@ -32,7 +32,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, buildMemory, loadBrowserScripts, ROOT } from './helpers.js';
+import { assemble, buildMemory, loadBrowserScripts, ROOT, placeBios, placeSys } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import { buildPacman } from '../scripts/make_showcase.mjs';
 import { buildIfImage } from '../scripts/make_if_image.mjs';
@@ -106,7 +106,8 @@ ${loadImm(arg)}
   for (const c of bdosBlock.memoryChanges) image[(BDOS_SEG << 4) + c.address] = c.value & 0xFFFF;
   // BDOS now polls SPI through the BIOS SWIs; give it the segmented BIOS copy
   // and the SWI vector, like the board/flash loader does.
-  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  placeBios(image);
+  placeSys(image);
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();
@@ -263,7 +264,8 @@ test('a second load starts at offset 0 in its own segment', () => {
   `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
   const image = buildMemory(kernel);
-  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  placeBios(image);
+  placeSys(image);
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();
@@ -634,7 +636,8 @@ test('functions 12/13 set the SPI bus and transfer a byte', () => {
   `);
   assert.equal(stub.success, true, stub.errors?.join('; '));
   const image = buildMemory(kernel);
-  for (let w = 0x4a00; w <= 0x6fff; w++) image[(0x3000 << 4) + (w - 0x4a00)] = image[w];
+  placeBios(image);
+  placeSys(image);
   image[2] = kernel.symbols.swi_to_bios;
   for (const c of stub.memoryChanges) image[c.address] = c.value & 0xFFFF;
   const sim = new Deep16Simulator();

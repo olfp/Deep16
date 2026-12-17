@@ -44,8 +44,8 @@ mirror.words[sym.image_build_id + 1] = image.words[sym.image_build_id + 1];
 
 const sim = new Simulator();
 D.scatterD16SEG(mirror.words, {
-  bdos: image.bdos, sys: image.sys, memory: sim.memory,
-  headerRanges: image.headerRanges, dictFree: image.dictFree,
+  bdos: mirror.bdos, sys: mirror.sys, bios: mirror.bios, memory: sim.memory,
+  headerRanges: mirror.headerRanges, dictFree: mirror.dictFree,
 });
 sim.spiFlash.mem.set(source.bytes, SCREEN_BASE);
 sim.d16nano = true;

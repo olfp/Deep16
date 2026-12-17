@@ -184,24 +184,24 @@ loader. The dictionary then continues at `0x6000`.
 | `bdos_fcreate` | `0x3FFC` | BDOS 27: allocate a slice and a directory entry |
 | `bdos_fdelete` | `0x40AA` | BDOS 28: clear a directory entry by name |
 | `bdos_fsize` | `0x411E` | BDOS 29: text/binary payload length |
-| `bios_entry` | `0x4A00` | BIOS entry / dispatch |
-| `irq_handler` | `0x51A0` | hardware IRQ (vector 1) handler |
-| `ill_handler` | `0x5000` | ILL trap handler |
+| `bios_entry` | `CS=0x3000:0x0000` | dense BIOS chapter entry / dispatch (offset 0) |
+| `irq_handler` | `0x51A0` | hardware IRQ (vector 1) handler (flat image) |
+| `ill_handler` | `CS=0x3000:0x1060` | dense system chapter ILL handler (`SYS_ILL_HANDLER`); flat trampoline `0x4D24` |
 | `word_divtest` | `0x5300` | `divtest` code |
 | `divtest_ok_str` | `0x532E` | `divtest ok` string |
-| `ps2_layout` | `0x57DC` flat / `0xFFC1` board DS | active PS/2 layout index (DE 0, US 1) |
-| `ps2_save_r2` / `ps2_save_r9` | `0x57DD` / `0x57DE` | f5 state parked across the decoder |
-| `ps2_decode` | `0x699C` | raw event -> ASCII (BIOS segment; `ps2_decode_end` follows) |
-| PS/2 layout tables | `0x6A90` | `layoutWords()`: 256 words per layout, DE/US today |
-| `ps2_r5` | `0x57E0` | PS/2 sender's saved R5/R6/LR/count cells |
-| `sfx_sv` | `0x57F0` | SFX saved R4-R12 cells; `sfx_frames` at `0x57F9` |
+| `ps2_layout` | `DS=0xFFC1` | active PS/2 layout index cell (DE 0, US 1) |
+| `ps2_save_r2` / `ps2_save_r9` | `CS=0x3000:0x0044` / `0x0045` | f5 state parked across the decoder |
+| `ps2_decode` | `CS=0x3000:0x0BB3` | raw event -> ASCII decoder |
+| PS/2 layout tables | `CS=0x3000:0x00C4` | `bios_ps2_layout`, `layoutWords()`: 2 × 256 words (DE/US) |
+| `ps2_r5` | `CS=0x3000:0x0040` | PS/2 sender's saved R5/R6/LR/count cells |
+| `sfx_sv` | `CS=0x3000:0x004D` | SFX saved R4-R12 cells; `sfx_frames` at `0x0056` |
 | `word_serialread` | `0x4400` | machine-speed UART block read for XMODEM (delegates to BDOS 10 at `0x4800`) |
 | `word_spi_ctrl` | `0x4700` | `spi-ctrl!`: BDOS function 12 (BIOS f20) |
 | `word_spi_xfer` | `0x4740` | `spi-xfer`: BDOS function 13 (BIOS f21/f22) |
 | `bd_count` | `0x2FB8` | cell count for BDOS 23 (`snd-cpy`), 26 (`gfx-cp`) and 7 (`fwrite`) |
 | `bdos_fwrite` | `0x49C3` | BDOS 7: erase and program one 4 KiB slice |
 | `word_slice_write` | `0x4988` | `slice-write ( src slice u -- r )`, the Forth entry for BDOS 7 |
-| `bios_f23` | `0x57E4` | atomic SIC write: `R1` = mask, `R2` = `0xB0`/`0xB2` |
+| `bios_f23` | `CS=0x3000:0x070F` | atomic SIC write: `R1` = mask, `R2` = `0xB0`/`0xB2` |
 
 The D16D showcase is now only the menu: a four-word header at `0x3E4`
 (`0x0D16`, format 1, entry `0x334`), a trampoline at `0x334`, the menu code at
@@ -264,12 +264,11 @@ tile bank at `0xF3C00` (tile 96), the sprite bank at `0xF4000` (group 0) and
 the palette window at `0xF6080` (set 0, bank 0). It leaves the console font
 (tiles 0–95) and the bird sprite (group 24) alone.
 
-The `0x4350` gap is still free (`dict_free = 0x3FCD`), and the BIOS has taken
-over the top of the old game area: the menu/BDOS bridge ends at `0x548D`, the
-PS/2 host init and sender sit at `0x5490`–`0x55FE` (BIOS functions 7 and 8),
-and the game sound generator/table at `0x5600`–`0x56C6` (functions 9 and 10).
-Their cells are at `0x57E0`–`0x57E3` and `0x57F0`–`0x57F9`; `0x57FA`–`0x57FF`
-remains free. Frogger is the
+The `0x4350` gap is still free (`dict_free = 0x3FA3`), and the D16D BIOS owns
+its code and data inside the dense `CS=0x3000:0x0000`–`0x0CE3` chapter: the
+physics/PS/2/sound routines and their cells are chapter-relative, not in the
+flat `0x4A00..` window. The legacy flat compatibility BIOS (non-D16D) still
+uses the old `0x4A00` layout. Frogger is the
 reference use of per-row scrolling (control 6): ten lanes each keep their own
 coarse start and fine phase.
 
@@ -302,8 +301,9 @@ automatically after ten seconds).
   script definitions (the exact number depends on the script/word set).
 * The D16D showcase is **not** in the dictionary; it is a fixed block in the
   BIOS segment of the image/PSRAM.
-* The `D16SEG` build moves the dictionary base to `0x5800`, so `free` reports
-  about 41,260 words (§4.4).
+* The D16D `D16SEG` build takes its dictionary base from `dict_free`
+  (`0x3FA3` today) and reports the remaining words in the high PSRAM window
+  (§4.4).
 
 ### 4.4 Segmented map (`D16SEG`, current board)
 
@@ -314,10 +314,11 @@ was dropped for the read port):
 
 | Segment | Physical | Contents |
 |---|---|---|
-| `CS=0x0000` | `0x00000` | kernel code `0x0100`–`0x2FFF`, zero page/vectors, ILL handler `0x5000`, IRQ handler `0x51A0`, `divtest` `0x5300` |
-| `DS=0x1000` | `0x10000` | kernel data and boot script `0x3000`–`0x3FB9`; dictionary `0x3FBA`–`0xEF7F`; high headers `0xFB80`–`0xFFB7`; keyboard/strings `0xF000`–`0xF085` |
+| `CS=0x0000` | `0x00000` | kernel code `0x0100`–`0x2FFF` (D16D dictionary ceiling `0x3FA3`), zero page/vectors, flat ILL trampoline `0x4D24`, IRQ handler `0x51A0`, `divtest` `0x5300`, flat-staged showcase `0x4A00` |
+| `DS=0x1000` | `0x10000` | kernel data and boot script `0x3000`–`0x3FA3`; dictionary `0x3FA3`–`0xEF7F`; high headers `0xFB70`–`0xFFB7`; keyboard/strings `0xF000`–`0xF085` |
 | `SS=0x2000` | `0x20000` | data stack, DS offset top `0xF000` (64K word window) |
-| `CS=0x3000` | `0x30000` | BIOS code + D16D showcase, then the soft-float library, from image `0x4A00`–`0x5FFF` |
+| `CS=0x3000` | `0x30000` | BIOS chapter `0x0000`–`0x0CE3` (entry 0, data block `0x0030`, PS/2 layouts `0x00C4`), then the dense system chapter `0x1000`–`0x1D94` (`ill_handler` `0x1060`, softfloat `f_unpack` `0x11F2`, `fexp32` `0x1955`) |
+| `CS=0x04A0` | `0x04A00` | D16D showcase menu (flat-staged; header `0x03E4`, entry `0x0334`) |
 | `ES=0xF000` | `0xF0000` | MMIO, boot ROM `0xFFFF0`–`0xFFFFF` |
 
 Within `DS=0x1000`:
@@ -329,8 +330,8 @@ Within `DS=0x1000`:
 | `0x3000`–`0x434E` | kernel data, boot script, built-in headers (`rp0_base = 0x3001`) |
 | `0x3FCD`–`0x417C` | BDOS 27–29 (`fcreate`/`fdelete`/`fsize`) in D16NANO builds |
 | `0x417D`–`0x49FF` | free; the old Pac-Man gap. Pac-Man now lives in config flash and loads to segment `0x2000` |
-| `0x4A00`–`0x57DC` | flat BIOS and D16D showcase; not copied to the board DS |
-| `0x3FBA`–`0xEF7F` | dictionary, grows up; `0xFB80`–`0xFFB7` relocated headers |
+| `0x4A00`–`0x57DC` | legacy flat compatibility BIOS only (non-D16D); the D16D BIOS is the separate `CS=0x3000` chapter |
+| `0x3FA3`–`0xEF7F` | dictionary, grows up; `0xFB70`–`0xFFB7` relocated headers |
 
 Notes:
 
@@ -341,13 +342,64 @@ Notes:
 * The BIOS and ILL handlers run in the shadow bank with `SS=0`/`DS=0`, so both
   set `DS=0x1000` and `SS=0x2000` on entry.
 * The SWI/ILL/IRQ vectors stay at physical `0`/`2`/`1` and are written through `CS=0`.
-* The D16D demo keeps its own `DS=0x04A0` (the flat segment-0 copy of the BIOS
-  block); BIOS function 6 restores `DS=0x1000` on return.
+* The D16D showcase keeps its own `CS=0x04A0` (flat-staged at image `0x4A00`);
+  BIOS function 6 far-jumps to its entry and the menu returns to
+  `CS=0x3000:R12`; it never shares the BIOS segment.
 * The D16D image requires `D16SEG` (the segmented kernel).  Pac-Man itself is
   not in the 24K image: it is a type-4 slice at config-flash `0x20B000`, loaded
   into segment `0x2000` at run time by `games.fth`.
 * `tests/segmented.test.js` boots this map in the JS core (scatter + banner,
   1,000-deep recursion, `catch`/`throw`, 20,000 data-stack cells).
+
+### 4.5 BIOS chapter contract (`D16D`, dense `CS=0x3000` chapter)
+
+`asm/bios.asm` is an independently assemblable dense chapter with origin 0.
+Its ABI pins are in `asm/bios_abi.inc`; `tests/bios-contract.test.js` pins
+the standalone assembly, the 26 entry offsets, the data block and the embedded
+PS/2 layouts.
+
+| Offset / pin | Name | Meaning / owner |
+|---:|---|---|
+| `CS=0x3000:0x0000` | `bios_entry` (`BIOS_ENTRY=0`) | SWI entry and jump-table dispatch |
+| `0x0030` | `bios_text_attr` (`BIOS_TEXT_ATTR`) | BIOS-owned console attribute cell; Forth reaches it via the `ES=0x3000` window and `reset-gfx` writes it there |
+| `0x0031`–`0x003f` | `bios_out_*`, `bios_csi_*`, `bios_gs_*`, `bios_utx_lr` | BIOS-owned console/CSI/getstr/UART state |
+| `0x0040`–`0x004b` | `ps2_*` state, `bios_ps2_layout_old` | BIOS-owned PS/2 sender/decoder state |
+| `0x004c` | `ill_pc_save_bios` | interrupted-PC cell shared with the system chapter |
+| `0x004d`–`0x0083` | `sfx_*` | BIOS-owned sound state/table |
+| `0x0084` | `bios_pal_set` | default palette seed |
+| `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table (`layoutWords()`) |
+| `0x02c4`–`0x0d12` | function code | dense BIOS span is 3,347 words; one format-2 entry (12-bit count max 4,095); `bios_f26` (`reset-audio`) at `0x0ce4` |
+| `0x0879` / `0x080b` | `bios_div16_call` / `bios_sdiv32` | division helpers shared with the system chapter |
+| `0x0bb3` | `ps2_decode` | raw PS/2 event -> ASCII decoder |
+| `SYS_BASE=0x1000` | system chapter | `ill_handler` at `0x1060`, `i2f` at `0x1241`, `u2f` at `0x1280`, `f2i` at `0x1285`, `f_unpack` at `0x11f2`, `fexp32` at `0x1955`, `flog32` at `0x1b89`; span `0x1000`–`0x1d94` (3,477 words) |
+| `SYS_ILL_HANDLER=0x1060` | vector 0 target | flat `ill_trampoline` at `0x4d24` far-jumps to `CS=0x3000:0x1060` |
+| `BIOS_PS2_LAYOUT_CELL=0xFFC1` | shared high-DS cell | Forth writes layout index (DE 0, US 1); BIOS reads it |
+| `0x04A0` / `0x0334` / `0x03E4` | showcase segment / entry / header | menu stays flat-staged at image `0x4A00`, BIOS f6 far-jumps to `CS=0x04A0` |
+
+The BIOS jump table (`BIOS_JTABLE`) holds these 26 chapter-relative offsets:
+
+| # | Offset | Symbol | # | Offset | Symbol |
+|---:|---:|---|---:|---:|---|
+| 0 | `0x02C4` | `bios_f0` | 13 | `0x04FA` | `bios_uart_ready` |
+| 1 | `0x04A3` | `bios_f1` | 14 | `0x06AB` | `bios_f14` |
+| 2 | `0x0512` | `bios_f2` | 15 | `0x06E9` | `bios_f15` |
+| 3 | `0x051D` | `bios_f3` | 16 | `0x0696` | `bios_f16` |
+| 4 | `0x0534` | `bios_f4` | 17 | `0x0659` | `bios_f17` |
+| 5 | `0x05C1` | `bios_f5` | 18 | `0x065E` | `bios_f18` |
+| 6 | `0x0554` | `bios_f6` | 19 | `0x0664` | `bios_f19` |
+| 7 | `0x0727` | `bios_f7` | 20 | `0x066A` | `bios_f20` |
+| 8 | `0x0732` | `bios_f8` | 21 | `0x0678` | `bios_f21` |
+| 9 | `0x088E` | `bios_sfx` | 22 | `0x0682` | `bios_f22` |
+| 10 | `0x096E` | `bios_sfx_tick` | 23 | `0x070F` | `bios_f23` |
+| 11 | `0x0981` | `bios_sfx_pump` | 24 | `0x0B20` | `bios_f24` |
+| 12 | `0x09D6` | `bios_kbd_read` | 25 | `0x0B44` | `bios_f25` |
+| | | | 26 | `0x0CE4` | `bios_f26` (`reset-audio`) |
+
+The format-2 table has 18 entries for the D16D image: 1 DS mirror, 1 BIOS,
+6 system chunks, 4 BDOS core windows, 4 relocated-header windows and 2 high-DS
+entries (the kernel's `spi_caps_old`/`ps2_layout_old` pair and the keyboard
+ring). `flash_boot.sv` performs no hardcoded flat-range copies; format 1 is
+flat-image-only.
 
 ---
 
@@ -448,9 +500,10 @@ receiver (`rtl/ps2_rx.sv`) pushes a **raw make event**:
 | 8 | reserved |
 | 7:0 | Set-2 make code |
 
-The BIOS decoder (`ps2_decode`, image `0x699C`) maps the event through the
-layout tables at image `0x6A90`; DE is layout 0 and US is 1. The active index
-is the word at DS `0x57DC` (the image initialises it to 0). An ASCII host, such
+The BIOS decoder (`ps2_decode`, `CS=0x3000:0x0BB3`) maps the event through the
+BIOS data tables at `CS=0x3000:0x00C4`; DE is layout 0 and US is 1. The active index
+is the word at DS `0xFFC1` on the D16D board (legacy flat fallback `0x57DC`).
+An ASCII host, such
 as the browser IDE or the WASM core, keeps pushing bytes with bit 15 clear and
 the decoder passes them through. The menu calls the decoder directly; games
 and `getch`/`getstr` reach it through BIOS. The PS/2 -> UART RX bridge and
@@ -513,9 +566,10 @@ the 1bpp pages at tile-bank word `32 + glyph*8 + page*768 + row/2`; the seven
 German glyphs at slots 96..102 address `0x1000 + (glyph-96)*8 + page*0x40 +
 row/2`. Tile 0 is the blank 32-word art tile and the baked art starts at
 `0x0C00` (tile 96). The
-console's current pair/style lives at `0x3C1F` (`text_attr`), and the graphics
-words `PAL!`, `ART-PAL!`, `SPRITE-PAL!`, `ATTR`, `STYLE`, `ATTR!`, `ATTR@` and
-`STYLE@` drive it.
+console's current pair/style lives at `CS=0x3000:0x0030` (`bios_text_attr`,
+reached through `bios-text-attr` / `text-attr@` / `text-attr!` in the Forth
+surface), and the graphics words `PAL!`, `ART-PAL!`, `SPRITE-PAL!`, `ATTR`,
+`STYLE`, `ATTR!`, `ATTR@` and `STYLE@` drive it.
 
 A 32×32 sprite is 16 8×8 tiles; `tile = group*16 + (row/8)*4 + column`.
 Sprite palette index 0 is transparent; OAM bit 15 puts the sprite behind
@@ -628,9 +682,9 @@ flag, resets the FIFO and clears SIC enable bit 2.
 | Device | HyperRAM, 64 Mbit package, only die 0 used |
 | Physical die | 4 MB = 2 M words |
 | CPU-visible window | `0x00000`–`0xFFFFF`, 1 M words = 2 MB |
-| Boot image | `0x00000`–`0x05FFF`, 24,576 words |
-| D16D showcase | BIOS segment blocks `0x04D34`–`0x057E9` (inside the image) |
-| Runtime dictionary | `0x06000`–`0x0FFEF`, grows up; ceiling `0xFFF0` |
+| Boot image | D16MINI flat `0x00000`–`0x05FFF` (24,576 words); D16D flat window `0x00000`–`0x06FFF` (28,672 words) |
+| D16D showcase | flat image `0x04A00`–`0x057E9`, executed as `CS=0x04A0` |
+| Runtime dictionary | D16D `DS:0x3FA3`–`0xEF7F`; D16MINI flat probe `0x06000`; ceiling `0xFFF0` |
 | Boot ROM | `0x0FFFF0`–`0x0FFFFF` |
 | Unmapped PSRAM | the upper 1 M words of die 0 are not in the 20-bit CPU window |
 
@@ -645,13 +699,15 @@ the dictionary stays below the BIOS.
 |---|---|
 | Flash byte range | `0x100000`–`0x112FFF` (76 KB = 608 Kbit) |
 | Header | 8 × 32-bit words at image words 0..7 |
-| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC, 18 table entries, header CRC field, build id |
+| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC, 18 table entries (BIOS chapter at `CS=0x3000` base 0), header CRC field, build id |
 | Flat image | image words 64..12,351; two 16-bit CPU words per 32-bit flash word |
 | Remainder | `0xFF` |
 | Transport | mode-0 SPI `0x03` reads through the shared SPI master at boot |
 
-The loader reads the header, copies 12,288 32-bit words as 24,576 PSRAM words,
-checks the CRC, and hands `0x0100` to the core. A bad header or CRC sets
+The loader reads the header, copies the flat image while computing CRC-16,
+then applies the format-2 chapter table (DS mirror, BIOS and system at
+`CS=0x3000`, BDOS core at `CS=0x4000`, relocated headers and high-DS cells),
+rechecks completion and hands `0x0100` to the core. A bad header or CRC sets
 `boot_err` and holds the core (LED heartbeat steady). The on-die FLASH608K
 read controller was deleted; the on-die flash is now only the installer
 fallback (below).

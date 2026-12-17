@@ -74,10 +74,10 @@ function sums(words, from, to) {
   return [s1, s2];
 }
 
-function machine(words, slices, { bdos, sys, headerRanges, dictFree }) {
+function machine(words, slices, { bdos, sys, bios, headerRanges, dictFree }) {
   const sim = new globalThis.Deep16Simulator();
   Deep16D16DImage.scatterD16SEG(words, {
-    bdos, sys, memory: sim.memory, headerRanges, dictFree,
+    bdos, sys, bios, memory: sim.memory, headerRanges, dictFree,
   });
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
   sim.d16nano = true;
@@ -187,11 +187,15 @@ async function main() {
   });
   const sym = mirror.result.symbols;
   for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',
-                   'forth_wl', 'image_build_id', 'text_attr', 'boot_script',
+                   'forth_wl', 'image_build_id', 'boot_script',
                    'rl_getstr', 'rl_no_space']) {
     if (mirror.words[sym[k]] !== img.words[sym[k]] && sym[k] < 0x3000) {
       throw new Error(`the mirror changed the flat word at ${k}`);
     }
+  }
+  if ((mirror.bios?.symbols?.bios_text_attr ?? 0x30) !== 0x30 ||
+      (mirror.bios?.words?.[0x30] ?? 0x8000) !== (img.bios?.words?.[0x30] ?? 0x8000)) {
+    throw new Error('the mirror changed the BIOS text attribute cell');
   }
   if (sym.dict_free !== img.dictFree) {
     throw new Error(`symbol/image disagreement: dict_free 0x${sym.dict_free.toString(16)} ` +

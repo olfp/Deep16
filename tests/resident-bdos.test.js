@@ -25,6 +25,10 @@ const kernelSource = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), '
 
 const relocated = Deep16D16DImage.assembleNano({
   kernel: kernelSource,
+  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
+  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
+  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
+  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_MIRROR: 1 },
   resolveInclude: makeIncludeResolver(ROOT),
 });
@@ -57,22 +61,11 @@ function placeBdosCore(mem) {
 
 function scattered() {
   const mem = new Array(MEM_WORDS).fill(0xffff);
-  for (let a = 0; a < imageWords.length; a++) mem[a] = imageWords[a];
-  const img = (a) => mem[a];
-  for (let w = 0x3000; w <= sym.dict_free - 1; w++) mem[(DS_SEG << 4) + w] = img(w);
-  for (const r of [
-    ...relocated.headerRanges,
-    { src: 0x4D20, len: 1, dst: 0xFFC0 },
-    { src: 0x57DC, len: 1, dst: 0xFFC1 },
-    { src: 0x52C0, len: 0x86, dst: 0xF000 },
-  ]) {
-    for (let i = 0; i < r.len; i++) mem[(DS_SEG << 4) + r.dst + i] = img(r.src + i);
-  }
-  for (let w = 0x4A00; w < imageWords.length; w++) {
-    mem[(BIOS_SEG << 4) + (w - 0x4A00)] = img(w);
-  }
+  Deep16D16DImage.scatterD16SEG(imageWords, {
+    bios: relocated.bios, sys: relocated.sys, memory: mem,
+    headerRanges: relocated.headerRanges, dictFree: sym.dict_free,
+  });
   placeBdosCore(mem);
-  placeSys(mem);
   return mem;
 }
 

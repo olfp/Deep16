@@ -2,9 +2,9 @@
 //
 // The config flash holds the image at 1 MB: a 64-word header (magic, format,
 // word count, payload CRC, table count), then the flat 28,672-word image packed
-// two words per 32-bit flash word (and, with D16SEG, the copies that go to DS
-// and to the BIOS segment). Format 2 also carries the three-word chapter table;
-// format 1 is the legacy flat/BIOS path only.
+// two words per 32-bit flash word. Format 2 carries the three-word chapter
+// table, which is the single authority for the DS, BIOS and system copies;
+// format 1 is the legacy flat-image-only path.
 //
 // It copies while computing the same CRC-16/CCITT-FALSE as the generator and
 // compares the result with the header. The header CRC field is generated for
@@ -53,13 +53,9 @@ module flash_boot (
     S_WR0 = 5'd8, S_WR0W = 5'd9, S_WR1 = 5'd10, S_WR1W = 5'd11,
     S_CRC_CHK = 5'd12,
     S_DONE = 5'd13, S_ERR = 5'd14,
-    S_WR_B0 = 5'd15, S_WR_B0W = 5'd16,
-    S_WR_B1 = 5'd17, S_WR_B1W = 5'd18,
-    S_WR_D0 = 5'd19, S_WR_D0W = 5'd20,
-    S_WR_D1 = 5'd21, S_WR_D1W = 5'd22,
-    S_ENT_REQ = 5'd23, S_ENT_WAIT = 5'd24,
-    S_ENT_CP_REQ = 5'd25, S_ENT_CP_WAIT = 5'd26,
-    S_ENT_CP_WR = 5'd27, S_ENT_CP_WRW = 5'd28;
+    S_ENT_REQ = 5'd15, S_ENT_WAIT = 5'd16,
+    S_ENT_CP_REQ = 5'd17, S_ENT_CP_WAIT = 5'd18,
+    S_ENT_CP_WR = 5'd19, S_ENT_CP_WRW = 5'd20;
 
   logic [4:0]  st;
   logic [5:0]  hdr_i;
@@ -215,63 +211,9 @@ module flash_boot (
           st <= S_WR1W;
         end
         S_WR1W: if (bbusy) begin
-`ifdef D16SEG
-          if (img_i >= 14'h1800 && img_i <= 14'h1FE1) st <= S_WR_D0;
-          else if (img_i >= 14'h2500 && img_i < 14'h3800) st <= S_WR_B0;
-          else
-`endif
           if (img_i == 14'(IMG_PAIRS - 1)) st <= S_CRC_CHK;
           else begin img_i <= img_i + 14'd1; st <= S_CP_REQ; end
         end
-
-`ifdef D16SEG
-        // The kernel data and the BIOS/demo data also get a copy in DS=0x1000.
-        // Destination = 0x10000 + source word address.
-        S_WR_D0: if (!bbusy) begin
-          breq <= 1'b1; bwe <= 1'b1;
-          baddr <= 20'h10000 + {5'd0, img_i, 1'b0};
-          bwdata <= img_word[15:0];
-          st <= S_WR_D0W;
-        end
-        S_WR_D0W: if (bbusy) st <= S_WR_D1;
-
-        S_WR_D1: if (!bbusy && !bready) begin
-          breq <= 1'b1; bwe <= 1'b1;
-          baddr <= 20'h10001 + {5'd0, img_i, 1'b0};
-          bwdata <= img_word[31:16];
-          st <= S_WR_D1W;
-        end
-        S_WR_D1W: if (bbusy) begin
-          if (img_i >= 14'h2500 && img_i < 14'h3800) st <= S_WR_B0;
-          else if (img_i == 14'(IMG_PAIRS - 1)) st <= S_CRC_CHK;
-          else begin img_i <= img_i + 14'd1; st <= S_CP_REQ; end
-        end
-
-        // The BIOS/demo block also gets a copy in segment 0x3000. The source
-        // offset is 0x4A00..0x6FFF; the BIOS segment starts at 0x30000, so the
-        // destination is 0x30000 + (source - 0x4A00) = 0x2B600 + source. The
-        // soft-float library at 0x5800 lands at BIOS offset 0x0E00 and the
-        // transcendental routines at 0x6000 land at 0x1600, so an FPU trap can
-        // run both in the BIOS segment.
-        S_WR_B0: if (!bbusy) begin
-          breq <= 1'b1; bwe <= 1'b1;
-          baddr <= 20'h2B600 + {5'd0, img_i, 1'b0};
-          bwdata <= img_word[15:0];
-          st <= S_WR_B0W;
-        end
-        S_WR_B0W: if (bbusy) st <= S_WR_B1;
-
-        S_WR_B1: if (!bbusy && !bready) begin
-          breq <= 1'b1; bwe <= 1'b1;
-          baddr <= 20'h2B601 + {5'd0, img_i, 1'b0};
-          bwdata <= img_word[31:16];
-          st <= S_WR_B1W;
-        end
-        S_WR_B1W: if (bbusy) begin
-          if (img_i == 14'(IMG_PAIRS - 1)) st <= S_CRC_CHK;
-          else begin img_i <= img_i + 14'd1; st <= S_CP_REQ; end
-        end
-`endif
 
         S_CRC_CHK: begin
           if (crc == hdr_crc) begin

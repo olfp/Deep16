@@ -499,7 +499,12 @@ menu_flush_done:
     LDI menu_ret
     MOV R2, R0
     LD R12, R2, 0
-    MOV PC, R12
+    ; The menu runs in its own flat-staged segment (CS=0x04A0) and returns to
+    ; the BIOS chapter at CS=0x3000, offset carried in R12.
+    LDI 0x3000
+    MOV R2, R0
+    MOV R3, R12
+    JML R2
     NOP
 
 menu_ret:

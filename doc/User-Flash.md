@@ -26,7 +26,7 @@ call it.
 |---|---|
 | Size | 76 KB = 608 Kbit = `0x13000` bytes |
 | Header | 8 × 32-bit words at image words 0..7 |
-| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 13 table entries, generated header CRC, build id |
+| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 18 table entries (DS, BIOS chapter, system chunks, BDOS core, headers, high DS), generated header CRC, build id |
 | Flat image | image words 64..14,399; two 16-bit CPU words per 32-bit flash word |
 | Transport | mode-0 SPI `0x03` reads through the shared SPI master |
 
@@ -36,8 +36,8 @@ call it.
   flat image), one 32-bit word per line.
 - `image.flash.bin`: the same words as the full 76 KB boot image, little-endian
   and `0xFF`-padded. `npm run flash:tile` writes it at config-flash `0x080000`.
-  Format 2 is required for chapter staging; format 1 is the legacy flat/BIOS
-  path only.
+  Format 2 is required for chapter staging; format 1 is the legacy flat-image
+  path only and performs no chapter copies.
 
   The boot image stages only the BDOS read-slice core (entry, dispatch,
   `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
@@ -53,10 +53,13 @@ call it.
 
 1. read the 8-word header through `boot_spi_read` and check
    magic/format/length;
-2. copy 12,288 32-bit words as 24,576 PSRAM words while computing CRC-16;
-3. copy the D16SEG data and BIOS blocks into PSRAM `0x10000`/`0x30000`;
-4. compare the CRC; a bad header or CRC sets `boot_err` and holds the core
-   (heartbeat steady, nothing boots);
+2. copy the flat image words while computing CRC-16;
+3. compare the CRC; for format 2 walk the chapter table and copy each entry to
+   `(seg << 4) + base` (DS mirror `0x10000`, BIOS/system at `0x30000`,
+   BDOS core at `0x40000`, relocated headers and high-DS cells); format 1 is
+   flat-only;
+4. a bad header or CRC sets `boot_err` and holds the core (heartbeat steady,
+   nothing boots);
 5. hand the entry word (`0x0100`) to the cache path and release the core.
 
 `boot_spi_read` drives the same `deep16_spi` master the CPU uses, while the
@@ -264,11 +267,14 @@ write the 444 KB tile bitstream into the 608 Kbit user flash: it does not fit.
 
 ## D16D tile image
 
-The tile build uses the same 24K flat image as the console, but `D16SEG`
-scatters it: `CS=0` flat code, `DS=0x1000` data and dictionary (base `0x3FBA`),
-`SS=0x2000` stack, and `CS=0x3000` for the BIOS/demo and soft-float library
-copied from image `0x4A00..0x5FFF`. The flat image is 48 KB; the rest of the
-76 KB boot image is `0xFF`.
+The tile build uses the 28K flat window (`0x7000` words) with `D16SEG`:
+`CS=0` flat code and vectors (ILL trampoline at `0x4D24`, IRQ handler
+`0x51A0`), `DS=0x1000` data and dictionary (base `0x3FA3`), `SS=0x2000` stack,
+`CS=0x3000` for the dense BIOS chapter (`0x0000`–`0x0D12`) and dense system
+chapter (`SYS_BASE=0x1000`–`0x1D94`), and `CS=0x04A0` for the flat-staged
+showcase menu at image `0x4A00`. The format-2 chapter table stages everything;
+the loader has no hardcoded `0x4A00`/BIOS range copies. The rest of the 76 KB
+boot image is `0xFF`.
 
 ## Simulation
 
@@ -279,7 +285,9 @@ npm run sim:installer   # on-die installer fallback
 ```
 
 `sim:flashboot` preloads `image.flash.hex`, answers the SPI reads, models the
-PSRAM writes and checks the entry word, the flat image and both D16SEG copies.
+PSRAM writes and checks the entry word, the flat image and the format-2
+chapter copies: DS mirror, BIOS entry/text_attr/tail, system base and the BDOS
+core. It also checks that format 1 leaves the chapter addresses erased.
 
 ## Fit
 

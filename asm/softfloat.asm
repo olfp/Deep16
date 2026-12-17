@@ -24,9 +24,11 @@
 ; R1 = bits 15..0, with bit 23 = 1 for a normal number.
 
 .ifdef FPU_KERNEL
-; The flat origin. In the D16D image the BIOS copy carries the same words at
-; CS=0x3000 offset 0x0E00; the PC-relative calls do not care which copy runs.
+.ifndef SYS_RELATIVE
+; Flat compatibility origin for the non-D16D FPU build. The D16D system
+; chapter sets SYS_RELATIVE and lets the library follow ill_block densely.
 .org 0x5800
+.endif
 .endif
 
 ; ---- f_unpack ----------------------------------------------------------
@@ -2396,7 +2398,9 @@ ill_fpu_ret_lr:
 ; k to the exponent field. log: normalise to m in
 ; [0.75, 1.5), z = (m-1)/(m+1), and the atanh series through z^9.
 
+.ifndef SYS_RELATIVE
 .org 0x6000
+.endif
 fexp32:
     SUB SP, 8
     SUB SP, 8

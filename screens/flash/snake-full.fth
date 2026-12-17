@@ -3410,4 +3410,4 @@ variable bb-combo 0 bb-combo !
   until
   .game-over
   begin key? 0= while frame-wait repeat key drop
-  reset-gfx ;
+  reset-gfx reset-audio ;

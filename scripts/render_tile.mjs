@@ -104,6 +104,11 @@ function boot(scene) {
       if (image.bdos.words[i] !== 0xFFFF) sim.memory[0x40000 + i] = image.bdos.words[i];
     }
   }
+  if (image.bios) {
+    for (let i = 0; i < image.bios.words.length; i++) {
+      if (image.bios.words[i] !== 0xFFFF) sim.memory[0x30000 + i] = image.bios.words[i];
+    }
+  }
   if (image.sys) {
     for (let i = 0; i < image.sys.words.length; i++) {
       if (image.sys.words[i] !== 0xFFFF) sim.memory[0x30000 + i] = image.sys.words[i];

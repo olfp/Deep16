@@ -30,8 +30,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { writeTileFont } from './make_tile_font.mjs';
 import { writeBirdSprite } from './make_bird_sprite.mjs';
-import { writePs2Layouts, layoutWords, PS2_LAYOUT_BASE, LAYOUT_WORDS,
-         LAYOUT_COUNT } from './make_ps2map.mjs';
+import { writePs2Layouts } from './make_ps2map.mjs';
 import { buildShowcase, checkShowcase, SHOWCASE_SEG_BASE,
          buildPacman, checkPacman, PACMAN_SEG_BASE } from './make_showcase.mjs';
 import { makeIncludeResolver } from './asm_source.mjs';
@@ -52,17 +51,16 @@ export const D16D = !!process.env.D16D;
 // without D16SEG that gap is still kernel data.  Every D16D image is a tile
 // image, so require the segmented map instead of silently corrupting it.
 export const D16SEG = !!process.env.D16SEG;
-// The FPU build appends asm/softfloat.asm at 0x5800 and defines FPU_KERNEL so
-// the ILL handler dispatches the trap words to it. D16D always includes it:
-// its return stack is at 0x2FF0 and the dictionary is in PSRAM, so flat
-// 0x5800..0x5FFF is free, and the BIOS copy now carries the whole library.
-// A non-D16D nano image keeps its return stack at 0x5800, so FPU=1 there would
-// overwrite it; require the D16D map instead of silently corrupting the stack.
+// The FPU build defines FPU_KERNEL so the ILL handler dispatches trapped float
+// words to the soft-float library. On D16D the library is part of the dense
+// system chapter (SYS_BASE=0x1000, following ill_block.asm) and has no flat
+// 0x5800/0x6000 origin. A non-D16D nano image appends it at flat 0x5800 and
+// keeps its return stack at 0x5800, so FPU=1 there would collide; require the
+// D16D map instead of silently corrupting the stack.
 export const FPU = process.env.FPU === '1' || D16D;
-// The flat image is the 24K window for the non-FPU build. The FPU image adds
-// the transcendental routines above the library at 0x6000, so it grows to 28K;
-// the extra words are PSRAM only and the D16D loader copies them into the BIOS
-// segment where the ILL handler can reach them.
+// The flat image is the 24K window for the non-FPU build and 28K when the FPU
+// library is present. The D16D loader copies the staged BIOS/system chapters
+// into CS=0x3000 with the format-2 chapter table.
 export const WINDOW = FPU ? 0x7000 : 0x6000;
 export const FILL   = 0xFFFF;      // the halt word, everywhere unused (§6.1)
 export const IMG_BLOCK_WORDS = 0x4000; // 16 BSRAM blocks: the packed-image budget
@@ -108,13 +106,6 @@ function loadD16DImage() {
   return vm.runInThisContext('Deep16D16DImage');
 }
 
-// Phase 3b: the flat FloatLib shifts by -0x4A00 into the system chapter.
-function systemSoftfloat(text) {
-  return `.equ ill_restore_shared, 0x0728\n` + text
-    .replace(/^\.org 0x5800$/m, '.org 0x0E00')
-    .replace(/^\.org 0x6000$/m, '.org 0x1600');
-}
-
 // Assemble the kernel and lay it into the window. Returns the words plus the
 // facts the assertions and the manifest need.
 export const DEFINES = { CONSOLE_UART: 1 };
@@ -124,6 +115,7 @@ if (D16D) DEFINES.D16D = 1;                          // gfx BIOS call + word
 if (D16D && D16SEG) DEFINES.D16BOARD = 1;              // Phase 5 DS relocation
 if (FPU) DEFINES.FPU_KERNEL = 1;                     // ILL FPU dispatch + library
 if (FPU) DEFINES.FPU_WORDS = 1;                      // f+ f- f* ... f@ f!
+if (D16D) DEFINES.SYS_RELATIVE = 1;                  // dense system-chapter softfloat
 if (process.env.BOOT_DIAG) DEFINES.BOOT_DIAG = 1;     // boot diagnostic build
 
 export const SOFTFLOAT_PATH = path.join(ROOT, 'asm', 'softfloat.asm');
@@ -150,21 +142,23 @@ export function buildImage() {
     ? (D16D ? [source, forthFloat] : [source, library, forthFloat])
     : [source];
   const bdosBlock = NANO ? fs.readFileSync(BDOS_PATH, 'utf8') : null;
+  const biosSource = D16D ? fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8') : null;
   const chapters = [Deep16Linker.flat({ id: 'flat', sources })];
   if (D16D) {
-    // Phase 3: the ILL handler and the FloatLib live in the system chapter at
-    // CS=0x3000 (offsets 0x0600 and 0x0E00/0x1600). The flat range is FILL;
-    // the simulator scatter places the chapter after the BIOS copy.
+    chapters.push({ id: 'bios', seg: 0x3000, base: 0, relative: true,
+                    sources: [biosSource] });
     const sysSources = [fs.readFileSync(ILL_PATH, 'utf8')];
-    if (FPU) sysSources.push(systemSoftfloat(library));
+    if (FPU) sysSources.push(library);
     chapters.push({ id: 'sys', seg: 0x3000, base: 0, relative: true,
                     sources: sysSources });
   }
   if (bdosBlock) {
-    // Phase 2c-0: the BDOS chapter is segment-relative and does not enter the
-    // flat image. The board loader cannot carry it until phase 4a; the
-    // simulator's scatterD16SEG() places it at 0x40000.
     chapters.push({ id: 'bdos', seg: 0x4000, base: 0, relative: true, sources: [bdosBlock] });
+  }
+  const imports = {};
+  if (D16D) {
+    imports.sys = ['bios_div16_call', 'bios_sdiv32', 'ill_pc_save_bios'];
+    if (FPU) imports.flat = ['i2f', 'u2f', 'f2i', 'fpu_sys_i2f_ret', 'fpu_sys_f2i_ret'];
   }
   const linked = new Deep16Linker(Deep16Assembler).link({
     chapters,
@@ -172,15 +166,20 @@ export function buildImage() {
     window: WINDOW,
     fill: FILL,
     flatChapter: 'flat',
+    imports,
     resolveInclude: makeIncludeResolver(ROOT),
   });
   const res = linked.flatView.result;
-  if (!res.success) throw new Error(`${SOURCE_LABEL} does not assemble: ` + res.errors.join('; '));
+  if (!linked.flatView.success || !res.success) {
+    throw new Error(`${SOURCE_LABEL} does not assemble: ` +
+                    (linked.flatView.errors.join('; ') || res.errors.join('; ')));
+  }
 
   const words = linked.flatView.words;
   const outOfWindow = new Set(linked.flatView.outOfWindow);
   const bdos = linked.chapters.find((c) => c.id === 'bdos') ?? null;
   const sys = linked.chapters.find((c) => c.id === 'sys') ?? null;
+  const bios = linked.chapters.find((c) => c.id === 'bios') ?? null;
 
   // Phase 5a: the board image carries the built-in headers and high DS cells
   // at the top of DS. The flat sources stay for the loader and old modules.
@@ -188,7 +187,7 @@ export function buildImage() {
     ? loadD16DImage().relocateHeaders(words, res)
     : { headerRanges: [], headerMap: {}, headerBase: 0, dictLimit: 0 };
 
-  const sym = res.symbols;
+  const sym = linked.symbols;
   if (FPU) {
     // Phase 3d: the literal scanner and probe live in the declared run at the
     // head of the freed BDOS slice, not in the PACMAN gap.
@@ -199,7 +198,8 @@ export function buildImage() {
   }
   if (FPU) {
     // The Forth float words live in the free 0x417D gap. They must stop
-    // before the freed 0x4330 gap and before the BIOS at 0x4A00.
+    // before the freed 0x4330 gap; non-D16D flat images also keep the flat
+    // compatibility BIOS below 0x4A00.
     if (!(sym.fpu_words_base >= 0x417D && sym.fpu_words_end > sym.fpu_words_base)) {
       throw new Error('the float word block has no usable range');
     }
@@ -207,7 +207,7 @@ export function buildImage() {
       throw new Error(`the float words end at 0x${sym.fpu_words_end.toString(16)}, ` +
                       `over the pacman gap at 0x${PACMAN_SEG_BASE.toString(16)}`);
     }
-    if (sym.fpu_words_end > sym.bios_entry) {
+    if (!D16D && sym.fpu_words_end > sym.bios_entry) {
       throw new Error(`the float words end at 0x${sym.fpu_words_end.toString(16)}, ` +
                       `over the BIOS at 0x${sym.bios_entry.toString(16)}`);
     }
@@ -250,38 +250,23 @@ export function buildImage() {
                       'over the image window');
     }
   }
-  // The software keyboard decoder lives in the free tail after the FPU
-  // (PS2LAYOUT.md §6); its layout data follows it. Both are image words, not
-  // BSRAM, and both must stay below the 0x7000 window.
-  let layouts = null;
+  // The PS/2 decoder and layout tables are BIOS-owned data in the BIOS
+  // chapter now; no host overlay is written into the flat image.
   if (D16D) {
-    if (sym.ps2_decode_end === undefined || sym.ps2_decode_end > PS2_LAYOUT_BASE) {
-      throw new Error(`PS/2 decoder ends at ` +
-                      (sym.ps2_decode_end === undefined ? 'an undefined symbol' :
-                       `0x${sym.ps2_decode_end.toString(16)}`) +
-                      `, over the layout table at 0x${PS2_LAYOUT_BASE.toString(16)}`);
-    }
-    layouts = layoutWords();
-    const layoutEnd = PS2_LAYOUT_BASE + layouts.length;
-    if (layoutEnd > WINDOW) {
-      throw new Error(`PS/2 layout table ends at 0x${layoutEnd.toString(16)}, over the image window`);
-    }
-    for (let i = 0; i < layouts.length; i++) {
-      const a = PS2_LAYOUT_BASE + i;
-      if (words[a] !== FILL) {
-        throw new Error(`PS/2 layout table at 0x${a.toString(16)} overwrites live image data`);
-      }
-      words[a] = layouts[i];
+    if (!bios || bios.symbols?.ps2_decode === undefined ||
+        bios.symbols?.bios_ps2_layout === undefined) {
+      throw new Error('the BIOS chapter does not export its PS/2 decoder/layout table');
     }
   }
-
-  const biosWords = (() => {
-    let hi = layouts ? PS2_LAYOUT_BASE + layouts.length - 1 : 0;
-    for (const c of res.memoryChanges) {
-      if (c.address >= sym.bios_entry && c.address < WINDOW) hi = Math.max(hi, c.address);
-    }
-    return hi - sym.bios_entry + 1;
-  })();
+  const biosWords = D16D
+    ? loadD16DImage().chapterWordCount({ words: bios.words })
+    : (() => {
+        let hi = 0;
+        for (const c of res.memoryChanges) {
+          if (c.address >= sym.bios_entry && c.address < WINDOW) hi = Math.max(hi, c.address);
+        }
+        return hi - sym.bios_entry + 1;
+      })();
 
   // The D16D showcase block lives in the BIOS segment 0x04A0, in the free gap
   // above the BIOS and below the stacks. It rides in the same flat image,
@@ -311,24 +296,31 @@ export function buildImage() {
     checkPacman(pacman);
   }
 
-  // Phase 4a: stage the system and BDOS chapter payloads in free flat words.
-  // The RTL windows use the same source ranges as Deep16D16DImage.stageChapters.
+  // Stage the BIOS, system and BDOS chapter payloads in free flat words. The
+  // format-2 table uses the same source ranges as Deep16D16DImage.stageChapters.
   let bdosWindows = null;
   let bdosCore = null;
+  let biosWindows = [];
+  let biosWindow = null;
+  let sysWindows = [];
   if (D16D) {
     const staged = loadD16DImage().stageChapters(words, {
+      bios: bios ? { words: bios.words } : null,
       bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
       sys,
     });
     bdosWindows = staged.bdosWindows;
     bdosCore = staged.bdosCore;
+    biosWindows = staged.biosWindows;
+    biosWindow = staged.biosWindow;
+    sysWindows = staged.sysWindows;
   }
 
   const build = crypto.createHash('sha256')
     .update(source)
     .update(library)
     .update(forthFloat)
-    .update(Buffer.from(layouts ? layouts.buffer : new ArrayBuffer(0)))
+    .update(biosSource ?? '')
     .update(showcase?.build ?? '')
     .update(pacman?.build ?? '')
     .digest('hex').slice(0, 16);
@@ -343,17 +335,19 @@ export function buildImage() {
 
   return {
     words, outOfWindow: [...outOfWindow].sort((a, b) => a - b), collisions,
-    dictFree: sym.dict_free, biosEntry: sym.bios_entry, biosWords, build,
+    dictFree: sym.dict_free, biosEntry: sym.bios_entry, biosWords,
+    biosChapter: !!bios,
+    bios: bios ? { words: bios.words, outOfWindow: bios.outOfWindow, symbols: bios.symbols ?? {} } : null,
+    build,
     headerRanges: relocated.headerRanges, headerMap: relocated.headerMap,
     dictLimit: relocated.dictLimit,
     fpu: FPU, fpuWords: FPU, showcase, pacman,
     bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
     bdosCore,
-    sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow } : null,
-    bdosWindows,
+    sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow, symbols: sys.symbols ?? {} } : null,
+    bdosWindows, biosWindows, biosWindow, sysWindows,
     format: D16D ? FLASH_FORMAT_CHAPTERS : FLASH_FORMAT,
-    layouts: layouts ? { base: PS2_LAYOUT_BASE, words: LAYOUT_WORDS,
-                         count: LAYOUT_COUNT } : null,
+    layouts: null,
   };
 }
 
@@ -362,15 +356,24 @@ export function buildImage() {
 export function checkImage(img) {
   const fail = [];
   if (img.dictFree >= STACK_BASE) fail.push(`dict_free 0x${img.dictFree.toString(16)} reaches the stacks (0x${STACK_BASE.toString(16)})`);
-  if (img.dictFree > img.biosEntry) fail.push(`dict_free 0x${img.dictFree.toString(16)} runs into the BIOS at 0x${img.biosEntry.toString(16)}`);
-  if (img.biosEntry !== BIOS_BASE) fail.push(`BIOS at 0x${img.biosEntry.toString(16)}, expected 0x${BIOS_BASE.toString(16)}`);
-  // The FPU library is placed at 0x5800, above STACK_BASE, because the D16D
-  // return stack lives at 0x2FF0. Its ceiling is the image window instead.
-  const biosLimit = FPU ? WINDOW : STACK_BASE;
-  if (img.biosEntry + img.biosWords > biosLimit) {
-    fail.push(`BIOS block 0x${img.biosEntry.toString(16)}..0x${(img.biosEntry + img.biosWords - 1).toString(16)} ` +
-              `(${img.biosWords} words) overruns ` +
-              (FPU ? `the image window at 0x${biosLimit.toString(16)}` : 'the stacks at 0x' + biosLimit.toString(16)));
+  if (img.biosChapter) {
+    if (img.biosEntry !== 0) {
+      fail.push(`BIOS chapter entry at 0x${img.biosEntry.toString(16)}, expected offset 0`);
+    }
+    if (!(img.biosWords > 0 && img.biosWords <= 0xFFF)) {
+      fail.push(`BIOS chapter is ${img.biosWords} words; a format-2 entry holds at most 4095`);
+    }
+  } else {
+    if (img.dictFree > img.biosEntry) fail.push(`dict_free 0x${img.dictFree.toString(16)} runs into the BIOS at 0x${img.biosEntry.toString(16)}`);
+    if (img.biosEntry !== BIOS_BASE) fail.push(`BIOS at 0x${img.biosEntry.toString(16)}, expected 0x${BIOS_BASE.toString(16)}`);
+    // The FPU library is placed at 0x5800, above STACK_BASE, because the D16D
+    // return stack lives at 0x2FF0. Its ceiling is the image window instead.
+    const biosLimit = FPU ? WINDOW : STACK_BASE;
+    if (img.biosEntry + img.biosWords > biosLimit) {
+      fail.push(`BIOS block 0x${img.biosEntry.toString(16)}..0x${(img.biosEntry + img.biosWords - 1).toString(16)} ` +
+                `(${img.biosWords} words) overruns ` +
+                (FPU ? `the image window at 0x${biosLimit.toString(16)}` : 'the stacks at 0x' + biosLimit.toString(16)));
+    }
   }
   // The only word outside the window is the kernel's echo cell, which the board
   // neither backs nor decodes (§6.4) - anything else means the kernel grew a
@@ -492,16 +495,22 @@ export function crc16(words) {
 export function chapterTable(img) {
   const entries = [
     { id: 1, seg: 0x1000, base: 0x3000, src: 0x3000, count: img.dictFree - 0x3000 },
-    { id: 2, seg: 0x3000, base: 0x0000, src: 0x4A00, count: img.words.length - 0x4A00 },
   ];
+  if (img.biosWindow) {
+    entries.push({ id: 2, seg: 0x3000, base: 0x0000,
+                   src: img.biosWindow.src, count: img.biosWindow.count });
+  }
+  for (const win of img.sysWindows ?? []) {
+    entries.push({ id: 6, seg: 0x3000, base: win.base,
+                   src: win.src, count: win.count });
+  }
   for (const win of img.bdosWindows ?? []) {
     entries.push({ id: 3, seg: 0x4000, base: win.dst, src: win.src, count: win.len });
   }
   for (const r of img.headerRanges ?? []) {
     entries.push({ id: 4, seg: 0x1000, base: r.dst, src: r.src, count: r.len });
   }
-  entries.push({ id: 5, seg: 0x1000, base: 0xFFC0, src: 0x4D20, count: 1 });
-  entries.push({ id: 5, seg: 0x1000, base: 0xFFC1, src: 0x57DC, count: 1 });
+  entries.push({ id: 5, seg: 0x1000, base: 0xFFC0, src: 0x4D20, count: 2 });
   entries.push({ id: 5, seg: 0x1000, base: 0xF000, src: 0x52C0, count: 0x86 });
   return entries.map((e) => ({
     ...e,

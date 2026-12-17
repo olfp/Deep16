@@ -82,7 +82,7 @@ export const noUtilMirror = mirror;
 function machine(words, bytes, layout = image) {
   const sim = new Deep16Simulator();
   Deep16D16DImage.scatterD16SEG(words, {
-    bdos: layout.bdos, sys: layout.sys, memory: sim.memory,
+    bdos: layout.bdos, sys: layout.sys, bios: layout.bios, memory: sim.memory,
     headerRanges: layout.headerRanges, dictFree: layout.dictFree,
   });
   sim.spiFlash.mem.set(bytes, SCREEN_BASE);

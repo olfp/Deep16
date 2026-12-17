@@ -5,6 +5,9 @@
 ; The kernel proper starts at 0x0100, further down, just before forth_start.
 ; The echo cell comes first because it sits in the I/O segment.
 
+.ifdef D16D
+.include "asm/bios_abi.inc"
+.endif
 .equ SP R13
 .equ SCR R8
 .equ TIB R6           ; Text Input Buffer pointer
@@ -667,10 +670,14 @@ swi_to_bios:
 swi_to_bios_normal:
     ; Build the target CS and PC=0 and far jump via JML
 .ifdef CONSOLE_UART
+.ifdef D16D
+    ; D16D BIOS is its own chapter at CS=0x3000, entry offset 0.
+    LDI 0x3000
+    MOV R2, R0
+    LDI 0
+    MOV R3, R0
+.else
 .ifdef D16SEG
-    ; Segmented BIOS: the code is copied to segment 0x3000 at its source
-    ; offset 0 (the loader strips the 0x4A00 base), so the entry is CS=0x3000,
-    ; PC=0.
     LDI 0x3000
     MOV R2, R0
     LDI 0
@@ -687,6 +694,7 @@ swi_to_bios_normal:
 .endif
     LDI 0
     MOV R3, R0           ; R3 = 0x0000 (target PC)
+.endif
 .endif
 .else
     LDI 0x0FFF
@@ -2357,15 +2365,45 @@ bdos_post:
 .equ spi_caps, 0xFFC0
 .equ ps2_layout, 0xFFC1
 .else
+.ifdef D16D
+.ifdef D16SEG
+; The segmented D16D BIOS chapter reads the shared high-DS layout selector.
+.equ spi_caps, 0xFFC0
+.equ ps2_layout, 0xFFC1
+.else
 .org 0x4D20
 spi_caps:
     .word 0xD16C
+.endif
+.else
+.org 0x4D20
+spi_caps:
+    .word 0xD16C
+.endif
 .endif
 
 .ifdef D16BOARD
 .org 0x4D20
 spi_caps_old:
     .word 0xD16C
+; The high-DS ps2_layout selector image for the chapter-table copy. BIOS owns
+; the decoder and its layout tables; this cell is the shared DS ABI word.
+ps2_layout_old:
+    .word 0
+.endif
+.ifdef D16D
+; Vector-0 ILL trampoline (CS=0, flat image). The trap enters here and
+; far-jumps to the dense system chapter at CS=0x3000:SYS_BASE. This is the
+; boot/BIOS vector contract; tests/contract-bios pins the target.
+.org 0x4D24
+.code
+ill_trampoline:
+    LDI 0x3000
+    MOV R2, R0
+    LDI SYS_ILL_HANDLER
+    MOV R3, R0
+    JML R2
+    NOP
 .endif
 
 .org 0x2FB8
@@ -2491,14 +2529,12 @@ sp_top:
     .word 0x5FF0
 .endif
 .endif
-; The console's output column. uart_tx counts it as it emits, wrap_if reads it
-; to break `words`/`see` at a space before the terminal autowraps. The host owns
-; the actual wrapping; this is only the machine's own idea of where it is, and
-; 80 is `form`'s nominal width (D16MINI.md C3).
+; The console/CSI state cells live in the BIOS data block (asm/bios.asm) on
+; D16D. Non-D16D compatibility images keep the flat kernel cells the legacy
+; BIOS references.
+.ifndef D16D
 out_col:
     .word 0
-; The ANSI state the column counter keeps: 0 idle, 1 saw ESC, 2 inside a CSI.
-; uart_tx charges no columns while it is non-zero (D16MINI.md §5).
 out_esc:
     .word 0
 tile_row:
@@ -2507,15 +2543,6 @@ tile_off:
     .word 0
 tile_col:
     .word 0
-; The BIOS gfx call saves the caller's R5 (>IN) and R6 (TIB) here: the demo is
-; allowed to use every register, but the Forth's interpreter must find these
-; two unchanged when it comes back.
-.ifdef D16D
-gfx_r5:
-    .word 0
-gfx_r6:
-    .word 0
-.endif
 csi_param:
     .word 0
 csi_p0:
@@ -2528,6 +2555,7 @@ csi_priv:
     .word 0
 utx_lr:
     .word 0
+.endif
 ; The boot script cursor and its one-shot flag. They live down here with the
 ; other console cells because they are reached with `LDI`; the blob itself is
 ; above 0x4000, which is why only its address is stored, never loaded as an
@@ -4327,14 +4355,13 @@ see_str_0branch:
 ; cell rather than an immediate (under the old sign-extending LDI, `LDI 0x6F00`
 ; would have loaded 0xEF00 and any comparison against it would answer the
 ; opposite of the truth; ISA revision B zero-extends the field).
-; getstr's line state: the BIOS writes these through DS (0x1000 in the
-; segmented map, flat otherwise) and every boot copies fresh zeros here, so a
-; warm reset cannot resume a line from a pointer an earlier session left.
-; They sit outside the console block because every image carries the BIOS.
+.ifndef D16D
+; getstr's line state for the flat compatibility BIOS.
 gs_active:
     .word 0
 gs_ptr:
     .word 0
+.endif
 .ifdef CONSOLE_UART
 ; ---- the boot script --------------------------------------------------------
 ; Forth source, baked into the image and read by read_line before the keyboard
@@ -4345,12 +4372,12 @@ gs_ptr:
 ; tests/boot-script.test.js fails if they drift).
 ; One `.text` per source line: each emits the characters (one cell each) and a
 ; NUL, which is what read_line walks.
-; Current console text pair (0..7) and style. The BIOS tile writer reads
-; this cell and composes 0x8000 | pair<<12 | style<<9 | glyph; the catalog's
-; ATTR/STYLE words write it.
-; The high bits are precomputed here so the tile writer is one LDI/LD/OR.
+; The console text attribute is BIOS-owned on D16D (CS offset BIOS_TEXT_ATTR);
+; the non-D16D flat compatibility image keeps the old kernel cell.
+.ifndef D16D
 text_attr:
     .word 0x8000
+.endif
 boot_script:
 ; >>> generated from forth/boot.fth - do not edit here <<<
     .string "create slice-buf 2049 cells allot"
@@ -12480,9 +12507,15 @@ word_tile_row:
     LD R3, SP, 2            ; end
     LD R4, SP, 3            ; src
     ADD SP, 4
-    LDI text_attr
+    ; Fetch the BIOS-owned console attribute through the BIOS segment window.
+    LDI 0x3000
+    MVS ES, R0
+    LDI BIOS_TEXT_ATTR
     MOV R10, R0
-    LD R12, R10, 0
+    LDS R12, ES, R10
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     MOV R7, R1
     SL R7, 6
     MOV R10, R1
@@ -16752,9 +16785,16 @@ waqr_done:
     NOP
 
 ; =============================================
-; BIOS Implementation lives in asm/bios.asm and is included here.
+; BIOS chapter.
+; D16D builds assemble asm/bios.asm as its own segment-relative chapter at
+; CS=0x3000 (see js/deep16_d16d_image.js / scripts/make_image.mjs). The
+; non-D16D profiles keep the flat compatibility include.
 ; =============================================
-.include "asm/bios.asm"
+.ifdef D16D
+; BIOS is a separate chapter; see asm/bios.asm.
+.else
+.include "asm/bios_compat.asm"
+.endif
 
 ; ============================================================
 ; ILL handler: DIV/DIV32 emulation (D16nano core3)
@@ -16773,7 +16813,7 @@ waqr_done:
 ; register number to the SMV/direct access, so no register-indexed addressing
 ; is needed.
 .ifdef D16D
-.equ ill_restore_shared, 0x5128
+; The system chapter owns ill_handler/ill_restore_shared.
 .else
 .org 0x5000
 .code
@@ -18080,10 +18120,20 @@ h_sread:
 ; between serial-read and gfx-copy without moving any relocated range.
 .org 0x446B
 h_resetgfx:
-    .word h_gfx_copy
+    .word h_resetaudio
     .word 9
     .text "reset-gfx"
     .word word_resetgfx
+
+; reset-audio: the matching audio reset word, in the free header gap before
+; the BDOS slice reader. It calls BIOS function 26 on D16D and is a no-op on
+; the non-D16D compatibility profiles.
+.org 0x4671
+h_resetaudio:
+    .word h_gfx_copy
+    .word 11
+    .text "reset-audio"
+    .word word_resetaudio
 
 ; fitdemo's header follows the same pattern: it lives in the free image gap,
 ; so adding the primitive does not move the dictionary or any pinned catalog
@@ -18809,12 +18859,27 @@ word_gfx_copy:              ; gfx-cp ( src off u -- )
 word_resetgfx:              ; reset-gfx ( -- ) reset the D16D tile scene
     LDI 25
     SWI
-    ; text_attr is kernel-owned; keep it out of the BIOS chapter (BIOSGAPS 2.2)
-    LDI text_attr
+    ; The attribute cell is BIOS-owned; reset it through the BIOS segment
+    ; window without calling into the BIOS SWI handler again.
+    LDI 0x3000
+    MVS ES, R0
+    LDI BIOS_TEXT_ATTR
     MOV R3, R0
     LDI 0x4000
     MOV R0, R0 << 1
-    ST R0, R3, 0
+    STS R0, ES, R3
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI next
+    MOV PC, R0
+    NOP
+
+.org 0x4767
+.code
+word_resetaudio:            ; reset-audio ( -- ) stop BIOS sound and audio IRQ
+    LDI 26
+    SWI
     LDI next
     MOV PC, R0
     NOP
@@ -18824,6 +18889,13 @@ word_resetgfx:              ; reset-gfx ( -- ) reset the D16D tile scene
 .org 0x4171
 .code
 word_resetgfx:              ; reset-gfx ( -- )
+    LDI next
+    MOV PC, R0
+    NOP
+
+.org 0x4174
+.code
+word_resetaudio:            ; reset-audio ( -- )
     LDI next
     MOV PC, R0
     NOP
