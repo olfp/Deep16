@@ -67,6 +67,7 @@ in declaration order.
 | `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
 | `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:223` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+| `M2Test.Mod` | shipped as `M2TEST.EXE`: `Out` + `Strings` + BF `Files` smoke test | `uart = M2TEST str=1 files=1 size=5 gone=-1 ok=1\x0a` |
 | `FilesWrite.Mod` | app slice (`--slice`): Find + WriteSlice + ReadSlice + Size | `uart = files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1\x0a` |
 | `SdWorkflow.Mod` | SD FAT32 (`--sd`): create/write/rename/reject exists/read/delete | `uart = m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1\x0a` |
 | `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
@@ -227,3 +228,31 @@ node ood16/run-asm.mjs --sd sd.asm
 restores its previous value; the fixture keeps its 2,048-cell buffer below
 that address. `Sd.Rename` wraps BDOS 9's direct `FAT_E*` result into the usual
 0/`-1` plus `err` convention.
+
+
+Shipping an ood16 program as a resident-shell `.EXE` (the M2 hardware path):
+
+```sh
+~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bios.Mod
+~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bdos.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Out.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Files.Mod
+~/voc-ood16/install/bin/voc -OD    ood16/rt/Strings.Mod
+~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/M2Test.Mod
+node ood16/link-asm.mjs m2test.asm M2Test.asm Out.asm Files.asm Strings.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/make-exe.mjs m2test.asm --out ood16/M2TEST.EXE --name M2TEST.EXE
+```
+
+`M2TEST.EXE` is checked in and `scripts/make_if_content.mjs` copies it into the
+IF volume built by `scripts/make_dicts.mjs` / `scripts/flash_slices.sh`. On the
+board's `shell> ` prompt:
+
+```
+M2TEST
+M2TEST str=1 files=1 size=5 gone=-1 ok=1
+```
+
+`make-exe.mjs` targets the shell's active slot (`CS=0xC000`, `DS=SS=0xD000`),
+saves the shell return pair in `DS:0x1FE0/0x1FE1`, and replaces the entry's
+`HLT` with `JML R10`. See `OOD16VOC.md` §44.

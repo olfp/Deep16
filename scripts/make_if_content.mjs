@@ -186,6 +186,10 @@ export function buildIfContentFiles(content, heap, assets = null) {
     const file = SAMPLE_FILES[name];
     if (file) files[file] = ulawFile(bytes);
   }
+  // ood16 target-library smoke test: linked ood16 code/data packaged as a
+  // resident-shell .EXE (CS=0xC000, DS=0xD000) by ood16/make-exe.mjs.
+  const ood16Test = path.join(ROOT, 'ood16', 'M2TEST.EXE');
+  if (fs.existsSync(ood16Test)) files['M2TEST.EXE'] = fs.readFileSync(ood16Test);
   if (heap) files[HEAP_FILE] = heapFile(heap);
   if (assets) {
     // 8 = PACKED. Word 0..2 of the payload describe the three sections.

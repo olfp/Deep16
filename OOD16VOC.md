@@ -2098,3 +2098,70 @@ What remains for full M2 sign-off: the same three programs on hardware over
 the serial console, which waits on the standalone image/vector work tracked in
 `BIOSGAPS.md`. The simulator criterion is covered by `Hello`/`Control` and the
 file round-trip/workflow fixtures above.
+
+
+## 44. Shipping M2 as a resident-shell .EXE
+
+The D16nano boot image already carries the resident shell and its type-4
+`.EXE` loader, so ood16 M2 tests do not need their own boot image or vector
+stub. They ship like `FLAPPY.EXE`: a `0xD16E` executable in the internal FAT12
+`if:` volume, launched by typing its name at `shell> `.
+
+### 44.1 The .EXE wrapper
+
+`ood16/make-exe.mjs` turns a linked ood16 image (`link-asm.mjs` output) into
+that format:
+
+* The active slot accepts chunks at segments `0x5000..0xEFFF`, and the shell
+  enters `entrySeg:entryOff` with `R10:R11` carrying the shell far-return pair.
+* An entry shim at offset 0 sets `DS=SS=0xD000`, `ES=0`, parks `R10:R11` in
+  `DS:0x1FE0`/`0x1FE1` (the free gap between stack top `0x1800` and statics
+  `0x2000`), sets `SP=0x1800`, and jumps to `ood16_entry`.
+* The linked image's main `HLT` is replaced by a far return that restores
+  `R10:R11` from those saved cells and executes `JML R10`, so `M2TEST` returns
+  to `shell> ` instead of halting the board.
+* Code is emitted as one chunk at `CS=0xC000` offset `0x10`, static data at
+  `DS=0xD000` offset `0x2000`. The shell loader checks the header magic,
+  version, chunk bounds and checksum, then writes the words into those
+  segments and calls the entry.
+
+`ood16/fixtures/M2Test.Mod` is the shipped smoke test (`Out`, `Strings`,
+`Files` create/write/read/size/find/delete over the BF config-flash slices).
+`M2TEST.EXE` is built from it with:
+
+```sh
+voc -OD -S ood16/rt/Bios.Mod
+voc -OD -S ood16/rt/Bdos.Mod
+voc -OD    ood16/rt/Out.Mod
+voc -OD    ood16/rt/Files.Mod
+voc -OD    ood16/rt/Strings.Mod
+voc -OD -m ood16/fixtures/M2Test.Mod
+node ood16/link-asm.mjs m2test.asm M2Test.asm Out.asm Files.asm Strings.asm \
+     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
+node ood16/make-exe.mjs m2test.asm --out ood16/M2TEST.EXE --name M2TEST.EXE
+```
+
+`scripts/make_if_content.mjs` adds `ood16/M2TEST.EXE` to the generated IF
+volume, so `node scripts/make_dicts.mjs` / `scripts/flash_slices.sh` put it on
+the board beside `FLAPPY.EXE`, `TED.EXE` and the other resident executables.
+At the board shell prompt, `dir IF:*.EXE` lists it and `M2TEST` prints:
+
+```
+M2TEST str=1 files=1 size=5 gone=-1 ok=1
+```
+
+and returns to `shell> `.
+
+### 44.2 Verified
+
+`tests/ood16-exe.test.js` checks the committed `M2TEST.EXE` header and boots
+the shell in the JS core with an IF volume containing it, runs `M2TEST`, asserts
+the output line and checks that the shell prompt returns. Building the actual
+binary with voc and running it through the shell harness also produced the
+same line and a clean return; the file is 15,504 bytes (5,540 code words at
+`CS=0xC000`, 2,199 data words at `DS=0xD000:0x2000`).
+
+For hardware, rebuild the IF volume with `node scripts/make_dicts.mjs` (or
+`scripts/flash_slices.sh`) and run `M2TEST` at the resident shell. The output
+uses BIOS f2 through `Out`; the test writes and deletes its own BF slice
+`M2TEST.TXT`.
