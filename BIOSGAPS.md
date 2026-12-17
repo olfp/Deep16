@@ -1,7 +1,18 @@
 # BIOSGAPS — state of the BIOS separation and what remains
 
-Status: **findings after syncing `origin/main` into `ood16-investigation`,
-2026-12-17.** Base main `be7404a`; BIOS split landed on main in `afdeaf5`,
+Status: **original findings after syncing `be7404a`; updated after syncing
+963b7bd.** Main commit 963b7bd has since landed the segment-relative BIOS
+chapter (`asm/bios.asm`, entry offset 0, own data and embedded PS/2 tables),
+the `asm/bios_abi.inc` cross-chapter contract, the dense `SYS_RELATIVE` system
+chapter at `CS=0x3000:0x1000`, the non-D16D flat compatibility file
+(`asm/bios_compat.asm`), and chapter-aware placement in `tests/helpers.js`
+(`placeBios`/`placeSys`), the image builders and tests. The ood16 harness now
+uses those helpers instead of the flat `0x4A00..` copy. The sections below
+record the earlier gap analysis; the remaining ood16 work is the standalone
+image/linker ownership and boot/vector story, not making `asm/bios.asm` itself
+segment-relative.
+
+Base main `be7404a`; BIOS split landed on main in `afdeaf5`,
 with `.include` plumbing in `4676a7e`. This note records what is already
 separated and what still blocks treating BIOS as an independent
 `CS=0x3000` chapter for ood16.
