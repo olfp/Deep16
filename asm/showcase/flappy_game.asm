@@ -1349,13 +1349,9 @@ auto_no_flap:
 ; Exit / restore
 ; =====================================================================
 exit_showcase:
-    LDI pal_default
-    MOV R8, R0
-    LDI set_palette
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
+    ; reset the whole D16D scene: palette, tilemap, controls and OAM
+    LDI 25
+    SWI
     LDI flappy_ret10
     MOV R2, R0
     LD R10, R2, 0

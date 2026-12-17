@@ -210,6 +210,49 @@ test('sprites-off clears every OAM descriptor', () => {
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES is the I/O segment again');
 });
 
+test('reset-gfx restores the console scene after a game dirties it', () => {
+  const DEFAULT = [0x00, 0xff, 0xe0, 0x1c, 0x03, 0xfc, 0x1f, 0xe3,
+                   0x92, 0xb6, 0x6d, 0xdb, 0xe9, 0xd3, 0xfe, 0xff];
+  for (let i = 0; i < 128; i++) sim.memory[0xf6000 + i] = 0xbeef;
+  for (let i = 0; i < 0x200; i++) sim.memory[0xf6080 + i] = 0x55;
+  for (let i = 0; i < 2132; i++) sim.memory[0xf1000 + i] = 0x1234;
+  sim.memory[0xf2002] = 5;
+  sim.memory[0xf2004] = 8;
+  sim.memory[0xf2006] = 15;
+  sim.memory[0xf2008] = 3;
+  sim.memory[0xf200a] = 0x0f00;
+  sim.memory[0xf200c] = 0x0100;
+  sim.memory[0xf200e] = 40;
+  sim.memory[(DS_SEG << 4) + sym.text_attr] = 0xdc00;
+
+  const t = line('reset-gfx');
+  assert.match(t, / ok/);
+
+  for (let i = 0; i < 128; i++) assert.equal(sim.memory[0xf6000 + i], 0, `OAM word ${i}`);
+  for (let set = 0; set < 8; set++) {
+    for (let bank = 0; bank < 4; bank++) {
+      for (let e = 0; e < 16; e++) {
+        const want = bank === 3 ? 0 : DEFAULT[e];
+        assert.equal(sim.memory[0xf6080 + set * 64 + bank * 16 + e], want,
+                     `palette set ${set} bank ${bank} entry ${e}`);
+      }
+    }
+  }
+  // The prompt after reset-gfx paints only the first two map rows.
+  for (let r = 2; r < 26; r++) for (let c = 0; c < 82; c++) {
+    assert.equal(sim.memory[0xf1000 + r * 82 + c], 0, `tilemap ${r},${c}`);
+  }
+  assert.equal(sim.memory[0xf2002], 0, 'control 1 row offset');
+  assert.equal(sim.memory[0xf2004], 0, 'control 2 scroll_x');
+  assert.equal(sim.memory[0xf2006], 0, 'control 3 scroll_y');
+  assert.equal(sim.memory[0xf2008], 0, 'control 4 write/display page');
+  assert.equal(sim.memory[0xf200a], 0, 'control 5 scene');
+  assert.equal(sim.memory[0xf200c], 0, 'control 6 per-row scroll/window');
+  assert.equal(sim.memory[0xf200e], 0, 'control 7 raster line');
+  assert.equal(ds(sym.text_attr), 0x8000, 'console text attribute reset');
+  assert.ok(sim.running);
+});
+
 test('the config flash identifies and the directory is readable', () => {
   // The boot loader brings up start and base from the config flash; the
   // directory still lists every object, including the on-demand utilities.
@@ -896,12 +939,16 @@ test('run starts pacman from flash and returns to the prompt', () => {
     if (out.indexOf('\r\n> ', from) >= 0) break;
   }
   assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
-  // The maze is in the tilemap, so the block really ran.
+  // The game drew the maze, then its exit called reset-gfx, which cleared
+  // both tilemap banks and restored the console palette/controls. The shell's
+  // reply paints only the first few rows above the prompt.
   let tiles = 0;
   for (let r = 0; r < 26; r++) for (let c = 0; c < 82; c++) {
-    if ((sim.memory[0xF1000 + r * 82 + c] & 0xfff) !== 0) tiles++;
+    const cell = sim.memory[0xF1000 + r * 82 + c] & 0xfff;
+    if (cell !== 0) tiles++;
+    if (r >= 2) assert.equal(cell, 0, `tilemap row ${r}, col ${c} was not cleared`);
   }
-  assert.ok(tiles > 1000, `the maze was drawn (${tiles} tiles)`);
+  assert.ok(tiles > 0 && tiles < 16, `only the reply is on the map (${tiles} cells)`);
   assert.ok(state(0x1905) < 250, 'the maze was drawn and dots were eaten');
   assert.ok(state(0x1900) > 17, `Pac-Man moved right (column ${state(0x9a0)})`);
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
@@ -1026,7 +1073,7 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   // sequence; function 24 performs one bounded step, and the kernel polls it
   // before the banner and the boot script. The console poll points keep
   // advancing a late sequence afterwards.
-  assert.equal(sym.BIOS_FN_COUNT, 25, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step');
+  assert.equal(sym.BIOS_FN_COUNT, 26, '0..5 console + 6 gfx + 7 sender + 8 start + 9/10 SFX + 11 pump + 12 kbd + 13 UART ready + 14 I2S + 15 SIC + 16 constat + 17..19 state + 20..22 SPI + 23 SIC alias + 24 PS/2 step + 25 reset-gfx');
   assert.ok(sym.bios_f7 >= sym.bios_entry && sym.bios_f7 < 0x5800, 'f7 inside the BIOS');
   assert.ok(sym.bios_f8 >= sym.bios_entry && sym.bios_f8 < 0x5800, 'f8 inside the BIOS');
   assert.ok(sym.bios_f24 > sym.bios_f23 && sym.bios_f24 < 0x7000,
@@ -1101,7 +1148,7 @@ test('the I2S and SIC register calls live in the BIOS tail', () => {
             `SIC at 0x${sym.bios_f15.toString(16)}`);
   assert.ok(sym.bios_f23 > sym.bios_f15 && sym.bios_f23 < 0x7000,
             `SIC alias at 0x${sym.bios_f23.toString(16)}`);
-  assert.equal(sym.BIOS_FN_COUNT, 25, 'f24 is the PS/2 step, no other growth');
+  assert.equal(sym.BIOS_FN_COUNT, 26, 'f25 is reset-gfx, no other growth');
 });
 
 // ---- the 2-second background sample -------------------------------------

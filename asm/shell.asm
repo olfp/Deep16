@@ -4891,25 +4891,9 @@ sh_rt_ret:
 sh_sprites_off:
     SUB SP, 1
     ST LR, SP, 0
-    LDI 0x7B00
-    MOV R0, R0 << 1
-    MVS ES, R0
-    LSI R2, 0
-    LSI R3, 0
-sh_so_loop:
-    LDI 128
-    MOV R4, R0
-    CMP R2, R4
-    JZ sh_so_done
-    NOP
-    STS R3, ES, R2
-    ADD R2, 1
-    LDI sh_so_loop
-    MOV PC, R0
-    NOP
-sh_so_done:
-    LDI 0x1000
-    MVS ES, R0
+    ; restore the full console scene (tilemap, controls, palette, OAM)
+    LDI 25
+    SWI
     LD LR, SP, 0
     ADD SP, 1
     JMP LR

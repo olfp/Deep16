@@ -625,16 +625,9 @@ td_quit_warn:
         NOP
 td_quit_armed:
 td_quit_now:
-        LDI td_video_init
-        MOV R4, R0
-        LINK
-        JMP R4
-        NOP
-        LDI td_clear
-        MOV R4, R0
-        LINK
-        JMP R4
-        NOP
+        ; restore the whole D16D console scene, then return to the caller
+        LDI 25
+        SWI
         LDI td_ret10
         MOV R2, R0
         LD R10, R2, 0

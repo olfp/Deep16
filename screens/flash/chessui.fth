@@ -565,13 +565,11 @@ variable cui-scene-save
   then ;
 
 : cui-exit ( -- )
-  cui-cursor-on
   cui-hide-thinking
-  cui-hide-cursor
-  sprites-off
   0 sound-on? !
   sfx-off
   cui-restore-state
+  reset-gfx
   quit ;
 
 : cui-key ( -- c )
@@ -697,7 +695,7 @@ variable cui-scene-save
   s" Q   Quit" 16 32 0 cui-type!
   cui-setup-wait
   cui-setup-key @
-  dup [char] Q = if cui-cursor-on quit then
+  dup [char] Q = if cui-restore-state reset-gfx quit then
   dup [char] A = if -1 cui-attract-req ! -1 cui-setup-done? ! then
   dup [char] W = if 1 compcolor ! 0 cui-flip? ! then
   dup [char] B = if -1 compcolor ! -1 cui-flip? ! then
@@ -846,7 +844,7 @@ variable cui-scene-save
       0 sound-on? !
       sfx-off
       cui-restore-state
-      cui-cursor-on
+      reset-gfx
       exit
     then
   again ;

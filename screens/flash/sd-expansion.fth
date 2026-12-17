@@ -440,7 +440,7 @@ variable sd-rchunk drop
   r> sclose drop
   sd-io!
   sd-rseg @ call-far
-  sprites-off ;
+  reset-gfx ;
 
 \ ---- typed-object files ------------------------------------------------
 \ Header: 0xD16F, type, flags, word count, destination segment, then the

@@ -3410,5 +3410,4 @@ variable bb-combo 0 bb-combo !
   until
   .game-over
   begin key? 0= while frame-wait repeat key drop
-  cls
-  0 0x2006 gfx! ;
+  reset-gfx ;

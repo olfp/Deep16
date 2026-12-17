@@ -301,6 +301,9 @@ game_down_ok:
     NOP
 
 game_quit:
+    ; reset the whole D16D scene: palette, tilemap, controls and OAM
+    LDI 25
+    SWI
     LDI G_RET10
     MOV R2, R0
     LD R10, R2, 0

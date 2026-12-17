@@ -20,7 +20,7 @@
 .ifdef CONSOLE_UART
 .ifdef D16D
 .equ BIOS_UART_READY, 13
-.equ BIOS_FN_COUNT, 25             ; 24 = one PS/2 setup step
+.equ BIOS_FN_COUNT, 26             ; 25 = reset-gfx
 .else
 .equ BIOS_UART_READY, 6
 .equ BIOS_FN_COUNT, 24              ; ..22 plus f23 SIC write
@@ -132,6 +132,7 @@ BIOS_JTABLE:
     .word bios_f23 - BIOS_BASE
 .ifdef D16D
     .word bios_f24 - BIOS_BASE
+    .word bios_f25 - BIOS_BASE
 .endif
 .endif
 bios_f0:
@@ -3545,6 +3546,182 @@ ps2_mark:
     STS R1, CS, R2
     JMP LR
     NOP
+
+; ---- 25: reset-gfx -------------------------------------------------------
+; Restore the D16D FiT scene to the power-on console state. No parameters,
+; no defined result. R5/R6 (>IN/TIB) are not touched.
+;   - disarms the raster IRQ source and clears its SIC pending bit
+;   - hides all 64 OAM descriptors (128 words at 0xF6000)
+;   - restores every palette set: default RGB332 in text/art/sprite banks,
+;     zero in the spare bank
+;   - clears both 82x26 tilemap banks
+;   - resets controls 0..7, the per-row fine-scroll table, the row-31
+;     scroll window, and leaves the hardware cursor enabled at 0,0
+;   - homes the kernel console cells and resets text_attr to pair 0/style 0
+;   - restores ES to the I/O segment 0xF000
+.org 0x688B
+.code
+bios_f25:
+    ; disarm raster compare source, leaving keyboard/audio/timer enabled
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; ES = 0xF000 (MMIO)
+    LDI 0x00B2
+    MOV R2, R0
+    LDS R1, ES, R2            ; SIC ENABLE
+    LSI R3, -9                ; ~0x0008
+    AND R1, R3
+    STS R1, ES, R2
+    LDI 0x00B0
+    MOV R2, R0
+    LSI R3, 8
+    STS R3, ES, R2            ; SIC PENDING W1C: raster
+
+    ; hide every OAM descriptor
+    LDI 0x7B00
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF600: OAM + palettes
+    LSI R3, 0
+    LSI R2, 0
+    LDI 128
+    MOV R4, R0
+rg_oam:
+    STS R3, ES, R2
+    ADD R2, 1
+    SUB R4, 1
+    JNZ rg_oam
+    NOP
+
+    ; every palette set: 64-word default set (text/art/sprite + zero spare)
+    LDI 0x0080
+    MOV R2, R0
+    LSI R11, 8
+rg_set:
+    LDI bios_pal_set - BIOS_BASE
+    MOV R9, R0
+    LDI 64
+    MOV R3, R0
+rg_pal:
+    LDS R1, CS, R9
+    STS R1, ES, R2
+    ADD R9, 1
+    ADD R2, 1
+    SUB R3, 1
+    JNZ rg_pal
+    NOP
+    SUB R11, 1
+    JNZ rg_set
+    NOP
+
+    ; tile controls: clear per-row scroll rows 0..25 and row-31 window
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF200
+    LDI 0x000C
+    MOV R2, R0                ; control 6
+    LSI R3, 0                 ; row 0 << 3
+rg_rows:
+    STS R3, ES, R2
+    LSI R4, 8
+    ADD R3, R4
+    LDI 208                   ; 26 rows * 8
+    MOV R4, R0
+    CMP R3, R4
+    JNZ rg_rows
+    NOP
+    LDI 0x00F8                ; row 31 << 3: col 0, left static
+    MOV R3, R0
+    STS R3, ES, R2
+
+    ; controls 0..7 cleared, then cursor enabled at 0,0 and page register 1
+    LSI R4, 0
+    LSI R2, 0
+    LDI 8
+    MOV R7, R0
+rg_ctrl:
+    STS R4, ES, R2
+    ADD R2, 2
+    SUB R7, 1
+    JNZ rg_ctrl
+    NOP
+    LSI R3, 1
+    LSI R2, 0
+    STS R3, ES, R2            ; control 0: cursor row 0, col 0, enable
+    LSI R2, 8
+    LSI R3, 1
+    STS R3, ES, R2            ; control 4: write page 1, display page 0
+
+    ; clear both tilemap banks, ending on write page 0 / display page 0
+    LSI R10, 2
+rg_maps:
+    LDI 0x7880
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF100 tilemap
+    LSI R3, 0
+    LSI R2, 0
+    LDI 2132
+    MOV R4, R0
+rg_map:
+    STS R3, ES, R2
+    ADD R2, 1
+    SUB R4, 1
+    JNZ rg_map
+    NOP
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0
+    LSI R2, 8
+    LSI R3, 0
+    STS R3, ES, R2            ; control 4 = 0
+    SUB R10, 1
+    JNZ rg_maps
+    NOP
+
+    ; kernel console cursor cells and CSI parser state back to zero
+    LSI R2, 0
+    LDI bios_out_col - BIOS_BASE
+    MOV R3, R0
+    LSI R4, 12
+rg_cells:
+    STS R2, CS, R3
+    ADD R3, 1
+    SUB R4, 1
+    JNZ rg_cells
+    NOP
+
+    ; console text attribute: pair 0, style 0
+    LDI text_attr
+    MOV R3, R0
+    LDI 0x4000
+    MOV R0, R0 << 1
+    ST R0, R3, 0
+
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; leave the caller's I/O segment
+    LSI R0, 0
+    RETI
+    NOP
+
+; Default palette set: RGB332 repeated for text, art and sprite banks, then
+; a zero spare bank.  Matches tilepal3.hex's power-up seed.
+.org 0x6780
+bios_pal_set:
+    .word 0x0000, 0x00FF, 0x00E0, 0x001C
+    .word 0x0003, 0x00FC, 0x001F, 0x00E3
+    .word 0x0092, 0x00B6, 0x006D, 0x00DB
+    .word 0x00E9, 0x00D3, 0x00FE, 0x00FF
+    .word 0x0000, 0x00FF, 0x00E0, 0x001C
+    .word 0x0003, 0x00FC, 0x001F, 0x00E3
+    .word 0x0092, 0x00B6, 0x006D, 0x00DB
+    .word 0x00E9, 0x00D3, 0x00FE, 0x00FF
+    .word 0x0000, 0x00FF, 0x00E0, 0x001C
+    .word 0x0003, 0x00FC, 0x001F, 0x00E3
+    .word 0x0092, 0x00B6, 0x006D, 0x00DB
+    .word 0x00E9, 0x00D3, 0x00FE, 0x00FF
+    .word 0, 0, 0, 0, 0, 0, 0, 0
+    .word 0, 0, 0, 0, 0, 0, 0, 0
+
 
 .org 0x699C
 .code
