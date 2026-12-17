@@ -52,7 +52,8 @@ Rt_HeapBase:
 
 ; Rt_Fail: say so on the console, then stop.
 Rt_Fail:
-        LWI 0xF000
+        LDI 0x7800
+        MOV R0, R0 << 1         ; 0xF000 under ISA revision B
         MVS ES, R0
         LDI 0x0042
         MOV R1, R0

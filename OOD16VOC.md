@@ -1867,3 +1867,52 @@ confirms both reopen and find report `-1` with `err = 5`. `SP` returns to
 `0x1800`. The SD/FAT32 `SdRoundTrip` and BF `FilesRoundTrip` fixtures also
 still pass in the merged layout; BF `fcreate` now returns slice `223` as its
 first allocation instead of `511`.
+
+## 40. Synced main: BIOS source split and ISA revision B
+
+`origin/main` was merged into `ood16-investigation` on 2026-12-17. The relevant
+changes to the substrate are:
+
+* **BIOS source separation.** BIOS now lives in `asm/bios.asm`; the last line
+  of the BIOS section of `asm/forth_nano.asm` is
+  `.include "asm/bios.asm"`. The assembler gained `.include` preprocessing
+  (`js/deep16_assembler.js`), with a Node resolver in `scripts/asm_source.mjs`
+  and a browser `includeFiles` map. `tests/helpers.js`'s `assemble()` installs
+  the Node resolver by default, and `scripts/make_image.mjs`, `make_dicts`,
+  linker tests and image tests use it. So `ood16/run-asm.mjs` now assembles the
+  kernel through the same include-aware resolver.
+
+  This is a **source** split, not yet a segment-relative standalone chapter:
+  `asm/bios.asm` still has `.org 0x4A00`, `BIOS_BASE` deltas and flat
+  assumptions; `make_image.mjs` still scatters flat `0x4A00..` into
+  `CS=0x3000`; `asm/ill_block.asm` still carries flat BIOS offsets; and the
+  ood16 harness still copies `0x4A00..0x6FFF` out of the flat image. Three BIOS
+  references remain to kernel-owned labels: `utx_lr`, `gs_active`, and
+  `text_attr`. Those are the remaining cleanup before ood16 can assemble BIOS
+  alone as a `CS=0x3000` chapter.
+
+* **Main's other new pieces.** Main also added native resident BDOS boot,
+  the native shell (`asm/shell.asm`), LDI zero-extension (ISA revision B),
+  and RTL revision-B fixes. The BIOS `run-asm` copy still works with the
+  include-expanded flat image; ood16 fixtures continue to run through the
+  app-slice layout.
+
+### 40.1 ISA revision B: LDI zero-extension
+
+The assembler and cores now zero-extend LDI's 15-bit field, so one LDI reaches
+only `0x0000–0x7FFF`; `LWI` is a mnemonic that refuses patterns above `0x7FFF`
+instead of silently loading a different value.
+
+`OPV16.LoadConst` was updated accordingly:
+
+* values `0..0x7FFF` emit `LDI x`;
+* values `0x8000..0xFFFF` emit `LDI (x DIV 2)` followed by
+  `MOV R0, R0 << 1` (or `<< 1 + 1` when odd), which is the assembler's
+  two-word revision-B recipe.
+
+`ood16/stubs/RtStub.asm`'s `0xF000` became `LDI 0x7800; MOV R0, R0 << 1`.
+The voc fork commit was rebuilt and the ood16 fixtures were recompiled with
+it: `IfRoundTrip`, `SdRoundTrip`, `FilesRoundTrip`, `Hello`, `OutTest`,
+`ImportOut` and `GcTest` all pass under the merged main + app-slice harness.
+`ood16/run-asm.mjs` continues to find `swi_to_bios` by symbol, so the new
+kernel layout does not change the app-slice boot.
