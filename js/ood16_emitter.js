@@ -13,10 +13,10 @@
 //     reserved across it. `lwi()` is the only sanctioned way to load a
 //     constant; it documents the clobber and does the MOV for you.
 //
-//  2. A single LDI cannot reach 0x4000-0xBFFF. sign_extend(imm15) forces bits
-//     14 and 15 equal, so only 0x0000-0x3FFF and 0xC000-0xFFFF load in one
-//     instruction. `lwi()` composes the rest from the low 14 bits plus OR on
-//     bit 14/15 - the recipe in the ISA document, not a silent truncation.
+//  2. ISA revision B zero-extends LDI's 15-bit field, so one LDI reaches
+//     0x0000-0x7FFF only. `lwi()` builds higher patterns with the two-word
+//     recipe LDI (v DIV 2); MOV R0, R0 << 1 (+1 when odd) - not a silent
+//     truncation.
 //
 //  3. Every relative branch and every register jump is delayed: the next word
 //     executes before control transfers, taken or not (doc/Deep16-Arch.md
@@ -86,8 +86,7 @@ class Ood16Emitter {
   }
 
   static reachableByLdi(value) {
-    const v = value & 0xFFFF;
-    return (v & 0xC000) === 0x0000 || (v & 0xC000) === 0xC000;
+    return (value & 0xFFFF) <= 0x7FFF;
   }
 
   // Load a 16-bit constant into `reg`. Always correct for every value; may use
@@ -99,11 +98,10 @@ class Ood16Emitter {
     if (Ood16Emitter.reachableByLdi(v)) {
       this.ins(`LWI 0x${hex4(v)}`);
     } else {
-      // Bits 14 and 15 differ, so no imm15 field produces it. The low 14 bits
-      // always do; OR sets the bits the sign extension cannot.
-      this.ins(`LDI 0x${hex4(v & 0x3FFF)}`);
-      if (v & 0x4000) this.ins('OR R0, 14');
-      if (v & 0x8000) this.ins('OR R0, 15');
+      // ISA revision B: LDI's 15-bit field is zero-extended, so reach 0x8000+
+      // with half the pattern and one shift (and bit 0 on the shift).
+      this.ins(`LDI 0x${hex4(v >>> 1)}`);
+      this.ins(v & 1 ? 'MOV R0, R0 << 1 + 1' : 'MOV R0, R0 << 1');
     }
     if (r !== 0) this.ins(`MOV R${r}, R0`);
     return this;

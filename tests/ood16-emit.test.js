@@ -57,7 +57,7 @@ function reg(sim, n) {
 
 // ---------------------------------------------------------------- constants
 
-test('lwi loads every reachable value in one instruction', () => {
+test('lwi loads every 16-bit constant', () => {
   for (const v of [0x0000, 0x0001, 0x1234, 0x3FFF, 0xC000, 0xFFF0, 0xFFFF]) {
     const asm = emitter((e) => {
       e.lwi(1, v);
