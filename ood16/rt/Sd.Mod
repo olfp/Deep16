@@ -39,6 +39,9 @@ MODULE Sd;
     Req = RECORD a, b, c: INTEGER END;
     FindReq = RECORD name, out: INTEGER END;
 
+  VAR
+    copyBuf: ARRAY 512 OF INTEGER;
+
   PROCEDURE Init*(VAR err: INTEGER): INTEGER;
   BEGIN
     RETURN Bdos.Call(30, 0, err)
@@ -133,5 +136,42 @@ MODULE Sd;
     req.out := SYSTEM.ADR(entry);
     RETURN Bdos.Call(39, SYSTEM.ADR(req), err)
   END Next;
+
+  (* Copy within the selected FAT volume through the two open handles.
+     Returns the number of bytes copied, or -1 with err set; a partial
+     destination is deleted on failure. *)
+  PROCEDURE Copy*(srcName, dstName: ARRAY OF CHAR; VAR err: INTEGER): INTEGER;
+    VAR src, dst, n, w, total, e: INTEGER;
+  BEGIN
+    src := Open(srcName, OpenRead, err);
+    IF src < 0 THEN RETURN -1 END;
+    dst := Open(dstName, OpenWrite, err);
+    IF dst < 0 THEN
+      e := Close(src, e);
+      RETURN -1
+    END;
+    total := 0;
+    n := Read(src, SYSTEM.ADR(copyBuf), 512, err);
+    WHILE n > 0 DO
+      w := Write(dst, SYSTEM.ADR(copyBuf), n, err);
+      IF w # n THEN
+        IF w >= 0 THEN err := ErrIO END;
+        e := Close(src, e); e := Close(dst, e); e := Delete(dstName, e);
+        RETURN -1
+      END;
+      total := total + w;
+      n := Read(src, SYSTEM.ADR(copyBuf), 512, err)
+    END;
+    e := Close(src, e);
+    IF n < 0 THEN
+      e := Close(dst, e); e := Delete(dstName, e);
+      RETURN -1
+    END;
+    IF Close(dst, err) # 0 THEN
+      e := Delete(dstName, e);
+      RETURN -1
+    END;
+    RETURN total
+  END Copy;
 
 END Sd.

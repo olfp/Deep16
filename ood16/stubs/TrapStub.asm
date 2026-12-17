@@ -1,109 +1,130 @@
-; TrapStub.asm - ood16 ILL trap reporter.
+; TrapStub.asm - callable ood16 runtime trap reporter.
 ;
-; Generated code raises a trap by loading a small code into R0 and executing
-; NIO (the non-implemented-opcode SYS trap). The trap enters the shadow bank
-; with CS=0 and jumps to the word at physical 0; run-asm.mjs copies this block
-; to CS=0:0xF000 and installs that offset as vector 0.
-;
-; The handler reads the caller's R0 through the shadow window with SMV, sets
-; the UART data register in ES=0xF000, prints a short message, and halts.
+; Generated code pushes a trap code and calls Ood16_Trap in normal context.
+; The helper prints a short name over the UART (ES=0xF000), then either:
+;   - returns to the resident shell via the R10:R11 pair the .EXE shim saved
+;     at DS:0x1FE0/0x1FE1 (detected by the shell CS=0x9000 saved there), or
+;   - halts for flat/slice harness runs without a shell.
 ; Codes: 1 NIL, 2 BOUND, 3 GUARD, 4 ASSERT; anything else prints TRAP.
+;
+; link-asm.mjs appends this file to every linked ood16 image.
 
-.org 0xF000
-.code
-trap_entry:
-        SMV R0, AR0
-        MOV R2, R0              ; R2 = trap code
+Ood16_Trap:
+        LD R1, R13, 0           ; trap code pushed by the caller
         LDI 0x7800
         MOV R0, R0 << 1         ; R0 = 0xF000 (ES base)
-        MOV R1, R0
-        MVS ES, R1
+        MOV R2, R0
+        MVS ES, R2
         LDI 0x0042
-        MOV R1, R0              ; R1 = UART data register offset
-        CMP R2, 1
+        MOV R2, R0              ; R2 = UART data register offset
+        CMP R1, 1
         JZ trap_nil
         NOP
-        CMP R2, 2
+        CMP R1, 2
         JZ trap_bounds
         NOP
-        CMP R2, 3
+        CMP R1, 3
         JZ trap_guard
         NOP
-        CMP R2, 4
+        CMP R1, 4
         JZ trap_assert
         NOP
         LDI 'T'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'R'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'A'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'P'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI '!'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 10
-        STS R0, ES, R1
-        HLT
+        STS R0, ES, R2
+        LDI trap_finish
+        MOV PC, R0
+        NOP
 trap_nil:
         LDI 'N'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'I'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'L'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI '!'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 10
-        STS R0, ES, R1
-        HLT
+        STS R0, ES, R2
+        LDI trap_finish
+        MOV PC, R0
+        NOP
 trap_bounds:
         LDI 'B'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'O'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'U'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'N'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'D'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI '!'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 10
-        STS R0, ES, R1
-        HLT
+        STS R0, ES, R2
+        LDI trap_finish
+        MOV PC, R0
+        NOP
 trap_guard:
         LDI 'G'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'U'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'A'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'R'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'D'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI '!'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 10
-        STS R0, ES, R1
-        HLT
+        STS R0, ES, R2
+        LDI trap_finish
+        MOV PC, R0
+        NOP
 trap_assert:
         LDI 'A'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'S'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'S'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'E'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'R'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 'T'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI '!'
-        STS R0, ES, R1
+        STS R0, ES, R2
         LDI 10
-        STS R0, ES, R1
+        STS R0, ES, R2
+
+trap_finish:
+        ; .EXE shim saved the shell return pair at DS:0x1FE0/0x1FE1.
+        LDI 0x1FE0
+        MOV R2, R0
+        LD R3, R2, 0
+        LDI 0x4800
+        MOV R0, R0 << 1         ; 0x9000, the resident shell's CS
+        CMP R3, R0
+        JNZ trap_halt
+        NOP
+        LD R10, R2, 0
+        LD R11, R2, 1
+        JML R10
+        NOP
+trap_halt:
         HLT

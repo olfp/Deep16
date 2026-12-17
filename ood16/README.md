@@ -68,6 +68,12 @@ in declaration order.
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
 | `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:223` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
 | `M2Test.Mod` | shipped as `M2TEST.EXE`: `Out` + `Strings` + BF `Files` smoke test | `uart = M2TEST str=1 files=1 size=5 gone=-1 ok=1\x0a` |
+| `TrapNil.Mod` | shipped as `TRAPNIL.EXE`: NIL dereference in a shell `.EXE` | `NIL!`, returns to `shell> ` |
+| `TrapBounds.Mod` | shipped as `TRAPBND.EXE`: fixed-array bounds trap in a shell `.EXE` | `BOUND!`, returns to `shell> ` |
+| `TrapGuard.Mod` | shipped as `TRAPGRD.EXE`: failed pointer downcast in a shell `.EXE` | `GUARD!`, returns to `shell> ` |
+| `TrapAssert.Mod` | shipped as `TRAPAST.EXE`: failed assertion in a shell `.EXE` | `ASSERT!`, returns to `shell> ` |
+| `SdCopy.Mod` | shipped as `SDCOPY.EXE`: `Sd.Copy` 5-byte + 1500-byte files, missing source | `sdcopy mount=0 hello=5 ... big=1500 ... miss=-1 missErr=5 ...` |
+| `FilesErrors.Mod` | shipped as `FILERR.EXE`: missing delete/find, bad size/write count | `filerr del=-1 delErr=8 size=-1 sizeErr=6 find=-1 findErr=2 write=-1 writeErr=6 ok=1` |
 | `FilesWrite.Mod` | app slice (`--slice`): Find + WriteSlice + ReadSlice + Size | `uart = files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1\x0a` |
 | `SdWorkflow.Mod` | SD FAT32 (`--sd`): create/write/rename/reject exists/read/delete | `uart = m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1\x0a` |
 | `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
@@ -109,10 +115,11 @@ check explicit and automatic collection accounting; run `HeapOom.Mod` for the
 `HEAP!` failure path. `Heap` now imports `Gc`, so any program using `NEW`
 (including `Pointers`, `HeapProbe`, `HeapRun`, `DescMap`, `TrapGuard` and
 `GuardOk`) links `Gc.asm`, `Heap.asm`, `HeapCore.asm` and `RtStub.asm`.
-Run `TrapNil`, `TrapBounds` or `TrapAssert` without the heap modules; they need
-only the harness trap handler. The harness installs `TrapStub.asm` at
-`CS=0:0xF000` as the ILL vector for every run, and `link-asm.mjs` starts code
-at `0x10` so vectors never overlap it.
+Run `TrapNil`, `TrapBounds` or `TrapAssert` without heap modules; `link-asm.mjs`
+appends `TrapStub.asm` (`Ood16_Trap`) to every image automatically, so traps
+print `NIL!`/`BOUND!`/`GUARD!`/`ASSERT!` and halt in the flat harness or return
+to the shell in an `.EXE`. `link-asm.mjs` starts code at `0x10` so the segment-0
+vector page is never overlapped.
 | `HeapRun.Mod` | 400 allocations of 200 cells; automatic collection reclaims overwritten objects | halted, no `HEAP!` |
 | `HeapOom.Mod` | request larger than the heap after collection retry | `uart = HEAP!`, halted |
 
@@ -230,23 +237,21 @@ that address. `Sd.Rename` wraps BDOS 9's direct `FAT_E*` result into the usual
 0/`-1` plus `err` convention.
 
 
-Shipping an ood16 program as a resident-shell `.EXE` (the M2 hardware path):
+Shipping an ood16 program as a resident-shell `.EXE` (the M2 hardware path)
+is now one command; it resolves imports, compiles with voc, links, and packages
+the result:
 
 ```sh
-~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bios.Mod
-~/voc-ood16/install/bin/voc -OD -S ood16/rt/Bdos.Mod
-~/voc-ood16/install/bin/voc -OD    ood16/rt/Out.Mod
-~/voc-ood16/install/bin/voc -OD    ood16/rt/Files.Mod
-~/voc-ood16/install/bin/voc -OD    ood16/rt/Strings.Mod
-~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/M2Test.Mod
-node ood16/link-asm.mjs m2test.asm M2Test.asm Out.asm Files.asm Strings.asm \
-     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
-node ood16/make-exe.mjs m2test.asm --out ood16/M2TEST.EXE --name M2TEST.EXE
+node ood16/build-exe.mjs ood16/fixtures/M2Test.Mod
+# -> ood16/exe/M2TEST.EXE
 ```
 
-`M2TEST.EXE` is checked in and `scripts/make_if_content.mjs` copies it into the
-IF volume built by `scripts/make_dicts.mjs` / `scripts/flash_slices.sh`. On the
-board's `shell> ` prompt:
+The shipped set in `ood16/exe/` is `HELLO.EXE`, `CONTROL.EXE`, `OUTTEST.EXE`,
+`IMPOUT.EXE`, `STRINGS.EXE`, `FILESWRT.EXE`, `FILERR.EXE`, `M2TEST.EXE`,
+`SDWORK.EXE`, `SDCOPY.EXE`, and the trap diagnostics `TRAPNIL.EXE`,
+`TRAPBND.EXE`, `TRAPGRD.EXE`, `TRAPAST.EXE`. `scripts/make_if_content.mjs` copies every
+`ood16/exe/*.EXE` into the IF volume built by `scripts/make_dicts.mjs` /
+`scripts/flash_slices.sh`. On the board's `shell> ` prompt:
 
 ```
 M2TEST
@@ -255,4 +260,13 @@ M2TEST str=1 files=1 size=5 gone=-1 ok=1
 
 `make-exe.mjs` targets the shell's active slot (`CS=0xC000`, `DS=SS=0xD000`),
 saves the shell return pair in `DS:0x1FE0/0x1FE1`, and replaces the entry's
-`HLT` with `JML R10`. See `OOD16VOC.md` §44.
+`HLT` with `JML R10`. Traps call the linked `Ood16_Trap` helper: it reports
+`NIL!`/`BOUND!`/`GUARD!`/`ASSERT!` and returns to `shell> ` in an `.EXE` (or
+halts under the flat harness). `.Mod`/`.asm` upload can use the host XMODEM
+sender:
+
+```sh
+node ood16/xmodem.mjs --port /dev/ttyUSB0 ood16/fixtures/M2Test.Mod
+```
+
+See `OOD16VOC.md` §§44–45.

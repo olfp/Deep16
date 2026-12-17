@@ -64,14 +64,9 @@ const entryPc = res.symbols.ood16_entry ?? 0;
 const SLICE_SEG = 0x0800;
 const SLICE_DS = 0x9000;
 
-// The ood16 trap handler lives at CS=0:0xF000 and is installed as vector 0
-// for every run, so a NIL/bounds/guard/assert NIO trap reports and halts.
-const trapBlock = assemble(fs.readFileSync(path.join(ROOT, 'ood16', 'stubs', 'TrapStub.asm'), 'utf8'));
-if (!trapBlock.success) throw new Error('TrapStub.asm: ' + trapBlock.errors.join('; '));
-function installTrapHandler(mem) {
-  for (const ch of trapBlock.memoryChanges) mem[ch.address] = ch.value & 0xFFFF;
-  mem[0] = 0xF000;
-}
+// Traps are calls to the linked Ood16_Trap helper (TrapStub.asm, appended by
+// link-asm.mjs), which prints and halts in the flat/slice harness or returns
+// to the resident shell in a .EXE.
 
 let image;
 let slices = null;
@@ -122,7 +117,6 @@ if (withSlice) {
     slices = buildSlices({ content: false, startMode: 0 });
   }
 }
-installTrapHandler(image);
 
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(image);

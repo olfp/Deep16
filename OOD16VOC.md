@@ -1926,29 +1926,30 @@ in `ood16/`.
 
 ### 41.1 Traps through the ILL vector
 
-Runtime failures are raised as a two-word sequence: load a trap code into `R0`
-and execute `NIO`, the non-implemented-opcode SYS instruction that raises the
-ILL trap. The trap enters the shadow bank with `CS=0` and jumps through vector
-0; `ood16/stubs/TrapStub.asm` is assembled at `CS=0:0xF000`, copied there by
-`run-asm.mjs`, and installed as vector 0. It reads the caller's `R0` with
-`SMV R0, AR0`, prints a short name through the UART (`NIL!`, `BOUND!`,
-`GUARD!`, `ASSERT!`, or `TRAP!`), and halts.
+Runtime failures push a trap code and call `Ood16_Trap` in normal context.
+`ood16/stubs/TrapStub.asm` is appended to every linked image by `link-asm.mjs`;
+it prints a short name through the UART (`NIL!`, `BOUND!`, `GUARD!`,
+`ASSERT!`, or `TRAP!`). In the flat/slice harness it then halts; in a resident
+shell `.EXE` it detects the shell return pair saved at `DS:0x1FE0`/`0x1FE1`
+(shell CS `0x9000`) and returns to `shell> ` with `JML R10`. This avoids the
+previous `NIO` protocol, which the resident ILL handler treated as an unknown
+word and skipped.
 
-`link-asm.mjs` now starts code at `0x10` by default (and emits
-`ood16_entry`), reserving the segment-0 vector page and leaving `0xF000` free
-for the handler. `run-asm.mjs` takes the entry from `ood16_entry`, so the same
-linked image works flat and in the app slice at `CS=0x0800`.
+`link-asm.mjs` starts code at `0x10` by default (and emits `ood16_entry`),
+reserving the segment-0 vector page. `run-asm.mjs` takes the entry from
+`ood16_entry`, so the same linked image works flat and in the app slice at
+`CS=0x0800`.
 
 The checks emitted by `OPV16` are:
 
 | Construct | Emission | Trap code |
 |---|---|---|
-| pointer dereference `p^`, `p.f`, `p^[i]` | `CMP R0, 0; JNZ ok; LDI 1; NIO` | 1 (`NIL`) |
-| fixed-array index `a[i]` | runtime check `0 <= i < n` before address arithmetic | 2 (`BOUND`) |
-| pointer downcast `p(T)` | `Rt_TypeGuard(p, T)` descriptor-chain check, then trap if zero | 3 (`GUARD`) |
+| pointer dereference `p^`, `p.f`, `p^[i]` | `CMP R0, 0; JNZ ok;` trap call code 1 | 1 (`NIL`) |
+| fixed-array index `a[i]` | runtime check `0 <= i < n`; trap call code 2 | 2 (`BOUND`) |
+| pointer downcast `p(T)` | `Rt_TypeGuard(p, T)` descriptor-chain check, trap call code 3 | 3 (`GUARD`) |
 | `p IS T` | `Rt_TypeGuard(p, T)` result normalized to 0/1; NIL answers FALSE | none |
-| `WITH` fallthrough | trap on the no-match path when there is no ELSE | 3 (`GUARD`) |
-| failed `ASSERT` / `HALT` | `LDI 4; NIO`; disabled assertions emit nothing | 4 (`ASSERT`) |
+| `WITH` fallthrough | trap call code 3 on the no-match path when there is no ELSE | 3 (`GUARD`) |
+| failed `ASSERT` / `HALT` | trap call code 4; disabled assertions emit nothing | 4 (`ASSERT`) |
 
 `NilCheck` and `BoundsCheck` respect the existing `nilchk`/`inxchk` target
 options; guards respect `typchk`. Type descriptors gained a second metadata
@@ -1960,6 +1961,10 @@ declarations so an `IS` target or guard works without a variable of that type.
 `Rt_TypeGuard` is a leaf stub in `RtStub.asm`. It drops its two actuals,
 returns the pointer when its header's descriptor chain reaches the target
 descriptor (including the target itself), and returns 0 for NIL or a mismatch.
+
+Traps now push the code and call `Ood16_Trap` (TrapStub.asm) in normal context
+rather than executing `NIO`; this works in the flat harness and in resident-shell
+`.EXE`s, where a trap reports and returns to `shell> ` (see §45).
 
 ### 41.2 Verified fixtures
 
@@ -1989,10 +1994,10 @@ pointer remains the next heap improvement rather than a prerequisite for M1.
 
 ### 41.3 What remains
 
-* The ILL trap protocol above is installed by `run-asm.mjs` with ood16's own
-  `TrapStub.asm`. The merged BIOS handler still treats unknown NIO as a no-op,
-  and the standalone ood16 image/vector ownership waits on the BIOS chapter
-  work recorded in `BIOSGAPS.md`.
+* `Ood16_Trap` reports through the UART and returns to the resident shell (or
+  halts in the flat harness); the shared BIOS/DIV ILL path is left untouched so
+  `DIV`/`DIV32` emulation keeps working. The standalone ood16 boot image is not
+  needed for M2 because tests ship as resident-shell `.EXE` files.
 * `Neguard` assignment checks for record VAR parameters and `WITH` checking
   without a pointer guard are not implemented; the pointer guard and `IS`
   paths are.
@@ -2127,23 +2132,20 @@ that format:
 
 `ood16/fixtures/M2Test.Mod` is the shipped smoke test (`Out`, `Strings`,
 `Files` create/write/read/size/find/delete over the BF config-flash slices).
-`M2TEST.EXE` is built from it with:
+`M2TEST.EXE` is built from it with one command:
 
 ```sh
-voc -OD -S ood16/rt/Bios.Mod
-voc -OD -S ood16/rt/Bdos.Mod
-voc -OD    ood16/rt/Out.Mod
-voc -OD    ood16/rt/Files.Mod
-voc -OD    ood16/rt/Strings.Mod
-voc -OD -m ood16/fixtures/M2Test.Mod
-node ood16/link-asm.mjs m2test.asm M2Test.asm Out.asm Files.asm Strings.asm \
-     ood16/stubs/BdosStub.asm ood16/stubs/BiosStub.asm
-node ood16/make-exe.mjs m2test.asm --out ood16/M2TEST.EXE --name M2TEST.EXE
+node ood16/build-exe.mjs ood16/fixtures/M2Test.Mod
+# -> ood16/exe/M2TEST.EXE
 ```
 
-`scripts/make_if_content.mjs` adds `ood16/M2TEST.EXE` to the generated IF
-volume, so `node scripts/make_dicts.mjs` / `scripts/flash_slices.sh` put it on
-the board beside `FLAPPY.EXE`, `TED.EXE` and the other resident executables.
+`build-exe.mjs` resolves imports against `ood16/rt`, runs voc in a temporary
+directory, links with `link-asm.mjs` and packages with `make-exe.mjs`, capturing
+compiler diagnostics on failure.
+
+`scripts/make_if_content.mjs` adds every `ood16/exe/*.EXE` to the generated IF
+volume, so `node scripts/make_dicts.mjs` / `scripts/flash_slices.sh` put them
+on the board beside `FLAPPY.EXE`, `TED.EXE` and the other resident executables.
 At the board shell prompt, `dir IF:*.EXE` lists it and `M2TEST` prints:
 
 ```
@@ -2154,14 +2156,67 @@ and returns to `shell> `.
 
 ### 44.2 Verified
 
-`tests/ood16-exe.test.js` checks the committed `M2TEST.EXE` header and boots
-the shell in the JS core with an IF volume containing it, runs `M2TEST`, asserts
-the output line and checks that the shell prompt returns. Building the actual
-binary with voc and running it through the shell harness also produced the
-same line and a clean return; the file is 15,504 bytes (5,540 code words at
-`CS=0xC000`, 2,199 data words at `DS=0xD000:0x2000`).
+`tests/ood16-exe.test.js` checks the committed `ood16/exe/M2TEST.EXE` header
+and boots the shell in the JS core with an IF volume containing it, runs
+`M2TEST`, asserts the output line and checks that the shell prompt returns.
+Building the actual binary with voc and running it through the shell harness
+also produced the same line and a clean return; the current file (with the
+linked trap helper) is 16,444 bytes (6,010 code words at `CS=0xC000`, 2,199
+data words at `DS=0xD000:0x2000`).
 
 For hardware, rebuild the IF volume with `node scripts/make_dicts.mjs` (or
 `scripts/flash_slices.sh`) and run `M2TEST` at the resident shell. The output
 uses BIOS f2 through `Out`; the test writes and deletes its own BF slice
 `M2TEST.TXT`.
+
+
+## 45. M2 EXE set, trap-return path and M3 host tools
+
+### 45.1 More M2 programs shipped as EXEs
+
+`ood16/build-exe.mjs` now resolves a fixture's `IMPORT` list against the
+`ood16/rt` modules and `ood16/stubs` declarations, invokes `voc` in a temporary
+build directory, runs `link-asm.mjs` and packages the result with
+`make-exe.mjs`. Compiler output is captured; a failed compile reports the full
+diagnostic text. The shipped `.EXE` set under `ood16/exe/` is:
+
+| File | Fixture | Checks |
+|---|---|---|
+| `HELLO.EXE` | `Hello.Mod` | `Out.String`/`Out.Ln` over BIOS |
+| `CONTROL.EXE` | `Control.Mod` | control flow, silent return |
+| `OUTTEST.EXE` | `OutTest.Mod` | `Out.Int` edge values and string literal |
+| `IMPOUT.EXE` | `ImportOut.Mod` | imported `Out` module |
+| `STRINGS.EXE` | `StringsOps.Mod` | `Pos`, `Extract`, `Append`, `Insert`, `Delete`, `Cap` |
+| `FILESWRT.EXE` | `FilesWrite.Mod` | BF create/write/read/size/find/delete |
+| `FILERR.EXE` | `FilesErrors.Mod` | BF missing delete/find, bad size, oversized write |
+| `M2TEST.EXE` | `M2Test.Mod` | combined Out/Strings/Files smoke test |
+| `SDWORK.EXE` | `SdWorkflow.Mod` | SD FAT32 rename/reject/read/delete |
+| `SDCOPY.EXE` | `SdCopy.Mod` | `Sd.Copy` (5-byte and 1500-byte files) and error path |
+| `TRAPNIL.EXE` | `TrapNil.Mod` | compiled NIL dereference in a shell `.EXE` |
+| `TRAPBND.EXE` | `TrapBounds.Mod` | compiled fixed-array bounds failure in a shell `.EXE` |
+| `TRAPGRD.EXE` | `TrapGuard.Mod` | compiled failed downcast in a shell `.EXE` |
+| `TRAPAST.EXE` | `TrapAssert.Mod` | compiled failed assertion in a shell `.EXE` |
+
+`Sd.Copy(srcName, dstName, err)` copies through the two BDOS open handles in
+512-byte chunks, returns bytes copied, and deletes a partial destination on
+failure. `build-exe.mjs` also scans the compiled fixture for implicit runtime
+calls (`NEW` -> `Heap_Alloc`, downcast -> `Rt_TypeGuard`) and pulls in the Heap
+and Rt packages even without an IMPORT. `tests/ood16-exe.test.js` boots the
+resident shell with an IF volume carrying the M2 EXEs (and an SD fixture
+volume), runs each command, and asserts its output and return to `shell> `. The
+compiled `TRAPNIL`/`TRAPBND`/`TRAPGRD`/`TRAPAST` EXEs report `NIL!`/`BOUND!`/
+`GUARD!`/`ASSERT!` and return to `shell> `; a handcrafted trap `.EXE` covers
+the helper path directly.
+
+### 45.2 Host-side serial transfer and diagnostics
+
+`ood16/xmodem.mjs` is the host XMODEM-CRC sender for the board's `xmodem`
+word: 128-byte packets padded with `0x1A`, CRC-16/XMODEM, NAK retry, CAN
+abort, EOT. The CLI configures a tty with `stty` at 115200 raw and sends a
+file; `sendXmodem()` takes injected transports so `tests/ood16-xmodem.test.js`
+verifies packet framing, CRC (`123456789` -> `0x31C3`), retries, padding and
+cancel handling without hardware.
+
+Together with `build-exe.mjs`'s captured compiler diagnostics, this is the
+host side of M3 ready before the board is available: `.Mod -> .asm -> .EXE`
+and `.Mod`/`.asm` transfer over the serial stream.

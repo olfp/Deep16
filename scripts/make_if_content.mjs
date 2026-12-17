@@ -186,10 +186,16 @@ export function buildIfContentFiles(content, heap, assets = null) {
     const file = SAMPLE_FILES[name];
     if (file) files[file] = ulawFile(bytes);
   }
-  // ood16 target-library smoke test: linked ood16 code/data packaged as a
-  // resident-shell .EXE (CS=0xC000, DS=0xD000) by ood16/make-exe.mjs.
-  const ood16Test = path.join(ROOT, 'ood16', 'M2TEST.EXE');
-  if (fs.existsSync(ood16Test)) files['M2TEST.EXE'] = fs.readFileSync(ood16Test);
+  // ood16 target-library .EXE programs (CS=0xC000, DS=0xD000) built by
+  // ood16/build-exe.mjs, shipped alongside FLAPPY.EXE and the other apps.
+  const ood16Dir = path.join(ROOT, 'ood16', 'exe');
+  if (fs.existsSync(ood16Dir)) {
+    for (const name of fs.readdirSync(ood16Dir).sort()) {
+      if (/^[A-Z0-9_]{1,8}\.EXE$/.test(name)) {
+        files[name] = fs.readFileSync(path.join(ood16Dir, name));
+      }
+    }
+  }
   if (heap) files[HEAP_FILE] = heapFile(heap);
   if (assets) {
     // 8 = PACKED. Word 0..2 of the payload describe the three sections.

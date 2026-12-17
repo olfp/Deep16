@@ -15,8 +15,11 @@
 //
 //   node ood16/link-asm.mjs linked.asm Main.asm Library.asm
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DATA_BEGIN = /^;\s*ood16 data begin\s*$([\s\S]*?)^;\s*ood16 data end\s*$/m;
+const TRAP_STUB = fileURLToPath(new URL('./stubs/TrapStub.asm', import.meta.url));
 
 const args = process.argv.slice(2);
 if (args.length < 2) {
@@ -25,8 +28,7 @@ if (args.length < 2) {
 }
 
 // --base <hex> starts the code somewhere other than 0x10. The first 0x10 words
-// are reserved so the segment-0 interrupt vectors (0..2) and the trap handler
-// at 0xF000 never overlap a program's first instructions.
+// stay reserved so a linked image never overlaps the segment-0 vector page.
 const out = args[0];
 let base = 0x10;
 const inputs = [];
@@ -34,6 +36,8 @@ for (let i = 1; i < args.length; i++) {
   if (args[i] === '--base') base = Number(args[++i]);
   else inputs.push(args[i]);
 }
+// Every ood16 image gets the callable runtime trap helper (Ood16_Trap).
+if (!inputs.some((f) => path.resolve(f) === TRAP_STUB)) inputs.push(TRAP_STUB);
 const modules = [];
 
 for (const file of inputs) {
