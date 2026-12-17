@@ -44,7 +44,8 @@ Rt_HeapTop:
         NOP
 
 ; Rt_HeapBase: the linker sets R11 to the heap base before any module runs, so
-; reading it here is reading that constant. Called once, lazily, by Heap.Alloc.
+; reading it here is reading that constant. Called once, lazily, by
+; HeapCore.Alloc.
 Rt_HeapBase:
         MOV R0, R11
         JMP R14

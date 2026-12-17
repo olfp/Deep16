@@ -46,7 +46,8 @@ in declaration order.
 | `SysMod.Mod` | `ADR`, `GET`, `PUT`, `LSH`, `Rt.SP` | `a:0x2002` `sp:0x1800` `v:100` `w:50` |
 | `StackProbe.Mod` | frame read through `Rt.StackGet` | `a:0x17FD` `sp:0x1800` `v:1234` |
 | `GcTest2.Mod` | a **global** pointer is a root | `m:1` `r:9` |
-| `GcStress.Mod` | 28700 allocated cells over 7 collections; accounting balanced | `markedSum:21` `liveAtEnd:123` `freeAtEnd:4100` `reused:TRUE` `balanced:TRUE` `ok:1` |
+| `GcStress.Mod` | 28700 allocated cells over 7 explicit collections; accounting balanced | `markedSum:21` `liveAtEnd:123` `freeAtEnd:4100` `reused:TRUE` `balanced:TRUE` `ok:1` |
+| `GcAuto.Mod` | 352 allocations with no explicit collect; automatic collections trigger | `Collections() = 3`, `marked:3`, `live:603`, `keptOk:TRUE`, `balanced:TRUE`, `ok:1` |
 | `GcSweep.Mod` | a dropped block is freed and reused | `m:1`, second allocation at the dropped address |
 | `GcSweep2.Mod` | a pointer that only passed through a temporary | `m:1`, `reused:TRUE` (heap top unchanged) |
 | `GcStale.Mod` | an unassigned local in a reused frame | `nilAtEntry:1`, `m:0` |
@@ -83,26 +84,33 @@ node ood16/run-asm.mjs --slice rt.asm
 
 See `OOD16VOC.md` §36 for the layout and the bridge fixes it uncovered.
 
-`Heap` and `Gc`: compile `Rt.Mod` with `-S` once for its symbol file,
-compile `Heap.Mod` and `Gc.Mod`, then link both modules and `RtStub.asm`
-(`RtStub.asm` also carries `Rt_TypeGuard`):
+`Heap`, `HeapCore` and `Gc`: compile `Rt.Mod` with `-S` once for its symbol
+file, then `HeapCore.Mod`, `Gc.Mod` and `Heap.Mod`; link `Gc.asm`,
+`Heap.asm`, `HeapCore.asm` and `RtStub.asm` (`RtStub.asm` also carries
+`Rt_TypeGuard`):
 
 ```sh
 ~/voc-ood16/install/bin/voc -OD -S ood16/stubs/Rt.Mod
-~/voc-ood16/install/bin/voc -OD ood16/rt/Heap.Mod
+~/voc-ood16/install/bin/voc -OD ood16/rt/HeapCore.Mod
 ~/voc-ood16/install/bin/voc -OD ood16/rt/Gc.Mod
+~/voc-ood16/install/bin/voc -OD ood16/rt/Heap.Mod
 ~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/GcTest.Mod
-node ood16/link-asm.mjs linked.asm GcTest.asm Gc.asm Heap.asm \
+node ood16/link-asm.mjs linked.asm GcTest.asm Gc.asm Heap.asm HeapCore.asm \
      ood16/stubs/RtStub.asm
 node ood16/run-asm.mjs linked.asm     # r = 7, Gc.Marked() = 1
 ```
 
-Run `GcStress.Mod` the same way in place of `GcTest.Mod` to check the
-multi-collection accounting; run `TrapNil`, `TrapBounds`, `TrapAssert` or
-`TrapGuard` with `Heap.asm` and `RtStub.asm` to see the trap names. The
-harness installs `TrapStub.asm` at `CS=0:0xF000` as the ILL vector for every
-run, and `link-asm.mjs` starts code at `0x10` so vectors never overlap it.
-| `HeapRun.Mod` | allocation past the limit | `uart = HEAP!`, halted |
+Run `GcStress.Mod` or `GcAuto.Mod` the same way in place of `GcTest.Mod` to
+check explicit and automatic collection accounting; run `HeapOom.Mod` for the
+`HEAP!` failure path. `Heap` now imports `Gc`, so any program using `NEW`
+(including `Pointers`, `HeapProbe`, `HeapRun`, `DescMap`, `TrapGuard` and
+`GuardOk`) links `Gc.asm`, `Heap.asm`, `HeapCore.asm` and `RtStub.asm`.
+Run `TrapNil`, `TrapBounds` or `TrapAssert` without the heap modules; they need
+only the harness trap handler. The harness installs `TrapStub.asm` at
+`CS=0:0xF000` as the ILL vector for every run, and `link-asm.mjs` starts code
+at `0x10` so vectors never overlap it.
+| `HeapRun.Mod` | 400 allocations of 200 cells; automatic collection reclaims overwritten objects | halted, no `HEAP!` |
+| `HeapOom.Mod` | request larger than the heap after collection retry | `uart = HEAP!`, halted |
 
 Allocation now writes a header cell in front of each object, holding the
 address of its record type's descriptor; the descriptor cell lives in the
@@ -113,7 +121,7 @@ module data and carries the object's size in cells (`OOD16VOC.md` §21).
 ```sh
 ~/voc-ood16/install/bin/voc -OD -m ood16/fixtures/Pointers.Mod
 node ood16/link-asm.mjs linked.asm Pointers.asm ood16/rt/Heap.asm \\
-     ood16/stubs/RtStub.asm
+     ood16/rt/Gc.asm ood16/rt/HeapCore.asm ood16/stubs/RtStub.asm
 node ood16/run-asm.mjs linked.asm
 ```
 

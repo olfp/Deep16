@@ -3,13 +3,14 @@ MODULE Gc;
 
    Roots are the frame area (SP upward) and the statics (0x2000 up to the heap
    base). An object's header holds its descriptor; the descriptor's bitmap says
-   which cells are pointers. The heap end is Heap.Top, a variable.
+   which cells are pointers. The heap end is HeapCore.Top, a variable.
 
    Everything here is deliberately split into small procedures: a conditional
    branch reaches only 255 words, and a single-procedure collector overflowed
-   that by the time it had a sweep (§28). *)
+   that by the time it had a sweep (§28). HeapCore is imported directly so the
+   Heap wrapper can call Collect without a module import cycle. *)
 
-  IMPORT SYSTEM, Rt, Heap;
+  IMPORT SYSTEM, Rt, HeapCore;
 
   CONST
     DataLo = 2000H;    (* the linker's first module data base *)
@@ -19,7 +20,7 @@ MODULE Gc;
 
   VAR
     heapLo, heapHi: INTEGER;
-    marked, markedCells: INTEGER;
+    marked, markedCells, collections: INTEGER;
     runP, runLen: INTEGER;
     inList: BOOLEAN;
 
@@ -130,7 +131,7 @@ MODULE Gc;
       p := p + len
     END;
     IF inList THEN MemPut(runP + 1, runLen) END;
-    Heap.SetFree(list)
+    HeapCore.SetFree(list)
   END Sweep;
 
   PROCEDURE Marked*(): INTEGER;
@@ -143,21 +144,27 @@ MODULE Gc;
   BEGIN RETURN markedCells
   END LiveCells;
 
+  (* How many collections have run, manual or automatic. *)
+  PROCEDURE Collections*(): INTEGER;
+  BEGIN RETURN collections
+  END Collections;
+
   PROCEDURE Collect*;
     VAR i: INTEGER;
   BEGIN
     marked := 0; markedCells := 0;
-    heapHi := Heap.Top();
+    heapHi := HeapCore.Top();
     (* roots: the frame area... *)
     i := Rt.SP();
     WHILE i < StackTop DO Mark(Rt.StackGet(i)); INC(i) END;
     (* ...and the statics, which is where a module-level pointer lives *)
     i := DataLo;
     WHILE i < heapLo DO Mark(MemAt(i)); INC(i) END;
-    Sweep
+    Sweep;
+    INC(collections)
   END Collect;
 
 BEGIN
-  heapLo := Heap.Alloc(0);
+  heapLo := HeapCore.Alloc(0);
   heapHi := heapLo
 END Gc.

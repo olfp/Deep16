@@ -2001,6 +2001,47 @@ pointer remains the next heap improvement rather than a prerequisite for M1.
 * Descriptor-chain guards cover record types within one linked image. Cross-
   module imported base types would need descriptors emitted for every module's
   exported record types under one type-identity scheme.
-* Allocation still does not invoke `Gc.Collect` on exhaustion; the fixture
-  calls it explicitly. A real 32-bit heap top would also lift the `0x7F00`
-  ceiling and allow a collection trigger in `Heap.Alloc`.
+* The heap top remains a 16-bit signed `INTEGER` capped at `0x7F00`; a 32-bit
+  or unsigned address representation would lift the ceiling.
+
+
+## 42. Automatic collection on allocation failure
+
+The allocator no longer depends on a program calling `Gc.Collect` itself.
+`ood16/rt/HeapCore.Mod` now owns the allocator state and one allocation
+attempt (`Alloc` returns 0 when neither the free list nor the bump region can
+satisfy a request). `Gc` imports `HeapCore` directly, and `Heap` is the public
+wrapper that adds the retry:
+
+```
+p := HeapCore.Alloc(size)
+if p = 0:
+    collect once (with a nesting guard)
+    p := HeapCore.Alloc(size)
+    if p = 0: Rt.Fail        (* HEAP! *)
+```
+
+That breaks the former `Gc -> Heap` dependency without an import cycle. The
+collector still runs between ordinary generated frames, so the caller's live
+pointers remain in the conservative stack scan while temporary stack cells are
+cleared by `Pop`. `Heap.Alloc(0)` (the Gc initialisation probe) stays on
+`HeapCore`, and `Heap.Alloc` refuses a zero-size failure rather than looping.
+`Gc.Collections()` reports how many collections ran, manual or automatic.
+
+The module link line now needs `HeapCore.asm` alongside `Gc.asm` and
+`Heap.asm`; `Heap`'s import of `Gc` means any program using `NEW` also links
+`Gc.asm`. `HeapRun.Mod` (400 allocations of 200 cells while the previous object
+is overwritten) now finishes under automatic collection instead of printing
+`HEAP!`; `HeapOom.Mod` requests a block larger than the whole heap and still
+halts with `uart = HEAP!` after the one retry.
+
+### 42.1 Verified
+
+| Fixture | Result |
+|---|---|
+| `GcAuto.Mod` | 352 single-node allocations, no explicit `Gc.Collect`: `Collections() = 3`, `marked = 3`, `live = 603`, `free + live + lastAllocation = Top - Base`, `keptOk = TRUE`, `ok = 1` |
+| `GcStress.Mod` | explicit-collection accounting fixture unchanged: `markedSum:21`, `live:123`, `free:4100`, `balanced:TRUE`, `ok:1` |
+| `HeapRun.Mod` | completes 400 allocations with automatic collections, no `HEAP!` |
+| `HeapOom.Mod` | oversized `Heap.Alloc(30000)` collects once, retries, then `uart = HEAP!`, halted |
+| `GcTest` / `GcTest2` / `GcSweep` / `GcSweep2` / `GcStale` / `GcCoalesce` / `GcSplit` | unchanged |
+| `Pointers` / `HeapProbe` / `DescMap` | pass with the new `Gc.asm Heap.asm HeapCore.asm` link line |
