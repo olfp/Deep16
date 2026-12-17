@@ -18,6 +18,7 @@ import { encodePng, writePng } from './lib_png.mjs';
 import { flappyArtPack, pacmanArtPack, froggerArtPack } from './make_tile_font.mjs';
 import { froggerSpritePack } from './make_frogger_sprites.mjs';
 import { birdSpriteWords } from './make_bird_sprite.mjs';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOWCASE_BASE = 0x4A00;
@@ -92,6 +93,7 @@ function boot(scene) {
     packs: { flappy: flappyArtPack(), flappySprites: birdSpriteWords(),
               pacman: pacmanArtPack(), frogger: froggerArtPack(),
               froggerSprites: froggerSpritePack() },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const symbols = new Assembler().assemble(src.showcase).symbols;
 
@@ -149,7 +151,7 @@ function boot(scene) {
       RETI
       NOP
     fake_empty:
-      LDI -1
+      LSI R0, -1
       SMV AR0, R0
       MVS ES, R3
     fake_ret:
@@ -188,13 +190,13 @@ function boot(scene) {
     sim.registers[15] = 0;
   } else if (scene === 'pacman') {
     place(image.pacman);
-    sim.segmentRegisters = { CS: 0x2000, DS: 0x2000, SS: 0, ES: 0 };
+    sim.segmentRegisters = { CS: image.pacman.seg, DS: image.pacman.seg, SS: 0, ES: 0 };
     sim.registers[10] = 0x04A0;
     sim.registers[11] = RET_PC;
     sim.registers[15] = 0;
   } else if (scene === 'frogger') {
     place(image.frogger);
-    sim.segmentRegisters = { CS: 0x0600, DS: 0x0600, SS: 0, ES: 0 };
+    sim.segmentRegisters = { CS: image.frogger.seg, DS: image.frogger.seg, SS: 0, ES: 0 };
     sim.registers[10] = 0x04A0;
     sim.registers[11] = RET_PC;
     sim.registers[15] = 0;

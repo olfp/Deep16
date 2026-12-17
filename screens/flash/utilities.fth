@@ -47,7 +47,69 @@ variable ts-last drop
   loop
   cr ;
 
-: list ( "name" -- ) bl word count find type-slice ;
+
+\ ---- re-entrant chain loader --------------------------------------------
+\ The kernel SCREEN evaluates each slice in place in slice-buf.  A nested
+\ NEED would load the next slice into that same buffer and destroy the text
+\ the outer slice is still reading.  The first level evaluates in place; a
+\ nested NEED reloads the outer slice when it is done, because SLICE-FIND
+\ (it reads the master directory through slice-buf) and CHAIN both overwrite
+\ the buffer.  TIB still points at slice-buf and evaluate-slice has already
+\ restored the outer >IN, so the text is all that has to come back.  Two
+\ levels cover a slice that loads one dependency; deeper nesting reports an
+\ error instead of silently corrupting the source.  The loop lives in its own
+\ word so an early EXIT returns to CHAIN, which still drops the depth.
+variable chain-depth drop 0 chain-depth !
+create need-in 2 cells allot
+create chain-cur 2 cells allot
+create chain-next 2 cells allot
+
+: chain-loop ( -- )
+  begin
+    chain-depth @ 1- cells chain-cur + @
+    dup 512 u< 0= if drop exit then
+    slice drop
+    slice-buf @ 0x7f and 3 <> if exit then
+    ." ."
+    \ Keep CHAIN-CUR on the slice being evaluated: a nested NEED reloads it
+    \ from that index.  The link only becomes the next index afterwards.
+    slice-buf slice-link chain-depth @ 1- cells chain-next + !
+    slice-buf 8 cells + 2040 evaluate-slice
+    chain-depth @ 1- cells chain-next + @ chain-depth @ 1- cells chain-cur + !
+  again ;
+
+: chain ( first -- )
+  chain-depth @ 2 < if
+    chain-depth @ 1+ chain-depth !
+    chain-depth @ 1- cells chain-cur + !
+    chain-loop
+    cr
+    chain-depth @ 1- chain-depth !
+  else
+    drop ." chain: too deep" cr
+  then ;
+
+: need ( a u -- )
+  boot-loaded @ if 2drop exit then
+  \ Refuse a third level before SLICE-FIND: the lookup itself reads the
+  \ directory through slice-buf and would destroy the text still running.
+  chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
+  \ The nested evaluation moves the `>in` mirror past the outer text, and
+  \ returning to the interpreter would then adopt that stale offset.  Keep
+  \ the outer offset and put the mirror back when the load is done.
+  >in @ chain-depth @ cells need-in + !
+  2dup slice-find dup 0xffff = if
+    drop
+    if-need-xt @ ?dup if execute else 2drop then
+  else
+    >r 2drop ." Loading " sf-a @ sf-l @ type cr r> chain
+  then
+  \ The lookup and any load ran through slice-buf; reload the slice the
+  \ outer interpreter is still reading.
+  chain-depth @ 1 = if chain-cur @ slice drop then
+  chain-depth @ cells need-in + @ >in ! ;
+
+
 
 \ Publish the current head so the cache is cleared without moving the
 \ dictionary; the catalog words must be visible to the next interpreter line.

@@ -35,6 +35,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
@@ -54,7 +55,7 @@ globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const { buildImage } = await import('./make_image.mjs');
 const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
-const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR } = await import('./make_if_content.mjs');
+const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR, fileAttribute } = await import('./make_if_content.mjs');
 const { buildIfImage } = await import('./make_if_image.mjs');
 const { buildAssetWords } = await import('./make_flash_assets.mjs');
 
@@ -101,8 +102,16 @@ function bootConsole(img, slices, sym) {
     }
     return done();
   };
-  if (!pump(80_000_000, () => out.endsWith('\n> '))) {
+  const atPrompt = () => out.endsWith('\n> ') || out.endsWith('shell> ');
+  if (!pump(80_000_000, atPrompt)) {
     throw new Error('the board image did not reach the prompt');
+  }
+  if (out.endsWith('shell> ')) {
+    const from = out.length;
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    if (!pump(120_000_000, () => out.slice(from).endsWith('\n> '))) {
+      throw new Error('the native shell did not enter Forth');
+    }
   }
   const type = (text, cap = 30_000_000) => {
     const from = out.length;
@@ -123,7 +132,7 @@ function bootConsole(img, slices, sym) {
     return Number(m[1]);
   };
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     number,
     type,
     send,
@@ -149,7 +158,7 @@ function bootSilent(img, slices, sym) {
   }
   if (!waiting()) throw new Error('the image did not settle in read_line');
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + (addr & 0xffff)],
+    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
     steps: () => steps,
     sym,
   };
@@ -174,6 +183,7 @@ async function main() {
     bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
     defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const sym = mirror.result.symbols;
   for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',
@@ -199,11 +209,11 @@ async function main() {
   const booted = bootConsole(mirror, base, sym);
   // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
   // dict_base_var; the loader compares the metadata with the Forth constant.
-  const dictBase = booted.number('dict-base .') & 0xffff;
+  const dictBase = booted.number('dict-base .');
   const limit = booted.ds(sym.dict_limit_var);
   const here = booted.ds(sym.dp_var);
-  const start = booted.number('snapshot-base @ .') & 0xffff;
-  const initXt = booted.number('snapshot-init @ .') & 0xffff;
+  const start = booted.number('snapshot-base @ .');
+  const initXt = booted.number('snapshot-init @ .');
   const headCell = booted.ds(sym.current);
   const headValue = booted.ds(headCell);
   const build = ((booted.ds(sym.image_build_id + 1) << 16) |
@@ -301,7 +311,7 @@ async function main() {
   }
   lilaBooted.type('s" lila" need', 300_000_000);
   const lilaEnd = lilaBooted.ds(sym.dp_var);
-  const lilaInit = lilaBooted.number("' h-init .") & 0xffff;
+  const lilaInit = lilaBooted.number("' h-init .");
   const lila = capture(lilaBooted, 'lila-dict', lilaStart, lilaEnd, 1, lilaInit);
 
   // The Lila library heap: start a fresh session, record its baseline, then
@@ -311,7 +321,8 @@ async function main() {
   const varAddr = {};
   for (const w of ['l-hp', 'l-hused', 'l-hf', 'l-gcfloor', 'l-gc?', 'l-symblk',
                    'l-varsblk', 'l-src', 'l-code', 'l-nsym', 'l-sym-n', 'l-basehp']) {
-    varAddr[w] = lilaBooted.number(`${w} .`) & 0xffff;
+    // u. so an address above 0x7FFF is not printed as a negative number.
+    varAddr[w] = lilaBooted.number(`${w} u.`);
   }
   const heapVersion = lilaBooted.number('l-heap-version .');
   lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
@@ -472,6 +483,14 @@ async function main() {
     },
   };
 
+  // The shipping BF image omits the content slices (they live on IF), but the
+  // manifest keeps their metadata so the chess/UI tests can name them.
+  const contentObjects = {};
+  for (const [name, o] of Object.entries(contentBuild.manifest.objects)) {
+    if (!final.manifest.objects[name]) contentObjects[name] = o;
+  }
+  final.manifest.objects = { ...final.manifest.objects, ...contentObjects };
+
   if (!check) {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, final.bytes);
@@ -501,7 +520,9 @@ async function main() {
     });
     writeIfContent(IF_CONTENT_DIR, ifFiles);
     const ifImage = buildIfImage({
-      files: Object.entries(ifFiles).map(([name, data]) => ({ name, data })),
+      files: Object.entries(ifFiles).map(([name, data]) => ({
+        name, data, attr: fileAttribute(name),
+      })),
     });
     const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
     fs.writeFileSync(ifPath, ifImage.image);

@@ -182,7 +182,8 @@ board_main:
     NOP
 
     ; ---- the clocks at the start -----------------------------------------
-    LDI SEG_IO
+    LDI 0x7800
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0022
     MOV R2, R0
@@ -233,7 +234,8 @@ board_loop:
     NOP
 
     ; ---- the clocks at the end -------------------------------------------
-    LDI SEG_IO
+    LDI 0x7800
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0022
     MOV R2, R0
@@ -335,7 +337,8 @@ q_done:
     MOV R4, R3
     SL R4, 1
     ADD R3, R4                  ; three times the bank: write and display
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -466,7 +469,8 @@ report_char:
     MOV R2, R0
     ST LR, R2, 0
     ; ---- the UART --------------------------------------------------------
-    LDI SEG_IO
+    LDI 0x7800
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0040
     MOV R2, R0
@@ -509,7 +513,8 @@ rc_draw:
     LSI R5, 1
     SL R5, 15
     OR R1, R5
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     STS R1, ES, R3
     ; the next column
@@ -710,7 +715,7 @@ print_dec32:
     ; the count of the ten-thousands
     LDI 0
     MOV R6, R0
-    LDI -1
+    LSI R0, -1
     MOV R12, R0                 ; the count limit (65535)
 pd32_count:
     ; is the value at least 10000?

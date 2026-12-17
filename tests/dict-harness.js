@@ -10,7 +10,7 @@ process.env.D16SEG = '1';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ROOT } from './helpers.js';
+import { ROOT, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS, TYPES } from '../scripts/make_slices.mjs';
 
 const { buildImage } = await import('../scripts/make_image.mjs');
@@ -33,6 +33,7 @@ export const symbols = Deep16D16DImage.assembleNano({
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_UART: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 }).result.symbols;
 
 export const shipped = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'slices.bin'));
@@ -67,6 +68,7 @@ export const mirror = Deep16D16DImage.assembleNano({
   bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
   illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
   defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 mirror.words[symbols.image_build_id] = image.words[symbols.image_build_id];
 mirror.words[symbols.image_build_id + 1] = image.words[symbols.image_build_id + 1];
@@ -84,7 +86,10 @@ function machine(words, bytes, layout = image) {
     headerRanges: layout.headerRanges, dictFree: layout.dictFree,
   });
   sim.spiFlash.mem.set(bytes, SCREEN_BASE);
-  if (ifImage) sim.spiFlash.mem.set(ifImage, 0x0E0000);
+  // The IF volume occupies flash from 0x0E0000, which is slice 64 at the
+  // BF base. A custom BF image with content slices exceeds that window, so
+  // loading IF over it would overwrite the slices under test.
+  if (ifImage && bytes.length <= 64 * 4096) sim.spiFlash.mem.set(ifImage, 0x0E0000);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
@@ -93,7 +98,7 @@ function machine(words, bytes, layout = image) {
 
 // Boot with the UART mirror and drive the console. The caller gets `type` and
 // `number`, which wait for the DeepForth prompt again.
-export function bootConsole(bytes, { noUtil = false, ready = null } = {}) {
+export function bootConsole(bytes, { noUtil = false, ready = null, stayShell = false } = {}) {
   const layout = noUtil ? noUtilMirror : mirror;
   const sim = machine(layout.words, bytes, layout);
   let out = '';
@@ -109,9 +114,18 @@ export function bootConsole(bytes, { noUtil = false, ready = null } = {}) {
     }
     return done();
   };
-  const booted = ready ? () => out.includes(ready) : () => out.endsWith('\n> ');
+  const atShell = () => out.endsWith('shell> ');
+  const atForth = () => out.endsWith('\n> ');
+  const booted = ready ? () => out.includes(ready) : () => atShell() || atForth();
   if (!pump(120_000_000, booted)) {
     throw new Error('the board image did not reach the prompt');
+  }
+  if (!stayShell && ready === null && atShell()) {
+    const from = out.length;
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    if (!pump(120_000_000, () => out.slice(from).endsWith('\n> '))) {
+      throw new Error('the shell did not enter Forth');
+    }
   }
   const type = (text, cap = 30_000_000) => {
     const from = out.length;

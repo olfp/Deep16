@@ -30,7 +30,7 @@ test('the pacman block is a valid binary slice', () => {
   assert.equal(words[base + 9], BINARY_VERSION, 'payload version');
   assert.equal(words[base + 10], 0, 'entry offset');
   assert.equal(words[base + 11], man.words, 'word count matches the manifest');
-  assert.equal(words[base + 12], 0x2000, 'load segment');
+  assert.equal(words[base + 12], 0x5000, 'load segment');
   const pac = buildPacman();
   assert.equal(man.words, pac.max + 1);
   for (const [addr, value] of pac.words) {
@@ -52,7 +52,7 @@ test('the ted editor block is a valid runnable app slice', () => {
   assert.equal(words[base + 9], BINARY_VERSION, 'payload version');
   assert.equal(words[base + 10], 0, 'entry offset');
   assert.equal(words[base + 11], man.words, 'word count matches the manifest');
-  assert.equal(words[base + 12], 0x0800, 'load segment');
+  assert.equal(words[base + 12], 0x7000, 'load segment');
   const block = buildTed();
   assert.equal(man.words, block.max + 1);
   for (const [addr, value] of block.words) {

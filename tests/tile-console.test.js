@@ -123,7 +123,6 @@ test('the text attribute carries underline, bold and italic into the tilemap cel
   assert.ok(has(styled('C', 1)), 'italic page bit reached the cell');
 
   sim.memory[sym.text_attr] = 0x8000;
-  press('\n');                               // clear the ABC line buffer
 });
 
 test('German keyboard characters use the extra glyph slots', () => {

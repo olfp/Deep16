@@ -136,10 +136,11 @@ The effective 20-bit memory address is computed as `(segment << 4) + offset`. Wh
 **PSW Reset State**: `0x0000` (Shadow bit S=0, interrupts disabled)
 - This ensures boot code runs in normal context; the shadow context is entered only via SWI (§4.4), and PSW' resets to `0x0000` as well (§4.2)
 
-**Which instructions set N/Z/V/C** (decided 2026-10-13): only the ALU group and
-the shift group. **Loads do not set flags.** `LDI`, `LSI`, `LD`, `LDS`, `MOV`,
-`MVS`, `SMV` and the `SOP` moves leave NZVC exactly as they found it; so do
-stores, the branch instructions, and `SWI`/`RETI`.
+**Which instructions set N/Z/V/C** (decided 2026-10-13): the ALU group, the
+shift group, and the immediate loads `LDI`/`LSI` (N/Z from the loaded value,
+V/C cleared). **Memory and register moves do not set flags.** `LD`, `LDS`,
+`MOV`, `MVS`, `SMV` and the `SOP` moves leave NZVC exactly as they found it; so
+do stores, the branch instructions, and `SWI`/`RETI`.
 - This is the common convention: 6502, 6809, ARM without S, RISC-V without Zicsr and
   the Z80 all leave the flags alone across a load, because the loaded *data* is not
   the result of the arithmetic the flags describe. MIPS is the usual counter-example,
@@ -297,7 +298,7 @@ The destination write of a read always uses active-bank semantics (while
 
 | Instruction | Format | Binary Encoding | Register Transfer | Notes |
 |-------------|---------|-----------------|-------------------|-------|
-| **LDI** | `LDI imm` | `0 imm15` | `R0 ← sign_extend(imm15)` | Sign extends 15-bit immediate; see §3.4 on the reachable set |
+| **LDI** | `LDI imm` | `0 imm15` | `R0 ← imm15` | Zero-extends the 15-bit field (ISA revision B); reaches `0x0000–0x7FFF`, see §3.4 |
 | **LSI** | `LSI Rd, imm` | `1111110 Rd4 imm5` | `Rd ← sign_extend(imm5)` | Small immediate load |
 | **MOV Rd, Rs, imm** | `MOV Rd, Rs, imm` | `111110 Rd4 Rs4 imm2` | `Rd ← {Rs, Rs<<1, Rs+2, (Rs<<1)\|1}[imm2]` | Normal with forwarding; PC source = own+1 |
 | **MVS Rd, Sx** | `MVS Rd, Sx` | `111111110 0 Rd4 seg2` | `Rd ← Sx` | Read segment register |
@@ -312,39 +313,39 @@ in SMV (§3.3), above all `SMV Rx, APC`. A PC source always yields the
 architectural own address + 1 — what makes `LINK` (`imm2 = 2`) return past a
 delay slot (§6.2.1) and `SMV Rx, APC` work inside one (§6.2.2).
 
-**The values a single LDI can reach.** `sign_extend(imm15)` copies bit 14 of the
-field into bit 15, so the two high bits of the result are not independent — they
-are always equal. Measured over all 32768 fields, R0 takes exactly the values
-`0x0000–0x3FFF` (bits 14,15 = 0,0) and `0xC000–0xFFFF` (bits 14,15 = 1,1).
-The other two quarters, **`0x4000–0x7FFF` and `0x8000–0xBFFF`, no single LDI can
-produce**, and no field value stands for them: the field that would have bit 14
-set has bit 15 set too, and vice versa.
+**The values a single LDI can reach.** Since ISA revision B (`!!ISAREV2.md`,
+Change B) the 15-bit field is **zero-extended**: `R0 ← imm15`. A single `LDI`
+therefore loads exactly `0x0000–0x7FFF`; bit 15 is never set, and `0x8000–0xFFFF`
+needs a second word.
 
-Consequences worth writing down, because the failure is silent:
+Consequences worth writing down:
 
-- `LDI 0x4000` loads `0xC000`, and `LDI 0x7000` loads `0xF000` — not what was
-  written. Writing the low 15 bits of a `0x4xxx–0x7xxx` pattern gives the wrong
-  answer, not an error.
-- To build one, load the low 14 bits (bit 14 clear, so the value comes back
-  exactly) and set the bits that are missing: `LDI 0x3000; OR R0, 14` for
-  `0x7000`. `OR Rd, imm` is `Rd OR (1 << imm)` (§3.7); **`TBC Rd, imm` is not** —
-  it is test-and-*clear*, `Rd AND (1 << imm)` (§3.7), so it removes a bit.
-- The Forth kernel already carries this in a comment at `bios_f1`
-  (`LDI 0x0070; SL R0, 8`, because `LDI 0x7000` would be `0xF000`).
+- `LDI 0x4000` loads `0x4000` and `LDI 0x7FFF` loads `0x7FFF`. The old
+  sign-extending rule (`R0 ← sign_extend(imm15)`, which loaded `0xC000` and
+  `0xFFFF` for those two) ended with revision B; the assembler now refuses an
+  operand outside `0..0x7FFF` instead of silently loading a different value.
+- A negative constant in `-16..-1` is one `LSI Rd, k` (same length, same N/Z);
+  anything else above `0x7FFF` is the two-word recipe
+  `LDI V>>1` + `MOV R0, R0 << 1` (even) or `<< 1 + 1` (odd), which reaches every
+  16-bit value. `OR Rd, imm` sets bit `imm` (`Rd OR (1 << imm)`, §3.7) and
+  `TBC`/`CLRB` test-and-*clear* it.
+- Pointers and data above `0x7FFF` (the BIOS copy at `0x4A00`, the dictionary at
+  `0x5800`, the Forth float block at `0x6000`) are now one plain `LDI label`; the
+  old `LDI label - 0x4000; OR R0, 14` and `LDI label / 2; SL R0, 1` workarounds
+  are gone.
 
 **LWI is an assembler mnemonic, not an opcode.** There is no `LWI` encoding and
 no core decodes one. It exists so an author can write the 16-bit pattern they
-mean rather than the field that happens to produce it:
+mean rather than the field that produces it:
 
     LWI X   assembles as   LDI b15(X)
 
-where `b15(X)` is the 15-bit field with `sign_extend(b15(X)) = X`, or *no such
-field exists* — in which case the assembler reports an error rather than
-assembling something else. By the table above, `b15(X)` exists exactly when
-bits 14 and 15 of `X` agree, and then `b15(X) = X` with the top bit cleared.
-So `LWI 0xFF00` assembles as `LDI 0x7F00`, and `LWI 0x7000` is refused with a
-recipe. Both halves of the reachable set are one instruction; the other two
-quarters need the `LDI`/`OR` pair, and `LWI` says so instead of guessing.
+where `b15(X)` is the 15-bit field with `zero_extend(b15(X)) = X`, or *no such
+field exists* — in which case the assembler reports an error with the two-word
+recipe instead of assembling something else. Since the field is zero-extended,
+`b15(X) = X` for `0x0000–0x7FFF` and there is none for `0x8000–0xFFFF`:
+`LWI 0x7FFF` assembles as `LDI 0x7FFF`, and `LWI 0x8000` is refused with
+`LDI 0x4000 / MOV R0, R0 << 1`.
 
 ### **3.5 PSW Operations**
 

@@ -190,7 +190,7 @@ CLR  3          ; Clear bit 3 (Carry)
 
 **Load Immediate:**
 ```assembly
-LDI 0x1234       ; R0 = 0x1234 (sign-extended)
+LDI 0x1234       ; R0 = 0x1234 (zero-extended 15-bit field)
 LSI R1, 15       ; R1 = 15 (5-bit signed immediate -16..15)
 ```
 
@@ -946,10 +946,10 @@ LDI  0           ; R0 = 0
 LDI  1           ; R0 = 1
 
 ; Generate -1
-LDI  -1          ; R0 = 0xFFFF (sign-extended)
+LSI  R0, -1      ; R0 = 0xFFFF (LSI sign-extends 5 bits)
 
 ; Generate 0xFFFF (all ones)
-LDI  -1          ; R0 = 0xFFFF
+LSI  R0, -1      ; R0 = 0xFFFF
 
 ; Generate 0xF000 (screen segment)
 LDI  0x0FFF

@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { loadBrowserScripts, ROOT, bdosSource } from './helpers.js';
+import { loadBrowserScripts, ROOT, bdosSource, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
 const { buildImage } = await import('../scripts/make_image.mjs');
 
@@ -77,6 +77,7 @@ export function bootNative() {
     bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
     defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   });
   const sym = image.result.symbols;
   // The heap file on IF carries the build id it was captured with; stamp the

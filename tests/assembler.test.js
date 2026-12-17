@@ -292,15 +292,15 @@ test('a Jcc error is reported rather than encoded', () => {
 
 // ---------------------------------------------------------------------------
 // LWI is an assembler mnemonic, not an opcode: "LWI X" assembles as
-// "LDI b15(X)", where b15(X) is the 15-bit field that sign-extends back to X,
-// and X with no such field is an error.
+// "LDI b15(X)", where b15(X) is the 15-bit field the zero-extending core reads
+// back as X (ISA revision B, !!ISAREV2.md Change B), and X with no such field
+// is an error.
 
 test('LWI assembles as LDI b15(X): a pattern one LDI can express', () => {
   const cases = [
-    // X, and the field that sign-extends to it
+    // X, and the field that zero-extends to it
     [0x0000, 0x0000], [0x00FF, 0x00FF], [0x1234, 0x1234], [0x3FFF, 0x3FFF],
-    [0xC000, 0x4000], [0xFF00, 0x7F00], [0xFFFF, 0x7FFF],
-    [-1, 0x7FFF],                                    // -1 is the pattern 0xFFFF
+    [0x4000, 0x4000], [0x7FFF, 0x7FFF],
   ];
   for (const [x, field] of cases) {
     const res = assemble(`LWI ${x}\n`);
@@ -311,15 +311,15 @@ test('LWI assembles as LDI b15(X): a pattern one LDI can express', () => {
 });
 
 test('LWI refuses a pattern no single LDI can reach', () => {
-  // sign_extend copies bit 14 into bit 15, so the top two bits cannot be set
-  // independently: 0x4000-0x7FFF and 0x8000-0xBFFF are unreachable.
-  for (const x of [0x4000, 0x4001, 0x7000, 0x7FFF, 0x8000, 0xABCD, 0xBFFF]) {
+  // zero_extend copies the 15-bit field straight through, so bit 15 is
+  // unreachable: 0x8000-0xFFFF (and their negative spelling) are refused.
+  for (const x of [0x8000, 0x8001, 0xC000, 0xFFFF, -1, -32768]) {
     const res = assemble(`LWI ${x}\n`);
     assert.equal(res.success, false, `LWI ${x} should be refused`);
     assert.match(res.errors.join('; '), /not representable by LDI/);
   }
-  // Both boundaries of the two reachable ranges still work.
-  for (const x of [0x3FFF, 0xC000]) {
+  // Both boundaries of the reachable range still work.
+  for (const x of [0x0000, 0x7FFF]) {
     assert.equal(assemble(`LWI ${x}\n`).success, true, `LWI ${x}`);
   }
 });
@@ -333,25 +333,29 @@ test('LWI rejects a value that is not a 16-bit pattern at all', () => {
 });
 
 test('the recipe LWI suggests for a refused pattern actually works', () => {
-  // The message has to name a sequence that assembles and runs, or it is worse
-  // than no message. Note OR Rd, imm is "Rd OR (1 << imm)"; TBC is
-  // test-and-CLEAR and would silently drop a bit.
-  for (const x of [0x4000, 0x7000, 0x8000, 0xABCD, 0xBFFF]) {
+  // The message has to name a sequence that assembles and loads X, or it is
+  // worse than no message. "LDI V>>1" then one MOV imm2 shift reaches every
+  // 16-bit pattern under zero-extension.
+  for (const x of [0x8000, 0xABCD, 0xBFFF, 0xC000, 0xFFFF]) {
     const err = assemble(`LWI ${x}\n`).errors[0];
     const recipe = err.split('Build it instead: ')[1];
     assert.ok(recipe, `no recipe offered for ${x}`);
-    assert.doesNotMatch(recipe, /\bTBC\b/, 'TBC clears a bit, it does not set one');
-    const words = wordsOf(assemble(`${recipe}\n`));
-    assert.ok(words.length >= 1, `recipe does not assemble: ${recipe}`);
+    assert.equal(recipe.split('\n').length, 2, `recipe should be two words: ${recipe}`);
+    const res = assemble(`${recipe}\n`);
+    assert.equal(res.success, true, `recipe does not assemble: ${recipe}`);
+    assert.equal(res.memoryChanges.length, 2, `recipe should be two words: ${recipe}`);
+    const built = ((res.memoryChanges[0].value & 0x7FFF) << (recipe.includes('+ 1') ? 1 : 1))
+      | (recipe.includes('+ 1') ? 1 : 0);
+    assert.equal(built & 0xFFFF, x, `recipe ${recipe} builds the wrong value`);
   }
 });
 
 test('LWI works inside an expression, like every other immediate', () => {
-  assert.equal(assemble('LWI 0xC000 + 0x0100\n').memoryChanges[0].value, 0x4100);
-  assert.equal(assemble('LWI 0xFF00 - 0x0100\n').memoryChanges[0].value, 0x7E00);
+  assert.equal(assemble('LWI 0x1000 + 0x0100\n').memoryChanges[0].value, 0x1100);
+  assert.equal(assemble('LWI 0x7F00 - 0x0100\n').memoryChanges[0].value, 0x7E00);
   assert.equal(assemble('LWI 0x00FF + 1\n').memoryChanges[0].value, 0x0100);
   // And it is refused through an expression too, not only as a literal.
-  assert.equal(assemble('LWI 0x4000 + 0\n').success, false);
+  assert.equal(assemble('LWI 0x8000 + 0\n').success, false);
 });
 
 // ---- duplicate labels and overlapping .org (MEMFIXPLAN phase 0) ----------
@@ -401,4 +405,69 @@ test('the D16D kernel has no duplicate labels and no overlaps', () => {
   });
   assert.equal(res.success, true, res.errors.join('; '));
   assert.deepEqual(res.overlap, [], 'the shipping kernel has no double writes');
+});
+
+// ---- .include preprocessing ----------------------------------------------
+
+test('.include expands another source at the current point', () => {
+  const res = assemble('.org 0\n.include "asm/part.asm"\n  LDI VALUE\n', {
+    includeFiles: { 'asm/part.asm': '.equ VALUE, 42\n  .word 0x1234\n' },
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.deepEqual(res.memoryChanges.map((c) => [c.address, c.value]),
+                   [[0, 0x1234], [1, 42]]);
+  assert.equal(res.symbols.VALUE, 42);
+});
+
+test('.include is recursive and keeps defines and conditionals across files', () => {
+  const res = assemble('.org 0\n.include "asm/outer.asm"\n', {
+    defines: { FLAG: 1 },
+    includeFiles: {
+      'asm/outer.asm': '.include "./inner.asm"\n  LDI INNER\n',
+      'asm/inner.asm': '.equ INNER, 0x55\n.ifdef FLAG\n  .word 0xAA\n.else\n  .word 0xBB\n.endif\n',
+    },
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.deepEqual(res.memoryChanges.map((c) => c.value), [0xAA, 0x55]);
+  assert.equal(res.symbols.INNER, 0x55);
+});
+
+test('.include reports cycles with the file chain', () => {
+  const res = assemble('.org 0\n.include "asm/a.asm"\n', {
+    includeFiles: {
+      'asm/a.asm': '.include "asm/b.asm"\n',
+      'asm/b.asm': '.include "asm/a.asm"\n',
+    },
+  });
+  assert.equal(res.success, false);
+  assert.match(res.errors.join('; '), /Circular \.include: asm\/a\.asm -> asm\/b\.asm -> asm\/a\.asm/);
+});
+
+test('.include reports missing files and missing resolvers', () => {
+  const missing = assemble('.org 0\n.include "asm/a.asm"\n', {
+    includeFiles: { 'asm/a.asm': '.include "asm/missing.asm"\n' },
+  });
+  assert.equal(missing.success, false);
+  assert.match(missing.errors.join('; '), /asm\/a\.asm:1: Included file not found: asm\/missing\.asm/);
+
+  const noResolver = assemble('.org 0\n.include "asm/a.asm"\n', { resolveInclude: null });
+  assert.equal(noResolver.success, false);
+  assert.match(noResolver.errors.join('; '), /no include resolver provided/);
+});
+
+test('an error inside an include names that file, and later lines keep their source line', () => {
+  const res = assemble('.org 0\n.include "asm/bad.asm"\n  BADOP\n', {
+    includeFiles: { 'asm/bad.asm': '  BADINSTR\n' },
+  });
+  assert.equal(res.success, false);
+  assert.match(res.errors.join('; '), /asm\/bad\.asm:1: Unknown instruction: BADINSTR/);
+  assert.match(res.errors.join('; '), /Line 3: Unknown instruction: BADOP/);
+});
+
+test('an includeFiles Map resolves the same paths as a plain object', () => {
+  const res = assemble('.org 0\n.include "asm/part.asm"\n', {
+    includeFiles: new Map([['asm/part.asm', '  .word 0xBEEF\n']]),
+  });
+  assert.equal(res.success, true, res.errors.join('; '));
+  assert.equal(res.memoryChanges[0].value, 0xBEEF);
 });

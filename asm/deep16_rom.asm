@@ -20,14 +20,16 @@ bios_init:
     ; DS = 0xF800 (Current CS/BIOS)
     ; ES = 0x0000 (Target RAM)
     
-    LDI 0x7800      ; sign extended to F800
+    LDI 0x7C00  ; sign extended to F800
+    MOV R0, R0 << 1
     MVS DS, R0
     
     LDI 0x0000
     MVS ES, R0
     
     ; Copy trampoline to 0x0080
-    LDI 0x5000      ; emulate old ESD, DE=1, ER=10
+    LDI 0x6800  ; emulate old ESD, DE=1, ER=10
+    MOV R0, R0 << 1
     LPSW R1
     OR R1, R0
     SPSW R1          ; R10 uses ES
@@ -57,7 +59,8 @@ bios_init:
     NOP
 
 trampoline_code:
-    LDI 0x7800      ; sign exteneded to R0 = 0xF8000
+    LDI 0x7C00  ; sign exteneded to R0 = 0xF8000
+    MOV R0, R0 << 1
     LSI R1, 0       ; R1 = 0x0000
     JML R0          ; Jump to F800:0000
     NOP
@@ -70,7 +73,8 @@ trampoline_end:
 .code
 startup_rom:
     ; Jump to BIOS Init (0xF800:bios_init)
-    LDI 0x7800      ; sign exgtended to F800
+    LDI 0x7C00  ; sign exgtended to F800
+    MOV R0, R0 << 1
     MOV R2, R0      ; R2 = BIOS segemnt
 
     LDI bios_init - bios_entry  ; Load bios_init addr

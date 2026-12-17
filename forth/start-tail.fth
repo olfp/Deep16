@@ -18,6 +18,9 @@
   start-mode 3 = if
     s" lila-dict" load-dict 0= if s" lila" need then
     s" lila" evaluate
+  then
+  0xFA20 @ ?dup if
+    dup 128 u< if 0xFA22 swap evaluate then
   then ;
 
 marker snapshot-marker

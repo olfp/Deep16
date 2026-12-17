@@ -816,14 +816,12 @@ daraus für das Buch folgt. Abgeschlossene und überholte Pläne liegen in
 | `SCROLLPLAN.md` | 4-Richtungs-Scrolling, 26-Zeilen-Ring, CLS-Budget | 🟡 RTL/Terminal, Helper und Demo umgesetzt; CPU ~10.7 %/Frame bei 1 px/Frame; Gowin-CLS offen | — |
 | `TODO.md` | offene FiT-Scrolling-Integration (One-Way-Redraw, Demo, Messung, CLS) | ⛔ offen | — |
 | `FLOATIMPL.md` | Integer ↔ Float-Konvertierung | ⛔ Design-Notiz, nichts umgesetzt | ❌ kein Buchinhalt (FPU fehlt) |
-| `FPUEMUPLAN.md` | FPU-Emulation über den ILL-Trap | ⛔ Design vereinbart, nichts umgesetzt | ❌ kein Buchinhalt (FPU fehlt) |
 | `FROGPLAN.md` | Frogger auf der FiT-Tile-Engine | ⛔ Plan | — |
 | `GFX.md`, `GFXOVERV.md` | Grafik-Subsystem GCoP | 🟡 Design-Phase, **ferne Zukunft** | ❌ kein Buchinhalt |
 | `IMPROVE.md` | Decode-Aufräumen im RTL-Kern | ⛔ geplant, nicht angewandt | — |
 | `NEXT.md` | offene TODOs: Assembler-`include`, BIOS-Auslagerung | ⛔ offen (PSRAM erledigt, gestrichen) | — |
 | `SLIMPLAN.md` | Flächenbudget des 9K-Builds | 🟡 Design-Notiz, Budget und Modulaufteilung gemessen | — |
 | `SOFTPCM.md` | Software-PCM über I2S auf dem 9K | 🟡 Design-Notiz; der I2S-Sender ist gebaut (ADVARCH §4) | — |
-| `TILESIM.md` | FiT-Grafik im Simulator und in der IDE | ⛔ geplant | — |
 | `VERSIONING.md` | getrennte Versionen für CPU, FPGA, BIOS | 🟡 vereinbart, mit dem nächsten Versionssprung umzusetzen | — |
 
 ### Archiviert (`archive/`)
@@ -838,13 +836,27 @@ daraus für das Buch folgt. Abgeschlossene und überholte Pläne liegen in
 | `ILLTRAP.md` | umgesetzt in core3, Assembler und allen Kernen |
 | `VERILOG.md` | Kern gebaut, in der IDE und im Buch; `doc/Deep16-RTL.md` ist die lebende Referenz |
 | `deep16_project_summary.md` | überholt (siehe „State of the project" in `README.md`) |
+| `BIOSKBDPLAN.md` | umgesetzt (PS/2-Setup im BIOS, 2026-12-05) |
+| `DEVIPLAN.md` | umgesetzt (Device-Specifier für Slice-Tools, 2026-12-08) |
+| `FATPLAN.md` | umgesetzt (FAT32 im BDOS, 2026-12-06) |
+| `FPUEMUPLAN.md` | P0–P4 umgesetzt, inkl. D16D und Forth-Oberfläche |
+| `FORTHASM.md` | umgesetzt als ladbares `asm`-Slice |
+| `OAMPLAN.md` | umgesetzt und board-verifiziert (2026-11-02) |
+| `SERIALERR.md` | behoben (`screens/flash/edit.fth`, 2026-11-25) |
+| `SYNC_NOTE.md` | BIOS/BDOS-Refactor gelandet |
+| `TILESIM.md` | ersetzt durch `TILESIM-IMPL.md` |
+| `TILE256.md` | 256-Tile-Route umgesetzt; ersetzt durch `TILE256B.md` |
+| `TILE256B.md` | umgesetzt (256 Tiles, 24 Sprite-Gruppen) |
+| `TYPEPLAN.md` | umgesetzt (4 Nov 2026) |
 
 ### Referenzdokumente (keine Pläne)
 
-`ARCHREV.md` (umgesetzte ISA-Revision, im Buch), `MEMMAP.md`, `HARDWARE.md`,
-`OPTIMIZE.md`, `STYLE.md`, `FORTH.md`, `VIDEO.md`, `USERFLASH.md`,
-`D16MINI.md` (Handbuch und Historie des Boards) — sie beschreiben den Ist-Stand
-und werden nicht archiviert.
+`doc/ArchRev.md` (umgesetzte ISA-Revision, im Buch), `doc/Memory-Map.md`,
+`doc/Hardware.md`, `doc/Optimize.md`, `STYLE.md`, `doc/Forth.md`,
+`doc/Video.md`, `doc/User-Flash.md`, `doc/D16Mini.md` (Handbuch und Historie
+des Boards), `doc/D16ProgMan.md`, `doc/Memory-Layout.md`, `doc/ISA-Eval.md`,
+`doc/Lila-Tutorial.md` — sie beschreiben den Ist-Stand und werden nicht
+archiviert.
 
 ### Warum GFX draußen bleibt
 

@@ -63,7 +63,7 @@ needs the bootstrap work described below.
 | `start-mode` | Path |
 |---:|---|
 | 0 | base only — used by `make_dicts` for the `boot-dict` capture |
-| 1 | Forth: base + `util-dict` |
+| 1 | Shell: native `shbin`; `forth` loads `util-dict` and enters Forth |
 | 2 | Forth+Asm: base + `util-dict` + `asm-dict` |
 | 3 | Lila: base + `lila-dict` + `lila` |
 
@@ -226,7 +226,7 @@ formatter in the BDOS.
 - [x] `need` reads a moved source from IF via `need-if`/`if-need-xt`; the
       vector is reinstalled after a snapshot boot (`need-if-xt2`).
 - [x] Move the remaining sources/apps/games/samples/assets to IF; the shipping
-      BF image is 60 slices (start, bdos, dicts, base, heap).
+      BF image is 63 slices (start, bdos, dicts, base, heap, shbin).
 - [x] `run`/`ted` load apps from IF; `ted` selects the target volume from the
       launcher's startup block.
 - [x] Retired the BF copies of `sd-inc` and the games menu.
@@ -234,7 +234,7 @@ formatter in the BDOS.
       handles definitions spanning chunks.
 
 ### Phase 5 — final cut
-- [x] BF to 64 slots (shipping image 60; `buildSlices` refuses >64).
+- [x] BF to 64 slots (shipping image 63; `buildSlices` refuses >64).
 - [x] IF at `0x0E0000`–`0x3FFFFF` (unchanged geometry).
 - [x] Rebuild/flash the bitstream and the IF image on the board (2026-12-14).
 - [x] Full suite and docs; board boot verified.
@@ -247,6 +247,45 @@ Phase 2: complete.
 Phase 3: complete. Shipping BF is WP except the start chain; write tests use a writable image.
 Phase 4: complete; the content cut and the final 60-slice image boot on the board.
 Phase 5: complete.
+
+### Resident shell, IF .EXE and special slots (2026-12-16)
+
+The resident shell is the native assembly binary `asm/shell.asm` (`shbin` in
+BF slices 59–62, segment `0x9000`), loaded by the kernel before Forth. It
+provides the `shell> ` loop and `dir`, `copy`, `rename`/`ren`,
+`delete`/`del`, `run`, `load`, `list`, `ted`, `help`, `cls`, `forth` and
+`shell`. `screens/flash/shell.fth` is the Forth wrapper layer loaded with
+`util-dict`: its command words call the native implementations through the
+kernel `shell-cmd` primitive (`0x9000:0x0010`), and `load` stays Forth-side
+because it evaluates source. Unknown top-level tokens are still offered to
+the hook (`DS:0xFA00`) after normal Forth lookup; built-in commands win and
+`shell-try` invokes native `run` for `.EXE` names. The default device is
+`IF:`; explicit `BF:`, `IF:` and `SD:` prefixes and wildcard directory modes
+are unchanged, with BF slice fallback when the IF volume is absent.
+
+Executables are `.EXE` files on IF in the chunked `0xD16E` format: magic,
+version, flags, a 16-bit checksum over the chunk descriptors and payload,
+entry segment/offset and up to 32 `{segment, offset, count, words}` chunks.
+The loader validates the header, entry point, segment bounds and truncation
+before copying into the active slot (`0x5000`, data `0x6000`) or a special
+slot and far-calling it. `FORTH.EXE` is a valid active-slot image with code
+at `0x5000` and a data chunk at `0x6000`; `PACMAN.EXE`, `FLAPPY.EXE` and
+`FROGGER.EXE` share the active slot (`CS=DS=0x5000`). `TED.EXE` is special:
+the FAT attribute byte carries `0x40` SPECIAL and `0x80` RESIDENT/CALLABLE
+(archive stays `0x20`, so Ted is `0xE0`); `0x80` without `0x40` is rejected.
+Special `.EXE`s are discovered from the attribute, not a kernel table, and
+`call-far` runs them with `CS=0x7000`, `DS=SS=0x8000` and a separate stack,
+restoring the caller's active slot and data stack.
+
+BDOS open/create accepts an optional attribute byte in the mode word's high
+byte, and close/update preserves it. Shell copy uses it to copy the source
+attribute; rename keeps the entry attribute; `dir` hides only the FAT
+hidden/system bits (`0x06`), not `0x40`/`0x80`. Rename and delete flush the
+IF cache before returning so entries survive a remount. The IF flash flush
+now calls the page programmer without the slice-header bit-15 write-protect
+check, which cannot apply to raw disk sectors and previously dropped a
+block-first sector whose first word had bit 15 set (also affecting copy and
+write `swrite`).
 
 Phase 4 work found two FAT defects:
 
@@ -343,12 +382,8 @@ confirmed on the board.
 
 ### Board follow-up: R15 probe, FAT12 straddle, chess content (2026-12-14)
 
-- The runtime-assembler `r15ok` probe hung on the board, so the R15 check is
-  now BDOS function 42 / the Forth word `r15-test`: `MOV/ADD` build the expected
-  PC + 1, `ADD R5, R15` compares the architectural read, and only then
-  `ADD R15, R4` jumps to a marker. It returns 0x1234 on success and 0x0BAD on a
-  wrong read without sending the PC anywhere. The BDOS chapter grew from
-  0x4000 to 0x4800 (nine slices); the shipping BF image still fits 64 slots.
+- The temporary R15 probe (`r15ok`, then BDOS function 42 / `r15-test`) was
+  removed once the corrected core was confirmed on the board.
 - FAT12 entries are 12 bits, so the entry for an odd cluster can start at byte
   511 of a FAT sector and span the next sector. `fat12_get`/`fat12_set` read or
   wrote the second byte past the sector buffer; files whose chain crosses
@@ -358,10 +393,6 @@ confirmed on the board.
 - `defer`/`is`/`[is]` from `main`'s `forth/start.fth` and the TO return fix
   were added; the chess sources (`chess`, `chessui-art`, `chess-sound`,
   `chessui`) are on IF as CHESS.FTH, CHESSART.FTH, CHESSSND.FTH, CHESSUI.FTH
-  with `if-file` aliases. `chess`, `chess-sound` and standalone `chessui-art`
-  load in the host harness; `chessui` after `chess` still fails with a
-  corrupted token (`\x04over`) because the chess tail's `is` stores leave 22
-  items on the data stack and the streamed IF loader interacts badly with that
-  state (main leaves 24 items too but its re-entrant BF loader copes). This
-  needs a proper `>IN`/stack fix in the IF loader or the `is`/`to` data-stack
-  cleanup.
+  with `if-file` aliases. The re-entrant IF loader (7638632) queues nested
+  `need`s and resumes the parent by offset, so `chessui` after `chess` loads
+  with its engine, art and sound sources.

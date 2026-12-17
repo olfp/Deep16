@@ -16,7 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage } from './helpers.js';
+import { assemble, bdosBlockImage, loadBrowserScripts, MEM_WORDS, ROOT, placeSys, sysBlockImage, makeIncludeResolver } from './helpers.js';
 import { buildSlices, SCREEN_BASE, SLICE_WORDS } from '../scripts/make_slices.mjs';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
@@ -45,6 +45,7 @@ const kernel = assemble(kernelSource,
 const relocated = globalThis.Deep16D16DImage.assembleNano({
   kernel: kernelSource,
   defines: { D16D: 1, CONSOLE_MIRROR: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 const sym = relocated.result.symbols;
 const imageWords = relocated.words;
@@ -150,10 +151,21 @@ const boot = (() => {
   // dictionary): 22M steps today, and the cap leaves headroom for a few more
   // catalog slices. Record `here` at the banner, before the Forth utilities
   // load, so the free count can be checked against the here it printed.
-  for (let i = 0; i < 60_000_000 && !out.includes('> '); i++) {
+  for (let i = 0; i < 60_000_000 && !out.endsWith('shell> ') && !out.endsWith('\n> '); i++) {
     step(1);
     if (bannerHere === null && out.includes(' free')) {
       bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
+    }
+  }
+  // The board boots into the resident shell; enter the Forth REPL once for
+  // the Forth-level tests that follow.
+  if (out.endsWith('shell> ')) {
+    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+    for (let i = 0; i < 120_000_000 && !out.endsWith('\n> '); i++) {
+      step(1);
+      if (bannerHere === null && out.includes(' free')) {
+        bannerHere = sim.memory[(DS_SEG << 4) + sym.dp_var];
+      }
     }
   }
   return out;
@@ -682,8 +694,6 @@ test('dir BF: filters names and shows the start slice', () => {
   const pac = line('dir BF:pac*');
   assert.match(pac, new RegExp(`pacman/BIN\\s+${pacFirst}\\b`));
   assert.doesNotMatch(pac, /lila/);
-  assert.match(line('dir pac*'), /pacman\/BIN/,
-               'a bare pattern defaults to BF');
 
   assert.match(line('dir BF:lila'),
                new RegExp(`lila/TXT\\s+${lilaFirst}\\b`));
@@ -695,8 +705,6 @@ test('dir BF: filters names and shows the start slice', () => {
                'the separator before the type is arbitrary');
   assert.match(line('dir BF:*.txt'), /lila\/TXT/,
                'the type match is case-insensitive');
-  assert.match(line('dir *.TXT'), /lila\/TXT/,
-               'a bare suffix pattern defaults to BF');
   assert.doesNotMatch(line('dir BF:*.ZZZ'), /\/TXT/);
   assert.match(line('dir BF:*TXT'), /dir: bad wildcard/);
   assert.match(line('dir BF:**TXT'), /dir: bad wildcard/);
@@ -825,7 +833,7 @@ test('game-load copies the pacman binary slice into its segment', () => {
   const seg = slices.words[base + 12];
   assert.equal(slices.words[base + 8], 0xd16b, 'slice magic');
   assert.equal(slices.words[base + 9], 1, 'slice version');
-  assert.equal(seg, 0x2000, 'load segment');
+  assert.equal(seg, 0x5000, 'load segment');
   const count = slices.words[base + 11];
   assert.equal(count, man.words);
 
@@ -868,7 +876,7 @@ test('run starts pacman from flash and returns to the prompt', () => {
   // The far call leaves the kernel's thread and Pac-Man takes over segment
   // 0x2000 with its own DS. It waits for the frame toggle in the status word,
   // and `q` far-returns to the loader. The status bit 3 marks a queued key.
-  const SEG = 0x2000;
+  const SEG = 0x5000;
   const state = (a) => sim.memory[(SEG << 4) + a];
   const from = out.length;
   for (const ch of 'run pacman\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
@@ -944,10 +952,10 @@ test('run ted loads the app slice, draws, and returns to the prompt', () => {
   let entered = false;
   for (let i = 0; i < 20_000_000; i++) {
     step(1);
-    if (sim.segmentRegisters.CS === 0x0800) { entered = true; break; }
+    if (sim.segmentRegisters.CS === 0x7000) { entered = true; break; }
     if (out.indexOf('\r\n> ', from) >= 0) break;
   }
-  assert.ok(entered, 'ted took over CS=0x0800');
+  assert.ok(entered, 'ted took over CS=0x7000');
 
   sim.kbdBuffer.push(0x0F);             // ^O: open a slice
   for (const ch of 'hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
@@ -1047,23 +1055,26 @@ test('the PS/2 setup is a non-blocking BIOS state machine', () => {
   assert.equal(sym.bdos_ps2_init, undefined, 'BDOS no longer owns the init');
   assert.equal(sym.bps2_done, undefined, 'the BDOS sender guard is gone');
   const src = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-  assert.doesNotMatch(src, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
+  const bios = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
+  assert.doesNotMatch(src + bios, /\bbps2_/, 'no flat/BDOS PS/2 implementation is left');
+  assert.doesNotMatch(src, /bios_entry:/, 'the BIOS source lives in bios.asm');
+  assert.match(src, /\.include "asm\/bios\.asm"/, 'forth_nano includes the BIOS');
 
   // Function 8 arms it; the four console poll points advance it under D16D,
   // while the simulator/IDE mirror build leaves the machine idle.
-  assert.match(src, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
+  assert.match(bios, /bios_f8:[\s\S]*?LDI ps2_start - BIOS_BASE/,
                'f8 starts the BIOS state machine');
-  assert.match(src, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f16:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
                'constat pumps the state machine');
-  const pumps = src.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
+  const pumps = bios.match(/LDI ps2_pump - BIOS_BASE/g) ?? [];
   assert.ok(pumps.length >= 5,
     `getch/getstr/constat/kbd-read and f24 advance the sequence (${pumps.length} call sites)`);
-  assert.match(src, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
+  assert.match(bios, /bios_f24:[\s\S]*?LDI ps2_pump - BIOS_BASE/,
                'f24 steps the state machine');
   assert.ok(src.indexOf('LDI ps2_wait_boot') > 0 &&
             src.indexOf('LDI ps2_wait_boot') < src.indexOf('hello_msg'),
             'the kernel waits for the setup before the banner');
-  const f1 = src.slice(src.indexOf('bios_f1:'), src.indexOf('bios_uart_ready:'));
+  const f1 = bios.slice(bios.indexOf('bios_f1:'), bios.indexOf('bios_uart_ready:'));
   assert.match(f1, /LDI ps2_start - BIOS_BASE/,
                'binit arms the sequence without waiting');
 

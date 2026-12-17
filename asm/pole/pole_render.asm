@@ -115,7 +115,8 @@ pole_render:
     ; HALF_Q16 = 0xAE0C = 0x8000 + 0x2E0C
     LDI HALF_Q16_LO
     MOV R1, R0
-    LDI -16384                 ; 0xC000
+    LDI 0x6000  ; 0xC000
+    MOV R0, R0 << 1
     ADD R0, R0                 ; 0x8000 (the 17-bit sum wraps)
     ADD R0, R1                 ; 0xAE0C
     MOV R3, R0                 ; keep the value: LDI would clobber R0
@@ -141,7 +142,8 @@ pole_render:
     MOV R3, R0
     SL R3, 1                   ; bit 0: the write bank, bit 1: the display bank
     OR R3, R0
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -247,7 +249,8 @@ band_done:
     ST R3, R2, 0
 
     ; ---- compose the 80x24 visible map ----------------------------------
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 7
     MOV R5, R0                 ; the sub-cell mask
@@ -582,7 +585,8 @@ row_next:
 row_done:
 
     ; ---- the sprites ----------------------------------------------------
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     ; slots 0 and 1: the player, two 32x32 halves, 64x32, bottom centre
     LDI 0
@@ -758,7 +762,8 @@ opp_next:
     MOV R3, R0
     SL R3, 1
     OR R3, R0
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -901,7 +906,7 @@ de_done:
 ; would overwrite the return address this helper is holding.
 ; ---------------------------------------------------------------------------
 fill_sky:
-    LDI -15
+    LSI R0, -15
     CMP R3, R0
     JN fs_mid
     NOP
@@ -910,7 +915,8 @@ fill_sky:
     JZ fs_fill
     NOP
 fs_mid:
-    LDI -30
+    LDI 0x7FF1
+    MOV R0, R0 << 1
     CMP R3, R0
     JN fs_plain
     NOP

@@ -23,7 +23,8 @@ main:
     LPSW R12
     LDI  0x07FF
     AND  R12, R0
-    LDI  0x5800      ; Sign-extends to 0xD800 at runtime (DE=1, ER=11)
+    LDI 0x6C00  ; Sign-extends to 0xD800 at runtime (DE=1, ER=11)
+    MOV R0, R0 << 1
     OR   R12, R0
     SPSW R12
 

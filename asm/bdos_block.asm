@@ -24,7 +24,7 @@
 ; unknown. The table holds in-segment offsets: BDOS runs with CS=BDOS_SEG, so
 ; the dispatcher reads the word with LDS R2, CS, R3 and JMPs to it.
 .ifdef D16NANO
-.equ BDOS_FN_COUNT, 43          ; 0..29 slice FS, 30..40 SD/FAT, 42 r15-test
+.equ BDOS_FN_COUNT, 42          ; 0..41: base, slice FS and SD/FAT
 .else
 .equ BDOS_FN_COUNT, 27          ; 0..26; 24..26 are the graphics register helpers
 .endif
@@ -90,7 +90,6 @@ BDOS_JTABLE:
     .word bdos_fat_find
     .word bdos_media_check
     .word bdos_fat_dev
-    .word bdos_r15_test
 .endif
 
 
@@ -768,8 +767,7 @@ fcr_ok:
         LDS R3, CS, R2
         LDI 0x1000
         MOV R4, R0
-        LDI 1
-        SL R0, 14
+        LDI 0x4000
         OR R4, R0
         OR R3, R4
         LDI bd_name_scratch
@@ -1189,7 +1187,7 @@ fd_wren_ok:
         NOP
 
 fd_wait:
-        LDI 0x7FFF
+        LSI R0, -1
         MOV R6, R0
 fd_wait_again:
         LDI 0x80
@@ -1546,8 +1544,7 @@ bdos_read_slice:
     MVS ES, R0               ; 0x8000: the BDOS slice buffer
     LDI slice_read
     MOV R5, R0
-    LDI brs_back / 2
-    SL R0, 1
+    LDI brs_back
     MOV R12, R0
     JMP R5
     NOP
@@ -1735,11 +1732,8 @@ bdos_palette:
     SL R1, 4                 ; bank * 16
     SL R2, 1                 ; pair * 2
     ADD R1, R2
-    LDI 0x2080               ; 0x6080 cannot be an LDI immediate: it sign-extends
+    LDI 0x6080
     MOV R2, R0
-    LDI 1
-    SL R0, 14
-    OR R2, R0
     ADD R1, R2
     MOV R3, R4
     LDI 0x00FF
@@ -2417,6 +2411,14 @@ f_rn:
 f_rj:
     .word 0
 f_rk:
+    .word 0
+
+; New-entry attribute for FAT open/create (reserved bits 6/7 carry the
+; special/resident EXE flag on our IF volume).
+.org 0x07B3
+f_new_attr:
+    .word 0x20
+f_req_attr:
     .word 0
 
 .org 0x0A00
@@ -3793,7 +3795,8 @@ ifr_have:
     LDI f_io_off
     MOV R2, R0
     LDS R7, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 256
     MOV R5, R0
@@ -3831,7 +3834,8 @@ fat_if_load_block:
     ST LR, R3, 0
     ADD R3, 1
     STS R3, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x0FFF
     INV R0
@@ -3841,8 +3845,7 @@ fat_if_load_block:
     ADD R1, R0
     MOV R7, R1
     LSI R1, 1
-    LDI ifr_back / 2
-    SL R0, 1
+    LDI ifr_back
     MOV R12, R0
     LDI slice_read
     MOV R5, R0
@@ -3939,7 +3942,8 @@ ifw_have:
     LDI f_io_off
     MOV R2, R0
     LDS R7, CS, R2
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 256
     MOV R5, R0
@@ -4006,7 +4010,8 @@ fat_if_flush:
     STS R1, CS, R2
     LDI bd_wr_es
     MOV R2, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     STS R0, CS, R2
     LDI bd_wr_ds
     MOV R2, R0
@@ -4031,10 +4036,10 @@ fat_if_flush:
     LDI 0x2000
     SL R0, 1
     MOV R10, R0
-    LDI ifl_hook / 2
-    SL R0, 1
+    LDI ifl_hook
     MOV R11, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R1, 0
     LDI bd_wr_src
@@ -4042,7 +4047,8 @@ fat_if_flush:
     STS R1, CS, R2
     LDI bd_wr_es
     MOV R2, R0
-    LDI 0x4300
+    LDI 0x6180
+    MOV R0, R0 << 1
     STS R0, CS, R2
     LDI bd_wr_ds
     MOV R2, R0
@@ -4050,7 +4056,12 @@ fat_if_flush:
     STS R0, CS, R2
     LDI 2048
     MOV R3, R0
-    LDI fw_part2
+    ; Raw disk sectors have no slice header, so skip fw_part2's bit-15
+    ; write-protect check: any byte pattern may occur at cache offset 0.
+    LDI bd_tmp
+    MOV R2, R0
+    STS R3, CS, R2
+    LDI fw_unprot
     MOV PC, R0
     NOP
 ifl_hook:
@@ -6129,11 +6140,18 @@ fat12_set_ok1:
     JMP R5
     NOP
     AND R0, R0
-    JZ fat12_set_word
+    JZ fat12_set_read_ok
     NOP
     LDI fat_fat_set_err
     MOV PC, R0
     NOP
+fat12_set_read_ok:
+    ; The read moved f_lba to S+1; write A back to S, then B to S+1.
+    LDI f_lba_lo
+    MOV R2, R0
+    LDS R1, CS, R2
+    SUB R1, 1
+    STS R1, CS, R2
 fat12_set_word:
     LDI f_x
     MOV R2, R0
@@ -8550,8 +8568,9 @@ fat_create_name:
     MOV R3, R0
     ADD R3, R7
     ADD R3, 11
-    LDI 0x20
-    MOV R1, R0
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
     STS R1, DS, R3
     LDI f_free_lba_lo
     MOV R6, R0
@@ -8658,6 +8677,16 @@ fat_update_entry:
     LDI f_ent_off
     MOV R2, R0
     LDS R7, CS, R2
+    ; attr byte at +11 (creates/overwrites keep the requested attribute)
+    LDI FAT_BUF_B
+    MOV R3, R0
+    ADD R3, R7
+    LDI 11
+    ADD R3, R0
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    STS R1, DS, R3
     LDI FAT_BUF_B
     MOV R3, R0
     ADD R3, R7
@@ -9832,9 +9861,32 @@ fat_open:
     LDI f_y
     MOV R2, R0
     STS R1, CS, R2
+    ; R4 = mode | (new_attr << 8). Keep the low byte as the read/write mode
+    ; and the high byte as the attribute for creates/overwrites (0 -> 0x20).
+    LDI 0x00FF
+    MOV R3, R0
+    MOV R1, R4
+    AND R1, R3
     LDI f_pick_mode
     MOV R2, R0
-    STS R4, CS, R2
+    STS R1, CS, R2
+    MOV R1, R4
+    SR R1, 8
+    AND R1, R1
+    LDI f_req_attr
+    MOV R2, R0
+    STS R1, CS, R2
+    MOV R1, R4
+    SR R1, 8
+    AND R1, R1
+    JNZ fopen_attr_have
+    NOP
+    LDI 0x20
+    MOV R1, R0
+fopen_attr_have:
+    LDI f_new_attr
+    MOV R2, R0
+    STS R1, CS, R2
     LDI f_mounted
     MOV R2, R0
     LDS R1, CS, R2
@@ -9928,6 +9980,31 @@ fopen_norm_ok:
     MOV PC, R5
     NOP
 fopen_not_dir:
+    ; Existing file opened for write: a nonzero requested attribute replaces
+    ; the entry's attribute; otherwise keep the attribute found in the dir.
+    LDI f_req_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    AND R1, R1
+    JNZ fopen_attr_explicit
+    NOP
+    LDI f_ent_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_new_attr
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI fopen_attr_done
+    MOV PC, R0
+    NOP
+fopen_attr_explicit:
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_attr
+    MOV R2, R0
+    STS R1, CS, R2
+fopen_attr_done:
     LDI f_ent_clus_lo
     MOV R6, R0
     MOV R12, R0
@@ -10069,6 +10146,12 @@ fopen_create2:
 fopen_fill:
     LSI R1, 1
     LDI f_h_valid
+    MOV R2, R0
+    STS R1, CS, R2
+    LDI f_new_attr
+    MOV R2, R0
+    LDS R1, CS, R2
+    LDI f_ent_attr
     MOV R2, R0
     STS R1, CS, R2
     LDI f_ent_clus_lo
@@ -11391,6 +11474,13 @@ fdel_touch:
     LINK
     JMP R5
     NOP
+    ; Delete has no handle close to flush the write-back cache.
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
     LSI R0, 0
     MOV R10, R0
     LDI fat_pop
@@ -11721,6 +11811,13 @@ fren_flush:
     MOV PC, R5
     NOP
 fren_ok:
+    ; Persist the directory sector now; there is no open handle to close.
+    MOV R12, R0
+    LDI fat_if_flush
+    MOV R5, R0
+    LINK
+    JMP R5
+    NOP
     LSI R0, 0
     MOV R10, R0
     LDI fat_pop
@@ -12587,7 +12684,7 @@ fsa_read_ret:
     MVS DS, R0
     LSI R2, 0
     LDS R3, DS, R2
-    LDI -1
+    LSI R0, -1
     MOV R4, R0
     CMP R3, R4
     JZ fsa_found
@@ -12630,7 +12727,7 @@ fsa_nx_keep:
     LDI bd_prev
     MOV R2, R0
     LDS R7, CS, R2
-    LDI -1
+    LSI R0, -1
     MOV R3, R0
     CMP R7, R3
     JNZ fsa_prev_ok
@@ -12666,8 +12763,7 @@ fsa_prev_ret:
     LDI 0x1000
     MOV R4, R0
     OR R3, R4
-    LDI 1
-    SL R0, 14
+    LDI 0x4000
     OR R3, R0                   ; magic 5 + continuation flag + type
     LDI bd_type
     MOV R2, R0
@@ -13021,34 +13117,3 @@ f_h1:
     .word 0
     .word 0
     .word 0
-
-; ---- BDOS function 42: r15-test ( -- n ) ---------------------------------
-; A safe in-kernel probe for the core3 R15 read. MOV/ADD build the expected
-; PC + 1 from the MOV's own address, then ADD R5, R15 stores the architectural
-; R15 and is compared. Only when that matches does the word exercise
-; ADD R15, R4 as a jump to a known marker. Returns 0x1234 on success and
-; 0x0BAD on a wrong R15 read, so a broken core cannot send the PC anywhere.
-.org 0x3FC0
-.code
-bdos_r15_test:
-    LSI R5, 0
-    MOV R6, PC
-    ADD R6, 2                ; ADD is two words below MOV: expected = M+3
-    ADD R5, R15              ; R5 = 0 + R15 = ADD's address + 1
-    CMP R5, R6
-    JNZ r15_test_fail
-    NOP
-    LSI R4, 1
-    ADD R15, R4              ; PC <- PC + 1 + 1, skipping the next word
-    LDI 0x0BAD               ; skipped when R15 is right
-r15_test_ok:
-    LDI 0x1234
-    LSI R1, 0
-    JML R10
-    NOP
-r15_test_fail:
-    LDI 0x0BAD
-    LSI R1, 0
-    JML R10
-    NOP
-

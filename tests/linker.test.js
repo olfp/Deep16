@@ -30,6 +30,33 @@ test('a flat link reproduces direct assembly word for word', () => {
   assert.deepEqual(Array.from(linked.flatView.words), Array.from(expected));
 });
 
+test('a link forwards includeFiles and resolveInclude to chapter assembly', () => {
+  const viaFiles = linker().link({
+    chapters: [Linker.flat({
+      id: 'flat',
+      sources: ['.org 0\n.include "asm/inc.asm"\n'],
+    })],
+    window: 0x40,
+    includeFiles: { 'asm/inc.asm': '.word 0x1234\n' },
+  });
+  assert.equal(viaFiles.flatView.success, true, viaFiles.flatView.errors.join('; '));
+  assert.equal(viaFiles.flatView.words[0], 0x1234);
+
+  const viaResolver = linker().link({
+    chapters: [Linker.flat({
+      id: 'flat',
+      sources: ['.org 0\n.include "asm/second.asm"\n'],
+    })],
+    window: 0x40,
+    resolveInclude: (request) => {
+      assert.equal(request, 'asm/second.asm');
+      return '.word 0x5678\n';
+    },
+  });
+  assert.equal(viaResolver.flatView.success, true, viaResolver.flatView.errors.join('; '));
+  assert.equal(viaResolver.flatView.words[0], 0x5678);
+});
+
 test('the manifest names the flat chapter and its window', () => {
   const linked = flat('NOP\n', { window: 0x20 });
   assert.equal(linked.manifest.format, 1);
@@ -156,9 +183,14 @@ const { buildImage, crc16 } = await import('../scripts/make_image.mjs');
 test('the Phase 2c image keeps the linker output stable', () => {
   const img = buildImage();
   // Moved by the pre-banner PS/2 wait, the fast-path state machine, the
-  // slice-511 bound, the sd-base boot line, and the Forth utilities boot load.
-  assert.equal(img.build, 'f224d6439af02279', 'build id changed');
-  assert.equal(crc16(img.words), 0x94a5, 'image bytes changed');
+  // slice-511 bound, the sd-base boot line, the Forth utilities boot load,
+  // the ISA revision B LDI migration (zero-extended 15-bit immediate), the
+  // BIOS source split into asm/bios.asm, and the native Phase 1 BDOS/FAT
+  // boot loader in the free kernel gap and the shell input restore mirror update
+  // (the source-hash build id moves; the assembled words besides those changes
+  // and the stamped id do not). The CRC changes with the stamped id.
+  assert.equal(img.build, 'e625dac0b4609171', 'build id changed');
+  assert.equal(crc16(img.words), 0x3dfe, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 9343);
+  assert.equal(img.biosWords, 9516);
 });

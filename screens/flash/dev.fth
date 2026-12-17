@@ -206,26 +206,7 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   loop drop
   dir-col @ 0<> if cr then ;
 
-: dir ( "dev" -- )
-  bl word count dup 0= if
-    2drop s" *" bf-dir exit
-  then
-  dev-prefix dev-fat
-  dup 0< if drop bf-dir exit then
-  dup 0= if drop bf-dir exit then
-  drop
-  dup 0= if 2drop s" *" sd-dir-xt @ execute exit then
-  sd-dir-xt @ execute ;
-
 : bf-run ( a u -- ) slice-run ;
-: run ( "name" -- )
-  parse-target dev-fat
-  dup 0< if drop bf-run exit then
-  dup 0= if drop bf-run exit then
-  drop
-  dup 0= if ." run: missing name" cr 2drop exit then
-  sd-run-xt @ execute ;
-
 : bf-load ( a u -- )
   \ The user asked for this one, so load it even when boot-loaded says the
   \ snapshot covered the boot modules: a soft reset can leave that flag set
@@ -233,39 +214,24 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
   \ slice links, so a bad continuation index cannot stop it halfway.
   2dup slice-find
   dup 0xffff = if
-    drop ." load: no slice " type cr exit
+    drop
+    if-need-xt @ ?dup if execute
+    else ." load: no slice " type cr then
+    exit
   then
   >r 2drop r>
   >r ." Loading " sf-a @ sf-l @ type cr r> chain ;
 
-: load ( "name" -- )
-  parse-target dev-fat
-  dup 0< if drop bf-load exit then
-  dup 0= if drop bf-load exit then
-  drop
-  dup 0= if ." load: missing name" cr 2drop exit then
-  sd-load-xt @ execute ;
-
-\ list: the BF catalog reader is `type-slice` from utilities; SD uses the
-\ expansion's page reader.
 : bf-list ( a u -- ) find type-slice ;
-: list ( "name" -- )
-  parse-target dev-fat
-  dup 0< if drop bf-list exit then
-  dup 0= if drop bf-list exit then
-  drop
-  dup 0= if ." list: missing name" cr 2drop exit then
-  sd-list-xt @ execute ;
-
 \ ted: optional BF or SD target. The app reads the startup block at DS:0x2F00
 \ before it runs; Lila writes the same block from its own code later.
 : ted-clear ( -- )
-  0x9000 seg-base!
+  0x8000 seg-base!
   0 0x2F00 es!
   0xF000 seg-base! ;
 
 : ted-start ( a u dev -- )
-  0x9000 seg-base!
+  0x8000 seg-base!
   0x2ED7 0x2F00 es!
   0x2F01 es!
   0 0x2F02 es!
@@ -274,24 +240,6 @@ s" EMPTSTSPRTXTBINPCMSFNTDIRPCKRLLULWCHKSCRSYSDICHEP" type-codes swap move
     over i + c@ 0x2F04 i + es!
   loop 2drop
   0xF000 seg-base! ;
-
-: ted ( "name" -- )
-  parse-target              ( a u dev )
-  dup 0< if drop 0 then     \ a bare name is a BF target
-  over 0= if
-    dup 0= if
-      2drop drop ted-clear
-      use-if s" TED.BIN" sd-run-xt @ execute exit
-    then
-    ." ted: missing SD file name" cr 2drop drop exit
-  then
-  over 12 > if
-    ." ted: name too long" cr 2drop drop exit
-  then
-  \ The editor itself lives on IF; the startup block carries 1 (SD) or
-  \ 2 (IF) so the app can select the target volume itself.
-  ted-start
-  use-if s" TED.BIN" sd-run-xt @ execute ;
 
 \ ---- copy and rename ------------------------------------------------------
 \ The file tools take two targets. `copy` accepts BF:/SD: on both sides;
@@ -315,7 +263,7 @@ create cp-src-buf 32 cells allot
 
 : parse-one ( -- f )
   parse-target
-  dup 0< if 2drop 0 exit then
+  dup 0< if drop 2 then     \ a bare shell target defaults to IF:
   tgt-d ! tgt-u ! tgt-a ! 1 ;
 
 : cp-save-src ( -- )
@@ -323,26 +271,6 @@ create cp-src-buf 32 cells allot
   tgt-u @ 31 min cp-src-u !
   tgt-a @ cp-src-buf tgt-u @ 31 min move
   cp-src-buf cp-src-a ! ;
-
-: copy ( "src dst" -- )
-  parse-one 0= if ." copy: use BF: or SD:" cr exit then
-  cp-save-src
-  parse-one 0= if ." copy: missing destination" cr exit then
-  cp-src-a @ cp-src-u @ cp-src-d @
-  tgt-a @ tgt-u @ tgt-d @
-  cp-xt @ execute ;
-
-: rename ( "old new" -- )
-  parse-one 0= if ." rename: use BF: or SD:" cr exit then
-  tgt-d @ 0= if ." rename: BF: not supported" cr exit then
-  cp-save-src
-  parse-one 0= if ." rename: missing new name" cr exit then
-  tgt-d @ 0= if ." rename: BF: not supported" cr exit then
-  tgt-d @ cp-src-d @ <> if
-    ." rename: both names must be on one volume" cr exit
-  then
-  tgt-d @ 2 = if use-if else use-sd then
-  cp-src-a @ cp-src-u @ tgt-a @ tgt-u @ rn-xt @ execute ;
 
 variable sv-a drop
 variable sv-u drop
@@ -437,24 +365,16 @@ variable bf-n drop
     bf-off @ 2040 + bf-off !
   repeat ;
 : save ( a u "name" -- )
-  parse-target dev-fat
-  dup 0< if drop bf-save exit then
+  parse-target
+  dup 0< if drop 2 use-if then
   dup 0= if drop bf-save exit then
-  drop
+  dup 1 = if drop use-sd else dup 2 = if drop use-if else drop use-if then then
   dup 0= if ." save: missing name" cr 2drop 2drop exit then
   sds @ execute ;
 
 : bf-delete ( na nu -- )
   find dup no-link = if drop ." delete: not found" cr exit then
   bf-remove ;
-: delete ( "name" -- )
-  parse-target dev-fat
-  dup 0< if drop bf-delete exit then
-  dup 0= if drop bf-delete exit then
-  drop
-  dup 0= if ." delete: missing name" cr 2drop exit then
-  sd-delete-xt @ execute ;
-
 \ Flush the header cache so the redefinitions above are visible. Re-publishing
 \ the current head to a scratch cell keeps the dictionary where it is.
 variable dev-head drop

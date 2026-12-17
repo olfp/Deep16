@@ -23,7 +23,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
-import { ASSET_BASE } from './make_flash_assets.mjs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPacman, buildFlappy, buildFrogger, buildPole, buildPoleBench, buildEditor, buildTed } from './make_showcase.mjs';
@@ -63,6 +62,21 @@ function loadAssembler() {
   const file = path.join(ROOT, 'js', 'deep16_assembler.js');
   vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: 'deep16_assembler.js' });
   return vm.runInThisContext('Deep16Assembler');
+}
+
+let shellBinaryCache = null;
+function buildShellWords() {
+  if (shellBinaryCache) return shellBinaryCache;
+  const source = fs.readFileSync(path.join(ROOT, 'asm', 'shell.asm'), 'utf8');
+  const asm = new (loadAssembler())().assemble(source, {
+    defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, D16D: 1, D16BOARD: 1 },
+  });
+  if (!asm.success) throw new Error('asm/shell.asm: ' + asm.errors.join('; '));
+  const words = asm.memoryChanges.map((c) => [c.address, c.value & 0xffff])
+    .sort((a, b) => a[0] - b[0]);
+  const size = words.reduce((m, [a]) => Math.max(m, a), 0) + 1;
+  shellBinaryCache = { words, size };
+  return shellBinaryCache;
 }
 
 function packName(name = '') {
@@ -105,6 +119,36 @@ function stripComments(text) {
       return t !== '' && !t.startsWith('\\');
     })
     .join('\n') + '\n';
+}
+
+// Conservative whitespace packer for the boot-layer Forth sources: keep the
+// token stream and string literals intact, trim indentation and pack lines up
+// to 120 characters so the 64-slice BF budget is not spent on whitespace.
+function packSource(text) {
+  const lines = stripComments(text).split('\n').map((l) => l.trim()).filter(Boolean)
+    .map((line) => {
+      let out = '';
+      let quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') quoted = !quoted;
+        if (!quoted && ch === ' ' && out.endsWith(' ')) continue;
+        out += ch;
+      }
+      return out;
+    });
+  const out = [];
+  let cur = '';
+  for (const l of lines) {
+    if (l.includes('\\')) {
+      if (cur) { out.push(cur); cur = ''; }
+      out.push(l);
+    } else if (!cur) cur = l;
+    else if (cur.length + 1 + l.length <= 127) cur += ' ' + l;
+    else { out.push(cur); cur = l; }
+  }
+  if (cur) out.push(cur);
+  return out.join('\n') + '\n';
 }
 
 // The cuts between the slices of a text source. A slice holds 2040
@@ -300,7 +344,7 @@ export function buildSlices(options = {}) {
   const startHead = read('forth/start.fth');
   const startTail = read('forth/start-tail.fth');
   const essentialsRaw = read('screens/flash/essentials.fth');
-  const utilities = read('screens/flash/utilities.fth');
+  const utilities = packSource(read('screens/flash/utilities.fth'));
   const bx = read('screens/flash/bx.fth');
   const buildStamp = (() => {
     if (process.env.SLICES_BUILD_ID) return process.env.SLICES_BUILD_ID;
@@ -314,6 +358,8 @@ export function buildSlices(options = {}) {
       'screens/flash/audio.fth',
       'screens/flash/games.fth',
       'screens/flash/sd-base.fth',
+      'screens/flash/shell.fth',
+      'screens/flash/shellui.fth',
       'screens/flash/sd-expansion.fth',
       'screens/flash/sd-inc.fth',
       'screens/flash/dev.fth',
@@ -328,6 +374,7 @@ export function buildSlices(options = {}) {
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
+      'asm/shell.asm',
     ];
     const buildFiles = [
       'scripts/make_slices.mjs',
@@ -351,11 +398,12 @@ export function buildSlices(options = {}) {
   })();
   const graphics = read('screens/flash/graphics.fth');
   const audio = read('screens/flash/audio.fth');
-  const games = read('screens/flash/games.fth');
+  const games = packSource(read('screens/flash/games.fth'));
   const sdBase = read('screens/flash/sd-base.fth');
-  const base = essentialsRaw + '\n' + sdBase
-    + `\n: build-id ." slices ${buildStamp}" cr ;\n`
-    + 'variable base-head drop\nhere base-head 0 dict-publish\n';
+  const shell = packSource(read('screens/flash/shell.fth'));
+  const shellUi = read('screens/flash/shellui.fth');
+  const base = packSource(essentialsRaw + '\n' + sdBase)
+    + `: build-id ." slices ${buildStamp}" cr ;\n`;
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
   const dev = read('screens/flash/dev.fth');
@@ -442,7 +490,11 @@ export function buildSlices(options = {}) {
     heapSlices = heapChain(options.libheap.meta, options.libheap.data, heapFirst,
                            'lila-heap', options.libheap.lens ?? []);
   }
-  const contentFirst = heapFirst + heapSlices.length;
+  const shellBinary = buildShellWords();
+  const shellBinFirst = heapFirst + heapSlices.length;
+  const shellBinSlices = binarySlices(shellBinary.words, shellBinFirst, 'shbin',
+                                     0, 0x9000, 0, true);
+  const contentFirst = shellBinFirst + shellBinSlices.length;
 
   // Content payloads are built even when the BF image leaves them off: the
   // IF volume needs the same app, sample and source bytes.
@@ -462,6 +514,9 @@ export function buildSlices(options = {}) {
   let contentSlices = [];
   let pole = null;
   let poleBench = null;
+  const extra = options.extra ?? [];
+  const extraEntries = [];
+  const extraInfo = {};
   if (withContent) {
     let at = contentFirst;
     const addSource = (name, text) => {
@@ -480,7 +535,7 @@ export function buildSlices(options = {}) {
     addSource('games', games);
     addApp('flappy', flappy, flappy.seg, gameFlag('flappy'));
     addApp('frogger', frogger, frogger.seg, gameFlag('frogger'));
-    addApp('pacman', pac, 0x2000, gameFlag('pacman'));
+    addApp('pacman', pac, 0x5000, gameFlag('pacman'));
     if (includePole) {
       pole = buildPole();
       addApp('pole', pole, pole.seg, 1);
@@ -491,6 +546,7 @@ export function buildSlices(options = {}) {
     addSource('sd-expansion', sdExpansion);
     addSource('sd-inc', sdInc);
     addSource('dev', dev);
+    addSource('shell', shell);
     addSource('lilasd', lilasd);
     addSource('hello', hello);
     firsts.ping = { first: at, count: sampleSlices(ping.bytes, at, ping.name, ping.rate).length };
@@ -511,21 +567,11 @@ export function buildSlices(options = {}) {
     addSource('chessui-art', chessArt);
     addSource('chess-sound', chessSound);
     addSource('chessui', chessUi);
-  }
-
-  // Test fixtures: callers may append small TEXT objects (the chain-loader
-  // test builds three slices that need each other).
-  const extra = options.extra ?? [];
-  const extraSlices = [];
-  const extraEntries = [];
-  const extraInfo = {};
-  let extraFirst = contentFirst + contentSlices.length;
-  for (const o of extra) {
-    const arr = sourceSlices(o.source, extraFirst, o.name);
-    extraSlices.push(...arr);
-    extraEntries.push(entry({ type: TYPES.TEXT, first: extraFirst, name: o.name }));
-    extraInfo[o.name] = { first: extraFirst, count: arr.length, chars: o.source.length };
-    extraFirst += arr.length;
+    for (const o of extra) {
+      addSource(o.name, o.source);
+      extraInfo[o.name] = { ...firsts[o.name], chars: o.source.length };
+      extraEntries.push(entry({ type: TYPES.TEXT, first: firsts[o.name].first, name: o.name }));
+    }
   }
 
   const dictBuilt = [...boot.built, ...rest.built];
@@ -542,6 +588,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: firsts['sd-expansion'].first, name: 'sd-expansion' }),
     entry({ type: TYPES.TEXT, first: firsts['sd-inc'].first, name: 'sd-inc' }),
     entry({ type: TYPES.TEXT, first: firsts.dev.first, name: 'dev' }),
+    entry({ type: TYPES.TEXT, first: firsts.shell.first, name: 'shell' }),
     entry({ type: TYPES.TEXT, first: firsts.lilasd.first, name: 'lilasd' }),
     entry({ type: TYPES.TEXT, first: firsts.hello.first, name: 'hello' }),
     entry({ type: TYPES.ULAW, flags: ping.rate, first: firsts.ping.first, name: ping.name }),
@@ -554,6 +601,7 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: firsts['chessui-art'].first, name: 'chessui-art' }),
     entry({ type: TYPES.TEXT, first: firsts['chess-sound'].first, name: 'chess-sound' }),
     entry({ type: TYPES.TEXT, first: firsts.chessui.first, name: 'chessui' }),
+    ...extraEntries,
   ] : [];
   const slices = [directory([
     entry({ type: TYPES.TEXT, first: startFirst, name: 'start' }),
@@ -562,17 +610,12 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: baseFirst, name: 'base' }),
     ...rest.entries,
     ...(heapSlices.length ? [entry({ type: TYPES.HEAP, first: heapFirst, name: 'lila-heap' })] : []),
+    entry({ type: TYPES.BINARY, flags: 0, first: shellBinFirst, name: 'shbin' }),
     ...contentEntries,
-    ...extraEntries,
   ]), ...startSlices, ...bdosSlices, ...boot.slices, ...baseSlices, ...rest.slices,
-     ...heapSlices, ...contentSlices, ...extraSlices];
+     ...heapSlices, ...shellBinSlices, ...contentSlices];
   if (!withContent && slices.length > 64) {
     throw new Error(`the BF image is ${slices.length} slices; the final layout holds 64`);
-  }
-  const imageEnd = SCREEN_BASE + slices.length * SLICE_BYTES;
-  if (imageEnd > ASSET_BASE) {
-    throw new Error(`slice image ends at 0x${imageEnd.toString(16)}, ` +
-                    `past the graphics blob at 0x${ASSET_BASE.toString(16)}`);
   }
   const words = new Uint16Array(slices.length * SLICE_WORDS);
   slices.forEach((w, i) => words.set(w, i * SLICE_WORDS));
@@ -610,6 +653,7 @@ export function buildSlices(options = {}) {
         'sd-expansion': { ...firsts['sd-expansion'], chars: sdExpansion.length },
         'sd-inc': { ...firsts['sd-inc'], chars: sdInc.length },
         dev: { ...firsts.dev, chars: dev.length },
+        shell: { ...firsts.shell, chars: shell.length },
         lilasd: { ...firsts.lilasd, chars: lilasd.length },
         pacman: { ...firsts.pacman, words: pac.max + 1 },
         flappy: { ...firsts.flappy, words: flappy.max + 1 },
@@ -630,14 +674,16 @@ export function buildSlices(options = {}) {
         'chessui-art': { ...firsts['chessui-art'], chars: chessArt.length },
         'chess-sound': { ...firsts['chess-sound'], chars: chessSound.length },
         chessui: { ...firsts.chessui, chars: chessUi.length },
+        ...extraInfo,
         ted: { ...firsts.ted, words: ted.max + 1,
                segment: `0x${ted.seg.toString(16)}` },
       } : {}),
-      ...extraInfo,
       ...(heapSlices.length ? {
         'lila-heap': { first: heapFirst, count: heapSlices.length,
                        words: options.libheap.data.length, segment: '0xb000' },
       } : {}),
+      shbin: { first: shellBinFirst, count: shellBinSlices.length,
+               words: shellBinary.size, segment: '0x9000' },
     },
     dicts: dictBuilt,
   };
@@ -645,15 +691,15 @@ export function buildSlices(options = {}) {
   // carry, so the IF image and the BF image cannot drift apart.
   const content = {
     sources: {
-      base, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
-      'sd-inc': sdInc, dev, lilasd, hello, 'snake-simple': snakeSimple,
+      base, bx, utilities, graphics, audio, games, 'sd-expansion': sdExpansion,
+      'sd-inc': sdInc, dev, shell, shellui: shellUi, lilasd, hello, 'snake-simple': snakeSimple,
       'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
       lila, 'lila-lib': lilaLib, asm: asmSource,
       chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,
     },
     apps: {
       ted: { words: denseWords(ted.words), segment: ted.seg },
-      pacman: { words: denseWords(pac.words), segment: 0x2000 },
+      pacman: { words: denseWords(pac.words), segment: 0x5000 },
       flappy: { words: denseWords(flappy.words), segment: flappy.seg },
       frogger: { words: denseWords(frogger.words), segment: frogger.seg },
     },

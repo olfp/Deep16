@@ -86,7 +86,7 @@ test('home frogs fill the bays', () => {
   const empty = renderScene({ scene: 'frogger', frames: 2, warmup: 200000 });
   const filled = renderScene({
     scene: 'frogger', frames: 2, warmup: 200000,
-    setup: (sim) => { sim.memory[0x6000 + 0xA34] = 0x1f; },
+    setup: (sim) => { sim.memory[0x50000 + 0xA34] = 0x1f; },
   });
   for (let bay = 0; bay < 5; bay++) {
     const d = 1 + bay;

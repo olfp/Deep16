@@ -202,19 +202,19 @@ test('back-to-back divisions each run the divider again', async () => {
 
 test('DIV is signed on all three cores', async () => {
   const res = assemble(`
-        LDI -7
+        LSI R0, -7
         MOV R1, R0
         LDI 2
         MOV R2, R0
         DIV R1, R2          ; -3
         LDI 7
         MOV R3, R0
-        LDI -2
+        LSI R0, -2
         MOV R4, R0
         DIV R3, R4          ; -3
-        LDI -8
+        LSI R0, -8
         MOV R5, R0
-        LDI -3
+        LSI R0, -3
         MOV R6, R0
         DIV R5, R6          ; 2
         HALT
@@ -224,9 +224,9 @@ test('DIV is signed on all three cores', async () => {
 
 test('DIV32 is signed on all three cores', async () => {
   const res = assemble(`
-        LDI -1
+        LSI R0, -1
         MOV R2, R0
-        LDI -7
+        LSI R0, -7
         MOV R3, R0
         LDI 2
         MOV R4, R0
@@ -256,7 +256,8 @@ test('a load immediately before DIV reaches the divider', async () => {
 test('load/store with a negative offset', async () => {
   const res = assemble(`
         LSI SP, 15
-        LDI 0x7BEF
+        LDI 0x7DF7
+        MOV R0, R0 << 1 + 1
         MOV R1, R0, 0
         ST R1, SP, -2
         LD R2, SP, -2

@@ -91,7 +91,8 @@ flappy_art_done:
 ; Helpers (also called by the menu)
 ; =====================================================================
 scene_init:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0
     LSI R2, 8
@@ -105,7 +106,8 @@ scene_init:
     LSI R2, 0
     STS R3, ES, R2
 
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 2132
@@ -117,7 +119,8 @@ scene_clear:
     JNZ scene_clear
     NOP
 
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 16
@@ -133,7 +136,8 @@ scene_oam:
 
 ; R8 = NUL-terminated string, R9 = row, R10 = column.
 draw_text:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     MOV R1, R9
     SL R1, 6
@@ -167,7 +171,8 @@ draw_text_done:
     NOP
 
 wait_frame:
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -193,7 +198,8 @@ wait_frame_loop:
 ; shared sprite bank 0xA0; the console's text bank (0x80) is untouched. Both
 ; banks get the same 16 entries, so one pass writes both.
 set_palette:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x90
     MOV R2, R0
@@ -215,7 +221,8 @@ set_pal_loop:
     NOP
 
 set_bird:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     ; one animation counter drives the wing beat and the dizzy poses
     LDI G_BIRD_ANIM
@@ -284,7 +291,8 @@ sb_emit:
     AND R6, R6
     JZ sb_novflip
     NOP
-    LDI 0x4000
+    LDI 0x6000
+    MOV R0, R0 << 1
     MOV R7, R0
     OR R5, R7                  ; vflip
 sb_novflip:
@@ -298,7 +306,8 @@ sb_novflip:
 ; =====================================================================
 draw_map:
     MOV R10, LR
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 2132
@@ -496,7 +505,8 @@ reset_play:
     ; pick a bird: low cycle counter + games played, reduced mod 3.  The play
     ; counter makes consecutive restarts differ even if a run always takes the
     ; same number of cycles.
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x28
     MOV R2, R0
@@ -536,7 +546,8 @@ pick_done:
     LDS R6, DS, R5
     ADD R5, 1
     LDS R7, DS, R5
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0xA2
     MOV R2, R0
@@ -544,7 +555,8 @@ pick_done:
     LDI 0xAD
     MOV R2, R0
     STS R7, ES, R2             ; belly
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0x0A
     STS R1, ES, R2             ; sprite page = chosen bird
@@ -640,7 +652,8 @@ pg_init:
     MOV R2, R0
     ST R3, R2, 0
 
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     LSI R3, 0
@@ -670,7 +683,8 @@ pg_init:
     LINK
     JMP R4
     NOP
-    LDI -384
+    LDI 0x7F40
+    MOV R0, R0 << 1
     MOV R2, R0
     LDI G_BIRD_VY
     MOV R3, R0
@@ -717,7 +731,7 @@ play_loop:
     LDI 4                      ; BIOS getch decodes the raw event
     SWI
     SMV R1, AR0
-    LDI -1
+    LSI R0, -1
     CMP R1, R0
     JZ death_state
     NOP
@@ -820,7 +834,8 @@ no_death:
     MOV PC, R0
     NOP
 scroll_now:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 4
     STS R1, ES, R2
@@ -841,7 +856,8 @@ wrap_draw:
     MOV R2, R0
     LD R4, R2, 0
     OR R3, R4
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -861,7 +877,8 @@ wrap_draw:
     JMP R4
     NOP
     ; New scroll 0, written here so it latches together with the page swap.
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 4
     LSI R3, 0
@@ -873,7 +890,8 @@ wrap_draw:
     MOV R3, R4
     SL R3, 1
     OR R3, R4
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 8
     STS R3, ES, R2
@@ -890,7 +908,8 @@ wrap_draw:
 play_no_swap:
     ; fall through: the shared input check below handles S2 and the UART
 play_check_button:
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -911,7 +930,7 @@ play_check_button:
     LDI 4
     SWI
     SMV R1, AR0
-    LDI -1
+    LSI R0, -1
     CMP R1, R0
     JZ play_no_key
     NOP
@@ -1021,9 +1040,11 @@ play_alive:
 ; The x sign bit is w0[10], which the sprite engine needs to clip a sprite
 ; that crosses the left edge (0 -> right, 1 -> negative).
 set_clouds:
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
-    LDI 0x4400
+    LDI 0x6200
+    MOV R0, R0 << 1
     MOV R9, R0
     SL R9, 1                   ; 0x8800 = behind | enable
     LDI G_WORLD
@@ -1116,7 +1137,8 @@ physics_after_gravity:
     SUB R4, 1
     ST R4, R3, 0
 physics_flap_now:
-    LDI -384
+    LDI 0x7F40
+    MOV R0, R0 << 1
     MOV R1, R0
 physics_no_flap:
     ST R1, R2, 0
@@ -1267,7 +1289,7 @@ pipe_step_next:
     NOP
 
 autopilot:
-    LDI 0x7FFF
+    LSI R0, -1
     MOV R7, R0
     LDI 180
     MOV R8, R0
@@ -1467,14 +1489,15 @@ s2_edge_off:
 
 ; Copy one 32x32 bird page from DS:FLAPPY_SPR_PACK + R1*2048 to sprite groups
 ; 0..7. R1 is the colour (0 red, 1 purple, 2 yellow); R1 survives.
-.org 0x0E20
+.org 0x0E80
 bird_page_copy:
     MOV R3, R1
     SL R3, 11                  ; 2,048 words per page
     LDI FLAPPY_SPR_PACK
     ADD R3, R0
     LSI R4, 0
-    LDI SEG_SPR
+    LDI 0x7A00
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI FLAPPY_SPR_PAGE_WORDS
     MOV R5, R0

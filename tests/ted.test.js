@@ -1,6 +1,6 @@
 // ted, the assembler app-slice text editor (phase 1). This boots the slice
 // directly, feeds a slice name and edit keys, and checks the tile map and the
-// saved config-flash slice. The app runs with CS=0x0800 and DS=SS=0x9000.
+// saved config-flash slice. The special app runs at CS=0x7000 and DS=SS=0x8000.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,8 +24,8 @@ assert.equal(bdos.success, true, bdos.errors?.join('; '));
 const ted = buildTed();
 const slices = buildSlices({ wp: false });
 const hello = slices.manifest.objects.hello;
-const TED_SEG = 0x0800;
-const DATA_SEG = 0x9000;
+const TED_SEG = 0x7000;
+const DATA_SEG = 0x8000;
 const DS_SEG = 0x1000;
 const BIOS_SEG = 0x3000;
 const STATUS_ROW = 23;

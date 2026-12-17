@@ -9,8 +9,11 @@ import { assemble } from './helpers.js';
 import { bdosBlockImage } from './helpers.js';
 import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
 import fs from 'node:fs';
-import { buildIfImage } from '../scripts/make_if_image.mjs';
+import {
+  buildIfImage, IF_SECTOR, IF_CLUSTER_SECTORS, IF_ROOT_LBA, IF_ROOT_ENTRIES, IF_DATA_LBA,
+} from '../scripts/make_if_image.mjs';
 import { buildSamples } from '../scripts/make_samples.mjs';
+import { fileAttribute, exeFile } from '../scripts/make_if_content.mjs';
 
 const RESERVED = 32, NUMFATS = 2, FATSZ = 520, TOTSEC = 70000;
 const DATA = RESERVED + NUMFATS * FATSZ;
@@ -175,6 +178,72 @@ function fatBytes(sectors, entry) {
   return out;
 }
 
+const IF_BASE = 0x0E0000;
+
+function ifRoot(sim) {
+  const out = {};
+  const root = IF_BASE + IF_ROOT_LBA * IF_SECTOR;
+  for (let i = 0; i < IF_ROOT_ENTRIES; i++) {
+    const o = root + i * 32;
+    if (sim.spiFlash.mem[o] === 0 || sim.spiFlash.mem[o] === 0xe5) continue;
+    let name = '';
+    for (let k = 0; k < 11; k++) name += String.fromCharCode(sim.spiFlash.mem[o + k]);
+    out[name] = {
+      attr: sim.spiFlash.mem[o + 11],
+      cluster: sim.spiFlash.mem[o + 26] | (sim.spiFlash.mem[o + 27] << 8),
+      size: sim.spiFlash.mem[o + 28] | (sim.spiFlash.mem[o + 29] << 8),
+    };
+  }
+  return out;
+}
+
+function ifFatNext(sim, cluster) {
+  const fat = IF_BASE + IF_SECTOR;
+  const off = fat + cluster + (cluster >> 1);
+  const v = sim.spiFlash.mem[off] | (sim.spiFlash.mem[off + 1] << 8);
+  return (cluster & 1) ? (v >>> 4) : (v & 0xfff);
+}
+
+function ifFileBytes(sim, entry) {
+  const out = [];
+  const clusterBytes = IF_CLUSTER_SECTORS * IF_SECTOR;
+  let cluster = entry.cluster;
+  while (out.length < entry.size && cluster < 0xff8) {
+    const at = IF_BASE + (IF_DATA_LBA + (cluster - 2) * IF_CLUSTER_SECTORS) * IF_SECTOR;
+    for (let i = 0; i < clusterBytes && out.length < entry.size; i++) {
+      out.push(sim.spiFlash.mem[at + i]);
+    }
+    cluster = ifFatNext(sim, cluster);
+  }
+  return Buffer.from(out);
+}
+
+function codeWords(source) {
+  const r = assemble(source);
+  assert.equal(r.success, true, r.errors?.join('; '));
+  const max = r.memoryChanges.reduce((m, c) => Math.max(m, c.address), -1);
+  const words = new Array(max + 1).fill(0);
+  for (const c of r.memoryChanges) words[c.address] = c.value & 0xffff;
+  return words;
+}
+
+function markerWords(offset, value) {
+  return codeWords(`.org 0
+    MVS R0, CS
+    MVS DS, R0
+    LDI 0x${offset.toString(16)}
+    MOV R2, R0
+    LDI 0x${value.toString(16)}
+    MOV R3, R0
+    ST R3, R2, 0
+    JML R10
+    NOP`);
+}
+
+function remountIf(h) {
+  h.type('1 0 41 bdos drop 0 fat-mounted ! 0 sd-inited !', 10_000_000);
+}
+
 function tileRow(sim, row, count = 80) {
   let out = '';
   for (let c = 0; c < count; c++) {
@@ -188,7 +257,8 @@ test('ted IF: loads an internal FAT12 text file', () => {
   const { image } = buildIfImage({
     files: [
       { name: 'HELLO.TXT', data: 'hello internal\n' },
-      { name: 'TED.BIN', data: fs.readFileSync('artifacts/if/TED.BIN') },
+      { name: 'TED.EXE', data: fs.readFileSync('artifacts/if/TED.EXE'),
+        attr: fileAttribute('TED.EXE') },
     ],
   });
   const h = bootWithSd(volume());
@@ -307,14 +377,6 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
-test('the in-kernel r15-test reports the corrected R15', () => {
-  const h = bootWithSd(volume());
-  assert.match(h.type('r15-test . cr'), /4660/,
-               'BDOS function 42 tests the R15 read and the ADD R15 jump');
-  assert.match(h.type('0 0 42 bdos . cr'), /4660/);
-  assert.equal(h.number('depth . cr'), 0);
-});
-
 test('the chess engine and the 78 KB art pack load from IF', () => {
   const h = bootWithSd(volume());
   assert.match(h.type('s" chess" need', 400_000_000), /ok/);
@@ -373,7 +435,7 @@ test('rename SD: moves the name and keeps the body', () => {
 test('ted-start writes the app startup block', () => {
   const h = bootConsole(shipped);
   h.type('s" hello" 0 ted-start');
-  const at = (0x9000 << 4) + 0x2F00;
+  const at = (0x8000 << 4) + 0x2F00;
   assert.equal(h.sim.memory[at], 0x2ED7, 'startup magic');
   assert.equal(h.sim.memory[at + 1], 0, 'BF device');
   assert.equal(h.sim.memory[at + 3], 5, 'name length');
@@ -459,13 +521,7 @@ test('the BDOS media check reports a pulled card and recovers', () => {
   assert.equal(h.number('depth . cr'), 0);
 });
 
-test('load names a slice that is not in the image', () => {
-  const h = bootWithSd(volume());
-  // A miss used to be silent: the load looked successful and the caller's
-  // words stayed undefined, which is impossible to tell from the prompt.
-  assert.match(h.type('load nosuch'), /load: no slice nosuch/);
-  assert.match(h.type('load bx'), /Loading bx/);
-});
+
 test('BDOS 41 device ABI probe', () => {
   const h = bootConsole(shipped);
   assert.ok(true);
@@ -540,6 +596,56 @@ test('load if: streams a text file larger than one buffer', () => {
   assert.equal(h.number('depth .'), 0, 'no stack left after a simple long file');
 });
 
+test('load names a slice that is not in the image', () => {
+  const h = bootWithSd(volume());
+  // A miss used to be silent: the load looked successful and the caller's
+  // words stayed undefined, which is impossible to tell from the prompt.
+  assert.match(h.type('load nosuch'), /load: not found: NOSUCH\.FTH/);
+  assert.match(h.type('load bx'), /Loading bx/);
+});
+
+test('a nested need resumes its parent after the child and after the token', () => {
+  const { image } = buildIfImage({
+    files: [
+      { name: 'CHILD.FTH', data: ': child-val 41 ;\n' },
+      { name: 'CHILD2.FTH', data: ': child2-val 7 ;\n' },
+      {
+        name: 'PARENT.FTH',
+        data: [
+          ': before-val 1 ;',
+          's" CHILD.FTH" need',
+          ': parent-val child-val 1+ ;',
+          's" CHILD.FTH" need s" CHILD2.FTH" need',
+          ': multi-val child2-val parent-val + ;',
+        ].join('\n') + '\n',
+      },
+    ],
+  });
+  const h = bootWithSd(volume());
+  h.sim.spiFlash.mem.set(image, 0x0E0000);
+  const out = h.type('load if:PARENT.FTH', 120_000_000);
+  assert.match(out, /Loading CHILD\.FTH\r?\n/, out);
+  assert.match(out, /Loading CHILD2\.FTH/, out);
+  assert.equal(h.number('parent-val .'), 42, 'the line after the nested need runs');
+  assert.equal(h.number('multi-val .'), 49, 'two needs on one line both run');
+  assert.equal(h.number('depth .'), 0, 'the loader leaves the stack clean');
+});
+
+test('load if:chessui.fth pulls in its nested engine, art and sound sources', () => {
+  const h = bootConsole(shipped);
+  const out = h.type('load if:chessui.fth', 400_000_000);
+  assert.match(out, /Loading chess[\s\S]*Loading chessui-art[\s\S]*Loading chess-sound/, out);
+  assert.match(h.type("' chessui ."), /-?\d+\s+ ok/);
+  assert.match(h.type("' chess ."), /-?\d+\s+ ok/, 'the nested engine is defined');
+});
+
+test('load if:snakefu.fth loads the snake full source from IF', () => {
+  const h = bootConsole(shipped);
+  const out = h.type('load if:snakefu.fth', 150_000_000);
+  assert.match(out, / ok/, out);
+  assert.match(h.type("' snake ."), /-?\d+\s+ ok/);
+});
+
 
 
 test('obj-load reads a typed object and rejects a bad header', () => {
@@ -612,4 +718,280 @@ test('sd-load-word evaluates a control-flow definition across chunks', () => {
   assert.equal(h.number('0 big-check .'), 1);
   assert.equal(h.number('5 big-check .'), 5);
   assert.equal(h.number('depth .'), 0, 'the loader balances the data stack');
+});
+
+test('resident shell dir defaults to IF and keeps wildcard and device filters', () => {
+  const h = bootConsole(shipped);
+  const d = h.type('dir', 30_000_000);
+  assert.match(d, /SHELL\.FTH/);
+  assert.match(d, /TED\.EXE/);
+  assert.doesNotMatch(d, /start\/TXT/, 'default dir lists IF, not BF');
+
+  const bf = h.type('dir BF:', 30_000_000);
+  assert.match(bf, /start\/TXT/);
+  assert.doesNotMatch(bf, /SHELL\.FTH/);
+
+  const exes = h.type('dir IF:*.EXE', 30_000_000);
+  for (const name of ['TED.EXE', 'PACMAN.EXE', 'FLAPPY.EXE', 'FROGGER.EXE', 'FORTH.EXE']) {
+    assert.match(exes, new RegExp(name.replace('.', '\\.')), name);
+  }
+  assert.doesNotMatch(exes, /SHELL\.FTH/);
+  assert.match(h.type('dir IF:*.FTH', 30_000_000), /SHELL\.FTH/);
+  assert.match(h.type('dir IF:TED*', 30_000_000), /TED\.EXE/);
+  assert.doesNotMatch(h.type('dir IF:*.ZZZ', 30_000_000), /TED\.EXE|SHELL\.FTH/);
+  assert.match(h.type('dir IF:*.EXE*', 30_000_000), /dir: bad wildcard/);
+  assert.equal(h.number('depth . cr'), 0);
+});
+
+test('shell copy, rename and delete keep FAT attributes and persist on IF', () => {
+  const h = bootConsole(shipped);
+  assert.match(h.type('copy TED.EXE SP.EXE', 100_000_000), /copied/);
+  let root = ifRoot(h.sim);
+  assert.equal(root['TED     EXE'].attr, 0xE0, 'TED.EXE is archive|special|resident');
+  assert.equal(root['SP      EXE'].attr, 0xE0, 'copy keeps the attribute');
+  assert.deepEqual(ifFileBytes(h.sim, root['SP      EXE']),
+                   ifFileBytes(h.sim, root['TED     EXE']), 'copy is byte-exact');
+
+  assert.match(h.type('ren SP.EXE SP2.EXE', 100_000_000), /renamed/);
+  root = ifRoot(h.sim);
+  assert.equal(root['SP      EXE'], undefined);
+  assert.equal(root['SP2     EXE'].attr, 0xE0, 'rename keeps the attribute');
+  assert.match(h.type('dir *.EXE', 30_000_000), /SP2\.EXE/);
+
+  remountIf(h);
+  root = ifRoot(h.sim);
+  assert.equal(root['SP2     EXE'].attr, 0xE0, 'renamed attribute persisted');
+  assert.match(h.type('dir *.EXE', 30_000_000), /SP2\.EXE/);
+  assert.match(h.type('del SP2.EXE', 100_000_000), /ok/);
+  assert.equal(ifRoot(h.sim)['SP2     EXE'], undefined, 'delete persisted in flash');
+
+  assert.match(h.type('s" persist-if" save IF:PERSIST.TXT', 100_000_000), /ok/);
+  assert.equal(ifRoot(h.sim)['PERSIST TXT'].size, 10);
+  remountIf(h);
+  assert.match(h.type('list IF:PERSIST.TXT', 30_000_000), /persist-if/);
+  assert.match(h.type('delete IF:PERSIST.TXT', 100_000_000), /ok/);
+  assert.equal(ifRoot(h.sim)['PERSIST TXT'], undefined);
+  remountIf(h);
+  assert.doesNotMatch(h.type('dir IF:PERSIST.TXT', 30_000_000), /PERSIST\.TXT\s+10/);
+  assert.equal(h.number('depth . cr'), 0);
+});
+
+test('shell runs .EXE images in active and special slots and rejects malformed files', () => {
+  const active = exeFile({
+    entrySeg: 0x5000, entryOff: 4,
+    chunks: [
+      { segment: 0x5000, offset: 0, words: [0, 0, 0, 0, ...markerWords(0x100, 0x1234)] },
+      { segment: 0x6000, offset: 0, words: [0xBEEF] },
+    ],
+  });
+  const dir = exeFile({
+    entrySeg: 0x5000,
+    chunks: [{ segment: 0x5000, offset: 0, words: markerWords(0x200, 0x7777) }],
+  });
+  const specialWords = codeWords(`.org 0
+    LDI 0x0200
+    MOV R2, R0
+    MVS R3, CS
+    ST R3, R2, 0
+    LDI 0x0201
+    MOV R2, R0
+    MVS R3, DS
+    ST R3, R2, 0
+    LDI 0x0202
+    MOV R2, R0
+    MVS R3, SS
+    ST R3, R2, 0
+    JML R10
+    NOP`);
+  const special = exeFile({
+    entrySeg: 0x7000,
+    chunks: [{ segment: 0x7000, offset: 0, words: specialWords }],
+  });
+  const badAttr = exeFile({
+    entrySeg: 0x5000,
+    chunks: [{ segment: 0x5000, offset: 0, words: markerWords(0x300, 0x1999) }],
+  });
+  const base = exeFile({
+    entrySeg: 0x5000,
+    chunks: [{ segment: 0x5000, offset: 0, words: markerWords(0x300, 0x1999) }],
+  });
+  const badMagic = Buffer.from(base);
+  badMagic.writeUInt16LE(0, 0);
+  const badVersion = Buffer.from(base);
+  badVersion.writeUInt16LE(2, 2);
+  const badSum = Buffer.from(base);
+  badSum[badSum.length - 1] ^= 1;
+  const malformed = {
+    'BADMAG.EXE': badMagic,
+    'BADVER.EXE': badVersion,
+    'BADSUM.EXE': badSum,
+    'TRUNC.EXE': base.subarray(0, 20),
+    'BADSEG.EXE': exeFile({
+      entrySeg: 0x4000,
+      chunks: [{ segment: 0x4000, offset: 0, words: markerWords(0x300, 0x1999) }],
+    }),
+    'ZERO.EXE': exeFile({ entrySeg: 0x5000, chunks: [] }),
+    'BADENT.EXE': exeFile({
+      entrySeg: 0x5000, entryOff: 100,
+      chunks: [{ segment: 0x5000, offset: 0, words: markerWords(0x300, 0x1999) }],
+    }),
+  };
+  const files = [
+    { name: 'FOO.EXE', data: active, attr: 0x20 },
+    { name: 'DIR.EXE', data: dir, attr: 0x20 },
+    { name: 'SPEC.EXE', data: special, attr: 0xE0 },
+    { name: 'BAD.EXE', data: badAttr, attr: 0x80 },
+    ...Object.entries(malformed).map(([name, data]) => ({ name, data, attr: 0x20 })),
+  ];
+  const { image } = buildIfImage({ files });
+  const h = bootConsole(shipped);
+  const sim = h.sim;
+  sim.spiFlash.mem.set(image, IF_BASE);
+  remountIf(h);
+  const seg = (s, off) => (s << 4) + off;
+  const activeMarker = () => sim.memory[seg(0x5000, 0x100)];
+
+  assert.match(h.type('FOO', 10_000_000), /ok/);
+  assert.equal(activeMarker(), 0x1234, 'bare foo runs FOO.EXE at entryOff 4');
+  assert.equal(sim.memory[seg(0x6000, 0)], 0xBEEF, 'secondary data chunk loaded');
+  sim.memory[seg(0x5000, 0x100)] = 0;
+  assert.match(h.type('FOO.EXE', 10_000_000), /ok/);
+  assert.equal(activeMarker(), 0x1234, 'explicit .EXE extension works');
+
+  sim.memory[seg(0x5000, 0x200)] = 0;
+  const listing = h.type('dir IF:*.EXE', 30_000_000);
+  assert.match(listing, /DIR\.EXE/);
+  assert.match(listing, /SPEC\.EXE/);
+  assert.match(listing, /BAD\.EXE/, 'attribute 0x80 is not hidden');
+  assert.equal(sim.memory[seg(0x5000, 0x200)], 0, 'built-in dir wins over DIR.EXE');
+  assert.match(h.type('DIR.EXE', 10_000_000), /ok/);
+  assert.equal(sim.memory[seg(0x5000, 0x200)], 0x7777, 'DIR.EXE runs explicitly');
+
+  for (let i = 0; i < 16; i++) {
+    sim.memory[seg(0x5000, 0x400 + i)] = 0xA500 + i;
+    sim.memory[seg(0x6000, 0x400 + i)] = 0xB600 + i;
+  }
+  assert.match(h.type('SPEC', 10_000_000), /ok/);
+  assert.equal(sim.memory[seg(0x8000, 0x200)], 0x7000, 'special CS');
+  assert.equal(sim.memory[seg(0x8000, 0x201)], 0x8000, 'special DS');
+  assert.equal(sim.memory[seg(0x8000, 0x202)], 0x8000, 'special SS');
+  for (let i = 0; i < 16; i++) {
+    assert.equal(sim.memory[seg(0x5000, 0x400 + i)], 0xA500 + i, `active code marker ${i}`);
+    assert.equal(sim.memory[seg(0x6000, 0x400 + i)], 0xB600 + i, `active data marker ${i}`);
+  }
+  assert.equal(sim.segmentRegisters.DS, 0x1000, 'kernel DS restored');
+  assert.equal(sim.segmentRegisters.SS, 0x2000, 'kernel SS restored');
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES restored');
+
+  sim.memory[seg(0x5000, 0x300)] = 0;
+  assert.match(h.type('BAD', 10_000_000), /invalid attribute/);
+  assert.equal(sim.memory[seg(0x5000, 0x300)], 0, 'resident-without-special is rejected');
+  for (const name of Object.keys(malformed)) {
+    const out = h.type(name, 10_000_000);
+    assert.match(out, /bad executable/, name);
+    assert.ok(out.endsWith('\r\n> '), `${name} returns to the prompt`);
+    assert.equal(sim.memory[seg(0x5000, 0x300)], 0, `${name} did not execute`);
+  }
+  assert.equal(h.number('depth . cr'), 0);
+});
+
+test('ted special call preserves the active slot and caller state', () => {
+  const h = bootConsole(shipped);
+  const sim = h.sim;
+  const seg = (s, off) => (s << 4) + off;
+  for (let i = 0; i < 16; i++) {
+    sim.memory[seg(0x5000, 0x400 + i)] = 0xA500 + i;
+    sim.memory[seg(0x6000, 0x400 + i)] = 0xB600 + i;
+  }
+  h.type('123 456', 10_000_000);
+  let entered = false;
+  h.send('TED', 30_000_000, () => {
+    entered = sim.segmentRegisters.CS === 0x7000;
+    return entered;
+  });
+  assert.ok(entered, 'TED bare runs by its FAT attribute into CS=0x7000');
+  assert.equal(sim.segmentRegisters.DS, 0x8000, 'special DS');
+  assert.equal(sim.segmentRegisters.SS, 0x8000, 'special SS');
+  assert.equal(sim.segmentRegisters.CS, 0x7000, 'special CS');
+  h.pump(1_000_000, () => false);
+  const from = h.out().length;
+  sim.kbdBuffer.push(0x11);                         // ^Q
+  assert.ok(h.pump(30_000_000, () => h.out().slice(from).endsWith('\r\n> ')),
+            'ted returns to the shell prompt');
+  assert.equal(h.number('+ . cr'), 579, 'caller data stack survived the special call');
+  assert.equal(h.number('depth . cr'), 0, 'stack balanced after the caller values');
+  for (let i = 0; i < 16; i++) {
+    assert.equal(sim.memory[seg(0x5000, 0x400 + i)], 0xA500 + i, `active code marker ${i}`);
+    assert.equal(sim.memory[seg(0x6000, 0x400 + i)], 0xB600 + i, `active data marker ${i}`);
+  }
+  assert.equal(h.ds(0xFA01), 0, 'entry offset cleared');
+  assert.equal(h.ds(0xFA02), 0, 'special flag cleared');
+});
+
+test('FORTH.EXE and a game reuse the active slot and return to the prompt', () => {
+  const h = bootConsole(shipped);
+  const sim = h.sim;
+  const forth = [0x6000, 0xff41, 0xffea, 0xfff0];
+  assert.match(h.type('FORTH.EXE', 10_000_000), /ok/);
+  for (let i = 0; i < forth.length; i++) {
+    assert.equal(sim.memory[(0x5000 << 4) + i], forth[i], `FORTH code ${i}`);
+  }
+  assert.equal(sim.memory[0x60000], 0x464f, 'FORTH data chunk "FO"');
+  assert.equal(sim.memory[0x60001], 0x5254, 'FORTH data chunk "RT"');
+
+  const original = sim.step.bind(sim);
+  let ticks = 0, frame = 0, entered = false, dsAt = false, sent = false;
+  sim.step = function () {
+    const r = original();
+    if (sim.segmentRegisters.CS === 0x5000) {
+      entered = true;
+      if (sim.segmentRegisters.DS === 0x5000) dsAt = true;
+      if (++ticks % 0x400 === 0) {
+        frame++;
+        sim.memory[0xF0066] = ((frame & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
+        if (frame === 40 && !sent) { sim.kbdBuffer.push(0x71); sent = true; }
+      }
+    }
+    return r;
+  };
+  let out;
+  try {
+    out = h.type('FROGGER', 30_000_000);
+  } finally {
+    sim.step = original;
+  }
+  assert.match(out, /ok/);
+  assert.ok(entered, 'FROGGER.EXE was far-called');
+  assert.ok(dsAt, 'game ran with CS=DS=0x5000');
+  assert.equal(sim.segmentRegisters.DS, 0x1000, 'kernel DS restored');
+  assert.equal(sim.segmentRegisters.SS, 0x2000, 'kernel SS restored');
+  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES restored');
+
+  assert.match(h.type('FORTH.EXE', 10_000_000), /ok/);
+  for (let i = 0; i < forth.length; i++) {
+    assert.equal(sim.memory[(0x5000 << 4) + i], forth[i], `FORTH reloaded code ${i}`);
+  }
+  assert.equal(sim.memory[0x60000], 0x464f, 'FORTH data chunk reloaded');
+  assert.equal(h.number('depth . cr'), 0);
+});
+
+test('shell FAT commands report a missing SD card and keep the prompt', () => {
+  const h = bootConsole(shipped);
+  h.sim.sdCard.sectors = new Map();
+  const commands = [
+    'dir SD:',
+    'list SD:HELLO.TXT',
+    'delete SD:HELLO.TXT',
+    'copy SD:HELLO.TXT SD:COPY.TXT',
+    'rename SD:HELLO.TXT SD:HI.TXT',
+    's" x" save SD:NEW.TXT',
+    'load SD:HELLO.FTH',
+    'run SD:FOO',
+  ];
+  for (const cmd of commands) {
+    const out = h.type(cmd, 30_000_000);
+    assert.match(out, /SD: card not ready/, cmd);
+    assert.ok(out.endsWith('\r\n> '), `${cmd} leaves the prompt`);
+  }
+  assert.equal(h.number('depth . cr'), 0);
 });

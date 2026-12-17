@@ -36,8 +36,6 @@ const chainC = [
 ].join('\n');
 
 const image = buildSlices({
-  startMode: 0,
-  content: false,
   extra: [
     { name: 'chain-a', source: chainA },
     { name: 'chain-b', source: chainB },

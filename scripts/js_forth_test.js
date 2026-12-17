@@ -1,5 +1,6 @@
 import fs from 'fs';
 import vm from 'node:vm';
+import { makeIncludeResolver, ROOT } from './asm_source.mjs';
 global.window = {};
 
 // Load assembler and simulator
@@ -9,7 +10,7 @@ vm.runInThisContext(fs.readFileSync('./js/deep16_simulator.js','utf8'));
 // Assemble the canonical Forth kernel.
 const asm = new Deep16Assembler();
 const src = fs.readFileSync('./asm/forth_nano.asm','utf8');
-const res = asm.assemble(src);
+const res = asm.assemble(src, { resolveInclude: makeIncludeResolver(ROOT) });
 if(!res.success){
   console.error('Assemble failed', res.errors);
   try{

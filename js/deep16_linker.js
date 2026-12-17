@@ -30,7 +30,8 @@ class Deep16Linker {
   }
 
   link({ chapters = [], defines = {}, window = 0x6000, fill = 0xFFFF,
-         imports = {}, pool = null, flatChapter = null } = {}) {
+         imports = {}, pool = null, flatChapter = null,
+         resolveInclude = undefined, includeFiles = undefined } = {}) {
     if (!this.Assembler) throw new Error('Deep16Linker needs Deep16Assembler');
     const list = chapters.map((chapter) => ({ fill, ...chapter }));
     if (list.length === 0) throw new Error('a link needs at least one chapter');
@@ -43,9 +44,12 @@ class Deep16Linker {
     const poolPrologue = Object.entries(poolInfo.equ)
       .map(([name, value]) => `.equ ${name}, ${value}`).join('\n');
     const basePrologue = poolPrologue ? poolPrologue + '\n' : '';
+    const includeOptions = {};
+    if (resolveInclude !== undefined) includeOptions.resolveInclude = resolveInclude;
+    if (includeFiles !== undefined) includeOptions.includeFiles = includeFiles;
 
     // Placement pass: every chapter at its final origin, no imports yet.
-    const placement = list.map((chapter) => this.assembleChapter(chapter, defines, basePrologue));
+    const placement = list.map((chapter) => this.assembleChapter(chapter, defines, basePrologue, includeOptions));
 
     // Resolve pass: a chapter with imports gets a generated .equ prologue with
     // the placement values of the chapters it names. Chapters without imports
@@ -62,7 +66,7 @@ class Deep16Linker {
         return `.equ ${name}, ${placedSymbols[name]}`;
       });
       return this.assembleChapter(placed.chapter, defines,
-                                  basePrologue + equ.join('\n') + '\n');
+                                  basePrologue + equ.join('\n') + '\n', includeOptions);
     });
 
     const { memoryChanges, symbols, errors, success } = this.merge(resolved);
@@ -181,14 +185,15 @@ class Deep16Linker {
 
   // Assemble one chapter's sources. The optional prologue is only for importer
   // resolution and pool equ's, so a chapter without either assembles exactly
-  // the text the builders used before the linker existed.
-  assembleChapter(chapter, defines, prologue = '') {
+  // the text the builders used before the linker existed. Include options are
+  // forwarded unchanged to the assembler.
+  assembleChapter(chapter, defines, prologue = '', includeOptions = {}) {
     const text = chapter.sources
       .map((source) => (typeof source === 'string' ? source : source.text))
       .join('\n');
     return {
       chapter,
-      result: new this.Assembler().assemble(prologue + text, { defines }),
+      result: new this.Assembler().assemble(prologue + text, { defines, ...includeOptions }),
     };
   }
 

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { loadBrowserScripts, ROOT, bdosSource } from './helpers.js';
+import { loadBrowserScripts, ROOT, bdosSource, makeIncludeResolver } from './helpers.js';
 
 loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
                    'js/deep16_simulator.js', 'js/deep16_d16d_image.js');
@@ -19,16 +19,18 @@ const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8
 const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
 
 const image = Deep16D16DImage.buildNano({ kernel, softfloat, forthFloat, bdosBlock: bdosSource(),
-    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8') });
+    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
+    resolveInclude: makeIncludeResolver(ROOT) });
 assert.equal(image.fpu, true, 'the FPU library is included');
 assert.equal(image.fpuWords, true, 'the Forth words are included');
 assert.equal(image.symbols.h_fdot, 0x417D, 'the Forth headers start at 0x417D');
-assert.equal(image.symbols.h_fexp, 0x42EB, 'the transcendental headers end the 0x417D block');
+assert.equal(image.symbols.h_fexp, 0x42E9, 'the transcendental headers end the 0x417D block');
 
 // `.org` rewinds silently, so prove the 0x417D block really was a free gap in
 // the kernel+library image before the words were appended.
 const plain = new globalThis.Deep16Assembler().assemble(`${kernel}\n${softfloat}`, {
   defines: { CONSOLE_UART: 1, D16NANO: 1, D16SEG: 1, FPU_KERNEL: 1 },
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 assert.equal(plain.success, true, plain.errors.join('; '));
 const occupied = new Set(plain.memoryChanges.map((c) => c.address));

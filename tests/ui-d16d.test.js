@@ -43,6 +43,7 @@ function makeUi(tileBuild = 'd16d') {
   ui.consoleView = 'tiles';
   ui.tileBuild = tileBuild;
   ui.bdosSource = bdosSource();
+  ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
   ui.d16dSources = { softfloat, forthFloat, bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'), showcase, flappy, pacmanMap, pacmanGame, frogger };
   ui.tileStepsPerTick = 6000;
@@ -62,6 +63,83 @@ test('the IDE builder fills the 28K code image and returns the kernel symbols', 
   assert.equal(ui.simulator.memory[0x4A00], result.image.words[0x4A00]);
   assert.ok(result.symbols.bios_entry, 'kernel symbols survive for the panel');
   assert.equal(result.memoryChanges.length, 0, 'the window was already written');
+});
+
+test('the IDE loads the BF slice image at 0x0A0000 and the IF volume at 0x0E0000', async () => {
+  const ui = makeUi('d16d');
+  ui.sliceAssetsLoaded = false;
+  ui.sliceAssetsPromise = null;
+  ui.imageBuildId = undefined;
+  ui.addTranscriptEntry = () => {};
+  ui.patchImageBuildId = () => {};
+  const slicesFile = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
+  const manifestFile = path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json');
+  const ifFile = path.join(ROOT, 'artifacts', 'image', 'if.bin');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const file = path.resolve(ROOT, String(url));
+    return {
+      ok: fs.existsSync(file),
+      status: fs.existsSync(file) ? 200 : 404,
+      async arrayBuffer() {
+        const b = fs.readFileSync(file);
+        return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+      },
+      async json() { return JSON.parse(fs.readFileSync(file, 'utf8')); },
+    };
+  };
+  try {
+    assert.equal(await ui.loadSliceAssets(), true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const flash = ui.simulator.spiFlash.mem;
+  const slicesBytes = fs.readFileSync(slicesFile);
+  const ifBytes = fs.readFileSync(ifFile);
+  assert.deepEqual(Buffer.from(flash.slice(0x0A0000, 0x0A0000 + slicesBytes.length)), slicesBytes,
+                   'BF slices sit at the board base 0x0A0000');
+  assert.deepEqual(Buffer.from(flash.slice(0x0E0000, 0x0E0000 + ifBytes.length)), ifBytes,
+                   'the IF FAT12 volume sits at 0x0E0000');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.equal(ui.imageBuildId, manifest.snapshot.build >>> 0,
+               'the snapshot build id reaches the IDE kernel cell');
+});
+
+test('the IDE passes its fetched source map as the assembler includeFiles', () => {
+  const ui = makeUi('nano');
+  ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
+  assert.deepEqual(ui.includeFiles(), { 'asm/bios.asm': ui.biosSource });
+  const result = ui.buildNanoImage(kernel, { bootScript: false });
+  assert.equal(result.success, true, result.errors.join('; '));
+});
+
+test('the examples loader fetches the BIOS source alongside the nano kernel', async () => {
+  const ui = makeUi('nano');
+  ui.examples = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'asm', 'examples.json'), 'utf8'),
+  ).examples;
+  ui.editorElement = { value: '' };
+  ui.renderEditorHighlight = () => {};
+  ui.status = () => {};
+  ui.addTranscriptEntry = () => {};
+  ui.switchTab = () => {};
+  ui.updateRunButton = () => {};
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const relative = String(url).replace(/^\.\//, '');
+    const file = path.resolve(ROOT, relative);
+    return {
+      ok: fs.existsSync(file),
+      async text() { return fs.readFileSync(file, 'utf8'); },
+    };
+  };
+  try {
+    await ui.loadExample('deepforth');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(ui.includeFiles()['asm/bios.asm'],
+               fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8'));
 });
 
 test('the IDE builder scatters the D16SEG copies and disables the board script', () => {

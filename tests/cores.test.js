@@ -105,26 +105,26 @@ test('JS and WASM cores agree on DIV32', async () => {
 // carries sign(Rd) xor sign(Rs), the remainder the sign of the dividend.
 const SIGNED_DIV_PROGRAM = `
 .org 0x0000
-        LDI -7
+        LSI R0, -7
         MOV R1, R0
         LDI 2
         MOV R2, R0
         DIV R1, R2          ; R1 = -3
         LDI 7
         MOV R3, R0
-        LDI -2
+        LSI R0, -2
         MOV R4, R0
         DIV R3, R4          ; R3 = -3
         LDI 0
         MOV R6, R0
         LDI 7
         MOV R7, R0
-        LDI -2
+        LSI R0, -2
         MOV R8, R0
         DIV32 R6, R8        ; R6:R7 = 7 / -2 -> q -3, r 1
-        LDI -1
+        LSI R0, -1
         MOV R10, R0
-        LDI -7
+        LSI R0, -7
         MOV R11, R0
         LDI 2
         MOV R12, R0

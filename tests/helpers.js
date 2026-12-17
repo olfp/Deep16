@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { makeIncludeResolver, readAsmSource } from '../scripts/asm_source.mjs';
 
 globalThis.window = globalThis.window || {};
 
@@ -63,12 +64,20 @@ export function loadBrowserScripts(...files) {
   return globalThis;
 }
 
-export function assemble(source, options) {
+export function assemble(source, options = {}) {
   // Some tests load the browser script with vm.runInThisContext directly; the
   // class then exists in the lexical scope without a globalThis property.
   const A = globalThis.Deep16Assembler ?? vm.runInThisContext('Deep16Assembler');
-  return new A().assemble(source, options);
+  const opts = { ...options };
+  // Node tests get the repository include resolver by default; a test that
+  // exercises the browser path passes includeFiles or resolveInclude itself.
+  if (opts.resolveInclude === undefined && opts.includeFiles === undefined) {
+    opts.resolveInclude = makeIncludeResolver(ROOT);
+  }
+  return new A().assemble(source, opts);
 }
+
+export { makeIncludeResolver, readAsmSource };
 
 // The serial terminal model - the host-side decoder for the UART byte stream.
 // It was the IDE's serial screen and was archived together with the rest of the
@@ -345,7 +354,7 @@ export function installFakeBiosGetch(sim) {
       RETI
       NOP
     fake_empty:
-      LDI -1
+      LSI R0, -1
       SMV AR0, R0
       MVS ES, R3
     fake_ret:

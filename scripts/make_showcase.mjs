@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // scripts/make_showcase.mjs - assemble the D16D showcase menu + Flappy game,
-// and the separate Pac-Man block. Pac-Man is a config-flash slice loaded into
-// segment 0x2000 at run time; the tests and the renderer mount the same block
-// at 0x4330 for direct execution.
+// and the separate Pac-Man block. Pac-Man is an IF .EXE loaded into the shared
+// active slot 0x5000 at run time; the tests and the renderer may mount the same
+// block at 0x4330 for direct execution.
 //
 // Both sources are concatenated so the menu and game share labels, constants
 // and string data. The result is sparse: only the words the source actually
@@ -36,12 +36,12 @@ export const SHOWCASE_HEADER = 0x3E4;
 export const SHOWCASE_SEG = 0x04A0;
 export const SHOWCASE_SEG_BASE = 0x4A00;      // physical base of the segment
 export const MENU_LIMIT = 0x5E0;              // menu may use 0x500..0x5DF
-export const PACMAN_SEG = 0x0433;             // physical 0x4330
+export const PACMAN_SEG = 0x5000;             // shared active slot (tests may place at 0x4330)
 export const PACMAN_SEG_BASE = 0x4330;
 export const PACMAN_LIMIT = 0x2000;           // slice data below runtime sprite packs
 export const PACMAN_CODE_LIMIT = 0x1000;      // code and strings before the tile pack
-export const FROGGER_SEG = 0x0600;             // physical 0x6000, the slice segment
-export const FROGGER_SEG_BASE = 0x6000;
+export const FROGGER_SEG = 0x5000;             // shared active slot
+export const FROGGER_SEG_BASE = 0x50000;
 export const FROGGER_LIMIT = 0x1000;           // code and state stay below the tile pack
 export const GAME_LIMIT = 0x0E00;             // game may use 0xA00..0xDFF
 export const POLE_SEG = 0x7000;                // physical 0x70000 (free segment)
@@ -100,9 +100,9 @@ export function buildShowcase() {
   };
 }
 
-// Pac-Man is a second, independent block: assembled with .org 0 and used as a
-// config-flash slice (loaded at segment 0x2000). Tests and the renderer mount
-// the same words at 0x4330 for direct execution.
+// Pac-Man is a second, independent block: assembled with .org 0 and loaded
+// into the shared active slot 0x5000. Tests and the renderer may mount the
+// same words at 0x4330 for direct execution.
 export function buildPacman() {
   const Deep16Assembler = loadAssembler();
   const sources = ['asm/showcase/pacman_map.asm', 'asm/showcase/pacman_game.asm']
@@ -191,7 +191,7 @@ export function checkFlappy(flappy) {
   return true;
 }
 
-// The Frogger per-row-scroll backdrop is a type-4 slice loaded at 0x0600.
+// The Frogger per-row-scroll backdrop is loaded into the shared active slot 0x5000.
 export function buildFrogger() {
   const Deep16Assembler = loadAssembler();
   const source = fs.readFileSync(path.join(ROOT, 'asm/showcase/frogger_demo.asm'), 'utf8');
@@ -241,8 +241,8 @@ export function checkFrogger(frogger) {
 // the board draws a real road instead of whatever the last game left in the
 // banks.
 // ted (phase 1): the assembler re-implementation of the Forth text-edit.
-// A type-4 app slice at segment 0x0800 with DS=SS=0x9000, so its data cells and
-// gap buffer live above the Forth dictionary and below the I/O/tile window.
+// The special application runs at CS=0x7000 with DS=SS=0x8000, so its data
+// cells and gap buffer live clear of the active slot and the I/O/tile window.
 export function buildTed() {
   const Deep16Assembler = loadAssembler();
   const source = fs.readFileSync(path.join(ROOT, 'asm/ted.asm'), 'utf8');
@@ -258,7 +258,7 @@ export function buildTed() {
   }
   words.sort((a, b) => a[0] - b[0]);
   const build = crypto.createHash('sha256').update(source).digest('hex').slice(0, 16);
-  return { words, max, size: max + 1, build, entry: 0, seg: 0x0800, symbols: res.symbols };
+  return { words, max, size: max + 1, build, entry: 0, seg: 0x7000, symbols: res.symbols };
 }
 
 // The older native editor (EDITPLAN): a type-4 slice at segment 0x0800. Its data

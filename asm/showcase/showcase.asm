@@ -140,7 +140,8 @@ cloud_y:
 ; R8 = NUL-terminated string, R9 = row, R10 = column.
 .org 0x400
 scene_init:
-    LDI SEG_CTRL
+    LDI 0x7900
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R3, 0
     LSI R2, 8
@@ -158,26 +159,26 @@ scene_init:
     STS R3, ES, R2
     LSI R2, 0x0C
     STS R3, ES, R2
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 2132
-    MOV R4, R0
 scene_clear:
     STS R3, ES, R2
     ADD R2, 1
-    SUB R4, 1
+    SUB R0, 1
     JNZ scene_clear
     NOP
-    LDI SEG_OAM
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
     LSI R2, 0
     LDI 16
-    MOV R4, R0
 scene_oam:
     STS R3, ES, R2
     ADD R2, 1
-    SUB R4, 1
+    SUB R0, 1
     JNZ scene_oam
     NOP
     ; The blank tile is art entry 0; a game palette may have left it coloured.
@@ -191,18 +192,17 @@ scene_oam:
     NOP
 
 draw_text:
-    LDI SEG_TILE
+    LDI 0x7880
+    MOV R0, R0 << 1
     MVS ES, R0
+    MOV R2, R9
+    SL R2, 6
     MOV R1, R9
-    SL R1, 6
-    MOV R2, R9
-    SL R2, 4
-    ADD R1, R2
-    MOV R2, R9
-    SL R2, 1
-    ADD R1, R2
-    ADD R1, R10
-    MOV R2, R1
+    SL R1, 4
+    ADD R2, R1
+    MOV R1, R9 << 1
+    ADD R2, R1
+    ADD R2, R10
     LDI 0x20
     MOV R1, R0
 draw_text_loop:
@@ -317,7 +317,8 @@ menu_after_g:
     NOP
 
     ; seed the attract countdown from the current output frame
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x26
     MOV R2, R0
@@ -335,7 +336,8 @@ menu_after_g:
     ST R2, R3, 0
 
 menu_wait:
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x20                 ; 0xF0060 keyboard FIFO status, bit0 ready
     MOV R2, R0
@@ -476,7 +478,8 @@ menu_after:
 menu_quit:
     ; Drop queued keys (typematic repeats of the exit key, or keys pressed
     ; while the menu was deciding) so they cannot reach the console prompt.
-    LDI SEG_UART
+    LDI 0x7802
+    MOV R0, R0 << 1
     MVS ES, R0
     LDI 0x20
     MOV R2, R0

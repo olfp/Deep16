@@ -53,7 +53,8 @@ pole_art_copy:
     MOV R3, R0
     LDI ART_TILE_LEN
     MOV R6, R0
-    LDI SEG_TILE_BANK
+    LDI 0x7980
+    MOV R0, R0 << 1
     MVS ES, R0
 art_tile_loop:
     LDS R5, DS, R2
@@ -71,7 +72,8 @@ art_tile_loop:
     MOV R3, R0
     LDI ART_SPR_LEN
     MOV R6, R0
-    LDI SEG_SPR_BANK
+    LDI 0x7A00
+    MOV R0, R0 << 1
     MVS ES, R0
 art_spr_loop:
     LDS R5, DS, R2
@@ -89,7 +91,8 @@ art_spr_loop:
     MOV R3, R0
     LDI ART_PAL_LEN
     MOV R6, R0
-    LDI SEG_PALETTE
+    LDI 0x7B00
+    MOV R0, R0 << 1
     MVS ES, R0
 art_pal_loop:
     LDS R5, DS, R2

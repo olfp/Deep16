@@ -306,6 +306,28 @@ test('the IF write cache flushes a 512-byte sector', () => {
     assert.equal(m.sim.spiFlash.mem[at + i], (i * 7) & 0xff, `byte ${i}`);
 });
 
+test('the IF write cache flushes a block-first sector whose first word has bit 15 set', () => {
+  // Raw disk data has no slice header. The flash write-protect check in
+  // fw_part2 must not inspect bit 15 of a cache sector's first word: a sector
+  // at a 4 KiB boundary whose first word is e.g. 0x9234 used to be skipped and
+  // later rewritten as zeroes.
+  const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello if\n' }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  const lba = 96;                         // 96 & 7 == 0: first sector of block 12
+  const pattern = (i) => (i === 0 ? 0x34 : i === 1 ? 0x92 : (i * 11 + 3) & 0xff);
+  m.sim.memory[0x330] = lba;
+  m.sim.memory[0x331] = 0;
+  m.sim.memory[0x332] = 0x0400;
+  for (let i = 0; i < 512; i++) m.sim.memory[0x0400 + i] = pattern(i);
+  m.call(32, 0x330);
+  m.call(37, 0);                          // close flushes the block
+  const at = 0x0E0000 + lba * 512;
+  for (const i of [0, 1, 2, 255, 511])
+    assert.equal(m.sim.spiFlash.mem[at + i], pattern(i), `byte ${i}`);
+});
+
 
 test('IF raw read of file cluster sectors', () => {
   const data = Buffer.alloc(1500, 0x5a);
@@ -379,6 +401,37 @@ test('FAT12 overwrite truncates and persists', () => {
   m.call(37, reopen.r0);
 });
 
+
+test('FAT12 read/write across the 512-byte FAT sector straddle', () => {
+  // The filler uses clusters 2..340, so the new file starts at cluster 341:
+  // its 12-bit FAT entry starts at byte 511 of a FAT sector and crosses into
+  // the next sector. Extending the chain writes that entry; reading the chain
+  // back reads it. Both paths must preserve the byte at DS:512.
+  const filler = Buffer.alloc(339 * 1024, 0x55);
+  const { image } = buildIfImage({ files: [{ name: 'FILL.BIN', data: filler }] });
+  const m = machine(buildVolume());
+  m.sim.spiFlash.mem.set(image, 0x0E0000);
+  assert.equal(m.call(33, 1).r0, 0, 'mount IF');
+  writeName(m, 0x320, 'STRAD.TXT');
+  const open = m.call(34, 0x320, 1);
+  assert.ok(open.r0 >= 0, 'create open');
+  const size = 1500;
+  for (let i = 0; i < size; i++) m.sim.memory[0x6000 + i] = (i * 13 + 7) & 0xff;
+  m.sim.memory[0x340] = open.r0; m.sim.memory[0x341] = 0x6000; m.sim.memory[0x342] = size;
+  assert.equal(m.call(36, 0x340).r0, size, 'write across the straddle');
+  assert.equal(m.call(37, open.r0).r0, 0, 'close');
+  assert.equal(m.call(33, 1).r0, 0, 'remount');
+  writeName(m, 0x320, 'STRAD.TXT');
+  const reopen = m.call(34, 0x320, 0);
+  assert.ok(reopen.r0 >= 0, 'reopen for read');
+  for (let i = 0; i < size; i++) m.sim.memory[0x6000 + i] = 0;
+  m.sim.memory[0x340] = reopen.r0; m.sim.memory[0x341] = 0x6000; m.sim.memory[0x342] = size;
+  assert.equal(m.call(35, 0x340).r0, size, 'read across the straddle');
+  for (let i = 0; i < size; i++) {
+    assert.equal(m.sim.memory[0x6000 + i] & 0xff, (i * 13 + 7) & 0xff, `byte ${i}`);
+  }
+  m.call(37, reopen.r0);
+});
 
 test('FAT12 delete frees the entry and the chain', () => {
   const { image } = buildIfImage({ files: [{ name: 'HELLO.TXT', data: 'hello\n' }] });

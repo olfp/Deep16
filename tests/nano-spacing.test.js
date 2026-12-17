@@ -23,7 +23,7 @@ const sym = kernel.symbols;
 
 test('Return separates the D16nano input from its output', () => {
   const sim = new globalThis.Deep16Simulator();
-  const slices = buildSlices();
+  const slices = buildSlices({ startMode: 0 });
 sim.loadProgram(buildMemory(kernel));
 sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
   sim.segmentRegisters.CS = 0xFFFF;

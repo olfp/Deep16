@@ -1,5 +1,5 @@
-// timer_tb - the 1 ms timer and the 15 kHz tick at a 1 MHz test clock
-// (DIV = 1000, tick every 67 cycles).
+// timer_tb - the 1 ms timer and the 15 kHz tick at the board clock
+// (6.75 MHz: DIV = 6750, tick every 450 cycles).
 module timer_tb (
   input  logic        clk,
   input  logic        rst,
@@ -9,7 +9,7 @@ module timer_tb (
   output logic [15:0] rdata,
   output logic        tick
 );
-  deep16_timer #(.CLK_HZ(1_000_000)) u_dut (
+  deep16_timer #(.CLK_HZ(6_750_000)) u_dut (
     .clk   (clk),
     .rst   (rst),
     .we    (we),

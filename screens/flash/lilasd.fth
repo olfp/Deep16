@@ -112,6 +112,11 @@ variable l-fr-slice drop
   swrite drop
   0 sclose drop ;
 
+\ When loaded after LILA the dictionary is nearly full: keep the compiled
+\ words out of the data-stack window (0xEF80..0xF000) rather than landing a
+\ header there. Pad over the reserved window only when here is already close.
+here 0xED60 > here 0xF000 < and if 0xF022 here - allot then
+
 \ Load a FAT text file ( a n -- ) into the program buffer. The file must fit
 \ one slice-sized program, 2040 bytes; the compiler store is no larger.
 : l-sd-load ( a n -- )

@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { makeIncludeResolver } from './asm_source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -52,6 +53,7 @@ const linked = new Deep16Linker(Deep16Assembler).link({
   defines,
   window: FPU ? 0x7000 : 0x6000,
   fill: 0xFFFF,
+  resolveInclude: makeIncludeResolver(ROOT),
 });
 
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice('--out='.length) ?? null;

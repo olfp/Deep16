@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
-import { ROOT } from './helpers.js';
+import { ROOT, makeIncludeResolver } from './helpers.js';
 import { flappyArtPack, pacmanArtPack, froggerArtPack } from '../scripts/make_tile_font.mjs';
 import { layoutWords } from '../scripts/make_ps2map.mjs';
 
@@ -35,7 +35,8 @@ const frogger = fs.readFileSync(path.join(ROOT, 'asm', 'showcase', 'frogger_demo
 
 const packs = { flappy: flappyArtPack(), pacman: pacmanArtPack(), frogger: froggerArtPack() };
 const sources = { kernel, softfloat, forthFloat, bdosBlock, illBlock, showcase, flappy, flappyDefs,
-                  pacmanMap, pacmanGame, frogger, packs, layouts: layoutWords() };
+                  pacmanMap, pacmanGame, frogger, packs, layouts: layoutWords(),
+                  resolveInclude: makeIncludeResolver(ROOT) };
 
 test('browser builder matches the Node D16D image word for word', () => {
   const node = buildImage();
@@ -44,6 +45,7 @@ test('browser builder matches the Node D16D image word for word', () => {
   // the browser builder has no source hash to patch. Everything else must match.
   const idCell = Deep16D16DImage.assembleNano({
     kernel, softfloat, forthFloat, bdosBlock, illBlock, defines: { D16D: 1 },
+    resolveInclude: makeIncludeResolver(ROOT),
   }).result.symbols.image_build_id;
   const a = Array.from(browser.words);
   const b = Array.from(node.words);
@@ -73,9 +75,9 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(node.words[0x6000], node.sys.words[0x1600], 'the flat 0x6000 slot is the staged fexp32');
   assert.equal(browser.sys.words[0x0E00], node.sys.words[0x0E00], 'library word matches');
   assert.equal(browser.symbols.h_fdot, 0x417D, 'the Forth header block starts at 0x417D');
-  assert.equal(browser.symbols.h_fexp, 0x42EF, 'fexp/flog headers end the 0x417D block');
-  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_bdos,
-               'forth_wl names the newest built-in header (bdos)');
+  assert.equal(browser.symbols.h_fexp, 0x42ED, 'fexp/flog headers end the 0x417D block');
+  assert.equal(browser.words[browser.symbols.forth_wl], browser.headerMap.h_shellcmd,
+               'forth_wl names the newest built-in header (shell-cmd)');
   assert.notEqual(node.words[0x417D], 0xFFFF, 'the Forth float headers are in the image');
   // The games are slices and only the boot BDOS core is staged, so the old
   // high-tail BDOS source run is free again.
@@ -84,9 +86,7 @@ test('browser builder matches the Node D16D image word for word', () => {
   assert.equal(node.words[0x00B5], node.bdosCore.words[0xB5], 'the core tail is staged');
   assert.notEqual(node.words[0x3FE9], 0xffff, 'the literal scanner is in the image');
   assert.equal(browser.symbols.scan_float, 0x3FE9, 'the literal scanner starts at 0x3FE9');
-  assert.equal(node.words[0x4330], 0xffff, 'the PACMAN gap carries no FPU code');
-  // The block (code, map, tables and tile pack) now runs past the BIOS, so
-  // the old flat-image bake path is only a slice loader on the board.
+  assert.equal(node.words[0x4330], 0xffff, 'the legacy PACMAN gap stays free');
 });
 
 test('the showcase does not overwrite any live kernel word', () => {
@@ -102,8 +102,8 @@ test('the showcase does not overwrite any live kernel word', () => {
 test('the slice blocks are built with their load segments', () => {
   const browser = Deep16D16DImage.build(sources);
   assert.equal(browser.flappy.seg, 0x5000);
-  assert.equal(browser.frogger.seg, 0x0600);
-  assert.equal(browser.pacman.seg, 0x2000);
+  assert.equal(browser.frogger.seg, 0x5000);
+  assert.equal(browser.pacman.seg, 0x5000);
   assert.equal(browser.flappy.words[0][0], 0, 'flappy starts at its entry');
   assert.equal(browser.frogger.words[0][0], 0, 'frogger starts at its entry');
   assert.ok(browser.flappy.codeMax < 0x1000, 'flappy code ends below the pack');
@@ -140,6 +140,15 @@ test('the BIOS scatter carries the FPU library to segment 0x3000', () => {
 test('a broken kernel reports the assembler error', () => {
   assert.throws(() => Deep16D16DImage.build({ ...sources, kernel: 'NOT A WORD' }),
                 /kernel does not assemble/);
+});
+
+test('the browser image builder forwards a browser include map', () => {
+  const image = Deep16D16DImage.assembleNano({
+    kernel: '.org 0\n.include "asm/tiny.asm"\n',
+    includeFiles: { 'asm/tiny.asm': '  .word 0xBEEF\n' },
+  });
+  assert.equal(image.result.success, true, image.result.errors.join('; '));
+  assert.equal(image.words[0], 0xBEEF);
 });
 
 test('missing showcase sources are rejected', () => {
