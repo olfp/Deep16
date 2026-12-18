@@ -23,6 +23,8 @@ const slices = buildSlices();
 const Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
+const bootKernel = fs.readFileSync(path.join(ROOT, 'asm', 'boot.asm'), 'utf8');
+const ifImage = fs.readFileSync(path.join(ROOT, 'artifacts', 'image', 'if.bin'));
 const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
 const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
 const showcase = fs.readFileSync(path.join(ROOT, 'asm', 'showcase', 'showcase.asm'), 'utf8');
@@ -45,6 +47,7 @@ function makeUi(tileBuild = 'd16d') {
   ui.bdosSource = bdosSource();
   ui.biosSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8');
   ui.biosAbiSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios_abi.inc'), 'utf8');
+  ui.forthAbiSource = fs.readFileSync(path.join(ROOT, 'asm', 'forth_abi.inc'), 'utf8');
   ui.biosCompatSource = fs.readFileSync(path.join(ROOT, 'asm', 'bios_compat.asm'), 'utf8');
   ui.d16dSources = { softfloat, forthFloat, bdosBlock: bdosSource(),
     illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'), showcase, flappy, pacmanMap, pacmanGame, frogger };
@@ -59,7 +62,7 @@ function makeUi(tileBuild = 'd16d') {
 
 test('the IDE builder fills the 28K code image and returns the kernel symbols', () => {
   const ui = makeUi();
-  const result = ui.buildD16DImage(kernel);
+  const result = ui.buildD16DImage(bootKernel);
   assert.equal(result.success, true, result.errors.join('; '));
   assert.equal(result.image.words.length, 0x7000);
   assert.equal(ui.simulator.memory[0x30000], result.image.bios.words[0]);
@@ -113,6 +116,7 @@ test('the IDE passes its fetched source map as the assembler includeFiles', () =
   assert.deepEqual(ui.includeFiles(), {
     'asm/bios.asm': ui.biosSource,
     'asm/bios_abi.inc': ui.biosAbiSource,
+    'asm/forth_abi.inc': ui.forthAbiSource,
     'asm/bios_compat.asm': ui.biosCompatSource,
   });
   const result = ui.buildNanoImage(kernel, { bootScript: false });
@@ -148,28 +152,23 @@ test('the examples loader fetches the BIOS source alongside the nano kernel', as
                fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8'));
 });
 
-test('the IDE builder scatters the D16SEG copies and disables the board script', () => {
+test('the IDE builder scatters the D16SEG copies for the boot image', () => {
   const ui = makeUi();
-  const result = ui.buildD16DImage(kernel, { bootScript: false });
+  const result = ui.buildD16DImage(bootKernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
-
-  const bootPtr = result.symbols.boot_ptr;
-  assert.ok(Number.isInteger(bootPtr), 'the kernel exports its boot-script pointer');
-  assert.notEqual(result.image.words[bootPtr], 0, 'the flat image keeps the board script');
-  assert.equal(ui.simulator.memory[bootPtr], 0, 'the IDE clears the flat boot pointer');
-  assert.equal(ui.simulator.memory[0x10000 + bootPtr], 0,
-               'the IDE clears the DS boot pointer');
-
-  assert.equal(ui.simulator.memory[0x10000 + 0x3000],
-               result.image.words[0x3000], 'the DS copy matches the flat image');
+  assert.equal(result.symbols.boot_start, 0x0100, 'the minimal boot kernel entry');
+  assert.equal(result.symbols.h_fdot, undefined, 'the boot image carries no Forth');
   assert.equal(ui.simulator.memory[0x30000],
                result.image.bios.words[0], 'the BIOS copy starts at the chapter entry');
+  assert.equal(ui.simulator.memory[0x30000 + result.symbols.SYS_BASE],
+               result.image.sys.words[result.symbols.SYS_BASE],
+               'the dense system copy starts at SYS_BASE');
 });
 
 test('a missing showcase source fails rather than assembling the kernel alone', () => {
   const ui = makeUi();
   ui.d16dSources = null;
-  const result = ui.buildD16DImage(kernel);
+  const result = ui.buildD16DImage(bootKernel);
   assert.equal(result.success, false);
   assert.match(result.errors[0], /showcase sources/);
 });
@@ -178,11 +177,11 @@ test('the examples manifest identifies the D16D build by id', () => {
   const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'asm', 'examples.json'), 'utf8'));
   const ex = json.examples.find((e) => e.id === 'd16d-showcase');
   assert.ok(ex, 'D16D showcase example present');
-  assert.equal(ex.filename, 'forth_nano.asm');
+  assert.equal(ex.filename, 'boot.asm');
   assert.equal(ex.build, 'd16d');
 });
 
-test('the example loader fetches the fitdemo-enabled DeepForth kernel', async () => {
+test('the example loader fetches the DeepForth kernel without the retired fitdemo', async () => {
   const ui = makeUi('nano');
   ui.examples = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'asm', 'examples.json'), 'utf8'),
@@ -214,14 +213,14 @@ test('the example loader fetches the fitdemo-enabled DeepForth kernel', async ()
   }
 
   assert.equal(ui.tileBuild, 'nano');
-  assert.match(ui.editorElement.value, /^h_fitdemo:/m,
-               'the loaded editor source contains the built-in header');
-  assert.match(ui.editorElement.value, /^word_fitdemo:/m,
-               'the loaded editor source contains the built-in implementation');
+  assert.match(ui.editorElement.value, /^forth_start:/m,
+               'the loaded editor source contains the kernel entry');
+  assert.doesNotMatch(ui.editorElement.value, /^h_fitdemo:/m,
+               'the retired fitdemo built-in is gone');
 
   const result = ui.buildNanoImage(ui.editorElement.value);
   assert.equal(result.success, true, result.errors.join('; '));
-  assert.equal(result.symbols.h_fitdemo, 0x4460);
+  assert.equal(result.symbols.h_fitdemo, undefined);
 });
 
 test('the generic nano example boots to a PS/2 prompt and evaluates input', () => {
@@ -258,12 +257,13 @@ test('the generic nano example boots to a PS/2 prompt and evaluates input', () =
   assert.equal(sim.uartRx.length, 0, 'the serial RX FIFO stayed unused');
 });
 
-test('the D16D example boots from the segmented copies into the Forth prompt', () => {
+test('the D16D example boots the minimal kernel into the native shell', () => {
   const ui = makeUi('d16d');
-  const result = ui.buildD16DImage(kernel, { bootScript: false });
+  const result = ui.buildD16DImage(bootKernel, { bootScript: false });
   assert.equal(result.success, true, result.errors.join('; '));
 
   const sim = ui.simulator;
+  sim.spiFlash.mem.set(ifImage, 0x0E0000);
   sim.d16nano = true;
   sim.running = true;
 
@@ -273,19 +273,21 @@ test('the D16D example boots from the segmented copies into the Forth prompt', (
   ui.tickTileFrame();
   assert.equal(sim.tileStatus, 0xFFFF);
 
-  let steps = 0;
-  const promptReady = () =>
-    readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!') &&
-    readTileText(sim.memory, 1, 0) === '> ';
-
-  while (sim.running && steps < 60_000_000 && !promptReady()) {
-    sim.step();
-    steps++;
-    if (steps % 1000 === 0) ui.tickTileFrame();
-  }
-
-  assert.ok(promptReady(), 'the banner and prompt were drawn');
-  assert.ok(readTileText(sim.memory, 0, 0).startsWith('Hello DeepForth!'), 'banner');
-  assert.equal(readTileText(sim.memory, 1, 0), '> ', 'prompt');
-
+  const tileText = () => {
+    let out = '';
+    for (let r = 0; r < 26; r++) out += readTileText(sim.memory, r, 0, 82).replace(/\s+$/, '') + '\n';
+    return out;
+  };
+  const waitTile = (pred, cap) => {
+    for (let steps = 0; steps < cap && sim.running; steps++) {
+      sim.step();
+      if (steps % 1000 === 0) ui.tickTileFrame();
+      if (steps % 4096 === 0 && pred(tileText())) return true;
+    }
+    return pred(tileText());
+  };
+  assert.ok(waitTile((t) => t.includes('shell>'), 80_000_000),
+            `the shell prompt was not drawn: ${tileText().slice(-300)}`);
+  assert.match(tileText(), /Deep16 shell/);
+  assert.match(tileText(), /shell>/);
 });

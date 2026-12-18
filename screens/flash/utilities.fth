@@ -59,8 +59,11 @@ variable ts-last drop
 \ levels cover a slice that loads one dependency; deeper nesting reports an
 \ error instead of silently corrupting the source.  The loop lives in its own
 \ word so an early EXIT returns to CHAIN, which still drops the depth.
+\ The nested evaluation moves the `>in` mirror past the outer text, and
+\ returning to the interpreter would then adopt that stale offset.  Save it
+\ on the return stack per call so nested needs at the same chain depth do not
+\ overwrite each other's outer offset.
 variable chain-depth drop 0 chain-depth !
-create need-in 2 cells allot
 create chain-cur 2 cells allot
 create chain-next 2 cells allot
 
@@ -94,10 +97,7 @@ create chain-next 2 cells allot
   \ Refuse a third level before SLICE-FIND: the lookup itself reads the
   \ directory through slice-buf and would destroy the text still running.
   chain-depth @ 2 < 0= if 2drop ." chain: too deep" cr exit then
-  \ The nested evaluation moves the `>in` mirror past the outer text, and
-  \ returning to the interpreter would then adopt that stale offset.  Keep
-  \ the outer offset and put the mirror back when the load is done.
-  >in @ chain-depth @ cells need-in + !
+  >in @ >r
   2dup slice-find dup 0xffff = if
     drop
     if-need-xt @ ?dup if execute else 2drop then
@@ -107,7 +107,7 @@ create chain-next 2 cells allot
   \ The lookup and any load ran through slice-buf; reload the slice the
   \ outer interpreter is still reading.
   chain-depth @ 1 = if chain-cur @ slice drop then
-  chain-depth @ cells need-in + @ >in ! ;
+  r> >in ! ;
 
 
 

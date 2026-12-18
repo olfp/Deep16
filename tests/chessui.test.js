@@ -5,7 +5,9 @@
 // not called; the test uses `chessui-draw`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { bootConsole, shipped, manifest } from './dict-harness.js';
+import { CHESSUI_FILE } from '../scripts/make_if_content.mjs';
 
 const h = bootConsole(shipped);
 const cell = (row, col) => h.sim.memory[0xF1000 + row * 82 + col] & 0xFFFF;
@@ -16,22 +18,27 @@ const spritePixel = (group, row, col) => {
   return (word >> (((col & 7) & 3) * 4)) & 0xF;
 };
 
-test('the image lists chessui and its art', () => {
+test('the image lists chessui and its packed binary asset', () => {
   assert.ok(manifest.objects.chessui, 'manifest.objects.chessui');
-  assert.ok(manifest.objects['chessui-art'], 'manifest.objects.chessui-art');
-  assert.ok(manifest.objects['chess-sound'], 'manifest.objects.chess-sound');
+  assert.equal(manifest.objects['chessui-art'], undefined, 'art is not a text slice');
+  assert.equal(manifest.objects['chess-sound'], undefined, 'sound is not a text slice');
   assert.ok(manifest.objects.chessui.chars > 3000,
             `chessui chars ${manifest.objects.chessui.chars}`);
-  assert.ok(manifest.objects['chessui-art'].chars > 50000,
-            `chessui-art chars ${manifest.objects['chessui-art'].chars}`);
+  assert.ok(fs.existsSync(`artifacts/if/${CHESSUI_FILE}`), `${CHESSUI_FILE} on IF`);
+  assert.ok(!fs.existsSync('artifacts/if/CHESSART.FTH'), 'old art source removed');
+  assert.ok(!fs.existsSync('artifacts/if/CHESSSND.FTH'), 'old sound source removed');
+  assert.ok(!fs.existsSync('artifacts/if/FITDEMO.BIN'), 'archived fitdemo asset not on IF');
+  assert.ok(!fs.existsSync('artifacts/if/ASSETS.BIN'), 'old generic asset name removed');
+  assert.ok(fs.existsSync('archive/fitdemo/FITDEMO.BIN'), 'asset kept in the archive');
 });
 
 test('chessui-draw builds the static screen and start board', () => {
-  // One command: the slice NEEDs the engine and the art pack itself.
+  // One command: the slice NEEDs the engine itself; the art and sound data
+  // come from CHESSUI.BIN when the screen is first used.
   const loaded = h.type('s" chessui" need', 2_000_000_000);
   assert.match(loaded, /ok/);
   assert.match(loaded, /Loading chess/);
-  assert.match(loaded, /Loading chessui-art/);
+  assert.doesNotMatch(loaded, /Loading chessui-art|Loading chess-sound/);
   const out = h.type('chessui-draw', 800_000_000);
   assert.match(out, /ok/);
 
@@ -49,6 +56,12 @@ test('chessui-draw builds the static screen and start board', () => {
   assert.equal(cell(17, 4), 89, 'a1 white rook dark tile');
   // An empty square (e4) is the light board tile.
   assert.equal(cell(11, 20), 49, 'e4 is the light board tile');
+
+  // Read the packed asset state only after the tilemap snapshot: console
+  // output from these commands paints over the tile screen.
+  assert.equal(h.number('cui-loaded @ 1 and .'), 1, 'packed asset loaded');
+  assert.equal(h.number('0 cui-word@ u.'), 0xD16C, 'magic in segment 0xD000');
+  assert.equal(h.number('8551 cui-word@ .'), 420, 'sound cue table loaded with the art');
 });
 
 // The human path reads keys after the line's final CR, the way the kernel's

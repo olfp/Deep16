@@ -368,11 +368,11 @@ uart_tx_keep:
     INV R0
     MVS ES, R0                ; ES = 0xF000 (MMIO)
     LDI ECHO_FLAG
-    MOV R2, R0
-    LDS R3, ES, R2
+    MOV R7, R0
+    LDS R3, ES, R7
     LDI 0x0040
-    MOV R2, R0
-    AND R3, R2
+    MOV R7, R0
+    AND R3, R7
     JZ utx_mirror_return
     NOP
     LDI uart_mirror
@@ -1100,20 +1100,27 @@ bios_f2:
 
 bios_f3:
     ; 3: putstr. The column is kept in R11 across the whole string; only the
-    ; final uart_tx_keep stores it back to the console cell.
+    ; final uart_tx_keep stores it back to the console cell. The string lives
+    ; in the caller's DS (active-slot apps use 0x6000; the old kernel used
+    ; 0x1000), so read it through ES while the console uses 0xF000.
     LDI 0x0FFF
     INV R0
     MVS ES, R0
     SMV R2, AR1             ; R2 = string address
+    SMV R12, ADS            ; R12 = caller's data segment
     LDI bios_tile_col
     MOV R7, R0
     LDS R11, CS, R7           ; R11 = starting column
 uart_putstr_loop:
-    LD R1, R2, 0
+    MVS ES, R12
+    LDS R1, ES, R2
     LDI 0
     CMP R1, R0
     JZ uart_putstr_done
     NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     LDI uart_tx_keep
     MOV R4, R0
     LINK
@@ -1541,12 +1548,17 @@ bios_f3:
     MVS ES, R0
     ; 3: putstr (the address arrives in the caller's R1, null-terminated)
     SMV R2, AR1
+    SMV R12, ADS
 bios_putstr_loop:
-    LD R1, R2, 0
+    MVS ES, R12
+    LDS R1, ES, R2
     LDI 0
     CMP R1, R0
     JZ bios_putstr_done
     NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     STS R1, ES, SCR
     ADD SCR, 1
     ADD R2, 1
@@ -1687,7 +1699,12 @@ bios_store_char:
     JZ bios_getstr_loop      ; full: drop the key and go back for the next one.
     NOP                      ; Count can only grow through here, so it never
                              ; passes TIB_LIMIT and this one test is enough.
-    ST R1, R2, 0
+    SMV R3, ADS
+    MVS ES, R3
+    STS R1, ES, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     ADD R2, 1
     ADD R11, 1
     ; Echo off: the character is in the buffer and that is all that happens.
@@ -1722,9 +1739,14 @@ bios_store_char:
 bios_getstr_done:
     LDI bios_gs_active
     MOV R10, R0
-    LDI 0
-    ST R0, R2, 0             ; NUL-terminate the line
-    STS R0, CS, R10            ; no line in progress
+    SMV R3, ADS
+    MVS ES, R3
+    LSI R3, 0
+    STS R3, ES, R2           ; NUL-terminate the line in the caller's DS
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    STS R3, CS, R10            ; no line in progress
     LDI 1
     MOV R2, R0
     SMV AR0, R2             ; the caller's R0 = 1: line ready
@@ -1929,7 +1951,12 @@ ug_store:
     CMP R12, R0
     JZ ug_loop
     NOP
-    ST R1, R2, 0
+    SMV R3, ADS
+    MVS ES, R3
+    STS R1, ES, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     ADD R2, 1
     ADD R12, 1
     AND R9, R9
@@ -1946,9 +1973,14 @@ ug_store:
 ug_done:
     LDI bios_gs_active
     MOV R10, R0
-    LDI 0
-    ST R0, R2, 0             ; NUL-terminate the line
-    STS R0, CS, R10            ; no line in progress
+    SMV R3, ADS
+    MVS ES, R3
+    LSI R3, 0
+    STS R3, ES, R2           ; NUL-terminate the line in the caller's DS
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    STS R3, CS, R10            ; no line in progress
     LDI 1
     MOV R2, R0
     SMV AR0, R2              ; the caller's R0 = 1: line ready

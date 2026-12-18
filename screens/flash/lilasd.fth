@@ -112,10 +112,9 @@ variable l-fr-slice drop
   swrite drop
   0 sclose drop ;
 
-\ When loaded after LILA the dictionary is nearly full: keep the compiled
-\ words out of the data-stack window (0xEF80..0xF000) rather than landing a
-\ header there. Pad over the reserved window only when here is already close.
-here 0xED60 > here 0xF000 < and if 0xF022 here - allot then
+\ FORTH.EXE keeps its private DS at 0x6000, so the 0xEF80..0xF000 window that
+\ used to hold the keyboard ring is free; the raised dictionary ceiling extends
+\ to the relocated headers at 0xFB70 and this module grows into it normally.
 
 \ Load a FAT text file ( a n -- ) into the program buffer. The file must fit
 \ one slice-sized program, 2040 bytes; the compiler store is no larger.

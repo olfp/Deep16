@@ -121,9 +121,39 @@ function stripComments(text) {
     .join('\n') + '\n';
 }
 
+// Drop parenthesis comments `( ... )` outside strings and backslash comments.
+// The tokenizer ignores them, so packing them into the slice budget only
+// spends space that the boot image doesn't need. A comment without a closing
+// `)` on its line ends the line, matching the kernel's `paren_scan`.
+function stripParenComments(text) {
+  return text.split('\n').map((line) => {
+    let out = '';
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        out += ch;
+        if (ch === '"') quoted = false;
+        continue;
+      }
+      if (ch === '"') { quoted = true; out += ch; continue; }
+      if (ch === '\\') { out += line.slice(i); break; }
+      if (ch === '(') {
+        const close = line.indexOf(')', i + 1);
+        if (close < 0) break;
+        out += ' ';
+        i = close;
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }).join('\n');
+}
+
 // Conservative whitespace packer for the boot-layer Forth sources: keep the
 // token stream and string literals intact, trim indentation and pack lines up
-// to 120 characters so the 64-slice BF budget is not spent on whitespace.
+// to 127 characters so the 64-slice BF budget is not spent on whitespace.
 function packSource(text) {
   const lines = stripComments(text).split('\n').map((l) => l.trim()).filter(Boolean)
     .map((line) => {
@@ -368,9 +398,8 @@ export function buildSlices(options = {}) {
       'screens/flash/dict.fth',
       'screens/flash/asm.fth',
       'screens/flash/chess.fth',
-      'screens/flash/chessui-art.fth',
-      'screens/flash/chess-sound.fth',
       'screens/flash/chessui.fth',
+      'assets/chess/chessui-art.bin',
       'lila/native/lila-native.fth',
       'asm/bdos_block.asm',
       'asm/ted.asm',
@@ -380,6 +409,8 @@ export function buildSlices(options = {}) {
       'scripts/make_slices.mjs',
       'scripts/make_showcase.mjs',
       'scripts/make_samples.mjs',
+      'scripts/make_chessui_bin.mjs',
+      'scripts/make_if_content.mjs',
     ];
     const inputFiles = [...contentFiles, ...buildFiles];
     const hash = crypto.createHash('sha1');
@@ -402,7 +433,7 @@ export function buildSlices(options = {}) {
   const sdBase = read('screens/flash/sd-base.fth');
   const shell = packSource(read('screens/flash/shell.fth'));
   const shellUi = read('screens/flash/shellui.fth');
-  const base = packSource(essentialsRaw + '\n' + sdBase)
+  const base = packSource(stripParenComments(essentialsRaw + '\n' + sdBase))
     + `: build-id ." slices ${buildStamp}" cr ;\n`;
   const sdExpansion = read('screens/flash/sd-expansion.fth');
   const sdInc = read('screens/flash/sd-inc.fth');
@@ -416,16 +447,15 @@ export function buildSlices(options = {}) {
   const lilaLib = read('lila/native/lila-lib.lila');
   const asmSource = read('screens/flash/asm.fth');
   const chess = read('screens/flash/chess.fth');
-  const chessArt = read('screens/flash/chessui-art.fth');
-  const chessSound = read('screens/flash/chess-sound.fth');
   const chessUi = read('screens/flash/chessui.fth');
   const dictSource = stripComments(read('screens/flash/dict.fth'));
   const dictDefs = dictSource.slice(0, dictSource.indexOf('marker snapshot-marker'));
   if (!dictDefs) throw new Error('dict.fth: the snapshot marker is missing');
   const startMode = Number.isInteger(options.startMode) ? options.startMode : 1;
-  const start = startHead.replace(/^\d+ constant start-mode/m,
-                                  `${startMode} constant start-mode`)
-    + dictDefs + bx + startTail;
+  const start = packSource(stripParenComments(
+    startHead.replace(/^\d+ constant start-mode/m,
+                      `${startMode} constant start-mode`)
+    + dictDefs + bx + startTail));
   if (!start.startsWith(`${startMode} constant start-mode`)) {
     throw new Error('forth/start.fth: the start-mode line is missing');
   }
@@ -564,8 +594,6 @@ export function buildSlices(options = {}) {
     addSource('lila-lib', lilaLib);
     addSource('asm', asmSource);
     addSource('chess', chess);
-    addSource('chessui-art', chessArt);
-    addSource('chess-sound', chessSound);
     addSource('chessui', chessUi);
     for (const o of extra) {
       addSource(o.name, o.source);
@@ -598,8 +626,6 @@ export function buildSlices(options = {}) {
     entry({ type: TYPES.TEXT, first: firsts['lila-lib'].first, name: 'lila-lib' }),
     entry({ type: TYPES.TEXT, first: firsts.asm.first, name: 'asm' }),
     entry({ type: TYPES.TEXT, first: firsts.chess.first, name: 'chess' }),
-    entry({ type: TYPES.TEXT, first: firsts['chessui-art'].first, name: 'chessui-art' }),
-    entry({ type: TYPES.TEXT, first: firsts['chess-sound'].first, name: 'chess-sound' }),
     entry({ type: TYPES.TEXT, first: firsts.chessui.first, name: 'chessui' }),
     ...extraEntries,
   ] : [];
@@ -671,8 +697,6 @@ export function buildSlices(options = {}) {
         'lila-lib': { ...firsts['lila-lib'], chars: lilaLib.length },
         asm: { ...firsts.asm, chars: asmSource.length },
         chess: { ...firsts.chess, chars: chess.length },
-        'chessui-art': { ...firsts['chessui-art'], chars: chessArt.length },
-        'chess-sound': { ...firsts['chess-sound'], chars: chessSound.length },
         chessui: { ...firsts.chessui, chars: chessUi.length },
         ...extraInfo,
         ted: { ...firsts.ted, words: ted.max + 1,
@@ -695,7 +719,7 @@ export function buildSlices(options = {}) {
       'sd-inc': sdInc, dev, shell, shellui: shellUi, lilasd, hello, 'snake-simple': snakeSimple,
       'snake-pretty': snakePretty, 'snake-full': snakeFull, 'snake-art': snakeArt,
       lila, 'lila-lib': lilaLib, asm: asmSource,
-      chess, 'chessui-art': chessArt, 'chess-sound': chessSound, chessui: chessUi,
+      chess, chessui: chessUi,
     },
     apps: {
       ted: { words: denseWords(ted.words), segment: ted.seg },

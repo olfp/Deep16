@@ -75,10 +75,11 @@ export const ECHO_FLAG  = 0xF0064; // the kernel's echo cell: outside the window
                                    // (D16MINI.md §6.4) - it is expected here
 // The device/tile profile builds the canonical nano kernel. The default
 // D16MINI profile preserves the retired standalone kernel and its image layout.
-export const SOURCE_PATH = NANO
-  ? path.join(ROOT, 'asm', 'forth_nano.asm')
-  : path.join(ROOT, 'archive', 'forth.asm');
-export const SOURCE_LABEL = NANO ? 'asm/forth_nano.asm' : 'archive/forth.asm';
+export const SOURCE_PATH = D16D
+  ? path.join(ROOT, 'asm', 'boot.asm')
+  : (NANO ? path.join(ROOT, 'asm', 'forth_nano.asm')
+          : path.join(ROOT, 'archive', 'forth.asm'));
+export const SOURCE_LABEL = D16D ? 'asm/boot.asm' : (NANO ? 'asm/forth_nano.asm' : 'archive/forth.asm');
 
 function loadAssembler() {
   globalThis.window = globalThis.window || {};
@@ -123,7 +124,7 @@ export const FORTH_FLOAT_PATH = path.join(ROOT, 'asm', 'forth_float.asm');
 export const BDOS_PATH = path.join(ROOT, 'asm', 'bdos_block.asm');
 export const ILL_PATH = path.join(ROOT, 'asm', 'ill_block.asm');
 
-export function buildImage() {
+export function buildImage({ mirror = false } = {}) {
   if (D16D && !D16SEG) {
     throw new Error('the D16D image needs D16SEG=1 (the segmented kernel)');
   }
@@ -137,10 +138,12 @@ export function buildImage() {
   const Deep16Linker = loadLinker();
   const source = fs.readFileSync(SOURCE_PATH, 'utf8');
   const library = FPU ? fs.readFileSync(SOFTFLOAT_PATH, 'utf8') : '';
-  const forthFloat = FPU ? fs.readFileSync(FORTH_FLOAT_PATH, 'utf8') : '';
-  const sources = FPU
-    ? (D16D ? [source, forthFloat] : [source, library, forthFloat])
-    : [source];
+  // FORTH.EXE carries the Forth float words; the boot image carries only the
+  // system chapter's soft-float library for ILL FPU traps.
+  const forthFloat = (!D16D && FPU) ? fs.readFileSync(FORTH_FLOAT_PATH, 'utf8') : '';
+  const sources = D16D
+    ? [source]
+    : (FPU ? [source, library, forthFloat] : [source]);
   const bdosBlock = NANO ? fs.readFileSync(BDOS_PATH, 'utf8') : null;
   const biosSource = D16D ? fs.readFileSync(path.join(ROOT, 'asm', 'bios.asm'), 'utf8') : null;
   const chapters = [Deep16Linker.flat({ id: 'flat', sources })];
@@ -158,11 +161,11 @@ export function buildImage() {
   const imports = {};
   if (D16D) {
     imports.sys = ['bios_div16_call', 'bios_sdiv32', 'ill_pc_save_bios'];
-    if (FPU) imports.flat = ['i2f', 'u2f', 'f2i', 'fpu_sys_i2f_ret', 'fpu_sys_f2i_ret'];
   }
+  const defines = mirror ? { ...DEFINES, CONSOLE_MIRROR: 1 } : DEFINES;
   const linked = new Deep16Linker(Deep16Assembler).link({
     chapters,
-    defines: DEFINES,
+    defines,
     window: WINDOW,
     fill: FILL,
     flatChapter: 'flat',
@@ -184,11 +187,11 @@ export function buildImage() {
   // Phase 5a: the board image carries the built-in headers and high DS cells
   // at the top of DS. The flat sources stay for the loader and old modules.
   const relocated = D16D
-    ? loadD16DImage().relocateHeaders(words, res)
+    ? { headerRanges: [], headerMap: {}, headerBase: 0, dictLimit: 0 }
     : { headerRanges: [], headerMap: {}, headerBase: 0, dictLimit: 0 };
 
   const sym = linked.symbols;
-  if (FPU) {
+  if (FPU && !D16D) {
     // Phase 3d: the literal scanner and probe live in the declared run at the
     // head of the freed BDOS slice, not in the PACMAN gap.
     if (sym.scan_float < 0x3FE9 || sym.scan_float_probe < 0x40B8 ||
@@ -196,7 +199,7 @@ export function buildImage() {
       throw new Error('the float scanner is outside its declared run');
     }
   }
-  if (FPU) {
+  if (FPU && !D16D) {
     // The Forth float words live in the free 0x417D gap. They must stop
     // before the freed 0x4330 gap; non-D16D flat images also keep the flat
     // compatibility BIOS below 0x4A00.
@@ -335,14 +338,15 @@ export function buildImage() {
 
   return {
     words, outOfWindow: [...outOfWindow].sort((a, b) => a - b), collisions,
-    dictFree: sym.dict_free, biosEntry: sym.bios_entry, biosWords,
+    dictFree: D16D ? 0 : sym.dict_free, biosEntry: sym.bios_entry, biosWords,
     biosChapter: !!bios,
+    bootImage: D16D,
     bios: bios ? { words: bios.words, outOfWindow: bios.outOfWindow, symbols: bios.symbols ?? {} } : null,
     build,
     headerRanges: relocated.headerRanges, headerMap: relocated.headerMap,
     dictLimit: relocated.dictLimit,
-    fpu: FPU, fpuWords: FPU, showcase, pacman,
-    bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: linked.symbols } : null,
+    fpu: FPU, fpuWords: !D16D && FPU, showcase, pacman,
+    bdos: bdos ? { words: bdos.words, outOfWindow: bdos.outOfWindow, symbols: bdos.symbols ?? linked.symbols } : null,
     bdosCore,
     sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow, symbols: sys.symbols ?? {} } : null,
     bdosWindows, biosWindows, biosWindow, sysWindows,
@@ -355,7 +359,8 @@ export function buildImage() {
 // test both call it.
 export function checkImage(img) {
   const fail = [];
-  if (img.dictFree >= STACK_BASE) fail.push(`dict_free 0x${img.dictFree.toString(16)} reaches the stacks (0x${STACK_BASE.toString(16)})`);
+  if (!img.bootImage && img.dictFree >= STACK_BASE)
+    fail.push(`dict_free 0x${img.dictFree.toString(16)} reaches the stacks (0x${STACK_BASE.toString(16)})`);
   if (img.biosChapter) {
     if (img.biosEntry !== 0) {
       fail.push(`BIOS chapter entry at 0x${img.biosEntry.toString(16)}, expected offset 0`);
@@ -493,9 +498,10 @@ export function crc16(words) {
 // a table entry. The DS mirror and the system copy repeat source ranges on
 // purpose.
 export function chapterTable(img) {
-  const entries = [
-    { id: 1, seg: 0x1000, base: 0x3000, src: 0x3000, count: img.dictFree - 0x3000 },
-  ];
+  const entries = [];
+  if (img.dictFree && img.dictFree > 0x3000) {
+    entries.push({ id: 1, seg: 0x1000, base: 0x3000, src: 0x3000, count: img.dictFree - 0x3000 });
+  }
   if (img.biosWindow) {
     entries.push({ id: 2, seg: 0x3000, base: 0x0000,
                    src: img.biosWindow.src, count: img.biosWindow.count });

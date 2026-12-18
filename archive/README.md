@@ -43,6 +43,12 @@ Moved here 2026-11-30.
 |---|---|---|
 | `lila-host/` | the gforth host prototype of LILA: the whole language — functions, closures, `local`, metatables, the library, iteration — in Forth on gforth (`lila/*.fs`, `lila/test.lila`, `lila/examples/`, `lila/README.md`) | the on-device profile in `lila/native/lila-native.fth` is the reference implementation now. The prototype is not built and not tested any more. It is the design reference for the parts the device does not have yet, and it is where the five gaps the device closed last were found: the boolean literals, the semicolon, the `elseif` chain, the string comparison and `length()`. `lila/VIOLATIONS.md` stays where it is: it records what the DeepForth kernel cannot do, not what the host did |
 
+Moved here 2026-12-17.
+
+| directory | was | why archived |
+|---|---|---|
+| `fitdemo/` | the retired built-in FiT tile-and-sprite demo: its kernel block (`h_fitdemo`/`word_fitdemo` and tables), `tests/fitdemo.test.js`, and the IF asset file `FITDEMO.BIN` | outdated demo; removed from `asm/forth_nano.asm` and the IF volume. The shared flash graphics blob driving the console and tile engine stays in `js/deep16_flash_assets.js` |
+
 Moved here 2026-12-15.
 
 | file | was | why archived |

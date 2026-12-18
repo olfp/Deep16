@@ -38,9 +38,9 @@ test('boot lands in the shell, runs commands, and enters Forth on forth', () => 
   assert.equal(h.number('depth . cr'), 0);
 
   const back = h.send('shell', 120_000_000, (s) => s.endsWith('shell> '));
-  assert.match(back, /Deep16 shell/);
+  assert.ok(back.endsWith('shell> '), 'shell returns to the suspended shell');
   assert.doesNotMatch(back, /Loading shellui/);
-  assert.ok(back.endsWith('shell> '), 'shell returns to the command loop');
+  assert.match(h.send('help', 40_000_000, (s) => s.endsWith('shell> ')), /commands:/);
 
   const again = h.send('forth', 120_000_000, (s) => s.endsWith('\n> '));
   assert.match(again, /Hello DeepForth!/);
@@ -48,6 +48,35 @@ test('boot lands in the shell, runs commands, and enters Forth on forth', () => 
   assert.equal(h.number('depth . cr'), 0);
 });
 
+test('the shell boots and runs commands without Forth or an IF volume', () => {
+  const h = bootConsole(shipped, { stayShell: true, ifBytes: null });
+  assert.match(h.out(), /Deep16 shell/);
+  assert.ok(h.out().endsWith('shell> '), 'boot ends at the shell prompt without IF');
+  const help = h.shell('help', 40_000_000);
+  assert.match(help, /commands: dir copy/);
+  const bf = h.shell('dir BF:', 60_000_000);
+  assert.match(bf, /start\/TXT/);
+  assert.match(bf, /shbin\/BIN/);
+  const forth = h.shell('forth', 60_000_000);
+  assert.match(forth, /bad executable|not found/i);
+  assert.ok(forth.endsWith('shell> '), 'missing FORTH.EXE leaves the shell prompt');
+});
+
+test('Forth reads and writes the shared system cells with sys@/sys!', () => {
+  const h = bootConsole(shipped);
+  assert.equal(h.sysDs(0xFFC0), 0xD16C, 'system spi_caps cell');
+  assert.equal(h.number('0xFFC0 sys@ u.'), 0xD16C, 'sys@ reads system DS');
+  h.type('0x1234 0xFA20 sys!');
+  assert.equal(h.sysDs(0xFA20), 0x1234, 'sys! writes system DS');
+  assert.notEqual(h.ds(0xFA20), 0x1234, 'the private Forth DS cell is untouched');
+  h.type('0 0xFA20 sys!');
+  assert.equal(h.sysDs(0xFA20), 0, 'shared bridge cell restored');
+  h.type('1 layout!');
+  assert.equal(h.sysDs(0xFFC1), 1, 'layout! writes the system PS/2 layout cell');
+  h.type('0 layout!');
+  assert.equal(h.sysDs(0xFFC1), 0, 'layout restored');
+  assert.equal(h.number('depth . cr'), 0);
+});
 
 test('the shell accepts UART input and mirrors its transcript for hardware smoke', () => {
   const h = bootConsole(shipped, { stayShell: true });

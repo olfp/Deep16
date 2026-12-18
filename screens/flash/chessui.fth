@@ -5,11 +5,147 @@
 \ transcript and status, and asks for a move with a typed coordinate or a
 \ sprite cursor (Enter selects source then destination, Tab scrolls the
 \ transcript).  The computer reply, clock and sound follow in later stages.
-\ NEED is re-entrant now, so this slice pulls in its own engine and art pack;
-\ the nested loads put this slice's text back before the next line runs.
+\ NEED is re-entrant now, so this slice pulls in its own engine.  The GUI
+\ art and sound cue data are packed in CHESSUI.BIN and loaded on first use,
+\ because the binary reader cannot run inside the streaming text loader.
 s" chess" need
-s" chessui-art" need
-s" chess-sound" need
+decimal
+
+\ ---- CHESSUI.BIN: packed art and sound data (segment 0xD000) -------------
+\ Header 9 cells: magic, version, tile/slot/art/cell/hourglass/italic/sound
+\ counts.  The offsets below match scripts/make_chessui_bin.mjs.
+0xD000 constant chess-seg
+0xD16C constant chess-magic
+9 constant chess-slots
+215 constant chess-art
+6807 constant chess-cells
+7015 constant chess-hourglass
+8039 constant chess-italic
+8551 constant chess-sound
+variable cui-loaded
+: cui-word@ ( off -- n )
+  chess-seg seg-base! es@ 0xF000 seg-base! ;
+variable cui-prev-dev
+: cui-load ( -- )
+  cui-loaded @ if exit then
+  fat-dev@ cui-prev-dev !
+  use-if
+  s" chessui.bin" obj-load
+  8 <> if ." chessui: bad asset" cr
+    cui-prev-dev @ 0= if use-sd then exit then
+  0 cui-word@ chess-magic <> if ." chessui: bad pack" cr
+    cui-prev-dev @ 0= if use-sd then exit then
+  1 cui-word@ 1 <> if ." chessui: bad version" cr
+    cui-prev-dev @ 0= if use-sd then exit then
+  cui-prev-dev @ 0= if use-sd then
+  -1 cui-loaded ! ;
+
+\ ---- art palette and tile installer --------------------------------------
+: cui-sa! ( v off -- )
+  dup 0x1000 and if
+    0x1000 -
+    swap
+    0x200A gfx@ 0x1000 or 0x200A gfx!
+    swap 0x3000 + gfx!
+    0x200A gfx@ 0xEFFF and 0x200A gfx!
+  else
+    0x3000 + gfx!
+  then ;
+
+: chess-palette ( -- )
+  0x00 0x6090 gfx!
+  0x00 0x6091 gfx!
+  0x24 0x6092 gfx!
+  0x25 0x6093 gfx!
+  0x48 0x6094 gfx!
+  0x49 0x6095 gfx!
+  0x4a 0x6096 gfx!
+  0x6d 0x6097 gfx!
+  0x6e 0x6098 gfx!
+  0x91 0x6099 gfx!
+  0x92 0x609a gfx!
+  0xb7 0x609b gfx!
+  0xdb 0x609c gfx!
+  0xff 0x609d gfx!
+  0xad 0x609e gfx!
+  0xfa 0x609f gfx!
+  0xFA 0x6080 gfx!  0x00 0x6081 gfx!
+  0xAD 0x6082 gfx!  0xDB 0x6083 gfx! ;
+
+variable cui-dest
+variable cui-src
+: chess-art-install ( -- )
+  cui-load
+  206 0 do
+    chess-slots i + cui-word@ 32 * cui-dest !
+    chess-art i 32 * + cui-src !
+    32 0 do
+      cui-src @ cui-word@ cui-dest @ i + cui-sa!
+      1 cui-src +!
+    loop
+  loop ;
+
+\ ---- sound cues ----------------------------------------------------------
+\ The cue parameters live in CHESSUI.BIN at CHESS-SOUND; the counters and
+\ mutable state stay in the dictionary.
+variable sound-on?  -1 sound-on? !
+variable sfx-done
+variable sfx-move-count
+variable sfx-error-count
+variable sfx-tata-count
+variable sfx-phase
+variable sfx-freq
+variable sfx-samples
+variable sfx-span
+
+: sfx-off ( -- ) 0 sfx-ctl! ;
+
+: sfx-sample ( inc -- )
+  sfx-phase @ + dup sfx-phase ! 0x8000 and
+  if 0x1800 else 0x1800 negate then sfx! ;
+
+: tone ( freq samples -- )
+  sfx-samples ! sfx-freq !
+  2 sfx-ctl!
+  0 sfx-phase !
+  sfx-freq @ 65536 21093 */
+  sfx-samples @ 0 do dup sfx-sample loop drop
+  0 sfx-ctl! ;
+
+: sfx-move ( -- )
+  1 sfx-move-count +!
+  sound-on? @ if
+    cui-load
+    chess-sound cui-word@
+    chess-sound 1+ cui-word@ tone
+  then ;
+
+\ 900 -> 400 Hz over about 70 ms.
+: sfx-error ( -- )
+  1 sfx-error-count +!
+  sound-on? @ if
+    cui-load
+    chess-sound 2 + cui-word@ sfx-freq !
+    chess-sound 3 + cui-word@ sfx-span !
+    chess-sound 4 + cui-word@ sfx-samples !
+    2 sfx-ctl!
+    0 sfx-phase !
+    sfx-samples @ 0 do
+      sfx-freq @ i sfx-span @ * sfx-samples @ / -
+      65536 21093 */
+      sfx-sample
+    loop
+    0 sfx-ctl!
+  then ;
+
+\ Two notes, about 250 ms total.
+: sfx-tata ( -- )
+  1 sfx-tata-count +!
+  sound-on? @ if
+    cui-load
+    chess-sound 5 + cui-word@ chess-sound 6 + cui-word@ tone
+    chess-sound 7 + cui-word@ chess-sound 8 + cui-word@ tone
+  then ;
 
 variable cui-file   variable cui-rank   variable cui-tone   variable cui-table
 variable cui-row    variable cui-col    variable cui-r      variable cui-c
@@ -86,18 +222,19 @@ create cui-mvbuf 8 allot
   dup 0x80 and if 0x7f and 6 + then ;
 
 : cui-square ( file rank -- )
+  cui-load
   cui-rank ! cui-file !
   cui-file @ cui-flip-coord cui-efile !
   cui-rank @ cui-flip-coord cui-erank !
   cui-erank @ 0x10 * cui-efile @ + 0x22 + bp0 + c@
   cui-value#
   cui-efile @ cui-erank @ cui-dark? if 1 else 0 then
-  swap 2* + 8 * cells chess-cells 1 cells + + cui-table !
+  swap 2* + 8 * chess-cells + cui-table !
   2 0 do
     i cui-r !
     4 0 do
       i cui-c !
-      cui-table @ cui-r @ 4 * cui-c @ + cells + @
+      cui-table @ cui-r @ 4 * cui-c @ + + cui-word@
       3 cui-rank @ 2* + cui-r @ +
       4 cui-file @ 4 * + cui-c @ +
       cui-cell!
@@ -406,13 +543,14 @@ variable cui-srow variable cui-sword variable cui-scol variable cui-sg variable 
 
 variable cui-hg-src variable cui-hg-dst
 : cui-hourglass-install ( -- )
-  \ The four frames are packed in CHESS-HOURGLASS (chessui-art), one 256-word
-  \ sprite group each, so this is a straight copy into groups 4..7.
+  \ The four frames are packed in CHESSUI.BIN (chess-hourglass), one
+  \ 256-word sprite group each: a straight copy into groups 4..7.
+  cui-load
   4 0 do
     i 4 + 256 * 0x4000 + cui-hg-dst !
-    chess-hourglass 1 cells + i 256 * cells + cui-hg-src !
+    chess-hourglass i 256 * + cui-hg-src !
     256 0 do
-      cui-hg-src @ i cells + @
+      cui-hg-src @ i + cui-word@
       cui-hg-dst @ i + gfx!
     loop
   loop ;
@@ -430,10 +568,11 @@ variable cui-scene-save
   0x200A gfx@ cui-scene-save ! ;
 
 : cui-restore-state ( -- )
+  cui-load
   0xF000 seg-base!
   16 0 do
     32 0 do
-      chess-italic 1 cells + i 32 * j + cells + @
+      chess-italic i 32 * j + + cui-word@
       25 i + 32 * j + 0x3000 + gfx!
     loop
   loop
@@ -798,6 +937,7 @@ variable cui-scene-save
 
 : chessui-draw ( -- )
   cls
+  cui-load
   cui-reset
   cui-save-state
   sprites-off

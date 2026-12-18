@@ -226,7 +226,7 @@ formatter in the BDOS.
 - [x] `need` reads a moved source from IF via `need-if`/`if-need-xt`; the
       vector is reinstalled after a snapshot boot (`need-if-xt2`).
 - [x] Move the remaining sources/apps/games/samples/assets to IF; the shipping
-      BF image is 63 slices (start, bdos, dicts, base, heap, shbin).
+      BF image is 64 slices (start, bdos, dicts, base, heap, shbin).
 - [x] `run`/`ted` load apps from IF; `ted` selects the target volume from the
       launcher's startup block.
 - [x] Retired the BF copies of `sd-inc` and the games menu.
@@ -391,8 +391,9 @@ confirmed on the board.
   paths now load the next sector into `FAT_BUF_B` (DS:512, adjacent to
   `FAT_BUF_A`) and write it back for both FAT copies.
 - `defer`/`is`/`[is]` from `main`'s `forth/start.fth` and the TO return fix
-  were added; the chess sources (`chess`, `chessui-art`, `chess-sound`,
-  `chessui`) are on IF as CHESS.FTH, CHESSART.FTH, CHESSSND.FTH, CHESSUI.FTH
-  with `if-file` aliases. The re-entrant IF loader (7638632) queues nested
-  `need`s and resumes the parent by offset, so `chessui` after `chess` loads
-  with its engine, art and sound sources.
+  were added; the chess sources (`chess`, `chessui`) are on IF as CHESS.FTH
+  and CHESSUI.FTH. Their art and sound cue data is packed in CHESSUI.BIN and
+  loaded by `obj-load` at run time. The re-entrant IF loader (7638632) queues
+  nested `need`s and resumes the parent by offset, so `chessui` after `chess`
+  loads with its engine; the loader wrapper now saves `>in` on the return
+  stack so a single nested need cannot clobber the outer prompt's offset.

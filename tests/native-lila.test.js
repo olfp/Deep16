@@ -39,7 +39,7 @@ for (const src of compiler) {
 const got = h.runProgram(PROGRAM);
 
 test('the segmented image boots', () => {
-  assert.equal(h.sim.segmentRegisters.DS, 0x1000, 'DS');
+  assert.equal(h.sim.segmentRegisters.DS, 0x6000, 'Forth private DS');
   assert.match(h.out.slice(0, 200), /Hello DeepForth!/);
 });
 

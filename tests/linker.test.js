@@ -186,9 +186,9 @@ test('the Phase 2c image keeps the linker output stable', () => {
   // linked at CS=0x3000 (BIOS entry offset 0; system at SYS_BASE=0x1000) and
   // staged into free flat runs for the format-2 table. The source-hash build
   // id changes with the chapter sources; the layout is otherwise pinned here.
-  assert.equal(img.build, 'ce6aa3d24cdeb4c3', 'build id changed');
-  assert.equal(crc16(img.words), 0x8605, 'image bytes changed');
+  assert.equal(img.build, 'ee2d3183afce680b', 'build id changed');
+  assert.equal(crc16(img.words), 0x9857, 'image bytes changed');
   assert.equal(img.words.length, 28672);
-  assert.equal(img.biosWords, 3347);
+  assert.equal(img.biosWords, 3407);
   assert.equal(img.biosEntry, 0);
 });

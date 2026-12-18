@@ -2,9 +2,19 @@
 
 DeepForth is the Forth in `asm/forth_nano.asm`, the canonical kernel used by
 the IDE and the device build. `asm/forth.asm` is a compatibility symlink to
-that same file. It boots to a `>` prompt: type a line, press enter, and each
-word on it runs. `: name ... ;` starts and ends a compiled definition; inside
-one, words are compiled instead of run. A mistake prints `undefined word: X` or
+that same file. On the D16D board it is no longer linked into the boot image:
+the minimal boot kernel (`asm/boot.asm`) starts the native shell, and typing
+`forth` loads `IF:FORTH.EXE` through the normal EXE loader into the active
+application slots `CS=0x5000`, `DS=0x6000` (`SS=0x2000`, `ES=0xF000`). `bye`
+and `shell` return to the suspended shell; Forth-side app/game launching
+(`run`, `call-far` special calls) is disabled because Forth occupies the
+active slot. The resident system segment stays at `DS=0x1000` for shared
+keyboard/BIOS/shell cells; Forth reaches those through `sys@` and `sys!`.
+The boot process, loading variants and shell commands are documented in
+[`Bootshell.md`](Bootshell.md). It boots to a `>` prompt: type a line, press
+enter, and each word on it runs. `: name ... ;` starts and ends a compiled
+definition; inside one, words are compiled instead of run. A mistake prints
+`undefined word: X` or
 `stack underflow` and the prompt comes back.
 
 ```text
@@ -423,14 +433,26 @@ check, `slice-buf slice-sec @ 2048 slice-write`, and the status line; the old
 `cf-page`/`cf-erase` SPI loop is gone. The directory editor clears the bit in
 the in-memory header with `slice-force` before it rewrites slice 0.
 
-The rest of the file API is BDOS 27–29, for native programs rather than Forth:
-`fcreate` takes a NUL-terminated name in DS and a type, allocates a slice from
-the top (`bd_next`), writes its header and appends a directory entry, and
-returns the slice; `fdelete` clears an entry by name; `fsize` returns the text
-length with trailing LF padding trimmed, the word count of a binary header, or
-2040. Save-as is therefore `fcreate` then `fwrite`; opening an existing file is
-`read-slice` (function 11) into the caller's buffer. The Forth editor keeps its
-own `slice-create`/`dir-add` words, which use `slice-flush`.
+The rest of the BF file API is BDOS 27–29 (plus 8 for continuation chains), for
+native programs rather than Forth: `fcreate` takes a NUL-terminated name in DS
+and a type, allocates a slice from the top (`bd_next`), writes its header and
+appends a directory entry, and returns the slice; `fdelete` clears an entry by
+name; `fsize` returns the text length with trailing LF padding trimmed, the
+word count of a binary header, or 2040; `falloc`/`ffree` (function 8) append
+and free continuation slices; BDOS 9 renames a short 8.3 FAT entry. Save-as is
+therefore `fcreate` then `fwrite`; opening an existing file is `read-slice`
+(function 11) into the caller's buffer. The Forth editor keeps its own
+`slice-create`/`dir-add` words, which use `slice-flush`.
+
+System helpers exposed by the kernel include `image-id ( -- lo hi )` (the
+16-bit pair of the image build id), `dict-publish ( head-cell xt -- )`
+(publish a new wordlist head and flush the header cache), `ps2 ( -- )` (re-run
+PS/2 setup through BIOS f8), `call-far ( seg -- )` (far-call a block with the
+far-return pair; reads the shell metadata at `DS:0xFA00` for entry offset and
+special-slot flag), `reset-gfx ( -- )` and `reset-audio ( -- )` (BIOS f25/f26;
+no-ops on non-D16D builds), and `tile-row ( -- )` (a no-op compatibility word
+on the tile build). `shell-cmd ( id -- )` runs a native shell command body on
+the rest of the Forth input line; the shell wrappers above use ids 1..12.
 
 ## Characters and strings
 
@@ -904,78 +926,90 @@ offset, and a word the current search order cannot reach prints as `?<xt>` —
 which is also where the listing stops if the thread runs past its own end (a
 definition whose `;` never ran).
 
-That is the whole dictionary: 213 words. New words are added at the head of the
-current wordlist and found newest-first; `forget` rewinds to a name. The
-interpreter probes a small header cache before it walks the chain, so defining
-the same name twice does not change what a call resolves to until the cache is
-cleared; `dict-publish` does that, and the on-demand modules flush it at the
-end by publishing the current head to a scratch cell.
+The built-in dictionary lives in `asm/forth_nano.asm` (plus the float words in
+`asm/forth_float.asm`); `words` prints the current first wordlist. New words
+are added at the head of the current wordlist and found newest-first; `forget`
+rewinds to a name. The interpreter probes a small header cache before it walks
+the chain, so defining the same name twice does not change what a call
+resolves to until the cache is cleared; `dict-publish` does that, and the
+on-demand modules flush it at the end by publishing the current head to a
+scratch cell.
 
-## SD card, blocks and FAT32
+## SD card, IF files and FAT
 
-The card driver and the FAT32 filesystem live in the BDOS chapter at
-`CS=0x4000` (functions 30..40). The file core is `screens/flash/sd-base.fth`,
-pre-loaded in the `boot-dict` snapshot before the boot menu. It uses the kernel
-word `bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register itself.
-`screens/flash/sd-expansion.fth` adds the sector buffer, the block cache, the
-console directory listing and the BF:/SD: hooks; load it after `s" dev" need`
-on the non-Lila boots.
+The card driver and the FAT filesystem live in the BDOS chapter at
+`CS=0x4000` (functions 30..41; BDOS 9 is the short-name rename call and BDOS 8
+is the BF continuation allocator/free). The file core is
+`screens/flash/sd-base.fth`, part of `base` and the `boot-dict` snapshot. It
+uses the kernel word `bdos ( arg1 arg4 fn -- r0 )` and touches no SPI register
+itself. `screens/flash/sd-expansion.fth` adds the sector buffer, the block
+cache, the console directory listing and the `IF:`/`SD:`/`BF:` tool hooks; it
+is loaded with `util-dict` in the normal start modes (`s" dev" need` and
+`s" sd-expansion" need` are the source fallbacks).
 
-BDOS function 40 is the media check. It rereads the FAT32 volume serial at BPB
-byte 67 after a one-second quiet period and compares it with the serial
-recorded at mount. `sd-base` calls it before a file operation; a changed or
-absent card drops the cached mount and re-runs the normal mount, so Forth and
-Lila share the same swap behaviour. A successful open is retried once after a
-failed one. BDOS function 9 (the retired PS/2 slot) is the short-name rename
-entry used by `rename`.
+One FAT core handles FAT12 on the internal config-flash volume `IF:`
+(`0x0E0000`–`0x3FFFFF`, 1 KiB clusters, fixed root, 8.3 names) and FAT32 on the
+external SD card (`SD:`, first MBR partition). BDOS function 41 selects the
+active FAT device (`0` = SD, `1` = IF, reset by default to IF for shell tools);
+changing it invalidates open handles. BDOS function 40 is the media check: it
+rereads the volume serial at BPB byte 67 after a one-second quiet period and
+compares it with the serial recorded at mount. `sd-base` calls it before a file
+operation; a changed or absent card drops the cached mount and re-runs the
+normal mount, so Forth and Lila share the same swap behaviour. A successful
+open is retried once after a failed one.
 
 | word | stack effect | meaning |
 |---|---|---|
 | `sd ( -- )` | run `sd-init` and report the card |
 | `sd-init ( -- n )` | reset/identify the card; `0` ready, else the failing stage |
-| `fat-mount ( -- n )` | read the BPB and FSInfo; `0` ok, `-1` error |
+| `fat-mount ( -- n )` | read the BPB and mount the active volume; `0` ok, `-1` error |
+| `use-if` / `use-sd` | select the IF or SD FAT device (`BDOS 41`) and clear the cached mount |
+| `fat-dev@ ( -- dev )` | current FAT device (`0` SD, `1` IF; `BDOS 41` query) |
 | `sd-dir ( -- )` | blank line, then the root directory in three columns: 8.3 name and size (expansion) |
 | `sfind ( addr len out -- r0 )` | look a name up; `0` found, `1` missing, `-1` error |
+| `snext ( out -- r0 )` | advance the directory walk; `0` entry, `1` end, `-1` error |
 | `sopen ( addr len mode -- h )` | open; mode `0` read, `1` overwrite/create; handle `0`/`1`, or `-1` |
-| `sread ( h dst len -- n )` | read up to `len` bytes; bytes read or `-1` |
+| `sread ( h dst len -- n )` | read up to `len` bytes from the active FAT volume; bytes read, `0` EOF, or `-1` |
 | `swrite ( h src len -- n )` | write `len` bytes; bytes written or `-1` |
-| `sclose ( h -- n )` | flush the directory entry; `0` or `-1` |
+| `sclose ( h -- n )` | flush the directory entry/cache; `0` or `-1` |
 | `sdel ( addr len -- n )` | delete a file and its LFN entries; `0` or `-1` |
-| `sd-buf ( -- a )` | the 512-cell sector buffer (expansion); the 6,144-cell staging area is `sd-big` in SD-SEG |
+| `sd-buf ( -- a )` | the 512-cell sector buffer (expansion) |
 | `blk ( -- a )` | the sector cached by `block`; `-1` before the first `block` |
 | `block ( n -- a )` | sector `n`, read on a miss, then `sd-buf` (expansion) |
 | `save-block ( -- n )` | write `blk`'s buffer back to the card |
 | `include ( first count -- )` | on-demand `sd-inc`: read `count` sectors and interpret them |
 | `sd-on ( -- )` | mount the card once and report a failure (expansion) |
-| `dir BF:` / `dir SD:` / `dir IF:` | list the config flash, the card or the internal FAT root; a trailing `*` filters, a bare name matches exactly |
-| `run` / `load` / `list` | `SD:` and `IF:` route to the FAT file and select that volume; bare and `BF:` stay on the config flash |
-| `ted ( "name" -- )` | edit a BF text chain (`ted`/`ted BF:`) or a FAT file (`ted SD:`); no name starts an unnamed BF buffer |
-| `save ( addr len "name" -- )` | write the buffer as a BF TEXT chain, or to a FAT file with `SD:` / `IF:` |
-| `delete ( "name" -- )` | remove a BF chain (entry and slices) or a FAT file on SD: / IF: |
-| `rename ( "old new" -- )` | rename a short 8.3 entry in place (BDOS 9) on one volume, SD: or IF: |
-| `copy ( "src dst" -- )` | copy within one FAT volume (SD: or IF:, two handles) or between a BF: chain and FAT |
+| `dir [pattern]` | list the selected volume: `IF:` by default; explicit `BF:`, `SD:` or `IF:` selects another. FAT rows are `NAME SIZE`; BF rows are `NAME/TYP START`. `*` lists all, trailing `*` is a prefix, `*.EXT`/`*/TYP`/`*-TYP` match an extension/type, a bare name matches exactly; bad wildcard prints `dir: bad wildcard`. |
+| `list <name>` | print a text file from `IF:` (default), `SD:` or a `BF:` slice; FAT names get `.FTH` appended when no dot is present |
+| `run <name>` | run an `.EXE` from `IF:` (default; bare name gets `.EXE`) or a `BF:` binary; the Forth wrapper also runs legacy FAT app files (`0xD16B`) through `sd-run-word`, and `obj-load` loads typed `0xD16F` objects |
+| `load <name>` | load and evaluate Forth source: `IF:` default, explicit `BF:`/`IF:`/`SD:`; FAT tries the exact name then `.FTH`, then BF fallback |
+| `ted [name]` | launch `TED.EXE`: no name opens an unnamed buffer; `ted BF:name` edits a BF TEXT chain; `ted IF:NAME.TXT` / `ted SD:NAME.TXT` edits a FAT text file |
+| `save ( addr len "name" -- )` | write the buffer as a BF TEXT chain (`BF:`) or a FAT file (`IF:` default, `SD:`/`IF:` explicit) |
+| `delete ( "name" -- )` | remove a FAT file on `IF:`/`SD:` or clear a BF slice directory entry (`BDOS 28`) |
+| `rename ( "old new" -- )` | rename a short 8.3 entry in place (`BDOS 9`) on one FAT volume, `SD:` or `IF:`; BF is refused |
+| `copy ( "src dst" -- )` | copy within one FAT volume (`SD:` or `IF:`, two handles), preserving the FAT attribute; BF and cross-volume copies are refused |
+| `help`, `cls`, `forth`, `shell` | native shell commands (also available as Forth wrappers through `shell-cmd`) |
 
 `rename` takes `SD:old SD:new` (or both `IF:`) and rewrites the 8.3 directory
 entry in place, so the data never moves. `copy` uses both handles within one
-FAT volume; with one `BF:` side it follows the BF continuation chain, so a
-text file of any size that fits the free slices moves in either direction.
-Copying between SD: and IF: is refused: changing the FAT device drops the open
-handles.
+FAT volume; BF targets (`copy: BF to BF is not supported`) and copies across
+`SD:`/`IF:` (`copy: source and destination are on different FAT volumes`) are
+refused because changing the FAT device drops the open handles.
 
-`ted` without a name starts an unnamed BF buffer. `ted foo` pre-loads the BF
-text slice `foo`; if it does not exist, the editor starts a named new buffer and
-the first save creates it. `ted SD:NAME.TXT` edits a FAT text file and creates
-it on the first save when missing. The launcher writes a small startup block at
-the app's `DS:0x2F00` (magic, device, flags, length, name).
+`ted` without a name starts an unnamed buffer. A named FAT edit (`ted
+SD:NAME.TXT` or `ted IF:NAME.TXT`) creates the file on the first save when
+missing; `ted BF:name` edits a BF text chain. The launcher writes a small
+startup block at the app's `DS:0x2F00` (magic `0x2ED7`, device, flags, length,
+name).
 
 Names are passed as `( addr len )` and copied into a NUL-terminated buffer; the
 FAT layer normalises them to 8.3 (uppercase, space padded). The record filled
 by `sfind` (and printed by `sd-dir`) is 16 cells: an 11-byte name, the
-attribute, cluster low/high and size low/high. v1 has two handles (`0` and
-`1`); the active handle lives in the BDOS `f_h_*` block and the other is
-saved in a 20-cell block, switched on demand. The filesystem is root-only and
-short-name; writes create, overwrite/truncate, extend and delete, but never
-format.
+attribute, cluster low/high and size low/high. The FAT layer has two handles
+(`0` and `1`); the active handle lives in the BDOS `f_h_*` block and the other
+is saved in a 20-cell block, switched on demand. The filesystem is root-only
+and short-name; writes create, overwrite/truncate, extend and delete, but never
+format. The internal `IF:` volume is FAT12; the SD card is FAT32.
 
 The card and volume come up on first use: `sd-dir`, `sfind`, `sopen` and the
 other FAT words call `sd-ensure`, which runs the BDOS media check, `sd-init`
@@ -986,11 +1020,11 @@ open clears or forces the flags so the next access re-initializes.
 
 `dir` prints three 26-character columns. BF cells are `NAME/TYP START`
 (`TYP` is the three-letter slice type, `START` the object's first slice); FAT
-cells are `NAME SIZE` with the size right-aligned in eight characters.
-`dir pac*` is the BF name-prefix form; `dir *.TXT` (or `*/TXT`, `*-TXT`)
-matches the BF type code or the FAT extension. The store is selected by
-`BF:`/`SD:`; a bare pattern defaults to BF. Matching is case-insensitive and a
-name without `*` matches exactly.
+cells are `NAME SIZE` with the size right-aligned in eight characters. The
+default for the shell and the Forth wrappers is `IF:`; use `BF:` or `SD:` to
+list another volume. Matching is case-insensitive; a name without `*` matches
+exactly. If the default `IF:` mount fails, `dir`, `list` and `run` fall back
+to BF slices; explicit prefixes do not.
 
 `sd-dir` starts with a blank line. It hides hidden/system entries and the 8.3
 alias macOS creates for its AppleDouble metadata (`._NAME` appears as
@@ -1009,124 +1043,121 @@ ACMD41 with HCS=0 and CMD1, 1,024 tries each; CMD8 is optional, and CMD58's
 CCS bit decides block or byte addressing. A missing or dead card reports in
 about a second instead of hanging.
 
-The card is the only thing on SPI CS0 (`0xF0080`); CS1 is the on-board 4 MB
-P25Q32U config flash, shared through the same master (`ADVARCH.md`). Sector
-numbers are 16 bits, which is 32 MB of the card — a block system's own limit.
+The SD card is on SPI CS0 (`0xF0080`); CS1 is the on-board 4 MB P25Q32U config
+flash, shared through the same master (`ADVARCH.md`). Sector numbers are 16
+bits, which is 32 MB of the card — a block system's own limit. The BDOS
+call-level contract for functions 30..41 is in
+[`D16ProgMan.md`](D16ProgMan.md).
 
-## Source screens: config-flash slices
+## Boot slices, IF files and dictionary snapshots
 
-The on-die flash CPU read port and its `flash@`/`screen` words were removed in
-phase 2a. Sources now live in the on-board 4 MB P25Q32U config flash (SPI CS1)
-as **4 KB slices** at `0x200000`, in the unprotected upper half. Slice 0 is the
-master directory; `scripts/make_slices.mjs` packs `screens/flash/*.fth` into
-`artifacts/image/slices.bin` and `npm run flash:slices` writes it at
-`0x200000`.
+The on-die flash CPU read port and its old `flash@` words were removed. The
+on-board 4 MB P25Q32U config flash (SPI CS1) now holds **BF slices** at
+`0x0A0000` (64 slots of 4 KB) and the **IF FAT12 volume** at
+`0x0E0000`–`0x3FFFFF`. Slice 0 is the master directory;
+`scripts/make_slices.mjs` packs the boot-layer slices into
+`artifacts/image/slices.bin` and `npm run flash:slices` writes them at
+`0x0A0000`. The shipping BF image is 63 slices (directory, `start`, `bdos`,
+`boot-dict`, `base`, `util-dict`, `asm-dict`, `lila-dict`, `lila-heap`,
+`shbin`); every source, app, sample, asset and `LILA.HEP` file lives on IF as a
+FAT12 file. See [`Bootshell.md`](Bootshell.md) for the full slot table.
 
-The boot loader loads `start` (slice 1), then the `dict` loader and tries
-`boot-dict`. A good snapshot restores essentials and sd-base without running
-the compiler; a missing or stale one falls back to `s" essentials" need` and
-`s" sd-base" need`. The boot menu then calls the `bx` helper, which loads
-`util-dict` (the `utilities`, `dev` and `sd-expansion` words) for the Forth
-choices and `asm-dict` as well for choice 1. `s" graphics" need` and
-`s" games" need` remain on demand. It reads each slice through BDOS function 11 (`bdos-slice`) and
+The boot loader reads BF slices through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
-remains the raw streaming primitive for the slice editor and tests:
+remains the raw streaming primitive for the slice editor and tests. `screen
+( n -- )` reads the first slice into `slice-buf`, validates the header and
+follows the link chain, handing each 2,040-cell payload to the kernel
+primitive `evaluate-slice ( c-addr u -- )`. `evaluate-slice` interprets the
+whole slice in place in one call (LF is whitespace, so definitions may span
+lines or slices) without keeping a continuous copy in the dictionary; a word
+that is not defined stops the load with the normal error report. BF source
+slices are LF-padded and cut on line boundaries.
 
 ```text
 s" graphics" need     \ SIC/raster, scene, palettes, I2S, sprites
-s" games" need        \ slice-run, run, nedit (the native editor)
+s" audio" need        \ sample player and audio helpers
+s" games" need        \ slice-run and game loaders
 s" utilities" need    \ type-slice and list
-s" dev" need          \ BF:/SD: tool dispatchers and hook cells
+s" dev" need          \ BF:/SD:/IF: tool dispatchers and hook cells
 s" sd-expansion" need \ sd, block, raw sectors, dir listing, hooks
 s" sd-inc" need       \ raw-sector include
-30 screen             \ hello.fth
+s" lilasd" need       \ Lila SD integration
+load hello            \ load and evaluate HELLO.FTH from IF
 hello                 \ hello from the user flash
 ```
 
-`screen ( n -- )` follows the link chain, reads one slice at a time into
-`slice-buf` and interprets it line by line with `evaluate`, so the source text
-never sits in the dictionary and a chain can be as long as the flash holds.
-The source slices are LF-padded and the slicer cuts the chain on line
-boundaries, so a line is never split across two slices; `evaluate` takes at
-most 128 characters, so a source line has to stay under that. The line ends
-are found with `search`, which also answers with the number of cells left in
-the slice, so the scan never runs past the end of the slice: a slice that has
-no line feed in it is not a source slice and the load stops there. `screen`
-returns to its caller, so `s" games" need games-menu` can run both on one line
-and the boot menu can load a module and then use it. A word that is not in the
-dictionary stops the load there: the error is reported like any other and the
-rest of the chain is not read.
-
 | word | effect |
 |---|---|
-| `slice ( n -- a )` | read slice `n` into `slice-buf` |
+| `slice ( n -- a )` | read BF slice `n` into `slice-buf` |
 | `slice-valid? ( a -- f )` | magic `5` and a live header |
 | `slice-type ( a -- t )` / `slice-link ( a -- n )` | header fields |
-| `screen ( n -- )` | chain + interpret, one line at a time |
-| `dir` | list the master directory |
-| `find ( addr len -- n )` | first slice of a named entry, `0xFFFF` if absent |
+| `slice-find ( a u -- n )` | first slice of a named BF entry, `0xFFFF` if absent |
+| `screen ( n -- )` | follow a BF slice chain and interpret each slice with `evaluate-slice` |
+| `evaluate-slice ( c-addr u -- )` | interpret a whole 2,040-cell slice in place |
 | `slice-create ( n t -- )` | blank header + payload in `slice-buf` |
 | `slice-name! ( addr len -- )` | write the name into `slice-buf` |
 | `slice-flush` | erase + program the current slice (refuses WP) |
-| `dir-add ( n -- )` / `dir-remove ( n -- )` | edit the directory |
+| `slice-force` | clear the WP bit in the in-memory header |
+| `dir-add ( n -- )` / `dir-remove ( n -- )` | edit the master directory |
 | `p-screen ( n which -- )` | run one 1020-cell half of a type-8 packed source |
 | `sprite-slice ( n -- )` | copy a type-2 sprite slice to the sprite bank |
 
-### Boot menu and module loads
+### Boot path and module loads
 
-After the baseline snapshot and `essentials`, the boot script calls
-`boot-menu`. It loads the one-slice `bootmenu` object, prints
+There is no boot menu. The first line of `forth/start.fth` selects the
+`start-mode` (shipping default is `1`):
 
-```text
-0: Forth; 1: Forth+Asm; 2: Lila; 3: Games.
-```
+| `start-mode` | effect |
+|---:|---|
+| 0 | base only (`boot-dict`/`base`); used by `make_dicts` and tests |
+| 1 | native `shbin` shell first; `forth` runs `util-load` then enters Forth |
+| 2 | `util-load`, then `asm-load` (`util-dict` + `asm-dict`), then Forth |
+| 3 | restore `lila-dict` (or `s" lila" need`) and start the Lila session |
 
-and waits up to five seconds (300 `0xF0066` frame toggles) for a key. `0`,
-Enter or the timeout selects plain Forth. The wait is a plain key-FIFO poll;
-the BIOS-owned PS/2 setup has already finished before the banner and the boot
-script. The answer is announced on its own line, `Starting Forth`,
-`Starting Forth+Asm`, `Starting Lila` or `Starting Games`, before the module
-loads. The question words are removed again before a module is loaded by
-executing the marker xt they leave in `boot-mark`; this keeps their dictionary
-cost out of the Asm and Lila DICT deltas.
+`start-path` (in `forth/start-tail.fth`) restores `boot-dict` when the snapshot
+is valid; otherwise it falls back to `s" base" need` and runs `snapshot-init`.
+It clears `boot-loaded`, then applies the selected `start-mode`. `util-load`
+(defined in `screens/flash/bx.fth`, merged into `start`) restores `util-dict`
+or falls back to `utilities`/`dev`/`sd-expansion`/`shell` source, then runs
+`shell-init`; `asm-load` restores `asm-dict` or falls back to `s" asm" need`.
+After a shell `load`, the queued line at DS `0xFA20` is evaluated once Forth
+has started. The native shell (`shbin`, segment `0x9000`) is loaded by the
+kernel before Forth; `forth` returns to the kernel continuation and `shell`
+at the Forth prompt call-fars back into it without reloading source. The
+Forth shell word wrappers are loaded with `util-dict` and route through the
+kernel `shell-cmd` bridge; `load` stays Forth-side because it evaluates source.
 
-| key | effect |
-|---|---|
-| `0` | plain Forth prompt, with `util-dict` loaded by `bx` |
-| `1` | `util-dict`, then the `asm-dict` DICT delta (falling back to `s" asm" need`) |
-| `2` | `lila-dict` DICT delta, falling back to `s" lila" need`, then `lila` |
-| `3` | load the games slice and enter the numbered games menu |
-
-The games menu lists the type-4 slices whose directory flags carry the game
-bit and runs the chosen one with `slice-run`. A game returns to the games
-menu; `slice-run` calls `sprites-off` so the game's OAM descriptors cannot
-stay over the console. `0` removes the games words and returns to the boot
-question. Flappy,
-Frogger and Pac-Man carry the flag today; future games only need the flag set
-in `make_slices`. The `GAME` flag is bit 1 of the flag nibble (`0x0200` in
-header/directory word 0); bit 0 remains the app flag. The ULAW rate also uses
-bits 0–3, so the games menu requires type `BINARY` as well.
+Sources are loaded on demand from IF when a BF slice is absent: `need` tries a
+BF slice first and falls back to `need-if` (the IF text reader installed by
+`sd-base`), while `load` tries the selected FAT file first (default `IF:`,
+optional `BF:`/`IF:`/`SD:` prefix, `.FTH` appended when no dot is present) and
+then BF. A nested `need`/`load` is re-entrant and handles definitions spanning
+chunks, with a two-level nesting limit (`chain: too deep`). Missing files
+report `Loading <name>` on success or `load: not found: <NAME>.FTH` on a miss.
+`save` writes a buffer to a BF text chain or FAT file (default `IF:`);
+`s" name" save-dict` captures a dictionary snapshot.
 
 ### Precompiled dictionary snapshots
 
 A DICT slice (type `14`) carries a fixed-address copy of the dictionary above
 `snapshot-base`, captured by `scripts/make_dicts.mjs` for the exact image or by
 `save-dict` on the board. The loader checks the magic, version, dictionary
-base/limit, `here`, wordlist head, image build id and two Fletcher-style sums;
-any mismatch is silent and the source path runs.
+base/limit, `here`, wordlist head, image build id and two wrapping sums; any
+mismatch is silent and the source path runs.
 
 | word | effect |
 |---|---|
 | `load-dict ( addr len -- f )` | load a named DICT chain; `f` is true when it took |
 | `boot-dict` | `s" boot-dict" load-dict`, setting `boot-loaded` on success |
 | `save-dict ( addr len -- )` | capture `[snapshot-base @, here)` as a new profile chain |
-| `dict-copy ( sector dest -- )` | stream one slice with `cf-burst`, skipping its header |
+| `dict-copy ( sector dest -- )` | stream one slice via `cf-burst`, skipping its header |
 | `dict-sum ( addr u -- s1 s2 )` | the two 16-bit wrapping sums the guards use |
 | `dict-err` | `0` after a restore, else the failing guard number |
+| `snapshot-base`, `snapshot-init` | baseline address and optional init xt (restored with a profile) |
 
 ```text
 s" boot-dict" save-dict   \ save the running dictionary as boot-dict
-dir                       \ the DICT entry appears at the head of the list
+dir BF:                   \ the DICT entry appears in the BF listing
 ```
 
 `save-dict` writes the chain first and the directory entry last, so a power
@@ -1135,19 +1166,20 @@ after the new one is in place. A profile is append-only: it can only be loaded
 when `here` equals its recorded start, so a board that has already defined
 words must reboot before loading it.
 
-`make_dicts.mjs` also writes three module deltas: `util-dict`, `asm-dict`
-and `lila-dict`. `util-dict` starts at the end of the `bx` helper, so it can
-load after `u` has run; `asm-dict` starts at the util end and is a delta on
-top of util; `lila-dict` starts at the base `here` and is captured from a
-fresh boot. The util chain is two slices, the Asm chain one, the Lila chain
-about sixteen. `load-dict` stages the first slice in `slice-buf` and moves its
-2,022 payload words to `start_here`; continuations keep the `dict-copy` path.
-That lets a delta load at the current `here`, not only at `snapshot-base`.
-`lila-dict` carries `init_xt = h-init` (flags bit 0) so the heap restarts
-after the restore; the Lila session's own `h-init` runs again. If another
-module has already moved `here`, the delta guard falls back to the source
-slice. `boot-modules` records the util/asm bits so a profile saved at the
-prompt is not loaded a second time.
+`make_dicts.mjs` writes the `boot-dict` baseline and three module deltas:
+`util-dict` (5 BF slices: utilities, `dev`, `sd-expansion`, `shell` wrappers),
+`asm-dict` (1 slice) and `lila-dict` (17 slices), plus the 12-slice
+`lila-heap` / `LILA.HEP` heap snapshot. `util-dict` starts at the end of the
+`base` dictionary, `asm-dict` starts at the util end and is a delta on top of
+util; `lila-dict` starts at the base `here` and is captured from a fresh boot.
+`load-dict` stages the first slice in `slice-buf` and moves its 2,022 payload
+words to `start_here`; continuations keep the `dict-copy` path. That lets a
+delta load at the current `here`, not only at `snapshot-base`. `lila-dict`
+carries `init_xt = h-init` (flags bit 0) so the heap restarts after the
+restore. If another module has already moved `here`, the delta guard falls
+back to the source file. A fresh Lila session restores the prepared heap from
+`lila-heap` or `LILA.HEP`; after the session has run a line, the source
+`lila-lib` path compiles the library instead.
 
 The SD card's `include ( first count -- )` remains the other source path: it
 reads 512-byte sectors (not slices) from the card and interprets them.
@@ -1155,10 +1187,11 @@ reads 512-byte sectors (not slices) from the card and interprets them.
 ### Serial console and XMODEM
 
 The D16D console is the PS/2 keyboard, and `0xF0040`/`0xF0042` is a separate
-UART stream. `serial` interprets a UART stream until Ctrl-D; `xmodem` receives
-one CRC file and runs it. The receive message says `Press key to abort`; any
-PS/2 key aborts the transfer, sends `CAN` twice to cancel the sender, and
-returns to the prompt.
+UART stream. `serial` and `xmodem` live in the base dictionary (essentials),
+so both are available at boot without loading an extension slice. `serial`
+interprets a UART stream until Ctrl-D; `xmodem` receives one CRC file and runs
+it. The receive message says `Press key to abort`; any PS/2 key aborts the
+transfer, sends `CAN` twice to cancel the sender, and returns to the prompt.
 
 ```text
 xmodem                  \ start; the message names the abort key
@@ -1176,18 +1209,10 @@ FIFO's 139 us and dropped a byte at 115200.
 
 ### Simulator tile-and-sprite demo
 
-The nano kernel includes the built-in word `fitdemo ( -- )`. At the generic
-simulator's Forth prompt, type:
-
-```text
-fitdemo
-```
-
-It clears the current FiT map, installs a red/green checker in art tile 127,
-writes a text banner and a tile stripe, and enables the bundled cloud and bird
-sprites through OAM. The scene is static and the word returns to the prompt.
-The IDE loads the flash font and sprite assets before the prompt, so the demo
-needs no file upload or setup.
+The built-in `fitdemo` word is retired. Its kernel block, test and the IF asset
+`FITDEMO.BIN` are kept in `archive/fitdemo/`. The simulator still loads the
+flash font, sprite and palette blob before the prompt; the active tile engine
+and console use that shared graphics pack.
 
 ### Tile console colours
 
@@ -1221,6 +1246,7 @@ them during vblank or at a screen transition.
 | `attr! ( pair flags -- )` | set pair and style together |
 | `attr@ ( -- pair )` | read the current console pair |
 | `style@ ( -- flags )` | read the current style bits |
+| `reset-gfx ( -- )` | restore the whole D16D FiT scene (BIOS f25) and reset the console attribute cell; no-op on non-D16D |
 
 ```text
 0x1C 0xFC 3 pal!        \ text pair 3: green paper, yellow ink
@@ -1260,6 +1286,7 @@ J5 pins 5/6/7). The rate is fixed at 21.09375 kHz (6.75 MHz / 10 / 32) and the
 | `sfx-loop` | enable + loop: repeat the 128-sample buffer |
 | `beep` | fill 128 samples with a 164.8 Hz square and loop it |
 | `sound` | print the level and status |
+| `reset-audio ( -- )` | stop SIC audio, disable/reset I2S, clear the sample-player header and BIOS effect cells (BIOS f26); no-op on non-D16D |
 
 ```text
 beep        \ a low square tone until sfx-off
@@ -1275,17 +1302,20 @@ effects.
 
 | word | effect |
 |---|---|
-| `sample-start ( n -- )` | load slice `n`, enable the I2S and the FIFO-low IRQ, return at once |
+| `sample-start ( n -- )` | load BF slice `n` (type `0x0A`), enable the I2S and the FIFO-low IRQ, return at once |
+| `sample-file ( a u -- )` | stream a raw ULAW file from the active FAT volume (`IF:` default) into the sound window and start background playback |
 | `sample-stop` | stop the player, clear the FIFO and the SIC audio bit |
 | `sample-play ( n -- )` / `sample` | blocking demo: start, wait for the ISR, stop |
 | `sample-value ( i -- n )` | decode sample `i` from the current `slice-buf` |
 
 ```text
 s" audio" need
-s" swoosh" find sample-start  \ 2-second background demo; console stays live
+s" swoosh" find sample-start  \ 2-second BF slice background demo; console stays live
 sample-stop
-s" swoosh" find sample        \ blocking demo
+s" swoosh" find sample        \ blocking slice demo
 s" ping" find sample          \ the short one-slice demo
+s" PING.ULW" sample-file      \ play the IF FAT file; console stays live
+sample-stop
 ```
 
 The sound window (segment `0xE000`) is: cells `0x00` run, `0x01` loop,

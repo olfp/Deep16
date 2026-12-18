@@ -139,27 +139,27 @@ milliseconds.  Richer μ-law samples are a later optional replacement.
                  +--------------+--------------+
                                 |
                  +--------------v--------------+
-                 |  chessart pack              |
+                 |  CHESSUI.BIN pack          |
                  |  206 static tile records    |
-                 |  art palette bank           |
+                 |  sound cue table + palette  |
                  +-----------------------------+
 ```
 
 Load order:
 
-1. `s" chessui" need` — the slice loads the engine (`chess`) and the art pack
-   (`chessui-art`) itself; the re-entrant `need` restores its own text after
-   each nested load, so one command is enough.
-2. `chessui` — installs/loads the art pack, sets the text palette, runs the
-   setup screen and the game loop.
+1. `s" chessui" need` — the slice loads the engine (`chess`) itself; the
+   re-entrant `need` restores its own text after the nested load, so one
+   command is enough. The art and sound data live in `CHESSUI.BIN`.
+2. `chessui` — loads `CHESSUI.BIN` into segment `0xD000`, installs the art
+   pack, sets the text palette, runs the setup screen and the game loop.
 
 The engine still loads alone for the text app: `s" chess" need` + `chess`.
 
-The art pack should be a separate binary/type-4 slice, not 7,000 Forth cells in
-the dictionary.  The existing `games.fth` tile-pack pattern is the model: a
-block is copied into the tile bank on entry; the chess pack is
-`206 × 32 = 6,592` words (13,184 bytes), so two slices.  Text cells need no
-packed glyph art; the regular font page already lives in the tile bank.
+The art and sound pack is a typed binary object on IF (`CHESSUI.BIN`), not
+7,000+ Forth cells in the dictionary.  It holds the 206 × 32 = 6,592 tile
+words, the slot/cell maps, the hourglass frames, the italic restore words and
+the sound cue parameters.  Text cells need no packed glyph art; the regular
+font page already lives in the tile bank.
 
 ## 4. Engine hooks
 
@@ -613,9 +613,10 @@ cannot hide input or timing bugs during bring-up.
 
 Implementation:
 
-* `screens/flash/chess-sound.fth` is its own TEXT slice, loaded by `chessui`
-  with `need`.  It defines `sfx-move`, `sfx-error`, `sfx-tata`, `sfx-off`,
-  `sound-on?` and the `sfx-*-count` trigger counters.  Tones use a 16-bit
+* The sound words (`sfx-move`, `sfx-error`, `sfx-tata`, `sfx-off`,
+  `sound-on?` and the `sfx-*-count` trigger counters) live in
+  `screens/flash/chessui.fth`; their cue parameters live in `CHESSUI.BIN`.
+  Tones use a 16-bit
   phase accumulator and `sfx!`; the FIFO back-pressure makes the sample count
   the duration (`2 sfx-ctl!`, push, `0 sfx-ctl!`).  Volume is low
   (`0x1800`/`-0x1800`).
@@ -642,19 +643,20 @@ Proposed new files:
 
 | File | Purpose |
 |---|---|
-| `screens/flash/chessui.fth` | GUI front end, hook overrides, input, transcript |
-| `screens/flash/chess-sound.fth` | M6 move/error/tata cues, `sound-on?`, `sfx-off` |
-| `screens/flash/chess-gui-art.fth` or `chessart` binary | 206 static tile records + loader |
+| `screens/flash/chessui.fth` | GUI front end, sound words, hook overrides, input, transcript |
+| `assets/chess/chessui-art.bin` | binary art source (slots, tiles, cells, hourglass, italic) |
+| `CHESSUI.BIN` on IF | typed 0xD16F pack loaded by `chessui.fth` at run time |
 | `tests/chessui.test.js` | load chess + chessui, static screen, start board |
-| `scripts/make_chess_art.mjs`/`.py` | promote `tmp/make_chess_48x45.py`, emit the pack and manifest |
+| `scripts/make_chessui_art.py` / `make_chessui_bin.mjs` | regenerate the art binary and pack the IF object |
 
 Changes:
 
 * `research/chess/prep_chess.py`: add the hook block and replace the call
   sites; regenerate `screens/flash/chess.fth`; keep the text defaults.
-* `scripts/make_slices.mjs`: add `chessui-art` (TEXT table for M1; a binary pack later) and `chessui` (TEXT)
-  after the existing `chess` object; do not move established slice numbers
-  without checking the boot loader.
+* `scripts/make_slices.mjs`: add `chessui` (TEXT) after the existing `chess`
+  object; the packed `CHESSUI.BIN` is produced by `scripts/make_chessui_bin.mjs`
+  for the IF volume.  Do not move established slice numbers without checking
+  the boot loader.
 * `screens/flash/chess.fth`: generated output only; do not hand-edit.
 * `research/chess/README.md`: document the hooks and the GUI build.
 * Source art and generators move out of `tmp/` into `assets/chess/` (source
@@ -666,15 +668,16 @@ The text app remains `s" chess" need` + `chess`.  The GUI is the single
 
 ### 9.1 Load, launch and restore
 
-* **Launch:** v1 is a TEXT slice.  Load `s" chessui" need` (it `need`s
-  `chess` and `chessui-art` itself, one nested level each), then run
-  `chessui`.  A type-4 game wrapper for the games menu is a later packaging
-  step.
-* **Art pack:** `chessart` is a type-4 BINARY chain of two slices.  A small
-  header (`'D16C'`, version, tile count = 206) is followed by 32-word tile
-  records.  `chessart-load` walks the slice links, copies each record to the
-  tile bank with the page-aware `sa!` (tiles ≥128 use `0x200A` bit 12), and
-  checks the count.  It does not use `need` on a data slice.
+* **Launch:** `s" chessui" need` loads the engine (`chess`) itself and leaves
+  `CHESSUI.BIN` on IF, then run `chessui`.  A type-4 game wrapper for the
+  games menu is a later packaging step.
+* **Art pack:** `CHESSUI.BIN` is a typed `0xD16F` PACKED object loaded by
+  `obj-load` into segment `0xD000`.  Its header (`'D16C'`, version, counts) is
+  followed by slots, 206 × 32 tile words, cell map, hourglass frames, italic
+  restore words and the sound cue table.  `chess-art-install` reads the tiles
+  through the ES window and writes each record with the page-aware `cui-sa!`.
+  The binary is loaded lazily on first use so the streaming text loader's
+  buffer is not touched.
 * **Entry:** `gui-entry` saves the 16 italic-page tiles 25..40 (512 words) and
   the text palette pair entries before overwriting them; it clears OAM,
   installs the art palette and the pair 0/1 text palette, and draws the
@@ -713,8 +716,9 @@ stay comfortable; use the binary-pack loader.
    manifest; round-trip every 2×4 cell and compare with the composed cells.
 2. **Static screen**: render the GUI from the pack/manifest and compare with
    `mockup_32x30.png` (allow text palette differences).
-3. **Forth load**: `s" chessui" need` (which loads `chess` and `chessui-art`);
-   check dictionary free and that the hook defers point at the GUI words.
+3. **Forth load**: `s" chessui" need` (which loads `chess`); check dictionary
+   free and that the hook defers point at the GUI words, and `chessui-draw`
+   loads `CHESSUI.BIN`.
 4. **Human move**: E2-E4 updates `bp0`, `move#`, the transcript and the board
    tiles; illegal input leaves the board unchanged.
 5. **Computer move**: level 2 replies; the transcript gets both plies; check /
@@ -800,10 +804,10 @@ The first cut is implemented and tested:
 
 | File | State |
 |---|---|
-| `screens/flash/chessui.fth` | loads the engine hooks, installs art, draws chrome + start board |
-| `screens/flash/chessui-art.fth` | generated 206-tile table, cell map, palette, installer |
-| `scripts/make_chessui_art.py` | regenerates the art source from `tmp/Chess_48x45` |
-| `tests/chessui.test.js` | loads all three slices, runs `chessui-draw`, checks the tilemap |
+| `screens/flash/chessui.fth` | loads the engine hooks, installs art from `CHESSUI.BIN`, draws chrome + start board |
+| `assets/chess/chessui-art.bin` | binary art source (slots, tiles, cell map, hourglass, italic) |
+| `scripts/make_chessui_art.py` / `scripts/make_chessui_bin.mjs` | regenerate the art binary and build the IF `CHESSUI.BIN` pack |
+| `tests/chessui.test.js` / `tests/chessui-bin.test.js` | loads, runs `chessui-draw`, checks the tilemap and the packed asset |
 
 Working now:
 
@@ -819,12 +823,9 @@ Working now:
 
 Known M1 details:
 
-* The art source uses `create` tables.  In a TEXT slice the first comma after
-  each `create` is dropped, so each table has one dummy cell and the loader
-  starts at `1 cells +`.  This is contained in the generated source and the
-  installer.
-* The art pack is a Forth table for now (about 14 KB of dictionary).  M2/M6
-  should move it to the binary chain described in §9.1.
+* The binary pack is loaded at run time from `CHESSUI.BIN` into segment
+  `0xD000`, so the tile and sound tables are not in the dictionary; the
+  table accessors read through the ES window.
 * `chessui-draw` is deliberately non-blocking for tests; `chessui` waits for
   q/Q and then returns to the prompt.
 
@@ -860,6 +861,6 @@ Status after M4:
 * The setup screen offers White/Black/Random and flips the board for Black.
 * Marching ants still advance on input/tick polls, not the 60 Hz frame ISR.
 * The board's 30 s idle timer is not implemented; attract starts from setup.
-* M6 sound is in: `chess-sound` slice, move/error/tata cues, silent attract,
-  `sfx-off` on exit; the simulator checks the trigger counters, the board the
-  audible result.
+* M6 sound is in: move/error/tata cues with their parameters in `CHESSUI.BIN`,
+  silent attract, `sfx-off` on exit; the simulator checks the trigger
+  counters, the board the audible result.

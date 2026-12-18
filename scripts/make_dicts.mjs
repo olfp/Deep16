@@ -41,6 +41,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'artifacts', 'image', 'slices.bin');
 const MANIFEST = path.join(ROOT, 'artifacts', 'image', 'slices.manifest.json');
 const DS_SEG = 0x1000;
+const FORTH_DS_SEG = 0x6000;
 
 function loadScript(file) {
   vm.runInThisContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), { filename: file });
@@ -54,10 +55,10 @@ const Deep16D16DImage = vm.runInThisContext('Deep16D16DImage');
 globalThis.Deep16Simulator = vm.runInThisContext('Deep16Simulator');
 
 const { buildImage } = await import('./make_image.mjs');
+const { buildForthExe } = await import('./forth_exe.mjs');
 const { buildSlices, SCREEN_BASE } = await import('./make_slices.mjs');
 const { buildIfContentFiles, writeIfContent, IF_CONTENT_DIR, fileAttribute } = await import('./make_if_content.mjs');
 const { buildIfImage } = await import('./make_if_image.mjs');
-const { buildAssetWords } = await import('./make_flash_assets.mjs');
 
 const MAGIC = 0xD1C7;
 const VERSION = 1;
@@ -74,21 +75,51 @@ function sums(words, from, to) {
   return [s1, s2];
 }
 
-function machine(words, slices, { bdos, sys, bios, headerRanges, dictFree }) {
+function machine(boot, slices, ifImage = null) {
   const sim = new globalThis.Deep16Simulator();
-  Deep16D16DImage.scatterD16SEG(words, {
-    bdos, sys, bios, memory: sim.memory, headerRanges, dictFree,
+  Deep16D16DImage.scatterD16SEG(boot.words, {
+    bdos: boot.bdos, sys: boot.sys, bios: boot.bios, memory: sim.memory,
+    headerRanges: boot.headerRanges, dictFree: boot.dictFree,
   });
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  if (ifImage) sim.spiFlash.mem.set(ifImage, 0x0E0000);
   sim.d16nano = true;
   sim.segmentRegisters.CS = 0xffff;
   sim.running = true;
   return sim;
 }
 
-// Boot the mirrored image and drive the console over the UART mirror.
-function bootConsole(img, slices, sym) {
-  const sim = machine(img.words, slices, img);
+function copyForthExe(sim, forth) {
+  for (const chunk of forth.chunks) {
+    const base = (chunk.segment << 4) + (chunk.offset ?? 0);
+    for (let i = 0; i < chunk.words.length; i++) {
+      sim.memory[base + i] = chunk.words[i] & 0xffff;
+    }
+  }
+}
+
+// Start FORTH.EXE the way shell sh_call_app does, without going through IF:
+// used by capture boots that keep the full BF content slices in flash.
+function enterForth(sim, forth) {
+  copyForthExe(sim, forth);
+  sim.segmentRegisters.CS = 0x5000;
+  sim.segmentRegisters.DS = 0x1000;
+  sim.segmentRegisters.SS = 0x2000;
+  sim.segmentRegisters.ES = 0xf000;
+  sim.registers[13] = 0xf000;
+  sim.registers[10] = 0x9000;
+  sim.registers[11] = 0x0000;
+  sim.registers[15] = 0x0100;
+  sim.psw = 0;
+  sim.delaySlotActive = false;
+  sim.branchTaken = false;
+  sim.delayedToShadow = false;
+  sim.running = true;
+}
+
+// Boot the mirrored board image, enter FORTH.EXE and drive the Forth console.
+function bootConsole(boot, slices, forth, sym) {
+  const sim = machine(boot, slices);
   let out = '';
   let steps = 0;
   const drain = () => {
@@ -102,18 +133,15 @@ function bootConsole(img, slices, sym) {
     }
     return done();
   };
-  const atPrompt = () => out.endsWith('\n> ') || out.endsWith('shell> ');
-  if (!pump(80_000_000, atPrompt)) {
-    throw new Error('the board image did not reach the prompt');
+  if (!pump(80_000_000, () => out.endsWith('shell> '))) {
+    throw new Error('the board image did not reach the shell prompt');
   }
-  if (out.endsWith('shell> ')) {
-    const from = out.length;
-    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-    if (!pump(120_000_000, () => out.slice(from).endsWith('\n> '))) {
-      throw new Error('the native shell did not enter Forth');
-    }
+  const from = out.length;
+  enterForth(sim, forth);
+  if (!pump(400_000_000, () => out.slice(from).endsWith('\n> '))) {
+    throw new Error('the shell did not enter Forth');
   }
-  const type = (text, cap = 30_000_000) => {
+  const type = (text, cap = 60_000_000) => {
     const from = out.length;
     for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
     pump(cap, () => out.slice(from).includes('\r\n> '));
@@ -132,7 +160,7 @@ function bootConsole(img, slices, sym) {
     return Number(m[1]);
   };
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    ds: (addr) => sim.memory[(FORTH_DS_SEG << 4) + addr],
     number,
     type,
     send,
@@ -143,24 +171,33 @@ function bootConsole(img, slices, sym) {
   };
 }
 
-// Boot the shipping image (tile console, no mirror) and stop when the kernel
-// polls the keyboard for the next line.
-function bootSilent(img, slices, sym) {
-  const sim = machine(img.words, slices, img);
-  const waiting = () => sim.registers[15] >= sym.rl_getstr &&
-                          sim.registers[15] < sym.rl_no_space;
+// Boot shell -> FORTH.EXE through the real IF volume and stop at the prompt.
+function bootSilent(boot, slices, ifImage) {
+  const sim = machine(boot, slices, ifImage);
+  let out = '';
   let steps = 0;
-  for (let i = 0; i < 80_000_000; i++) {
-    sim.step();
-    steps++;
-    if (steps > 1000 && waiting()) break;
-    if (!sim.running) throw new Error(`the image stopped at 0x${sim.registers[15].toString(16)}`);
+  const drain = () => {
+    if (sim.uartTx.length) out += String.fromCharCode(...sim.uartTxTake());
+  };
+  const pump = (cap, done) => {
+    for (let i = 0; i < cap && !done(); i++) {
+      sim.step();
+      steps++;
+      drain();
+    }
+    return done();
+  };
+  if (!pump(80_000_000, () => out.endsWith('shell> '))) {
+    throw new Error('the image did not reach the shell prompt');
   }
-  if (!waiting()) throw new Error('the image did not settle in read_line');
+  const from = out.length;
+  for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
+  if (!pump(400_000_000, () => out.slice(from).endsWith('\n> '))) {
+    throw new Error('the image did not settle at the Forth prompt');
+  }
   return {
-    ds: (addr) => sim.memory[(DS_SEG << 4) + addr],
+    ds: (addr) => sim.memory[(FORTH_DS_SEG << 4) + addr],
     steps: () => steps,
-    sym,
   };
 }
 
@@ -170,47 +207,31 @@ async function main() {
   const outPath = outArg ? path.resolve(outArg.slice(6)) : OUT;
   const manifestPath = outArg ? outPath.replace(/\.bin$/, '.manifest.json') : MANIFEST;
 
-  // The shipping image, with the build id stamped by make_image.
+  // The shipping boot image and FORTH.EXE. The capture boot uses the same
+  // boot image with the BIOS UART mirror; FORTH.EXE is identical for both.
   const img = buildImage();
-
-  // The same kernel with the UART mirror, for the capture boot only. Assert it
-  // did not move a dictionary address.
-  const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-  const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
-  const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
-  const mirror = Deep16D16DImage.assembleNano({
-    kernel, softfloat, forthFloat,
-    bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
-    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-    defines: { D16D: 1, CONSOLE_UART: 1, CONSOLE_MIRROR: 1 },
-    resolveInclude: makeIncludeResolver(ROOT),
-  });
-  const sym = mirror.result.symbols;
-  for (const k of ['dict_free', 'dp_var', 'dict_base_var', 'dict_limit_var',
-                   'forth_wl', 'image_build_id', 'boot_script',
-                   'rl_getstr', 'rl_no_space']) {
-    if (mirror.words[sym[k]] !== img.words[sym[k]] && sym[k] < 0x3000) {
-      throw new Error(`the mirror changed the flat word at ${k}`);
-    }
-  }
+  const mirror = buildImage({ mirror: true });
+  const forth = buildForthExe();
+  const sym = forth.symbols;
   if ((mirror.bios?.symbols?.bios_text_attr ?? 0x30) !== 0x30 ||
       (mirror.bios?.words?.[0x30] ?? 0x8000) !== (img.bios?.words?.[0x30] ?? 0x8000)) {
     throw new Error('the mirror changed the BIOS text attribute cell');
   }
-  if (sym.dict_free !== img.dictFree) {
-    throw new Error(`symbol/image disagreement: dict_free 0x${sym.dict_free.toString(16)} ` +
-                    `vs 0x${img.dictFree.toString(16)}`);
-  }
-  // make_image stamps the Cell; assembleNano does not. Give the mirror image
-  // the shipping build id so the loader's check passes.
-  mirror.words[sym.image_build_id] = img.words[sym.image_build_id];
-  mirror.words[sym.image_build_id + 1] = img.words[sym.image_build_id + 1];
 
-  // The shipping image starts in a selected mode. The capture runs start in
-  // mode 0 (base only), so the baseline is exactly base.
   const includePole = process.argv.includes('--with-pole');
+  const contentSource = buildSlices({ includePole, startMode: 1, content: true });
+  const ifImage = (heap) => {
+    const files = buildIfContentFiles(contentSource.content, heap);
+    return buildIfImage({
+      files: Object.entries(files).map(([name, data]) => ({
+        name, data, attr: fileAttribute(name),
+      })),
+    });
+  };
+  // The capture runs keep the BF content slices and start FORTH.EXE
+  // directly, so the Lila prelude can still be found by slice name.
   const base = buildSlices({ includePole, startMode: 0 });
-  const booted = bootConsole(mirror, base, sym);
+  const booted = bootConsole(mirror, base, forth, sym);
   // `dict-base` is the start.fth constant (after slice-buf), not the kernel's
   // dict_base_var; the loader compares the metadata with the Forth constant.
   const dictBase = booted.number('dict-base .');
@@ -222,8 +243,8 @@ async function main() {
   const headValue = booted.ds(headCell);
   const build = ((booted.ds(sym.image_build_id + 1) << 16) |
                  booted.ds(sym.image_build_id)) >>> 0;
-  if (build !== parseInt(img.build.slice(0, 8), 16)) {
-    throw new Error(`simulated build 0x${build.toString(16)} does not match ${img.build}`);
+  if (build !== parseInt(forth.build.slice(0, 8), 16)) {
+    throw new Error(`simulated build 0x${build.toString(16)} does not match FORTH.EXE ${forth.build}`);
   }
 
   if (!(start < here && here <= limit)) {
@@ -290,7 +311,7 @@ async function main() {
   // start-mode 1 loads utilities + dev + sd-expansion (the util-dict source
   // fallback). The delta runs from the post-base here to the post-util here.
   const utilBooted = bootConsole(mirror,
-    buildSlices({ includePole, startMode: 1 }), sym);
+    buildSlices({ includePole, startMode: 1 }), forth, sym);
   const utilHere = utilBooted.ds(sym.dp_var);
   if (!(here < utilHere)) {
     throw new Error(`bad util range 0x${here.toString(16)}..` +
@@ -300,14 +321,14 @@ async function main() {
 
   // Asm is a small delta on top of util-dict, not on the bare base.
   const asmBooted = bootConsole(mirror,
-    buildSlices({ includePole, startMode: 2 }), sym);
+    buildSlices({ includePole, startMode: 2 }), forth, sym);
   const asmEnd = asmBooted.ds(sym.dp_var);
   const asm = capture(asmBooted, 'asm-dict', utilHere, asmEnd, 0, 0);
 
   // Lila needs a fresh boot without utilities: its start must be the same
   // post-boot `here` as the base. The delta also runs h-init after the restore;
   // the heap itself lives in PSRAM and is not part of the dictionary snapshot.
-  const lilaBooted = bootConsole(mirror, base, sym);
+  const lilaBooted = bootConsole(mirror, base, forth, sym);
   const lilaStart = lilaBooted.ds(sym.dp_var);
   if (lilaStart !== here) {
     throw new Error(`the Lila boot starts at 0x${lilaStart.toString(16)}, ` +
@@ -329,7 +350,8 @@ async function main() {
     varAddr[w] = lilaBooted.number(`${w} u.`);
   }
   const heapVersion = lilaBooted.number('l-heap-version .');
-  lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
+  const lilaOut = lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
+  if (process.env.DICT_DEBUG) console.error('lila start:', JSON.stringify(lilaOut.slice(-200)));
   lilaBooted.send('!quit', 20_000_000, (s) => s.includes('Lila ended.') && s.endsWith('\r\n> '));
   const baseHp = lilaBooted.ds(varAddr['l-hp']);
   const baseBase = lilaBooted.ds(varAddr['l-basehp']);
@@ -337,8 +359,10 @@ async function main() {
     throw new Error(`the fresh Lila session starts at 0x${baseHp.toString(16)}, ` +
                     `but l-basehp says 0x${baseBase.toString(16)}`);
   }
-  lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
-  lilaBooted.send('!lib', 900_000_000, (s) => s.includes('library loaded'));
+  const lilaStart2 = lilaBooted.send('lila', 20_000_000, (s) => s.includes('Lila ready.'));
+  if (process.env.DICT_DEBUG) console.error('lila2:', JSON.stringify(lilaStart2.slice(-200)));
+  const lilaLibOut = lilaBooted.send('!lib', 900_000_000, (s) => s.includes('library loaded'));
+  if (process.env.DICT_DEBUG) console.error('lib:', JSON.stringify(lilaLibOut.slice(-300)));
   // Capture the heap while the session still owns its program buffer; the
   // fast path starts from a session that has that block allocated.
   const heapEnd = lilaBooted.ds(varAddr['l-hp']);
@@ -424,10 +448,18 @@ async function main() {
     }
   }
 
-  // Verification on the shipping image: both boots stop at read_line; the
+  // Verification: both boots reach the Forth prompt through the shell; the
   // snapshot one must be much faster and end with the same dictionary state.
-  const sourceRun = bootSilent(mirror, base, sym);
-  const snapRun = bootSilent(mirror, finalBase, sym);
+  // Build the final IF image first so both runs see the same sources/apps.
+  const finalIfFiles = buildIfContentFiles(contentBuild.content, libheap);
+  const finalIf = buildIfImage({
+    files: Object.entries(finalIfFiles).map(([name, data]) => ({
+      name, data, attr: fileAttribute(name),
+    })),
+  });
+  const sourceBase = buildSlices({ includePole, startMode: 0, content: false });
+  const sourceRun = bootSilent(mirror, sourceBase, finalIf.image);
+  const snapRun = bootSilent(mirror, finalBase, finalIf.image);
   for (const [what, run] of [['source', sourceRun], ['snapshot', snapRun]]) {
     if (run.ds(sym.dp_var) !== here) {
       throw new Error(`the ${what} boot ended at 0x${run.ds(sym.dp_var).toString(16)}`);
@@ -455,6 +487,7 @@ async function main() {
   const bootEntry = final.manifest.dicts.find((d) => d.name === 'boot-dict');
   const report = {
     image_build: img.build,
+    forth_build: forth.build,
     build,
     dict_base: dictBase,
     start,
@@ -503,7 +536,7 @@ async function main() {
     console.log(`  ${path.relative(ROOT, outPath)}  ${final.bytes.length} bytes, ` +
                 `${final.manifest.slices} slices`);
     console.log(`  snapshot ${report.name}: ${report.words} words, ${bootEntry.count} slices, ` +
-                `0x${start.toString(16)}..0x${here.toString(16)}, build ${img.build}`);
+                `0x${start.toString(16)}..0x${here.toString(16)}, build ${forth.build}`);
     for (const d of report.deltas) {
       console.log(`  delta ${d.name}: ${d.words} words, ${d.count} slices, ` +
                   `0x${d.start.toString(16)}..0x${d.end.toString(16)}`);
@@ -511,27 +544,14 @@ async function main() {
     console.log(`  boot steps: source ${report.source_steps}, ` +
                 `snapshot ${report.snapshot_steps}`);
 
-    // Phase 4 content: the sources, apps, samples, Lila heap and graphics
-    // assets are also written as FAT files for the IF volume. The BF image
-    // keeps its copies until the final cut; the two are generated from the
-    // same objects, so they cannot disagree.
-    const assets = buildAssetWords();
-    const ifFiles = buildIfContentFiles(contentBuild.content, libheap, {
-      words: [...assets.tiles, ...assets.sprites, ...assets.palette],
-      tileWords: assets.tiles.length,
-      spriteWords: assets.sprites.length,
-      paletteWords: assets.palette.length,
-    });
-    writeIfContent(IF_CONTENT_DIR, ifFiles);
-    const ifImage = buildIfImage({
-      files: Object.entries(ifFiles).map(([name, data]) => ({
-        name, data, attr: fileAttribute(name),
-      })),
-    });
+    // Phase 4 content: the sources, apps, samples, Lila heap and CHESSUI.BIN
+    // are written as FAT files for the IF volume. The BF image carries only
+    // the boot layer and dict chains.
+    writeIfContent(IF_CONTENT_DIR, finalIfFiles);
     const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
-    fs.writeFileSync(ifPath, ifImage.image);
-    console.log(`  ${path.relative(ROOT, ifPath)}  ${ifImage.image.length} bytes, ` +
-                `${ifImage.files} file(s), ${ifImage.clusters} clusters`);
+    fs.writeFileSync(ifPath, finalIf.image);
+    console.log(`  ${path.relative(ROOT, ifPath)}  ${finalIf.image.length} bytes, ` +
+                `${finalIf.files} file(s), ${finalIf.clusters} clusters`);
   }
   return report;
 }

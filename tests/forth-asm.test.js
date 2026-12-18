@@ -1,85 +1,19 @@
 // The loadable asm slice: s" asm" need brings in CODE ... END-CODE and
-// assembles a code word into the CS window.  This boots the real D16SEG image
-// with the UART mirror (the board's tile console is not readable here), loads
-// the source slice by name, defines two code words and runs them.
+// assembles a code word into the FORTH.EXE CS window (CS=0x5000). This boots
+// the shipped image through the shell into FORTH.EXE, loads the source by
+// name, defines two code words and runs them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { ROOT, makeIncludeResolver } from './helpers.js';
+import { bootConsole, shipped, FORTH_CS_SEG } from './dict-harness.js';
 
-process.env.D16NANO = '1';
-process.env.D16D = '1';
-process.env.D16SEG = '1';
-
-vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'js', 'deep16_assembler.js'), 'utf8'));
-vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'js', 'deep16_linker.js'), 'utf8'));
-vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'js', 'deep16_simulator.js'), 'utf8'));
-vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'js', 'deep16_d16d_image.js'), 'utf8'));
-const D = vm.runInThisContext('Deep16D16DImage');
-const Simulator = vm.runInThisContext('Deep16Simulator');
-
-const { buildImage } = await import('../scripts/make_image.mjs');
-const { buildSlices, SCREEN_BASE } = await import('../scripts/make_slices.mjs');
-
-const image = buildImage();
-const source = buildSlices();
-
-// CONSOLE_MIRROR swaps only the BIOS mirror: it does not move a dictionary
-// address.  The build id is patched so a DICT snapshot would still match, and
-// the mirror's boot path is identical to the shipping image otherwise.
-const mirror = D.assembleNano({
-  kernel: fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8'),
-  softfloat: fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8'),
-  forthFloat: fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8'),
-  bdosBlock: fs.readFileSync(path.join(ROOT, 'asm', 'bdos_block.asm'), 'utf8'),
-  illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-  defines: { D16D: 1, CONSOLE_MIRROR: 1 },
-  resolveInclude: makeIncludeResolver(ROOT),
-});
-const sym = mirror.result.symbols;
-mirror.words[sym.image_build_id] = image.words[sym.image_build_id];
-mirror.words[sym.image_build_id + 1] = image.words[sym.image_build_id + 1];
-
-const sim = new Simulator();
-D.scatterD16SEG(mirror.words, {
-  bdos: mirror.bdos, sys: mirror.sys, bios: mirror.bios, memory: sim.memory,
-  headerRanges: mirror.headerRanges, dictFree: mirror.dictFree,
-});
-sim.spiFlash.mem.set(source.bytes, SCREEN_BASE);
-sim.d16nano = true;
-sim.segmentRegisters.CS = 0xffff;
-sim.running = true;
-
-let out = '';
-const drain = () => {
-  if (sim.uartTx.length) out += String.fromCharCode(...sim.uartTxTake());
-};
-const pump = (cap, done) => {
-  for (let i = 0; i < cap && !done(); i++) {
-    sim.step();
-    drain();
-  }
-  return done();
-};
+const h = bootConsole(shipped);
+const sim = h.sim;
+const type = (text, cap = 120_000_000) => h.type(text, cap);
 
 test('the source image reaches the prompt', () => {
-  assert.ok(pump(90_000_000, () => out.endsWith('shell> ') || out.endsWith('\n> ')),
-            'no prompt');
-  if (out.endsWith('shell> ')) {
-    for (const ch of 'forth\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-    assert.ok(pump(120_000_000, () => out.endsWith('\n> ')), 'no Forth prompt');
-  }
+  assert.match(h.out(), /Hello DeepForth!/);
+  assert.ok(h.out().endsWith('\n> '), 'the Forth prompt is up');
 });
-
-function type(text) {
-  const from = out.length;
-  for (const ch of `${text}\n`) sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  assert.ok(pump(120_000_000, () => out.slice(from).includes('\r\n> ')),
-            `no prompt after ${JSON.stringify(text)}: ${JSON.stringify(out.slice(from).slice(-200))}`);
-  return out.slice(from);
-}
 
 test('the asm slice is found by name and defines CODE', () => {
   const body = type('s" asm" need');
@@ -103,8 +37,9 @@ test('CODE assembles register and memory instructions', () => {
 });
 
 test('the emitted words match the host assembler', () => {
-  // SEVEN starts at 0x8000 and occupies six cells; TWICE follows it.
-  const cs = Array.from(sim.memory.slice(0x8000, 0x8000 + 13));
+  // SEVEN starts at CS offset 0x8000 and occupies six cells; TWICE follows it.
+  const at = FORTH_CS_SEG * 16 + 0x8000;
+  const cs = Array.from(sim.memory.slice(at, at + 13));
   assert.deepEqual(cs, [
     0x0007, 0xC3D1, 0xA1A0, 0x2000, 0xFBC0, 0xFFF0, // SEVEN
     0x81A0, 0xF840, 0xC010, 0xA3A0, 0x2000, 0xFBC0, 0xFFF0, // TWICE

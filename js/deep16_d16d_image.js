@@ -261,7 +261,7 @@ class Deep16D16DImage {
     const bdos = linked.chapters.find((c) => c.id === 'bdos') ?? null;
     const sys = linked.chapters.find((c) => c.id === 'sys') ?? null;
     const biosChapter = linked.chapters.find((c) => c.id === 'bios') ?? null;
-    const relocated = defs.D16BOARD
+    const relocated = defs.D16BOARD && result.symbols.forth_wl !== undefined
       ? this.relocateHeaders(linked.flatView.words, result)
       : { headerRanges: [], headerMap: {}, headerBase: 0, dictLimit: 0 };
     return {
@@ -272,7 +272,7 @@ class Deep16D16DImage {
       sys: sys ? { words: sys.words, outOfWindow: sys.outOfWindow, symbols: sys.symbols ?? {} } : null,
       bios: biosChapter ? { words: biosChapter.words, outOfWindow: biosChapter.outOfWindow,
                             symbols: biosChapter.symbols ?? {} } : null,
-      dictFree: result.symbols.dict_free,
+      dictFree: result.symbols.dict_free ?? 0,
       headerRanges: relocated.headerRanges,
       headerMap: relocated.headerMap,
       headerBase: relocated.headerBase,
@@ -289,7 +289,7 @@ class Deep16D16DImage {
   static checkImage(img) {
     const fail = [];
     const window = img.words.length;
-    if (!(img.dictFree < 0x5800)) {
+    if (!img.bootImage && !(img.dictFree < 0x5800)) {
       fail.push(`dict_free 0x${img.dictFree.toString(16)} reaches the stacks (0x5800)`);
     }
     if (img.biosChapter) {
@@ -451,7 +451,7 @@ class Deep16D16DImage {
       headerRanges: ranges.map((r) => ({ src: r.src, len: r.len, dst: r.dst })),
       headerMap,
       headerBase: HEADER_BASE,
-      dictLimit: 0xEF80,
+      dictLimit: 0xFB60,
     };
   }
 
@@ -460,9 +460,11 @@ class Deep16D16DImage {
   // are copied from their staged flat source runs into CS=0x3000.
   static chapterTable(bdosWindows = [], imageWords = 0x7000, dictFree = 0x3FC4,
                       headerRanges = [], staging = null) {
-    const entries = [
-      { id: 1, seg: 0x1000, base: 0x3000, src: 0x3000, count: dictFree - 0x3000 },
-    ];
+    const entries = [];
+    if (dictFree && dictFree > 0x3000) {
+      entries.push({ id: 1, seg: 0x1000, base: 0x3000, src: 0x3000,
+                     count: dictFree - 0x3000 });
+    }
     const biosWin = staging?.biosWindow;
     if (biosWin) {
       entries.push({ id: 2, seg: 0x3000, base: 0x0000,
@@ -588,10 +590,11 @@ class Deep16D16DImage {
     // The board image carries the soft-float library so the D16D ILL handler
     // can execute trapped FPU words from the BIOS segment. Callers that do not
     // pass it get the pre-P4 image, which is what the generic nano builder uses.
+    const bootImage = true;
     const kernelImage = this.assembleNano({
       kernel,
       softfloat,
-      forthFloat,
+      forthFloat: null,
       bdosBlock,
       illBlock,
       bios,
@@ -600,6 +603,7 @@ class Deep16D16DImage {
       includeFiles,
     });
     const kres = kernelImage.result;
+    const dictFree = bootImage ? 0 : kres.symbols.dict_free;
     const words = kernelImage.words;
     const outOfWindow = new Set(kernelImage.outOfWindow);
 
@@ -682,14 +686,15 @@ class Deep16D16DImage {
       format: defines.D16SEG !== 0 ? 2 : 1,
       chapterTable: defines.D16SEG !== 0
         ? this.chapterTable(staged.bdosWindows, words.length,
-                            kres.symbols.dict_free, kernelImage.headerRanges, staged) : null,
+                            dictFree, kernelImage.headerRanges, staged) : null,
       collisions,
-      dictFree: kres.symbols.dict_free,
+      bootImage,
+      dictFree,
       biosEntry: kres.symbols.bios_entry,
       biosWords: kernelImage.bios ? this.chapterWordCount(kernelImage.bios) : this.biosWords(kres),
       biosChapter: !!kernelImage.bios,
       fpu: softfloat !== null,
-      fpuWords: forthFloat !== null,
+      fpuWords: false,
       // The flat D16SEG=0 render harness deliberately lays the menu over the
       // flat BIOS at 0x4A00; only the segmented map has room for both.
       segmented: defines.D16SEG !== 0,

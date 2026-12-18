@@ -4,7 +4,7 @@
 // until the console looked hung.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bootConsole, shipped } from './dict-harness.js';
+import { bootConsole, shipped, forth, FORTH_CS_SEG, FORTH_DS_SEG } from './dict-harness.js';
 import { assemble } from './helpers.js';
 import { bdosBlockImage } from './helpers.js';
 import { SCREEN_BASE, SLICE_BYTES } from '../scripts/make_slices.mjs';
@@ -377,12 +377,13 @@ test('copy handles SD to SD, BF to SD and SD to BF', () => {
   assert.equal(h.number('depth . cr'), 0, 'copy leaves the stack clean');
 });
 
-test('the chess engine and the 78 KB art pack load from IF', () => {
+test('the chess engine and the packed chessui asset load from IF', () => {
   const h = bootWithSd(volume());
   assert.match(h.type('s" chess" need', 400_000_000), /ok/);
   const h2 = bootWithSd(volume());
-  // CHESSART.FTH crosses the FAT sector boundary at cluster 342 (entry 341).
-  assert.match(h2.type('s" chessui-art" need', 900_000_000), /ok/);
+  assert.match(h2.type('s" chessui" need', 900_000_000), /ok/);
+  assert.match(h2.type('cui-load', 400_000_000), /ok/);
+  assert.equal(h2.number('0 cui-word@ u.'), 0xd16c, 'CHESSUI.BIN loaded into 0xD000');
 });
 
 test('IF files extend across clusters and copy byte-exact', () => {
@@ -554,32 +555,37 @@ test('IF: routes dir and list to the internal FAT12 volume', () => {
 
 
 
-test('run if: far-calls an app file from the internal FAT12 volume', () => {
-  const app = assemble(`
-        .org 0
-        LDI 0x1000
-        OR R0, 15
-        MVS DS, R0
-        LDI 0x1234
-        MOV R3, R0
-        LSI R2, 0
-        ST R3, R2, 0
-        JML R10
-        NOP
-  `);
-  assert.equal(app.success, true, app.errors?.join('; '));
-  const max = app.memoryChanges.reduce((m, c) => Math.max(m, c.address), -1);
-  const code = new Array(max + 1).fill(0);
-  for (const c of app.memoryChanges) code[c.address] = c.value & 0xffff;
-  const words = [0xD16B, 1, 0, code.length, 0x9000, ...code];
-  const data = Buffer.alloc(words.length * 2);
-  words.forEach((w, i) => data.writeUInt16LE(w & 0xffff, i * 2));
-  const { image } = buildIfImage({ files: [{ name: 'TEST.BIN', data }] });
-  const h = bootWithSd(volume());
-  h.sim.spiFlash.mem.set(image, 0x0E0000);
-  h.type('run if:TEST.BIN');
-  assert.equal(h.sim.memory[0x90000], 0x1234, 'the app ran');
-  assert.match(h.out(), /\r\n> $/);
+test('Forth refuses run and the shell runs an EXE from IF', () => {
+  const app = exeFile({
+    entrySeg: 0x5000,
+    chunks: [{ segment: 0x5000, offset: 0, words: codeWords(`.org 0
+      LDI 0x3000
+      SL R0, 1
+      MVS DS, R0
+      LDI 0x1234
+      MOV R3, R0
+      LDI 0x500
+      MOV R2, R0
+      ST R3, R2, 0
+      JML R10
+      NOP`) }],
+  });
+  const { image } = buildIfImage({
+    files: [
+      { name: 'FORTH.EXE', data: fs.readFileSync('artifacts/if/FORTH.EXE'),
+        attr: fileAttribute('FORTH.EXE') },
+      { name: 'TEST.EXE', data: app },
+    ],
+  });
+  const h = bootConsole(shipped, { ifBytes: image });
+  h.sim.memory[0x60500] = 0;
+  assert.match(h.type('run if:TEST.EXE'), /run: exit Forth \(bye\) to launch apps/);
+  assert.equal(h.sim.memory[0x60500], 0, 'Forth did not launch the app');
+  const back = h.send('bye', 60_000_000, (s) => s.endsWith('shell> '));
+  assert.ok(back.endsWith('shell> '), 'bye returns to the shell');
+  const out = h.shell('run IF:TEST.EXE', 60_000_000);
+  assert.ok(out.endsWith('shell> '), 'shell run returns to the prompt');
+  assert.equal(h.sim.memory[0x60500], 0x1234, 'the app ran from the shell');
 });
 
 test('load if: streams a text file larger than one buffer', () => {
@@ -631,12 +637,14 @@ test('a nested need resumes its parent after the child and after the token', () 
   assert.equal(h.number('depth .'), 0, 'the loader leaves the stack clean');
 });
 
-test('load if:chessui.fth pulls in its nested engine, art and sound sources', () => {
+test('load if:chessui.fth pulls in its engine and leaves the asset to runtime', () => {
   const h = bootConsole(shipped);
   const out = h.type('load if:chessui.fth', 400_000_000);
-  assert.match(out, /Loading chess[\s\S]*Loading chessui-art[\s\S]*Loading chess-sound/, out);
+  assert.match(out, /Loading chessui[\s\S]*Loading chess(?:\r?\n)/, out);
+  assert.doesNotMatch(out, /Loading chessui-art|Loading chess-sound/, out);
   assert.match(h.type("' chessui ."), /-?\d+\s+ ok/);
   assert.match(h.type("' chess ."), /-?\d+\s+ ok/, 'the nested engine is defined');
+  assert.match(h.type("' cui-load ."), /-?\d+\s+ ok/, 'the binary loader is defined');
 });
 
 test('load if:snakefu.fth loads the snake full source from IF', () => {
@@ -844,34 +852,34 @@ test('shell runs .EXE images in active and special slots and rejects malformed f
     ...Object.entries(malformed).map(([name, data]) => ({ name, data, attr: 0x20 })),
   ];
   const { image } = buildIfImage({ files });
-  const h = bootConsole(shipped);
+  const h = bootConsole(shipped, { stayShell: true });
   const sim = h.sim;
   sim.spiFlash.mem.set(image, IF_BASE);
-  remountIf(h);
   const seg = (s, off) => (s << 4) + off;
   const activeMarker = () => sim.memory[seg(0x5000, 0x100)];
 
-  assert.match(h.type('FOO', 10_000_000), /ok/);
+  const foo = h.shell('FOO', 10_000_000);
+  assert.ok(foo.endsWith('shell> '), 'bare foo returns to the shell');
   assert.equal(activeMarker(), 0x1234, 'bare foo runs FOO.EXE at entryOff 4');
   assert.equal(sim.memory[seg(0x6000, 0)], 0xBEEF, 'secondary data chunk loaded');
   sim.memory[seg(0x5000, 0x100)] = 0;
-  assert.match(h.type('FOO.EXE', 10_000_000), /ok/);
+  assert.ok(h.shell('FOO.EXE', 10_000_000).endsWith('shell> '));
   assert.equal(activeMarker(), 0x1234, 'explicit .EXE extension works');
 
   sim.memory[seg(0x5000, 0x200)] = 0;
-  const listing = h.type('dir IF:*.EXE', 30_000_000);
+  const listing = h.shell('dir IF:*.EXE', 30_000_000);
   assert.match(listing, /DIR\.EXE/);
   assert.match(listing, /SPEC\.EXE/);
   assert.match(listing, /BAD\.EXE/, 'attribute 0x80 is not hidden');
   assert.equal(sim.memory[seg(0x5000, 0x200)], 0, 'built-in dir wins over DIR.EXE');
-  assert.match(h.type('DIR.EXE', 10_000_000), /ok/);
+  assert.ok(h.shell('DIR.EXE', 10_000_000).endsWith('shell> '));
   assert.equal(sim.memory[seg(0x5000, 0x200)], 0x7777, 'DIR.EXE runs explicitly');
 
   for (let i = 0; i < 16; i++) {
     sim.memory[seg(0x5000, 0x400 + i)] = 0xA500 + i;
     sim.memory[seg(0x6000, 0x400 + i)] = 0xB600 + i;
   }
-  assert.match(h.type('SPEC', 10_000_000), /ok/);
+  assert.ok(h.shell('SPEC', 10_000_000).endsWith('shell> '));
   assert.equal(sim.memory[seg(0x8000, 0x200)], 0x7000, 'special CS');
   assert.equal(sim.memory[seg(0x8000, 0x201)], 0x8000, 'special DS');
   assert.equal(sim.memory[seg(0x8000, 0x202)], 0x8000, 'special SS');
@@ -879,20 +887,16 @@ test('shell runs .EXE images in active and special slots and rejects malformed f
     assert.equal(sim.memory[seg(0x5000, 0x400 + i)], 0xA500 + i, `active code marker ${i}`);
     assert.equal(sim.memory[seg(0x6000, 0x400 + i)], 0xB600 + i, `active data marker ${i}`);
   }
-  assert.equal(sim.segmentRegisters.DS, 0x1000, 'kernel DS restored');
-  assert.equal(sim.segmentRegisters.SS, 0x2000, 'kernel SS restored');
-  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES restored');
 
   sim.memory[seg(0x5000, 0x300)] = 0;
-  assert.match(h.type('BAD', 10_000_000), /invalid attribute/);
+  assert.match(h.shell('BAD', 10_000_000), /invalid attribute/);
   assert.equal(sim.memory[seg(0x5000, 0x300)], 0, 'resident-without-special is rejected');
   for (const name of Object.keys(malformed)) {
-    const out = h.type(name, 10_000_000);
+    const out = h.shell(name, 10_000_000);
     assert.match(out, /bad executable/, name);
-    assert.ok(out.endsWith('\r\n> '), `${name} returns to the prompt`);
+    assert.ok(out.endsWith('shell> '), `${name} returns to the prompt`);
     assert.equal(sim.memory[seg(0x5000, 0x300)], 0, `${name} did not execute`);
   }
-  assert.equal(h.number('depth . cr'), 0);
 });
 
 test('ted special call preserves the active slot and caller state', () => {
@@ -905,11 +909,11 @@ test('ted special call preserves the active slot and caller state', () => {
   }
   h.type('123 456', 10_000_000);
   let entered = false;
-  h.send('TED', 30_000_000, () => {
+  h.send('ted', 30_000_000, () => {
     entered = sim.segmentRegisters.CS === 0x7000;
     return entered;
   });
-  assert.ok(entered, 'TED bare runs by its FAT attribute into CS=0x7000');
+  assert.ok(entered, 'ted runs the special app by its FAT attribute into CS=0x7000');
   assert.equal(sim.segmentRegisters.DS, 0x8000, 'special DS');
   assert.equal(sim.segmentRegisters.SS, 0x8000, 'special SS');
   assert.equal(sim.segmentRegisters.CS, 0x7000, 'special CS');
@@ -917,62 +921,73 @@ test('ted special call preserves the active slot and caller state', () => {
   const from = h.out().length;
   sim.kbdBuffer.push(0x11);                         // ^Q
   assert.ok(h.pump(30_000_000, () => h.out().slice(from).endsWith('\r\n> ')),
-            'ted returns to the shell prompt');
+            'ted returns to the Forth prompt');
   assert.equal(h.number('+ . cr'), 579, 'caller data stack survived the special call');
   assert.equal(h.number('depth . cr'), 0, 'stack balanced after the caller values');
   for (let i = 0; i < 16; i++) {
     assert.equal(sim.memory[seg(0x5000, 0x400 + i)], 0xA500 + i, `active code marker ${i}`);
     assert.equal(sim.memory[seg(0x6000, 0x400 + i)], 0xB600 + i, `active data marker ${i}`);
   }
-  assert.equal(h.ds(0xFA01), 0, 'entry offset cleared');
-  assert.equal(h.ds(0xFA02), 0, 'special flag cleared');
+  assert.equal(h.sysDs(0xFA00), 0, 'system shell hook cell remains clear');
 });
 
 test('FORTH.EXE and a game reuse the active slot and return to the prompt', () => {
-  const h = bootConsole(shipped);
+  const h = bootConsole(shipped, { stayShell: true });
   const sim = h.sim;
-  const forth = [0x6000, 0xff41, 0xffea, 0xfff0];
-  assert.match(h.type('FORTH.EXE', 10_000_000), /ok/);
-  for (let i = 0; i < forth.length; i++) {
-    assert.equal(sim.memory[(0x5000 << 4) + i], forth[i], `FORTH code ${i}`);
-  }
-  assert.equal(sim.memory[0x60000], 0x464f, 'FORTH data chunk "FO"');
-  assert.equal(sim.memory[0x60001], 0x5254, 'FORTH data chunk "RT"');
+  const codeChunk = forth.chunks.find((c) => c.segment === FORTH_CS_SEG && (c.offset ?? 0) === 0);
+  const dataChunk = forth.chunks.find((c) => c.segment === FORTH_DS_SEG && (c.offset ?? 0) === 0x3000);
+  assert.ok(codeChunk && dataChunk, 'FORTH.EXE carries code and data chunks');
+  const captureForth = () => {
+    const img = { code: [], data: [] };
+    for (let i = 0; i < 8; i++) {
+      img.code.push(sim.memory[(FORTH_CS_SEG << 4) + 0x100 + i]);
+      img.data.push(sim.memory[(FORTH_DS_SEG << 4) + 0x3000 + i]);
+    }
+    return img;
+  };
+  const checkForth = (want) => {
+    const now = captureForth();
+    assert.deepEqual(now.code, want.code, 'FORTH code chunk reloaded');
+    assert.deepEqual(now.data, want.data, 'FORTH data chunk reloaded');
+  };
+  const entered = h.send('FORTH.EXE', 120_000_000, (s) => s.endsWith('\n> '));
+  assert.match(entered, /Hello DeepForth!/);
+  assert.equal(sim.segmentRegisters.CS, FORTH_CS_SEG, 'FORTH runs at CS=0x5000');
+  assert.equal(sim.segmentRegisters.DS, FORTH_DS_SEG, 'FORTH private DS=0x6000');
+  assert.equal(sim.memory[(FORTH_CS_SEG << 4) + 0x100], codeChunk.words[0x100],
+               'FORTH code chunk loaded');
+  const forthImage = captureForth();
+  assert.ok(h.send('bye', 60_000_000, (s) => s.endsWith('shell> ')).endsWith('shell> '));
 
   const original = sim.step.bind(sim);
-  let ticks = 0, frame = 0, entered = false, dsAt = false, sent = false;
+  let ticks = 0, frameMilestone = 0, enteredGame = false, sent = false;
   sim.step = function () {
     const r = original();
     if (sim.segmentRegisters.CS === 0x5000) {
-      entered = true;
-      if (sim.segmentRegisters.DS === 0x5000) dsAt = true;
+      enteredGame = true;
       if (++ticks % 0x400 === 0) {
-        frame++;
-        sim.memory[0xF0066] = ((frame & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
-        if (frame === 40 && !sent) { sim.kbdBuffer.push(0x71); sent = true; }
+        frameMilestone++;
+        sim.memory[0xF0066] = ((frameMilestone & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
+        if (frameMilestone === 40 && !sent) { sim.kbdBuffer.push(0x71); sent = true; }
       }
     }
     return r;
   };
   let out;
   try {
-    out = h.type('FROGGER', 30_000_000);
+    out = h.shell('FROGGER', 30_000_000);
   } finally {
     sim.step = original;
   }
-  assert.match(out, /ok/);
-  assert.ok(entered, 'FROGGER.EXE was far-called');
-  assert.ok(dsAt, 'game ran with CS=DS=0x5000');
-  assert.equal(sim.segmentRegisters.DS, 0x1000, 'kernel DS restored');
-  assert.equal(sim.segmentRegisters.SS, 0x2000, 'kernel SS restored');
-  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES restored');
+  assert.ok(enteredGame, 'FROGGER.EXE ran in the active slot');
+  assert.ok(out.endsWith('shell> '), 'the game returned to the shell prompt');
 
-  assert.match(h.type('FORTH.EXE', 10_000_000), /ok/);
-  for (let i = 0; i < forth.length; i++) {
-    assert.equal(sim.memory[(0x5000 << 4) + i], forth[i], `FORTH reloaded code ${i}`);
-  }
-  assert.equal(sim.memory[0x60000], 0x464f, 'FORTH data chunk reloaded');
-  assert.equal(h.number('depth . cr'), 0);
+  const again = h.send('forth', 120_000_000, (s) => s.endsWith('\n> '));
+  assert.match(again, /Hello DeepForth!/);
+  assert.equal(sim.segmentRegisters.CS, FORTH_CS_SEG, 'FORTH reloaded at CS=0x5000');
+  assert.equal(sim.segmentRegisters.DS, FORTH_DS_SEG, 'FORTH reloaded private DS=0x6000');
+  checkForth(forthImage);
+  assert.ok(h.send('bye', 60_000_000, (s) => s.endsWith('shell> ')).endsWith('shell> '));
 });
 
 test('shell FAT commands report a missing SD card and keep the prompt', () => {
@@ -986,12 +1001,17 @@ test('shell FAT commands report a missing SD card and keep the prompt', () => {
     'rename SD:HELLO.TXT SD:HI.TXT',
     's" x" save SD:NEW.TXT',
     'load SD:HELLO.FTH',
-    'run SD:FOO',
   ];
   for (const cmd of commands) {
     const out = h.type(cmd, 30_000_000);
     assert.match(out, /SD: card not ready/, cmd);
     assert.ok(out.endsWith('\r\n> '), `${cmd} leaves the prompt`);
   }
+  const refusal = h.type('run SD:FOO', 30_000_000);
+  assert.match(refusal, /run: exit Forth \(bye\) to launch apps/);
   assert.equal(h.number('depth . cr'), 0);
+  assert.ok(h.send('bye', 60_000_000, (s) => s.endsWith('shell> ')).endsWith('shell> '));
+  const shellRun = h.shell('run SD:FOO', 30_000_000);
+  assert.match(shellRun, /SD: card not ready/);
+  assert.ok(shellRun.endsWith('shell> '), 'shell run leaves the prompt');
 });

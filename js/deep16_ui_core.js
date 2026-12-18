@@ -25,6 +25,7 @@ class DeepWebUI {
         this.bdosSource = null;
         this.biosSource = null;
         this.biosAbiSource = null;
+        this.forthAbiSource = null;
         this.biosCompatSource = null;
         this.sliceAssetsLoaded = false;
         // 60 Hz display clock and the status word it drives at 0xF0066.
@@ -457,6 +458,7 @@ class DeepWebUI {
         const files = {};
         if (this.biosSource) files['asm/bios.asm'] = this.biosSource;
         if (this.biosAbiSource) files['asm/bios_abi.inc'] = this.biosAbiSource;
+        if (this.forthAbiSource) files['asm/forth_abi.inc'] = this.forthAbiSource;
         if (this.biosCompatSource) files['asm/bios_compat.asm'] = this.biosCompatSource;
         return Object.keys(files).length ? files : undefined;
     }
@@ -4072,6 +4074,7 @@ class DeepWebUI {
             this.d16dSources = null;
             this.biosSource = null;
             this.biosAbiSource = null;
+            this.forthAbiSource = null;
             this.biosCompatSource = null;
 
             // A new example starts from the reset vector, not from the old
@@ -4106,13 +4109,15 @@ class DeepWebUI {
                     this.addTranscriptEntry(`BDOS source failed: ${error.message}`, 'error');
                 }
                 try {
-                    const [bios, abi, compat] = await Promise.all([
+                    const [bios, abi, fabi, compat] = await Promise.all([
                         fetch('asm/bios.asm', { cache: 'no-store' }),
                         fetch('asm/bios_abi.inc', { cache: 'no-store' }),
+                        fetch('asm/forth_abi.inc', { cache: 'no-store' }),
                         fetch('asm/bios_compat.asm', { cache: 'no-store' }),
                     ]);
                     if (bios.ok) this.biosSource = await bios.text();
                     if (abi.ok) this.biosAbiSource = await abi.text();
+                    if (fabi.ok) this.forthAbiSource = await fabi.text();
                     if (compat.ok) this.biosCompatSource = await compat.text();
                 } catch (error) {
                     this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');
@@ -4149,13 +4154,15 @@ class DeepWebUI {
                     this.addTranscriptEntry(`D16D sources failed: ${error.message}`, 'error');
                 }
                 try {
-                    const [bios, abi, compat] = await Promise.all([
+                    const [bios, abi, fabi, compat] = await Promise.all([
                         fetch('asm/bios.asm', { cache: 'no-store' }),
                         fetch('asm/bios_abi.inc', { cache: 'no-store' }),
+                        fetch('asm/forth_abi.inc', { cache: 'no-store' }),
                         fetch('asm/bios_compat.asm', { cache: 'no-store' }),
                     ]);
                     if (bios.ok) this.biosSource = await bios.text();
                     if (abi.ok) this.biosAbiSource = await abi.text();
+                    if (fabi.ok) this.forthAbiSource = await fabi.text();
                     if (compat.ok) this.biosCompatSource = await compat.text();
                 } catch (error) {
                     this.addTranscriptEntry(`BIOS source failed: ${error.message}`, 'error');

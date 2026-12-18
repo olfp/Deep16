@@ -163,7 +163,7 @@ What is in it:
   scans an 80 x 24 cell image (8 x 15 cells, 640 x 360 centred in 640 x 480 @
   60) as black-and-white DVI. It parses the ANSI the kernel emits, scrolls with a
   circular row offset and draws a block cursor. Two BSRAM blocks; no CPU cost and
-  no PSRAM traffic. `ver` works as usual, and `FORTH.md` has the word list.
+  no PSRAM traffic. `ver` works as usual, and `doc/Forth.md` has the word list.
 - **Resources.** The tile build: Logic 8,369 / 8,640 (97 %), CLS 4,239 / 4,320
   (98 %), registers 2,821 / 6,771, **BSRAM 26/26** (five-block tilemap + 8
   tilefont + 6 sprite + 2 cache data + cache tags + line buffers + scene +
@@ -178,8 +178,8 @@ What is in it:
   4 KB BF slices at 0x0A0000 and the 3.125 MiB IF volume at 0x0E0000. Run
   `cf-unprotect` on the board first if the block protect is armed
   (`--unprotect-flash` does not clear this chip's BP), then
-  `npm run flash:tile` writes all four with openFPGALoader. See `USERFLASH.md`
-  and `ADVARCH.md`.
+  `npm run flash:tile` writes all four with openFPGALoader. See
+  [`doc/User-Flash.md`](doc/User-Flash.md) and `ADVARCH.md`.
 
 Build and flash (vendor toolchain for the bitstream):
 
@@ -258,8 +258,10 @@ tests/                the test suite
 Further reading: [`doc/Deep16-RTL.md`](doc/Deep16-RTL.md) documents the RTL
 core's microarchitecture, debug bus and verification tooling;
 [`doc/FiT-Graphics-howto.md`](doc/FiT-Graphics-howto.md) explains the tile,
-text and sprite graphics of the D16nano build; [`D16PRGMAN.md`](D16PRGMAN.md)
-is the BIOS and BDOS call reference. The plan that
+text and sprite graphics of the D16nano build; [`doc/D16ProgMan.md`](doc/D16ProgMan.md)
+is the BIOS and BDOS call reference; [`doc/Bootshell.md`](doc/Bootshell.md)
+documents the boot process, loading variants and shell commands; and
+[`doc/Forth.md`](doc/Forth.md) is the DeepForth manual. The plan that
 built it, [`VERILOG.md`](archive/VERILOG.md), and the Forth block-store design,
 [`FLASHPLAN.md`](archive/FLASHPLAN.md), are archived; the current plan inventory
 is in [`STATUS.md`](STATUS.md#pläne-und-revisionsdokumente-im-repo-root).

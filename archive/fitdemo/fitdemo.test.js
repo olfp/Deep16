@@ -1,7 +1,10 @@
-// The nano kernel's `fitdemo` word: one real FiT scene in the generic
-// simulator, with a custom tile in the tile bank, text/map cells, and sprites
-// enabled through OAM.  This is an integration test on purpose: a dictionary
-// header alone would not prove that the CPU windows are addressed correctly.
+// ARCHIVED 2026-12-17 - kept for history; not part of `npm test`.
+//
+// The retired `fitdemo` word from asm/forth_nano.asm: one real FiT scene in
+// the generic simulator, with a custom tile in the tile bank, text/map cells,
+// and sprites enabled through OAM.  This is an integration test on purpose:
+// a dictionary header alone would not prove that the CPU windows are
+// addressed correctly.  Restore the word from fitdemo.asm to run it again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

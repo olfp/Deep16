@@ -26,7 +26,7 @@ call it.
 |---|---|
 | Size | 76 KB = 608 Kbit = `0x13000` bytes |
 | Header | 8 × 32-bit words at image words 0..7 |
-| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 18 table entries (DS, BIOS chapter, system chunks, BDOS core, headers, high DS), generated header CRC, build id |
+| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 8 table entries (BIOS chapter, system chapter, four BDOS core windows, two high-DS windows), generated header CRC, build id |
 | Flat image | image words 64..14,399; two 16-bit CPU words per 32-bit flash word |
 | Transport | mode-0 SPI `0x03` reads through the shared SPI master |
 
@@ -40,11 +40,12 @@ call it.
   path only and performs no chapter copies.
 
   The boot image stages only the BDOS read-slice core (entry, dispatch,
-  `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full BDOS
-  chapter is the SYSTEM `bdos` slice at 2; `bd` in essentials
-  reads it once after the editor source is consumed and copies it over
-  segment `0x4000`. The core is
-  replaced in place, so the flash header no longer grows when BDOS gains
+  `bdos_read_slice`, `slice_read`, SPI and abort helpers). The full 42-function
+  BDOS chapter is the SYSTEM `bdos` slice chain at slices 5–12; the kernel's
+  native `boot_bdos_load` copies it over segment `0x4000` before the shell or
+  any Forth source runs. A missing or invalid `bdos` entry leaves the staged
+  core in place; `bd` in essentials remains a manual reload fallback. The core
+  is replaced in place, so the flash header no longer grows when BDOS gains
   functions.
 
 ## Boot loader
@@ -82,34 +83,40 @@ npm run flash:slices       # slices at 0x0A0000 + incremental IF at 0x0E0000
 #   -o 0x0A0000 artifacts/image/slices.bin
 ```
 
-The shipping BF image is **63 slices** (258,048 bytes): directory 0, start
-1–4, the write-protected SYSTEM `bdos` chapter 5–12, boot-dict 13–15, base
+The shipping BF image is **64 slices** (262,144 bytes): directory 0, start
+1–3, the write-protected SYSTEM `bdos` chapter 4–11, boot-dict 12–15, base
 16–23, util-dict 24–28, asm-dict 29, lila-dict 30–46, the 12-slice
-`lila-heap` 47–58 and the four-slice native shell binary `shbin` 59–62. One
-slot (63) remains free before the IF base.
+`lila-heap` 47–58 and the five-slice native shell binary `shbin` 59–63.
+The IF base follows immediately at slice 64.
 
 Every content object lives on IF as a FAT12 file: the Forth sources
 (`BASE.FTH`, `UTIL.FTH`, `SHELL.FTH`, `SHELLUI.FTH`, `DEV.FTH`, `SDEXP.FTH`, `LILA.FTH`,
 the chess and snake sources, …), the executable apps (`TED.EXE`,
 `PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`, `FORTH.EXE`), the samples
-(`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the packed
-graphics assets (`ASSETS.BIN`). The host builder `scripts/make_dicts.mjs`
+(`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the chess GUI
+art/sound pack (`CHESSUI.BIN`). The host builder `scripts/make_dicts.mjs`
 writes `artifacts/if/` and `artifacts/image/if.bin`; the generated IF volume
-carries 33 files and 681 clusters. `TED.EXE` has FAT attribute `0xE0`; the
-other `.EXE` files use archive `0x20`.
+carries 31 files and 661 clusters. `TED.EXE` has FAT attribute `0xE0`; the
+other `.EXE` files use archive `0x20`. The retired `fitdemo` demo and its
+`FITDEMO.BIN` asset are kept in `archive/fitdemo/`.
 
 Boot lands at the native assembly shell prompt (`shell> `, banner
 `Deep16 shell`). The shell binary `shbin` is loaded from the BF slices at
 segment `0x9000` before any Forth source; it can list (`dir`, `list`), copy,
 rename and delete files, run `.EXE` images (`run`), launch Ted (`ted`), and
-load Forth source (`load`). Typing `forth` boots Forth, prints
-`Hello DeepForth!` and enters the normal Forth `> ` prompt. Typing `shell`
-at the Forth prompt enters the native shell again. The Forth command names
-are wrappers over the same native command bodies through the kernel
-`shell-cmd` bridge; `load` stays Forth-side because it evaluates source. The
+load Forth source (`load`). Typing `forth` or `FORTH.EXE` loads the real
+`IF:FORTH.EXE` through the normal EXE loader into the active slots
+(`CS=0x5000`, `DS=0x6000`), prints `Hello DeepForth!` and enters the normal
+Forth `> ` prompt. Typing `bye` or `shell` at the Forth prompt returns to the
+suspended native shell. The Forth command names are wrappers over the same
+native command bodies through the kernel `shell-cmd` bridge; `load` stays
+Forth-side because it evaluates source. Forth-side app/game launching is
+disabled while `FORTH.EXE` owns the active slots; launch apps from the shell. The
 default file and execution device is `IF:`; `BF:`, `IF:` and `SD:` prefixes
 select another device. The executable format and active/special slots are
-described in `FLASHSTATUS.md` and `FLASHFAT.md`.
+described in `FLASHSTATUS.md` and `FLASHFAT.md`; the complete boot sequence,
+loading variants and shell command reference are in
+[`Bootshell.md`](Bootshell.md).
 
 The LILA compiler is a TEXT object; its whole-line comments are dropped from
 the device slice. The boot loader's `screen` reads one slice into `slice-buf`
@@ -139,22 +146,22 @@ D16SEG map the gap between the dictionary and the stack is 44,998 cells,
 where the old loader left 12,257 of them free and the new one leaves 32,985.
 (The old figure was measured before the kernel grew by 926 cells.)
 
-The baked boot loader does `1 screen` (start), then loads the `dict` object
-(the snapshot loader) and tries `boot-dict`. A good snapshot restores
-essentials without running the compiler; `boot-finish` then prints the banner
-and loads the BDOS chapter. A missing or stale snapshot falls back to
-`s" essentials" need`; edit and the other modules are loaded on demand.
-`dict` is a small TEXT object right after bdos, so the boot reaches it before
-any module and module growth does not move it. `s" name" save-dict` captures
-the running dictionary as a new DICT profile chain and reports its word and
-slice counts; the old entry is removed after the new one is in place.
-`npm run build:slices` regenerates the snapshot and the three module deltas
-with the image; `npm run build:slices:source` writes the source-only image for
-debugging. `dict-err` holds 0 after a restore, or the failing guard number when
-the source path ran. The IDE loads the same `slices.bin` and takes the shipped
-build id from `slices.manifest.json`, so the simulator boots the snapshot as
-well; the transcript's "Config-flash slices loaded" entry means the id is in
-place (assemble again if it arrived late).
+The baked boot script (from `forth/boot.fth`) executes `1 screen` (the
+`start` chain, which includes the snapshot loader from `screens/flash/dict.fth`
+and `start-tail.fth`) and then `start-path`. `start-path` restores `boot-dict`
+when the snapshot is valid; a missing or stale snapshot falls back to the
+`base` source (`essentials` + `sd-base`). `boot-finish` then prints the memory
+banner. `s" name" save-dict` captures the running dictionary as a new DICT
+profile chain and reports its word and slice counts; the old entry is removed
+after the new one is in place. `npm run build:slices` regenerates `boot-dict`,
+the three module deltas (`util-dict`, `asm-dict`, `lila-dict`), the
+`lila-heap` snapshot, the IF content and `artifacts/image/if.bin`;
+`npm run build:slices:source` writes the source-only image for debugging.
+`dict-err` holds 0 after a restore, or the failing guard number when the source
+path ran. The IDE loads the same `slices.bin` and takes the shipped build id
+from `slices.manifest.json`, so the simulator boots the snapshot as well; the
+transcript's "Config-flash slices loaded" entry means the id is in place
+(assemble again if it arrived late).
 
 `start` selects the boot path with `start-mode`: 0 is the base-only capture,
 1 boots the native shell (`shell> `; `forth` then loads `util-dict` and enters
@@ -174,28 +181,25 @@ on-demand: `s" graphics" need`, `s" games" need`, `s" sd-inc" need` and
 block cache, the directory listing and the console hooks. BDOS function 40
 owns the one-second volume-serial check and remounts through the normal FAT
 mount; there is no separate `sd-auto` module.
-`30 screen` (or `s" hello" find screen`) loads the hello test source. The
+`load hello` (or `load IF:HELLO.FTH`) loads the hello test source from IF. The
 sample player is loaded on demand: `s" audio" need`, then
 `s" swoosh" find sample` plays the 2-second 11.10 kHz μ-law demo (blocking).
 `s" swoosh" find sample-start` plays it in the background from the sound
 window and returns at once; `sample-stop` stops it. `s" ping" find sample` is
-the short one-slice demo. `xmodem` receives a CRC file; its message says
-`Press key to abort`, and any PS/2 key cancels the transfer and sends `CAN`
-twice to the sender. `s" lila" need` still loads the on-device LILA compiler
-from source.
+the short one-slice demo, and `s" PING.ULW" sample-file` plays the raw μ-law
+file from the active FAT volume. `xmodem` receives a CRC file; its message
+says `Press key to abort`, and any PS/2 key cancels the transfer and sends
+`CAN` twice to the sender. `s" lila" need` still loads the on-device LILA
+compiler from source.
 
-Flappy, Frogger and Pac-Man carry the new game flag (directory/header flag bit
-1, `0x0200`) and are listed by the games menu in alphabetical order. Bit 0
-stays the app flag. A future game only needs the game flag set in
-`make_slices`; the ULAW rate also uses flag bits, so the menu also requires
-type `BINARY`. The PS/2 host sender is no longer a slice: it lives in the
-BIOS, and `binit` initialises the keyboard before the menu (BIOS function 8
-and the `cls` word repeat it without a slice load).
-
-Each game slice carries its own tile pack at segment offset `0x1000`
-(`0x0A57`, count, then index + 32 words per tile). The three art sets overlap
-in the tile bank, so the menu copies the chosen pack into `0xF3000` before it
-enters the game; the baked bank holds only the console font.
+The apps (`PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`, `TED.EXE`,
+`FORTH.EXE`) live on IF as chunked `0xD16E` executables and are run from the
+native shell (`run <name>`) or the Forth `run` wrapper. The old BF games menu
+is gone. The BF manifest still carries game/app flags (bit 1 = `0x0200`,
+bit 0 = app flag) for content builds, but the shipping BF pool carries only
+the boot layer. The PS/2 host sender lives in the BIOS: `binit` arms the
+non-blocking setup, the kernel polls BIOS f24 before the shell, and BIOS f8 /
+`ps2` re-run it without a slice load.
 
 The development board runs **unprotected** (`cf-status` reads 0); the boot
 script defines `cf-protect` but does not call it. If you do not re-arm the
@@ -270,7 +274,7 @@ write the 444 KB tile bitstream into the 608 Kbit user flash: it does not fit.
 The tile build uses the 28K flat window (`0x7000` words) with `D16SEG`:
 `CS=0` flat code and vectors (ILL trampoline at `0x4D24`, IRQ handler
 `0x51A0`), `DS=0x1000` data and dictionary (base `0x3FA3`), `SS=0x2000` stack,
-`CS=0x3000` for the dense BIOS chapter (`0x0000`–`0x0D12`) and dense system
+`CS=0x3000` for the dense BIOS chapter (`0x0000`–`0x0D4E`) and dense system
 chapter (`SYS_BASE=0x1000`–`0x1D94`), and `CS=0x04A0` for the flat-staged
 showcase menu at image `0x4A00`. The format-2 chapter table stages everything;
 the loader has no hardcoded `0x4A00`/BIOS range copies. The rest of the 76 KB

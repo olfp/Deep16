@@ -57,29 +57,29 @@ test('the BIOS chapter is dense and pins its owned data block', () => {
   assert.equal(sym.bios_text_attr, 0x30);
   assert.equal(sym.bios_out_col, 0x31);
   assert.equal(sym.bios_ps2_layout, 0xc4);
-  assert.equal(sym.ps2_decode, 0xbaf);
+  assert.equal(sym.ps2_decode, 0xbbe);
   assert.equal(sym.ill_pc_save_bios, 0x4c);
-  assert.equal(sym.bios_div16_call, 0x887);
-  assert.equal(sym.bios_sdiv32, 0x819);
+  assert.equal(sym.bios_div16_call, 0x896);
+  assert.equal(sym.bios_sdiv32, 0x828);
   assert.equal(sym.bios_pal_set, 0x84);
   let max = 0;
   for (const c of res.memoryChanges) max = Math.max(max, c.address);
-  assert.equal(max, 0xD3F, 'dense BIOS span ends at 0x0D3F');
+  assert.equal(max, 0xD4E, 'dense BIOS span ends at 0x0D4E');
   assert.ok(max + 1 <= 0xFFF, 'one format-2 entry holds the BIOS chapter');
 });
 
 test('the jump table pins all 28 function entries', () => {
   const expected = [
     ['bios_f0', 0x2c4], ['bios_f1', 0x4b1], ['bios_f2', 0x520],
-    ['bios_f3', 0x52b], ['bios_f4', 0x542], ['bios_f5', 0x5cf],
-    ['bios_f6', 0x562], ['bios_f7', 0x735], ['bios_f8', 0x740],
-    ['bios_sfx', 0x89c], ['bios_sfx_tick', 0x97c], ['bios_sfx_pump', 0x98f],
-    ['bios_kbd_read', 0x9e4], ['bios_uart_ready', 0x508],
-    ['bios_f14', 0x6b9], ['bios_f15', 0x6f7], ['bios_f16', 0x6a4],
-    ['bios_f17', 0x667], ['bios_f18', 0x66c], ['bios_f19', 0x672],
-    ['bios_f20', 0x678], ['bios_f21', 0x686], ['bios_f22', 0x690],
-    ['bios_f23', 0x71d], ['bios_f24', 0xb2e], ['bios_f25', 0xb52],
-    ['bios_f26', 0xce0], ['bios_f27', 0xd0f],
+    ['bios_f3', 0x52b], ['bios_f4', 0x547], ['bios_f5', 0x5d4],
+    ['bios_f6', 0x567], ['bios_f7', 0x744], ['bios_f8', 0x74f],
+    ['bios_sfx', 0x8ab], ['bios_sfx_tick', 0x98b], ['bios_sfx_pump', 0x99e],
+    ['bios_kbd_read', 0x9f3], ['bios_uart_ready', 0x508],
+    ['bios_f14', 0x6c8], ['bios_f15', 0x706], ['bios_f16', 0x6b3],
+    ['bios_f17', 0x676], ['bios_f18', 0x67b], ['bios_f19', 0x681],
+    ['bios_f20', 0x687], ['bios_f21', 0x695], ['bios_f22', 0x69f],
+    ['bios_f23', 0x72c], ['bios_f24', 0xb3d], ['bios_f25', 0xb61],
+    ['bios_f26', 0xcef], ['bios_f27', 0xd1e],
   ];
   assert.equal(expected.length, 28);
   const words = new Array(0x1000).fill(0xFFFF);

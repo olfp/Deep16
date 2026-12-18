@@ -2,7 +2,8 @@
 // scripts/make_if_content.mjs - the files the internal FAT12 volume carries.
 //
 // The BF image keeps only the boot layer (start, bdos, dicts and base); the
-// sources, apps, samples, the Lila heap and the typed assets live on `if:`.
+// sources, apps, samples, the Lila heap and the typed chess pack live on
+// `if:`.
 // This module turns the build's objects into FAT files and gives each one the
 // 8.3 name the runtime asks for. The names are explicit: a slice name such as
 // `sd-expansion` does not fit 8.3 and shortening it automatically would leave
@@ -18,6 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildForthExe } from './forth_exe.mjs';
+import { buildChessuiWords, CHESSUI_SEGMENT } from './make_chessui_bin.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -64,8 +67,6 @@ export const SOURCE_FILES = {
   'lila-lib': 'LILALIB.FTH',
   asm: 'ASM.FTH',
   chess: 'CHESS.FTH',
-  'chessui-art': 'CHESSART.FTH',
-  'chess-sound': 'CHESSSND.FTH',
   chessui: 'CHESSUI.FTH',
 };
 
@@ -83,7 +84,8 @@ export const SAMPLE_FILES = {
 };
 
 export const HEAP_FILE = 'LILA.HEP';
-export const ASSET_FILE = 'ASSETS.BIN';
+// The chess GUI art and sound data are packed in one typed object.
+export const CHESSUI_FILE = 'CHESSUI.BIN';
 
 // A typed asset object: magic, type, flags, word count, segment, payload.
 export function typedFile({ type, flags = 0, words, segment = 0 }) {
@@ -121,19 +123,10 @@ export function exeFile({ entrySeg = ACTIVE_CODE_SEG, entryOff = 0,
   return buf;
 }
 
-// The resident shell's FORTH.EXE: a valid active-slot image with code in
-// 0x5000 and a small secondary data chunk in 0x6000. The kernel shell itself
-// remains resident, so running this EXE returns cleanly to the prompt and the
-// full Forth environment is available there.
+// FORTH.EXE is the real Forth environment as a normal active-slot EXE:
+// code in CS=0x5000 (entry 0x0100), private data/dictionary in DS=0x6000.
 export function forthExeFile() {
-  return exeFile({
-    entrySeg: ACTIVE_CODE_SEG, entryOff: 0,
-    chunks: [
-      // LDI 0x6000; MVS DS,R0; JML R10; NOP
-      { segment: ACTIVE_CODE_SEG, offset: 0, words: [0x6000, 0xff41, 0xffea, 0xfff0] },
-      { segment: ACTIVE_DATA_SEG, offset: 0, words: [0x464f, 0x5254] }, // "FO","RT"
-    ],
-  });
+  return buildForthExe().bytes;
 }
 
 export function fileAttribute(name) {
@@ -160,9 +153,9 @@ export function heapFile({ meta, lens, data }) {
 }
 
 // Build every file the IF volume carries from the slice build's content and
-// the Lila heap captured by make_dicts. `assets` is the graphics word list
-// from make_flash_assets (tiles, then sprites, then palettes).
-export function buildIfContentFiles(content, heap, assets = null) {
+// the Lila heap captured by make_dicts. The retired fitdemo pack is no longer
+// copied to IF; it lives in archive/fitdemo/FITDEMO.BIN.
+export function buildIfContentFiles(content, heap) {
   const files = {};
   for (const [name, text] of Object.entries(content.sources)) {
     const file = SOURCE_FILES[name];
@@ -197,12 +190,11 @@ export function buildIfContentFiles(content, heap, assets = null) {
     }
   }
   if (heap) files[HEAP_FILE] = heapFile(heap);
-  if (assets) {
-    // 8 = PACKED. Word 0..2 of the payload describe the three sections.
-    const words = [assets.tileWords ?? 0, assets.spriteWords ?? 0,
-                   assets.paletteWords ?? 0, ...assets.words];
-    files[ASSET_FILE] = typedFile({ type: 8, flags: 0, words });
-  }
+  // The chess GUI art and sound cue data: loaded at run time by chessui.fth
+  // through obj-load into segment 0xD000, never as Forth source.
+  files[CHESSUI_FILE] = typedFile({
+    type: 8, flags: 0, words: buildChessuiWords(), segment: CHESSUI_SEGMENT,
+  });
   return files;
 }
 

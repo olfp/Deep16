@@ -32,15 +32,15 @@
       "id": "deepforth",
       "name": "DeepForth",
       "filename": "forth_nano.asm",
-      "description": "Nano Forth console with a PS/2 prompt; type fitdemo for the tile/sprite demo",
+      "description": "Nano Forth console with a PS/2 prompt and the FiT tile console",
       "category": "I/O",
       "build": "nano"
     },
     {
       "id": "d16d-showcase",
-      "name": "D16D Showcase (tiles)",
-      "filename": "forth_nano.asm",
-      "description": "FiT tile/sprite menu and Flappy on the D16nano engine",
+      "name": "D16D Boot Shell (tiles)",
+      "filename": "boot.asm",
+      "description": "Minimal D16D boot kernel and native shell; Forth loads as FORTH.EXE",
       "category": "I/O",
       "build": "d16d"
     },

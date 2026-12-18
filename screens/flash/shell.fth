@@ -113,48 +113,17 @@ variable z2 drop
 : ren 3 shell-cmd ;
 : delete 4 shell-cmd ;
 : del 4 shell-cmd ;
-variable ztv drop
-variable zvin drop
-: zdot? ( a u -- f )
-  0 ?do dup i + c@ 0x2E = if drop 1 unloop exit then loop drop 0 ;
 : run ( "name" -- )
-  >in @ zvin !
-  bl word count dup 0= if
-    2drop ." run: missing name" cr exit then
-  zs
-  dup 0= if drop bf-run exit then
-  dup ztv ! drop
-  zex if
-    zvin @ source drop 2 restore-input drop
-    5 shell-cmd exit
-  then
-  zsa @ zsu @ zdot? if
-    ztv @ 1 = if use-sd else use-if then
-    zsa @ zsu @ sd-run-xt @ execute exit
-  then
-  ." run: bad name" cr ;
+  bl word count 2drop ." run: exit Forth (bye) to launch apps" cr ;
 : list 7 shell-cmd ;
 : ted 8 shell-cmd ;
 : help 9 shell-cmd ;
-: forth 12 shell-cmd ;
-
-: shell ( -- )
-  0 0xFA01 ! 0 0xFA02 !
-  0x9000 call-far
-  0xFA20 @ ?dup if 0xFA22 swap evaluate 0 0xFA20 ! then ;
-
+: forth ( -- ) bye ;
+: shell ( -- ) bye ;
 : shell-try ( a u -- f )
-  dup 3 < 0= if
-    over c@ upc 0x42 =
-    2 pick 1+ c@ upc 0x46 = and
-    2 pick 2 + c@ 0x3A = and
-    if 2drop 5 shell-cmd 1 exit then
-  then
-  zex 0= if 0 exit then
-  5 shell-cmd
-  1 ;
-
+  \ No Forth-side app launching from the active slot.
+  2drop 0 ;
 : shell-init ( -- )
-  ['] shell-try 0xFA00 !
-  0 0xFA01 ! 0 0xFA02 ! 0 0xFA0A ! ;
+  0 0xFA00 sys!
+  0 0xFA01 sys! 0 0xFA02 sys! 0 0xFA0A sys! ;
 shell-init

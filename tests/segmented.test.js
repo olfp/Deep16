@@ -83,7 +83,7 @@ function placeBdosCore(mem) {
   }
 }
 
-const slices = buildSlices({ wp: false });
+const slices = buildSlices({ wp: false, startMode: 0 });
 const helloFirst = slices.manifest.objects.hello.first;
 const pingFirst = slices.manifest.objects.ping.first;
 const utilitiesFirst = slices.manifest.objects.utilities.first;
@@ -103,6 +103,21 @@ function blockWord(name, off) {
 const sim = new globalThis.Deep16Simulator();
 sim.loadProgram(scattered());
 sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+// The legacy resident boot path does not load the native shell binary; stage
+// the shbin slice into its shell segment so Forth's shell command bridge works.
+{
+  const man = slices.manifest.objects.shbin;
+  const payload = [];
+  for (let i = 0; i < man.count; i++) {
+    const at = (man.first + i) * SLICE_WORDS + 8;
+    const from = i === 0 ? 5 : 0;
+    const cap = i === 0 ? 2040 - 5 : 2040;
+    for (let j = from; j < cap && payload.length < man.words; j++) {
+      payload.push(slices.words[at + j] & 0xffff);
+    }
+  }
+  for (let a = 0; a < payload.length; a++) sim.memory[(0x9000 << 4) + a] = payload[a];
+}
 sim.segmentRegisters.CS = 0xffff;   // the boot ROM zeroes DS/SS and enters 0:0x0100
 sim.running = true;
 
@@ -311,9 +326,9 @@ test('the config flash identifies and the directory is readable', () => {
   assert.match(d, /graphics/);
   assert.match(d, /sd-expansion/);
   assert.match(d, /utilities/);
-  assert.match(d, /\/TXT/);
-  assert.match(d, /\/BIN/);
-  assert.match(d, /\/SYS/);
+  assert.match(d, /TEXT/);
+  assert.match(d, /BINARY/);
+  assert.match(d, /SYSTEM/);
 });
 
 test('load reads a source slice by name', () => {
@@ -412,6 +427,11 @@ test('utilities is loaded on demand', () => {
   const loaded = line('s" utilities" need', 120_000_000);
   assert.match(loaded, /Loading utilities/);
   assert.match(line("' type-slice . cr"), /\d+/);
+  // The legacy resident path has no FORTH.EXE-only bye, so give shell.fth a
+  // no-op exit word before loading the shell command wrappers from flash.
+  line(': bye ;');
+  assert.match(line('s" dev" need', 120_000_000), /Loading dev/);
+  assert.match(line('s" shell" need', 120_000_000), /Loading shell/);
   assert.match(line("' list . cr"), /\d+/);
 });
 
@@ -949,139 +969,26 @@ test('call-far enters a segment and returns to the interpreter', () => {
   // The stub clobbers SP as well as doing `JML R10`, the far return pair that
   // call-far leaves in R10/R11. A game may use R13/SP as scratch, so the
   // kernel must restore its own stack pointer and carry on with the next word.
-  const seg = 0x6000;
+  const seg = 0xa000;
   const stub = assemble('.org 0\n  LSI R3, 0\n  MOV SP, R3\n  JML R10\n  NOP\n');
   assert.equal(stub.success, true, stub.errors?.join('; '));
   for (let a = 0; a < 32; a++) sim.memory[(seg << 4) + a] = 0;
   for (const c of stub.memoryChanges) sim.memory[(seg << 4) + c.address] = c.value & 0xffff;
-  const t = line('0x6000 call-far depth . cr');
-  assert.equal(number(t, '0x6000 call-far depth . cr'), 0);
+  const t = line('0xa000 call-far depth . cr');
+  assert.equal(number(t, '0xa000 call-far depth . cr'), 0);
   assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS');
   assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS');
   assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES');
   assert.ok(sim.running);
 });
 
-test('run starts pacman from flash and returns to the prompt', () => {
-  // The far call leaves the kernel's thread and Pac-Man takes over segment
-  // 0x2000 with its own DS. It waits for the frame toggle in the status word,
-  // and `q` far-returns to the loader. The status bit 3 marks a queued key.
-  const SEG = 0x5000;
-  const state = (a) => sim.memory[(SEG << 4) + a];
-  const from = out.length;
-  for (const ch of 'run pacman\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  let frame = 0, at = -1, sent = 0;
-  for (let i = 0; i < 40_000_000; i++) {
-    step(1);
-    if (at < 0 && sim.segmentRegisters.CS === SEG) at = i;
-    if (at >= 0 && (i - at) % 0x400 === 0) {
-      frame++;
-      // `d` walks Pac-Man right down the open row; the far call must run the
-      // block with a pristine PSW (the kernel's ER=8 would make its R8 loads
-      // read ES instead of DS and no direction would ever apply).
-      if (frame === 340 && !sent) { sim.kbdBuffer.push(0x64); sent = 1; }
-      if (frame === 420 && sent === 1) { sim.kbdBuffer.push(0x71); sent = 2; }  // q
-      sim.memory[0xF0066] = ((frame & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
-    }
-    if (out.indexOf('\r\n> ', from) >= 0) break;
+test('run from Forth is disabled and does not start a game', () => {
+  for (const name of ['pacman', 'flappy', 'ted']) {
+    const t = line(`run ${name}`);
+    assert.match(t, /run: exit Forth \(bye\) to launch apps/);
+    assert.ok(t.endsWith('\r\n> '), `the prompt returns after run ${name}`);
+    assert.equal(number(line('depth . cr'), 'depth . cr'), 0, `run ${name} leaves the stack clean`);
   }
-  assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
-  // The game drew the maze, then its exit called reset-gfx and cls, which
-  // cleared both tilemap banks and restored the console palette/controls. The
-  // shell's reply paints only the first few rows above the prompt.
-  let tiles = 0;
-  for (let r = 0; r < 26; r++) for (let c = 0; c < 82; c++) {
-    const cell = sim.memory[0xF1000 + r * 82 + c] & 0xfff;
-    if (cell !== 0) tiles++;
-    if (r >= 2) assert.equal(cell, 0, `tilemap row ${r}, col ${c} was not cleared`);
-  }
-  assert.ok(tiles > 0 && tiles < 16, `only the reply is on the map (${tiles} cells)`);
-  assert.ok(state(0x1905) < 250, 'the maze was drawn and dots were eaten');
-  assert.ok(state(0x1900) > 17, `Pac-Man moved right (column ${state(0x9a0)})`);
-  assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
-  assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
-  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
-  // The game itself copied its tile pack into the tile bank on entry.
-  assert.equal(blockWord('pacman', 0x1000), 0x0a57, 'the slice carries a pack');
-  assert.equal(sim.memory[0xf3000 + 49 * 32 + 1], blockWord('pacman', 0x1004),
-               'Pac-Man copied its own art');
-  assert.ok(sim.running);
-});
-
-test('run flappy starts in play mode and returns to the prompt', () => {
-  // Flappy reads R9 as the start mode: 0 = play, 1 = attract. The old menu
-  // passed 0; `run` must too, or the bird starts on autopilot.
-  const SEG = 0x5000;
-  const state = (a) => sim.memory[(SEG << 4) + a];
-  const from = out.length;
-  for (const ch of 'run flappy\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  let frame = 0, at = -1, sent = 0, mode = null;
-  for (let i = 0; i < 40_000_000; i++) {
-    step(1);
-    if (at < 0 && sim.segmentRegisters.CS === SEG) at = i;
-    if (at >= 0 && (i - at) % 0x400 === 0) {
-      frame++;
-      if (frame === 40 && !sent) { mode = state(0x04d6); sim.kbdBuffer.push(0x71); sent = 1; }  // q
-      sim.memory[0xF0066] = ((frame & 1) ? 2 : 0) | (sim.uartRxAvailable() ? 8 : 0);
-    }
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  assert.equal(mode, 1, 'the slice runs in play mode, not attract');
-  assert.equal(state(0x1000), 0x0a57, 'the art pack is in the slice segment');
-  assert.equal(sim.memory[0xf3000 + 96 * 32 + 1], blockWord('flappy', 0x1004),
-               'Flappy copied its own art');
-  assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
-  assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
-  assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
-  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
-  assert.ok(sim.running);
-});
-
-test('run ted loads the app slice, draws, and returns to the prompt', () => {
-  // ted is the assembler text editor: a type-4 app slice with DS=SS=0x9000.
-  // The far call must load both linked slices, keep the app clear of the
-  // kernel, and restore the kernel's segments on the way back.
-  const from = out.length;
-  for (const ch of 'run ted\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  let entered = false;
-  for (let i = 0; i < 20_000_000; i++) {
-    step(1);
-    if (sim.segmentRegisters.CS === 0x7000) { entered = true; break; }
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  assert.ok(entered, 'ted took over CS=0x7000');
-
-  sim.kbdBuffer.push(0x0F);             // ^O: open a slice
-  for (const ch of 'hello\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
-  const row = (r, n) => {
-    let s = '';
-    for (let c = 0; c < n; c++) {
-      const w = sim.memory[0xF1000 + r * 82 + c] & 0xffff;
-      s += (w & 0x8000) ? String.fromCharCode(0x20 + (w & 0x1ff)) : ' ';
-    }
-    return s;
-  };
-  // The app temporarily returns to CS=0 while a BDOS call runs through the
-  // kernel trampoline, so wait for the status line, not for CS to stay put.
-  let ready = false;
-  for (let i = 0; i < 20_000_000; i++) {
-    step(1);
-    if (row(23, 40).includes('ted hello')) { ready = true; break; }
-  }
-  assert.ok(ready, `ted shows the slice name on line 24 (CS=0x${sim.segmentRegisters.CS.toString(16)}, `
-                   + `PC=0x${sim.registers[15].toString(16)}, row=${JSON.stringify(row(23, 40))})`);
-  assert.match(row(0, 30), /^\\ screens\/flash\/hello\.fth/,
-               'the text area starts with the file');
-
-  sim.kbdBuffer.push(0x11);             // ^Q
-  for (let i = 0; i < 10_000_000; i++) {
-    step(1);
-    if (out.indexOf('\r\n> ', from) >= 0) break;
-  }
-  assert.match(out.slice(from), /\r\n> /, 'the interpreter is back');
-  assert.equal(sim.segmentRegisters.DS, DS_SEG, 'DS back to the kernel');
-  assert.equal(sim.segmentRegisters.SS, SS_SEG, 'SS back to the kernel');
-  assert.equal(sim.segmentRegisters.ES, 0xf000, 'ES back to the I/O segment');
   assert.ok(sim.running);
 });
 

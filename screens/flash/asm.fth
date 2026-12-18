@@ -24,10 +24,10 @@
 \   NOP,
 \   NEXT,               END-CODE emits this when the body did not.
 \
-\ The CS window is 0x8000..0xFF00.  The flat image ends below 0x7000, and the
-\ boot ROM is at 0xFFFF0, so this range is free on the D16SEG board.  `next`
-\ is fixed at 0x2000 in the kernel image; if that layout ever moves, update
-\ next-addr here and tests/forth-asm.test.js together.
+\ The CS window is 0x8000..0xFF00 of FORTH.EXE's active code segment
+\ (CS=0x5000).  The app's code chunk ends below 0x7000, so this range is
+\ free.  `next` is fixed at 0x2000 in the app image; if that layout ever
+\ moves, update next-addr here and tests/forth-asm.test.js together.
 \
 \ One limit worth knowing: `forget` rewinds the DS dictionary but not this
 \ module's code-here.  Code words are not reclaimed automatically; code-reset
@@ -48,6 +48,7 @@ variable code-here drop
 0x8000 constant code-base
 0xFF00 constant code-limit
 0x2000 constant next-addr
+0x5000 constant code-seg
 
 0 constant R0
 1 constant R1
@@ -96,7 +97,7 @@ variable code-here drop
 : code, ( x -- )
   asm-state @ 0= if s" asm: not inside CODE" asm-error then
   code-here @ code-limit u< 0= if s" asm: CODE space full" asm-error then
-  code-here @ 0 seg-base! es! 0xF000 seg-base!
+  code-here @ code-seg seg-base! es! 0xF000 seg-base!
   code-here @ 1+ code-here ! ;
 
 : LDI, ( n -- ) check-ldi 0x7FFF and code, ;
