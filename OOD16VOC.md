@@ -2253,3 +2253,27 @@ SD fixture requirements, expected markers and troubleshooting. Tests cover the
 planner and fake-transport timeouts/failures, a PTY-backed CLI run against a
 fake shell, the BIOS bit-6 mirror path, the shell UART input path, and the
 `xmodem.mjs` CLI over a PTY.
+
+## 47. Integrating main's FORTH.EXE architecture (2026-12-18)
+
+`origin/main` moved the Forth VM out of the minimal `asm/boot.asm` kernel into
+`IF:FORTH.EXE` (active-slot `CS=0x5000`/`DS=0x6000`), added `asm/forth_abi.inc`,
+the Bootshell guide and packed Chess UI assets, and carried the same
+`reset-gfx`/`cls` split. Merging it into `ood16-investigation` required:
+
+- Taking main's `slices`/`essentials` `slice-run` refusal (Forth no longer owns
+  active slots; app/game launching is a shell operation) while keeping the M2
+  `ood16/exe/*.EXE` set in `scripts/make_if_content.mjs` and the IF volume.
+- Recomputing the BIOS chapter contract after combining main's caller-DS
+  `putstr`/`getstr` changes with our ECHO_FLAG bit-6 shell mirror: the dense
+  BIOS chapter now ends at `0x0D4E` (3,407 words), with updated jump-table
+  offsets and `tests/bios-contract.test.js`/`tests/linker.test.js` pins.
+- Keeping the shell UART input fallback and host `hw-smoke.mjs` runner intact;
+  the BIOS mirror check preserves `R2` (putstr's string pointer) by using
+  `R7`/`R3`, so the non-mirror tile console still prints main's Forth banner.
+- Keeping the ood16 regression tests, runbook and docs while taking main's
+  Bootshell/filesystem documentation and refreshed slice artifacts.
+
+The merged suite passes the ood16 EXE/hw-smoke/xmodem/shell tests, BIOS
+contract and non-mirror tile test, segmented/chess/d16d-image/ui tests,
+native LILA tests, linker image pins, and generator/image tests.

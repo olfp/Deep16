@@ -1,5 +1,5 @@
 {
-  "build_id": "261217-2000 86dc19ce",
+  "build_id": "261218-1233 86dc19ce",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 64,
@@ -152,8 +152,8 @@
       "end": 27795,
       "build": 1952634735,
       "check": [
-        61990,
-        23225
+        61998,
+        23338
       ]
     },
     {
@@ -197,7 +197,7 @@
     }
   ],
   "snapshot": {
-    "image_build": "9afcc5ccf8844301",
+    "image_build": "ee2d3183afce680b",
     "forth_build": "7462d76f28b43e14",
     "build": 1952634735,
     "dict_base": 18964,
