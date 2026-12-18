@@ -260,7 +260,9 @@ core's microarchitecture, debug bus and verification tooling;
 [`doc/FiT-Graphics-howto.md`](doc/FiT-Graphics-howto.md) explains the tile,
 text and sprite graphics of the D16nano build; [`doc/D16ProgMan.md`](doc/D16ProgMan.md)
 is the BIOS and BDOS call reference; [`doc/Bootshell.md`](doc/Bootshell.md)
-documents the boot process, loading variants and shell commands; and
+documents the boot process, loading variants and shell commands;
+[`doc/filesys-contents.md`](doc/filesys-contents.md) lists the `BF:` and `IF:`
+contents after a fresh flash; and
 [`doc/Forth.md`](doc/Forth.md) is the DeepForth manual. The plan that
 built it, [`VERILOG.md`](archive/VERILOG.md), and the Forth block-store design,
 [`FLASHPLAN.md`](archive/FLASHPLAN.md), are archived; the current plan inventory
