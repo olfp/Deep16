@@ -155,7 +155,7 @@ word has bit 15 set.
   windows). The native shell binary `shbin` loads at segment `0x9000`;
   `FORTH.EXE` is an ordinary active-slot EXE on IF (code `0x5000`, private data
   `0x6000`), with snapshots keyed to the FORTH.EXE build id.
-- Slice image: build `261217-1246 3870aaaf`, 64 slices / 262,144 bytes,
+- Slice image: build `261218-1042 3870aaaf`, 64 slices / 262,144 bytes,
   manifest `artifacts/image/slices.manifest.json`; the IF volume is 31 files /
   661 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-17, minimal boot image + FORTH.EXE split): Logic
