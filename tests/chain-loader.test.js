@@ -44,7 +44,7 @@ const image = buildSlices({
 });
 
 test('a slice may need another slice and keep running', () => {
-  const h = bootConsole(image.bytes);
+  const h = bootConsole(image.bytes, { directForth: true });
   const out = h.type('s" chain-a" need', 900_000_000);
 
   // Both slices loaded, and the outer slice ran its text after the NEED.
@@ -71,7 +71,7 @@ test('load is need with the same re-entrant chain path', () => {
   // LOAD is only NEED without the boot-loaded shortcut. Typed at the console,
   // it must take the same CHAIN path so the nested NEED inside chain-a keeps
   // the outer text alive.
-  const h = bootConsole(image.bytes);
+  const h = bootConsole(image.bytes, { directForth: true });
   const out = h.type('load chain-a', 900_000_000);
 
   assert.match(out, /Loading chain-a/);

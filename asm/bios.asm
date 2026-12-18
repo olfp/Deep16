@@ -25,7 +25,7 @@
 .ifdef CONSOLE_UART
 .ifdef D16D
 .equ BIOS_UART_READY, 13
-.equ BIOS_FN_COUNT, 27             ; 25 = reset-gfx, 26 = reset-audio
+.equ BIOS_FN_COUNT, 28             ; 25 = reset-gfx, 26 = reset-audio, 27 = cls
 .else
 .equ BIOS_UART_READY, 6
 .equ BIOS_FN_COUNT, 24              ; ..22 plus f23 SIC write
@@ -138,6 +138,7 @@ BIOS_JTABLE:
     .word bios_f24
     .word bios_f25
     .word bios_f26
+    .word bios_f27
 .endif
 .endif
 
@@ -1083,20 +1084,27 @@ bios_f2:
 
 bios_f3:
     ; 3: putstr. The column is kept in R11 across the whole string; only the
-    ; final uart_tx_keep stores it back to the console cell.
+    ; final uart_tx_keep stores it back to the console cell. The string lives
+    ; in the caller's DS (active-slot apps use 0x6000; the old kernel used
+    ; 0x1000), so read it through ES while the console uses 0xF000.
     LDI 0x0FFF
     INV R0
     MVS ES, R0
     SMV R2, AR1             ; R2 = string address
+    SMV R12, ADS            ; R12 = caller's data segment
     LDI bios_tile_col
     MOV R7, R0
     LDS R11, CS, R7           ; R11 = starting column
 uart_putstr_loop:
-    LD R1, R2, 0
+    MVS ES, R12
+    LDS R1, ES, R2
     LDI 0
     CMP R1, R0
     JZ uart_putstr_done
     NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     LDI uart_tx_keep
     MOV R4, R0
     LINK
@@ -1524,12 +1532,17 @@ bios_f3:
     MVS ES, R0
     ; 3: putstr (the address arrives in the caller's R1, null-terminated)
     SMV R2, AR1
+    SMV R12, ADS
 bios_putstr_loop:
-    LD R1, R2, 0
+    MVS ES, R12
+    LDS R1, ES, R2
     LDI 0
     CMP R1, R0
     JZ bios_putstr_done
     NOP
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     STS R1, ES, SCR
     ADD SCR, 1
     ADD R2, 1
@@ -1670,7 +1683,12 @@ bios_store_char:
     JZ bios_getstr_loop      ; full: drop the key and go back for the next one.
     NOP                      ; Count can only grow through here, so it never
                              ; passes TIB_LIMIT and this one test is enough.
-    ST R1, R2, 0
+    SMV R3, ADS
+    MVS ES, R3
+    STS R1, ES, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     ADD R2, 1
     ADD R11, 1
     ; Echo off: the character is in the buffer and that is all that happens.
@@ -1705,9 +1723,14 @@ bios_store_char:
 bios_getstr_done:
     LDI bios_gs_active
     MOV R10, R0
-    LDI 0
-    ST R0, R2, 0             ; NUL-terminate the line
-    STS R0, CS, R10            ; no line in progress
+    SMV R3, ADS
+    MVS ES, R3
+    LSI R3, 0
+    STS R3, ES, R2           ; NUL-terminate the line in the caller's DS
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    STS R3, CS, R10            ; no line in progress
     LDI 1
     MOV R2, R0
     SMV AR0, R2             ; the caller's R0 = 1: line ready
@@ -1912,7 +1935,12 @@ ug_store:
     CMP R12, R0
     JZ ug_loop
     NOP
-    ST R1, R2, 0
+    SMV R3, ADS
+    MVS ES, R3
+    STS R1, ES, R2
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
     ADD R2, 1
     ADD R12, 1
     AND R9, R9
@@ -1929,9 +1957,14 @@ ug_store:
 ug_done:
     LDI bios_gs_active
     MOV R10, R0
-    LDI 0
-    ST R0, R2, 0             ; NUL-terminate the line
-    STS R0, CS, R10            ; no line in progress
+    SMV R3, ADS
+    MVS ES, R3
+    LSI R3, 0
+    STS R3, ES, R2           ; NUL-terminate the line in the caller's DS
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    STS R3, CS, R10            ; no line in progress
     LDI 1
     MOV R2, R0
     SMV AR0, R2              ; the caller's R0 = 1: line ready
@@ -3609,16 +3642,16 @@ ps2_mark:
     NOP
 
 ; ---- 25: reset-gfx -------------------------------------------------------
-; Restore the D16D FiT scene to the power-on console state. No parameters,
-; no defined result. R5/R6 (>IN/TIB) are not touched.
+; Restore the D16D FiT graphics scene around the console without clearing the
+; screen. No parameters, no defined result. R5/R6 (>IN/TIB) are not touched.
 ;   - disarms the raster IRQ source and clears its SIC pending bit
 ;   - hides all 64 OAM descriptors (128 words at 0xF6000)
 ;   - restores every palette set: default RGB332 in text/art/sprite banks,
 ;     zero in the spare bank
-;   - clears both 82x26 tilemap banks
-;   - resets controls 0..7, the per-row fine-scroll table, the row-31
-;     scroll window, and leaves the hardware cursor enabled at 0,0
-;   - homes the BIOS console cursor/CSI cells
+;   - leaves both 82x26 tilemap banks and the BIOS console cursor/CSI cells
+;     intact so output printed before the call stays visible
+;   - resets controls 2..7 and the per-row fine-scroll table/row-31 window,
+;     restores control 0/1 from the console cells and selects bank 0
 ;   - restores ES to the I/O segment 0xF000
 .code
 bios_f25:
@@ -3693,7 +3726,9 @@ rg_rows:
     MOV R3, R0
     STS R3, ES, R2
 
-    ; controls 0..7 cleared, then cursor enabled at 0,0 and page register 1
+    ; controls 0..7 cleared, then control 0/1 restored from the console
+    ; cells so output already on the map keeps its cursor position. Controls
+    ; 2..7 stay zero: scroll/page/scene/raster reset, display and write bank 0.
     LSI R4, 0
     LSI R2, 0
     LDI 8
@@ -3704,50 +3739,27 @@ rg_ctrl:
     SUB R7, 1
     JNZ rg_ctrl
     NOP
-    LSI R3, 1
+    ; control 0 = row<<8 | col<<1 | enable from bios_tile_row/tile_col
+    LDI bios_tile_row
+    MOV R7, R0
+    LDS R9, CS, R7
+    MOV R10, R9
+    SL R10, 8
+    LDI bios_tile_col
+    MOV R7, R0
+    LDS R3, CS, R7
+    MOV R0, R3
+    SL R0, 1
+    OR R10, R0
+    ADD R10, 1
     LSI R2, 0
-    STS R3, ES, R2            ; control 0: cursor row 0, col 0, enable
-    LSI R2, 8
-    LSI R3, 1
-    STS R3, ES, R2            ; control 4: write page 1, display page 0
-
-    ; clear both tilemap banks, ending on write page 0 / display page 0
-    LSI R10, 2
-rg_maps:
-    LDI 0x7880
-    MOV R0, R0 << 1
-    MVS ES, R0                ; ES = 0xF100 tilemap
-    LSI R3, 0
-    LSI R2, 0
-    LDI 2132
-    MOV R4, R0
-rg_map:
-    STS R3, ES, R2
-    ADD R2, 1
-    SUB R4, 1
-    JNZ rg_map
-    NOP
-    LDI 0x7900
-    MOV R0, R0 << 1
-    MVS ES, R0
-    LSI R2, 8
-    LSI R3, 0
-    STS R3, ES, R2            ; control 4 = 0
-    SUB R10, 1
-    JNZ rg_maps
-    NOP
-
-    ; kernel console cursor cells and CSI parser state back to zero
-    LSI R2, 0
-    LDI bios_out_col
-    MOV R3, R0
-    LSI R4, 12
-rg_cells:
-    STS R2, CS, R3
-    ADD R3, 1
-    SUB R4, 1
-    JNZ rg_cells
-    NOP
+    STS R10, ES, R2
+    ; control 1 = row offset from bios_tile_off
+    LDI bios_tile_off
+    MOV R7, R0
+    LDS R10, CS, R7
+    LSI R2, 2
+    STS R10, ES, R2
 
     LDI 0x0FFF
     INV R0
@@ -4214,6 +4226,72 @@ ra_sfx:
     ADD R3, 1
     SUB R4, 1
     JNZ ra_sfx
+    NOP
+
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0                ; leave the caller's I/O segment
+    LSI R0, 0
+    RETI
+    NOP
+
+; ---- 27: cls -------------------------------------------------------------
+; Clear both 82x26 tilemap banks and home the D16D console to 0,0. No
+; parameters, no defined result. This is the explicit CLS path: reset-gfx
+; preserves the console map so a program's output survives returning to the
+; shell. Callers that want a blank screen after reset-gfx call cls.
+.code
+bios_f27:
+    ; select write bank 1 first, so the loop below ends on bank 0/bank 0
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF200
+    LSI R2, 8
+    LSI R3, 1
+    STS R3, ES, R2            ; control 4 = write page 1, display page 0
+    LSI R10, 2
+cls_maps:
+    LDI 0x7880
+    MOV R0, R0 << 1
+    MVS ES, R0                ; ES = 0xF100 tilemap
+    LSI R3, 0
+    LSI R2, 0
+    LDI 2132
+    MOV R4, R0
+cls_map:
+    STS R3, ES, R2
+    ADD R2, 1
+    SUB R4, 1
+    JNZ cls_map
+    NOP
+    LDI 0x7900
+    MOV R0, R0 << 1
+    MVS ES, R0
+    LSI R2, 8
+    LSI R3, 0
+    STS R3, ES, R2            ; control 4 = 0 (write page 0, display page 0)
+    SUB R10, 1
+    JNZ cls_maps
+    NOP
+
+    ; controls 0 and 1: cursor enabled at 0,0, no row scroll offset
+    LSI R3, 1
+    LSI R2, 0
+    STS R3, ES, R2            ; control 0 = 1 (enable, row 0, col 0)
+    LSI R3, 0
+    LSI R2, 2
+    STS R3, ES, R2            ; control 1 = 0 (row offset)
+
+    ; kernel console cursor cells and CSI parser state back to zero
+    LSI R2, 0
+    LDI bios_out_col
+    MOV R3, R0
+    LSI R4, 12
+cls_cells:
+    STS R2, CS, R3
+    ADD R3, 1
+    SUB R4, 1
+    JNZ cls_cells
     NOP
 
     LDI 0x0FFF

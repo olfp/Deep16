@@ -10,9 +10,11 @@ unused 0x4000 u> constant psram?
 
 \ PS/2 layout: 0 = DE, 1 = US. The BIOS decoder reads the same DS cell: the
 \ high cell on the PSRAM board, the old 0x57DC cell on the flat BSRAM map.
+: sys@ ( addr -- n )  0x1000 seg-base! es@ 0xF000 seg-base! ;
+: sys! ( n addr -- )  0x1000 seg-base! es! 0xF000 seg-base! ;
 : layout-cell ( -- addr )  psram? if 0xFFC1 else 0x57DC then ;
-: layout@ ( -- n )  layout-cell @ ;
-: layout! ( n -- )  0 max 4 min layout-cell ! ;
+: layout@ ( -- n )  psram? if 0xFFC1 sys@ else 0x57DC @ then ;
+: layout! ( n -- )  0 max 4 min psram? if 0xFFC1 sys! else 0x57DC ! then ;
 : .addr ( u -- )    hex 0 u.r decimal ;
 : u. ( u -- )     0 u.r ;
 : free ( -- )    unused u. space ;

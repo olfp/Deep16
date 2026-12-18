@@ -161,7 +161,10 @@ module flash_boot_tb (
   assign exp_0000   = flash32[64] & 16'hFFFF;
   assign exp_0100   = flash32[64 + 128] & 16'hFFFF;
   assign exp_3000   = flash32[64 + 16'h1800] & 16'hFFFF;
-  assign exp_ds3000 = is_format2 ? exp_3000 : 16'h0000;
+  // The D16D boot image no longer carries a Forth dictionary/DS mirror (Forth
+  // loads as FORTH.EXE at active slots 0x5000/0x6000); the DS=0x1000 system
+  // segment has only the high windows copied by id 5, so 0x13000 stays empty.
+  assign exp_ds3000 = 16'h0000;
 
   assign got_bios_entry = psram[20'h30000];
   assign got_bios_attr  = psram[20'h30030];

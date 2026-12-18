@@ -20,10 +20,10 @@ script drift). The D16nano numbers below were measured by assembling
 |---|---|---|---|---|
 | Vectors ILL / IRQ / SWI | `0x0000` / `0x0001` / `0x0002` | same | same, written through `CS=0` (`STS R1,CS,R2`) | hardware |
 | Forth kernel code | `0x0100`–`0x2D49` | `0x0100`–`0x2F47` | `0x0100`–`0x2D49` (`swi_to_bios` `0x232`) | direct / threaded |
-| Forth static data, `dict_free` | `0x3000`–`0x3BFB`, ceiling `0x4000` | `0x3000`–`0x3F5E`, ceiling `0x5600` | DS=0x1000 `0x3000`–`0x3FA3`; dictionary `DS:0x3FA3`–`0xEF7F`; high headers `0xFB70`–`0xFFB7`; keyboard/strings `0xF000`–`0xF085` | DS-relative |
+| Forth static data, `dict_free` | `0x3000`–`0x3BFB`, ceiling `0x4000` | `0x3000`–`0x3F5E`, ceiling `0x5600` | `FORTH.EXE` private `DS=0x6000`: `dict_free` `0x3FA5`, dictionary `0x3FA5`–`0xFB5F`, high headers `0xFB70`–`0xFFB3`; system `DS=0x1000` has shared high cells only | DS-relative |
 | **BDOS** entry + jump table | `0x2D4A` / `0x2D59` | **none** (pre-split) | `0x0000` / `0x000F` in the dense `CS=0x4000` chapter | **far jump `JML R2`**, `R0`=fn, `R1`=arg, `R10:R11`=return CS:PC; 30 fns with D16NANO, 27 otherwise |
 | BDOS scattered handlers | `0x4400`–`0x49FB` | – | dense chapter `0x0000`–`0x0725`; fns 27–29 `0x0236`/`0x02DE`/`0x034E`, `bdos_ps2_init` `0x0501`; staged in free flat words and copied to `0x40000` | chapter-relative jump table (`LDS R2, CS, R3`) |
-| **BIOS** chapter | `0xF8000`–`0xF8156` (physical, `CS=0xF800`), 6 fns | `0x5600`–`0x576F`, 6 fns | dense `CS=0x3000:0x0000`–`0x0D12` (3,347 words, origin 0, data `0x0030`, PS/2 layouts `0x00C4`, 27 fns); staged in free flat words and copied by format-2 table id 2 | **SWI** vector 2 → `swi_to_bios` (`0x3000:0`), shadow bank, `I=0` |
+| **BIOS** chapter | `0xF8000`–`0xF8156` (physical, `CS=0xF800`), 6 fns | `0x5600`–`0x576F`, 6 fns | dense `CS=0x3000:0x0000`–`0x0D40` (3,393 words, origin 0, data `0x0030`, PS/2 layouts `0x00C4`, 28 fns); staged in free flat words and copied by format-2 table id 2 | **SWI** vector 2 → `swi_to_bios` (`0x3000:0`), shadow bank, `I=0` |
 | **System/ILL** | `0x5000` (+ save area `0x5200`) | `0x5000` | dense `CS=0x3000:0x1000`–`0x1D94`; helpers at `0x1000`, `ill_handler` `0x1060`; flat vector 0 → `ill_trampoline` `0x4D24` → `CS=0x3000:0x1060` | vector 0, shadow bank |
 | IRQ handler | `0x51A0` | `0x51A0` | `0x51A0` (vector 1, flat image) | vector 1 |
 | **FloatLib / softfloat** | absent | absent | dense in the system chapter from `0x11E1`/`0x11F2` (`f_unpack`) through `0x1D94` (`fexp32` `0x1955`, `flog32` `0x1B89`); no flat `0x5800`/`0x6000` origin | from `ill_fpu`, PC-relative `LINK`/`JMP`; Forth direct calls import `i2f`/`u2f`/`f2i` |
@@ -31,6 +31,29 @@ script drift). The D16nano numbers below were measured by assembling
 | Return stack (down) | `0x6F00` | `0x5800` | DS `0x2FF0` → `0x2000` (4,080 frames) | `LD`/`ST` through DS |
 | Data stack (down) | `0x7FF0` | `0x5FF0` | DS offset `0xF000` (64 K window; high headers above) | `SP` |
 | Boot ROM | `0xFFFF0`–`0xFFFFF` | same | same | reset `CS=0xFFFF:0` |
+
+### D16D `FORTH.EXE` split (2026-12-17)
+
+The shipping D16D boot image is now built from the minimal `asm/boot.asm`
+kernel: it has no Forth VM, dictionary, headers, boot script or float words.
+The boot image's flat chapter holds only the vectors, IRQ handler, keyboard
+ring, BDOS core loader and shell loader; the BIOS/system/BDOS chapters and the
+format-2 table are unchanged in shape. Forth is shipped as the active-slot
+executable `IF:FORTH.EXE`:
+
+| Region | Address | Contents |
+|---|---|---|
+| Forth code | `CS=0x5000` | VM, built-in/colon code, float words; entry `0x0100`; assembler CS window `0x8000`–`0xFF00` of this segment |
+| Forth private data | `DS=0x6000` | return stack `0x2000`–`0x2FFF`, data/dictionary from `dict_free=0x3FA5`, relocated headers `0xFB70`–`0xFFB3`; dictionary ceiling `0xFB60` |
+| Forth data stack | `SS=0x2000` | top `0xF000` |
+| Forth I/O | `ES=0xF000` | MMIO and echo cell |
+| Resident system data | `DS=0x1000` | keyboard ring `0xF000`, `spi_caps` `0xFFC0`, `ps2_layout` `0xFFC1`, shell bridge `0xFA00..0xFA2F`; Forth accesses through `sys@`/`sys!` |
+
+Only TED uses the special `0x7000`/`0x8000` slots; `FORTH.EXE` is an ordinary
+archive-attribute active-slot EXE. The legacy resident kernel path in
+`asm/forth_nano.asm` remains only as a test fallback and is not part of the
+flashed D16D boot image.
+
 
 Flat `D16NANO` without `D16SEG`/`D16D` is **not a built or flashed image**: no
 script emits it — every image-producing command adds `D16D=1 D16SEG=1`
@@ -69,7 +92,7 @@ tables at all.
 | `fpu_lit_tramp_end` | `0x2D49` | `ill_fpu` | `CS=0x3000` (system) |
 | `dict_free` | `0x3FA3` | `fexp32` | `CS=0x3000:0x1955` |
 | `fpu_words_base` / `end` | `0x417D` / `0x42F2` | `fpu_lib_end` | `CS=0x3000:0x1D94` |
-| `fpu_trans_base` / `end` | `0x42F2` / `0x430F` | `ps2_decode` | `CS=0x3000:0x0BB3` |
+| `fpu_trans_base` / `end` | `0x42F2` / `0x430F` | `ps2_decode` | `CS=0x3000:0x0BB0` |
 | `scan_float` / `scan_float_probe` | `0x3FE9` / `0x40B8` | `ps2_layout` | `DS=0xFFC1` (cell); BIOS data `0x00C4` |
 
 The format-2 chapter table is the single staging contract: 18 entries cover
@@ -132,7 +155,7 @@ grow the next block automatically.
 > interfere with Forth.
 
 **Mostly yes, with three corrections.** Every segment is a 64 K-word window,
-so there is plenty of room: dense BIOS 3,347 words (`0x0000`–`0x0D12`) and the
+so there is plenty of room: dense BIOS 3,393 words (`0x0000`–`0x0D40`) and the
 dense system/ILL/FloatLib chapter 3,477 words (`0x1000`–`0x1D94`) share
 `CS=0x3000`, BDOS ≈ 2 K words lives at `CS=0x4000`, and all of them fit in the
 28 K flat window once staged by the chapter table. The 1 MiB D16SIM build does
@@ -167,10 +190,11 @@ table-driven copy pass for the DS, BIOS, system and BDOS destinations.
 
 | Segment | Physical | Contents |
 |---|---|---|
-| `CS=0x0000` | `0x00000` | vectors `0..2`, Forth kernel code and data references, flat ILL trampoline `0x4D24`, IRQ handler `0x51A0`, flat-staged showcase `0x4A00` |
-| `DS=0x1000` | `0x10000` | return stack `0x2000`–`0x2FFF`, kernel data/boot script `0x3000`–`0x3FA3`, dictionary `0x3FA3`–`0xEF7F`, relocated headers `0xFB70`–`0xFFB7`, keyboard ring `0xF000`–`0xF085`, high cells `0xFFC0`–`0xFFC1` |
-| `SS=0x2000` | `0x20000` | data stack, top `0xF000` |
-| `CS=0x3000` | `0x30000` | BIOS chapter `0x0000`–`0x0D12`; dense system chapter `0x1000`–`0x1D94` (`ill_handler` `0x1060`, softfloat `f_unpack` `0x11F2`, `fexp32` `0x1955`, `flog32` `0x1B89`) |
+| `CS=0x0000` | `0x00000` | vectors `0..2`, minimal boot kernel (`asm/boot.asm`), flat ILL trampoline `0x4D24`, IRQ handler `0x51A0`, flat-staged showcase `0x4A00` |
+| `DS=0x1000` | `0x10000` | system data: shared shell bridge `0xFA00..0xFA2F`, keyboard ring `0xF000`–`0xF085`, high cells `0xFFC0`–`0xFFC1`; no Forth dictionary (Forth private DS is `0x6000`) |
+| `SS=0x2000` | `0x20000` | Forth data stack, top `0xF000` |
+| `CS=0x5000` / `DS=0x6000` | `0x50000` / `0x60000` | loaded `FORTH.EXE`: code and private data/dictionary (dictionary ceiling `0xFB60`) |
+| `CS=0x3000` | `0x30000` | BIOS chapter `0x0000`–`0x0D40`; dense system chapter `0x1000`–`0x1D94` (`ill_handler` `0x1060`, softfloat `f_unpack` `0x11F2`, `fexp32` `0x1955`, `flog32` `0x1B89`) |
 | `CS=0x04A0` | `0x04A00` | D16D showcase menu (flat-staged; header `0x03E4`, entry `0x0334`) |
 | `CS=0x4000` | `0x40000` | BDOS entry, jump table and handlers |
 | `ES=0xF000` | `0xF0000` | MMIO, echo cell `0xF0064`, boot ROM |

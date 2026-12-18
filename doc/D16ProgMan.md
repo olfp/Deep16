@@ -170,21 +170,25 @@ the kernel uses `LDI label / 2` then `SL R0, 1` to build the even address.
 | 24 | `ps2-step` | — | `R0` = setup state (`0` idle) | D16D |
 | 25 | `reset-gfx` | — | — | D16D |
 | 26 | `reset-audio` | — | — | D16D |
+| 27 | `cls` | — | — | D16D |
 
-`BIOS_FN_COUNT` is 27 for the D16D build (entries 0..26). Functions 14 and 15
-carry the I2S and SIC operations; entry 25 is `reset-gfx` and entry 26 is
-`reset-audio`; the screen build has only entries 0–5. See §5 and the chapter contract in §5.1.
+`BIOS_FN_COUNT` is 28 for the D16D build (entries 0..27). Functions 14 and 15
+carry the I2S and SIC operations; entry 25 is `reset-gfx`, entry 26 is
+`reset-audio` and entry 27 is `cls`; the screen build has only entries 0–5.
+See §5 and the chapter contract in §5.1.
 
 ### 2.1.1 BIOS chapter contract (D16D)
 
-Entry 25 (`reset-gfx`) restores the D16D FiT scene to the power-on console
-state: it disarms the raster IRQ source and clears its SIC pending bit, hides
+Entry 25 (`reset-gfx`) restores the D16D graphics state without clearing the
+screen: it disarms the raster IRQ source and clears its SIC pending bit, hides
 all 64 OAM descriptors, restores every palette set to its default seed,
-clears both 82 × 26 tilemap banks, resets the tile controls and row/scroll
-window, homes the BIOS console cursor/CSI cells and leaves the hardware cursor
-enabled at `0,0`. It returns no value and restores `ES` to `0xF000`. Games and
-the shell call it on app exit; the Forth word `reset-gfx` wraps it (no-op on
-non-D16D).
+resets controls 2..7 and the per-row fine-scroll/row-31 window, restores
+control 0/1 from the BIOS console cells and selects bank 0. It returns no value
+and restores `ES` to `0xF000`, preserving both 82 × 26 tilemap banks and the
+console/CSI cells so output printed before the call stays visible. Entry 27
+(`cls`) is the explicit clear: it empties both tilemap banks, homes the
+console cursor and resets the console cells. The Forth words `reset-gfx` and
+`cls` wrap these calls (no-ops on non-D16D).
 
 Entry 26 (`reset-audio`) stops and silences every audio source: it clears
 SIC audio enable/pending, disables and resets the I2S FIFO, clears the
@@ -196,7 +200,7 @@ the Forth word `reset-audio` is the matching wrapper (no-op on non-D16D).
 copied to `CS=0x3000`; it owns its dispatch table, function bodies, PS/2
 decoder, palette seed, PS/2 layout tables and state cells. All internal
 references are chapter offsets and all BIOS data is reached through `CS`.
-The jump table is in-segment: `BIOS_JTABLE` holds the 27 offsets below.
+The jump table is in-segment: `BIOS_JTABLE` holds the 28 offsets below.
 
 | Chapter offset | Name | Meaning |
 |---:|---|---|
@@ -208,7 +212,7 @@ The jump table is in-segment: `BIOS_JTABLE` holds the 27 offsets below.
 | `0x004d`–`0x0083` | `sfx_*` | sound state, step table and default palette seed start (`bios_pal_set` at `0x0084`) |
 | `0x0084` | `bios_pal_set` | default palette seed |
 | `0x00c4` | `bios_ps2_layout` | embedded 2 × 256-word DE/US layout table |
-| `0x02c4`–`0x0d12` | function code | 27 routines and helpers; dense span 3,347 words (reset-audio at `0x0ce4`) |
+| `0x02c4`–`0x0d40` | function code | 28 routines and helpers; dense span 3,393 words (reset-audio at `0x0ce1`, `cls` at `0x0d10`) |
 
 Function dispatch offsets pinned by `tests/bios-contract.test.js`:
 
@@ -227,18 +231,33 @@ Function dispatch offsets pinned by `tests/bios-contract.test.js`:
 | 10 | `bios_sfx_tick` | `0x096E` | 23 | `bios_f23` | `0x070F` |
 | 11 | `bios_sfx_pump` | `0x0981` | 24 | `bios_f24` | `0x0B20` |
 | 12 | `bios_kbd_read` | `0x09D6` | 25 | `bios_f25` | `0x0B44` |
-| | | | 26 | `bios_f26` | `0x0CE4` |
+| | | | 26 | `bios_f26` | `0x0CE1` |
+| | | | 27 | `bios_f27` (`cls`) | `0x0D10` |
 
 Shared ABI pins live in `asm/bios_abi.inc`:
 
 | Pin | Value | Owner / consumer |
 |---|---:|---|
 | `BIOS_SEG` / `BIOS_ENTRY` | `0x3000` / `0x0000` | `swi_to_bios`, vector contracts |
-| `BIOS_FN_COUNT` / `BIOS_UART_READY` | `27` / `13` | BIOS dispatch and kernel SWI callers |
+| `BIOS_FN_COUNT` / `BIOS_UART_READY` | `28` / `13` | BIOS dispatch and kernel SWI callers |
 | `BIOS_TEXT_ATTR` | `0x0030` | BIOS-owned cell; Forth `text-attr@`/`text-attr!` and `reset-gfx` reach it through the `ES=0x3000` window |
 | `SYS_BASE` / `SYS_ILL_HANDLER` | `0x1000` / `0x1060` | dense system chapter at `CS=0x3000`; flat ILL trampoline at `0x4D24` far-jumps here |
-| `BIOS_PS2_LAYOUT_CELL` | `0xFFC1` | high-DS layout selector written by Forth, read by BIOS |
+| `BIOS_PS2_LAYOUT_CELL` | `0xFFC1` | system-DS (`DS=0x1000`) layout selector written by Forth `layout!` through `sys!`, read by BIOS |
 | `BIOS_SHOWCASE_SEG` / `_ENTRY` / `_HEADER` | `0x04A0` / `0x0334` / `0x03E4` | flat-staged menu block; BIOS f6 far-jumps to it and the menu returns to `CS=0x3000:R12` |
+
+### `FORTH.EXE` active-slot ABI (`asm/forth_abi.inc`)
+
+| Pin | Value | Meaning |
+|---|---:|---|
+| `FORTH_CS_SEG` / `FORTH_ENTRY_OFF` | `0x5000` / `0x0100` | active code segment and entry used by the shell EXE loader |
+| `FORTH_DS_SEG` | `0x6000` | private data, return stack (`0x2000`–`0x2FFF`) and dictionary (`dict_free` `0x3FA5`, ceiling `0xFB60`, headers `0xFB70`–`0xFFB3`) |
+| `FORTH_STACK_SEG` | `0x2000` | Forth data stack segment, top `0xF000` |
+| `FORTH_SYS_DS_SEG` | `0x1000` | resident system segment: shared shell bridge `0xFA00`/`0xFA12`, keyboard ring `0xF000`, `spi_caps` `0xFFC0`, `ps2_layout` `0xFFC1` |
+| `FORTH_SPI_CAPS_CELL` / `FORTH_PS2_LAYOUT_CELL` | `0xFFC0` / `0xFFC1` | system-DS cells accessed by Forth `sys@`/`sys!`, never its private DS |
+
+The shell starts `FORTH.EXE` through the ordinary active-slot path and keeps
+the native shell suspended at `0x9000`; `bye` resets gfx/audio and returns to
+the shell. `FORTH.EXE` is not a special app: only TED uses `0x7000`/`0x8000`.
 
 The `ill_pc_save_bios`, `bios_div16_call` (`0x0879`) and `bios_sdiv32`
 (`0x080B`) offsets are imports into the system chapter; the Forth scanner's
@@ -806,7 +825,7 @@ function 40 returns its status directly in `R0`.
 | Kernel code | `CS=0x0000` |
 | Kernel data | `DS=0x1000` |
 | Data stack | `SS=0x2000` |
-| BIOS chapter | `CS=0x3000`, dense offsets `0x0000`–`0x0D12` (3,347 words, entry 0) |
+| BIOS chapter | `CS=0x3000`, dense offsets `0x0000`–`0x0D40` (3,393 words, entry 0) |
 | System chapter | `CS=0x3000:SYS_BASE` `0x1000`–`0x1D94` (`ill_handler` `0x1060`, `i2f` `0x1241`, `fexp32` `0x1955`) |
 | ILL trampoline / SWI | flat vector 0 → `0x4D24` → `CS=0x3000:0x1060`; vector 2 → `swi_to_bios` → `CS=0x3000:0` |
 | Showcase menu | flat image `0x4A00` staged, executed as `CS=0x04A0` (entered by BIOS f6) |

@@ -52,4 +52,4 @@ create sh-in 3 cells allot
       exit
     then
   again ;
-1 0xFA0A !
+1 0xFA0A sys!

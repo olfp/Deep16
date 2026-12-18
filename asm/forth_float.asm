@@ -2109,12 +2109,20 @@ fpu_far_i2f:
     MOV R2, R0
     MOV R0, LR
     STS R0, CS, R2
+.ifdef FORTH_APP
+    MVS R0, ES
+    ADD R2, 1
+    STS R0, CS, R2          ; save the caller's ES; the app stub restores it
+.endif
+.ifdef FORTH_APP
+    LDI fpu_app_i2f_ret
+.else
     LDI fpu_sys_i2f_ret
+.endif
     MOV LR, R0
     LDI 0x3000
     MOV R10, R0
-    LDI i2f
-    MOV R11, R0
+    MOV R11, R7             ; call site selects i2f or u2f in R7
     MOV R0, R1
     JML R10
     NOP
@@ -2123,7 +2131,16 @@ fpu_far_f2i:
     MOV R1, R0
     MOV R0, LR
     STS R0, CS, R1
+.ifdef FORTH_APP
+    MVS R0, ES
+    ADD R1, 1
+    STS R0, CS, R1          ; save the caller's ES
+.endif
+.ifdef FORTH_APP
+    LDI fpu_app_f2i_ret
+.else
     LDI fpu_sys_f2i_ret
+.endif
     MOV LR, R0
     LDI 0x3000
     MOV R10, R0

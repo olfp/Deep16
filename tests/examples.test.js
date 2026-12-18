@@ -51,6 +51,7 @@ const EXAMPLES = fs.readdirSync(ASM_DIR)
 
 test('the expected examples are present', () => {
   assert.deepEqual(EXAMPLES, [
+    'boot.asm',
     'far_call.asm',
     'fibonacci.asm',
     'forth.asm',

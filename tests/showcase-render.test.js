@@ -112,10 +112,11 @@ test('the Frogger panel edge stays fixed', () => {
   }
 });
 
-test('the menu launches Frogger on G and Q returns to bank 0', () => {
+test('the menu stays on bank 0 when a game key has no loaded slice', () => {
+  // Games now launch from the shell; the renderer has no config-flash slices,
+  // so the legacy menu redraws itself after an unloaded game key.
   const keys = new Array(180).fill(0);
   keys[5] = 0x47;   // G
-  keys[120] = 0x71; // Q
   const r = renderScene({ scene: 'menu', frames: 180, warmup: 0x4000,
                           stepsPerFrame: 0x8000, keys });
   assert.equal(r.sim.segmentRegisters.CS, 0x04A0, 'back in the menu segment');

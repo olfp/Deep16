@@ -393,22 +393,22 @@ The D16D console is the tile screen and the PS/2 keyboard. The UART
 the serial output mirror is compiled out on the board (the simulator/tests
 define `CONSOLE_MIRROR` so they can still capture it).
 
-- `mirror-on` / `mirror-off` (tools) set ECHO_FLAG bit 7, which makes
+- `mirror-on` / `mirror-off` (base dictionary) set ECHO_FLAG bit 7, which makes
   `uart_tx` also send the console output to the serial stream. That is a
   capture aid, and it separates a console-input fault from a DVI display
   fault: the same text appears on both.
-- `serial` (tools slice 21..24) polls the UART, echoes printable input and
-  CR/LF back to the serial port, and interprets each line with `evaluate`
-  until Ctrl-D (`catch` reports a bad line and the session continues). The
-  typed echo goes to the serial stream only; while a line is evaluated the
-  tool sets ECHO_FLAG bit 7 so `uart_tx` mirrors the results and errors to
-  the serial stream as well. The banner is on the DVI console only. The echo
-  cell is outside the boot image window, so `forth_start` writes the initial
-  1 before the first console byte.
-- `xmodem` receives an XMODEM-CRC file into the free dictionary space above
-  `here`, trims the 0x1A padding, advances `here` past the source, and runs it
-  with `included`. Progress is printed on the DVI console; the serial stream
-  stays binary.
+- `serial` (base dictionary, loaded at boot without an extension slice) polls
+  the UART, echoes printable input and CR/LF back to the serial port, and
+  interprets each line with `evaluate` until Ctrl-D (`catch` reports a bad
+  line and the session continues). The typed echo goes to the serial stream
+  only; while a line is evaluated the tool sets ECHO_FLAG bit 7 so `uart_tx`
+  mirrors the results and errors to the serial stream as well. The echo cell
+  is outside the boot image window, so `forth_start` writes the initial 1
+  before the first console byte.
+- `xmodem` (base dictionary) receives an XMODEM-CRC file into the free
+  dictionary space above `here`, trims the 0x1A and NUL padding, advances
+  `here` past the source, and runs it with `included`. Status and the byte
+  count are printed on the DVI console; the serial stream stays binary.
 - The UART TX is one byte deep; every ACK/NAK polls TX-ready. The RX FIFO is
   16 bytes, so the receiver reads each byte as it arrives; no 1K blocks.
 - Planned expansions: write received files to config-flash source slices or

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { loadBrowserScripts, ROOT, bdosSource, makeIncludeResolver } from './helpers.js';
-import { buildSlices, SCREEN_BASE } from '../scripts/make_slices.mjs';
+import { bootConsole, source, symbols } from './dict-harness.js';
 const { buildImage } = await import('../scripts/make_image.mjs');
 
 const DS_SEG = 0x1000;
@@ -62,52 +62,13 @@ export const EXPECTED = [
 ].join('\n');
 
 export function bootNative() {
-  loadBrowserScripts('js/deep16_assembler.js', 'js/deep16_linker.js',
-                     'js/deep16_simulator.js', 'js/deep16_d16d_image.js');
-  const Deep16D16DImage = vm.runInThisContext('Deep16D16DImage');
-
-  const kernel = fs.readFileSync(path.join(ROOT, 'asm', 'forth_nano.asm'), 'utf8');
-  const softfloat = fs.readFileSync(path.join(ROOT, 'asm', 'softfloat.asm'), 'utf8');
-  const forthFloat = fs.readFileSync(path.join(ROOT, 'asm', 'forth_float.asm'), 'utf8');
-
-  // The FPU image: the soft-float library at 0x5800 and the Forth float words
-  // at 0x417D, with the ILL trap wired to the BIOS copy of the library.
-  const image = Deep16D16DImage.assembleNano({
-    kernel, softfloat, forthFloat,
-    bdosBlock: bdosSource(),
-    illBlock: fs.readFileSync(path.join(ROOT, 'asm', 'ill_block.asm'), 'utf8'),
-    defines: { D16D: 1, CONSOLE_MIRROR: 1 },
-    resolveInclude: makeIncludeResolver(ROOT),
-  });
-  const sym = image.result.symbols;
-  // The heap file on IF carries the build id it was captured with; stamp the
-  // same pair on this assembly-only image so the snapshot's guard accepts it.
-  const heapFile = path.join(ROOT, 'artifacts', 'if', 'LILA.HEP');
-  if (fs.existsSync(heapFile)) {
-    const hb = fs.readFileSync(heapFile);
-    image.words[sym.image_build_id] = hb.readUInt16LE(32);
-    image.words[sym.image_build_id + 1] = hb.readUInt16LE(34);
-  }
-
-  const slices = buildSlices({ startMode: 0, content: false });
-  const sim = new globalThis.Deep16Simulator();
-  // The same three copies the RTL flash loader makes: the flat image, the
-  // kernel data in DS=0x1000 and the BIOS code in CS=0x3000.
-  Deep16D16DImage.scatterD16SEG(image.words, { bdos: image.bdos, sys: image.sys, bios: image.bios, memory: sim.memory, headerRanges: image.headerRanges, dictFree: image.dictFree });
-  sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
-  const ifPath = path.join(ROOT, 'artifacts', 'image', 'if.bin');
-  if (fs.existsSync(ifPath)) sim.spiFlash.mem.set(fs.readFileSync(ifPath), 0x0E0000);
-  sim.d16nano = true;
-  sim.segmentRegisters.CS = 0xffff;
-  sim.running = true;
-
-  // The kernel's cells live in DS=0x1000, not in the flat copy the assembler
-  // wrote at 0x0000-0x5FFF, so every symbol read has to go through the segment.
-  const ds = (addr) => sim.memory[(DS_SEG << 4) + addr];
+  const base = bootConsole(source.bytes);
+  const sim = base.sim;
+  const sym = symbols;
+  const ds = (addr) => sim.memory[(0x6000 << 4) + addr];
   const here = () => ds(sym.dp_var);
   const limit = () => ds(sym.dict_limit_var);
-
-  let out = '';
+  let out = base.out();
 
   function step(n) {
     for (let i = 0; i < n; i++) {
@@ -216,14 +177,13 @@ export function bootNative() {
   }
 
   function boot() {
-    for (let i = 0; i < 60_000_000 && !out.endsWith('\n> '); i++) step(1);
     return out;
   }
 
   return {
     sim,
     sym,
-    slices,
+    slices: source,
     get out() { return out; },
     boot,
     type,

@@ -393,9 +393,9 @@ test('strictOverlap still allows an identical second write', () => {
 });
 
 // The shipping kernel must stay collision-free now that the pre-Phase-1 layout
-// pass moved the five blocks that used to overlap (bdos_word_call, fitdemo,
-// the old division stubs, sfx_table, ill_pc_save_bios). Any overlap here is a
-// new regression, not a baseline to grow.
+// pass moved the blocks that used to overlap (bdos_word_call, the retired
+// fitdemo, the old division stubs, sfx_table, ill_pc_save_bios). Any overlap
+// here is a new regression, not a baseline to grow.
 test('the D16D kernel has no duplicate labels and no overlaps', () => {
   // D16D is linked from the flat kernel, BIOS and system chapters; each chapter
   // is assembled once and must be free of duplicate labels or rewound .org

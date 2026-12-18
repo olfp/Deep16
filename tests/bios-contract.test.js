@@ -1,6 +1,6 @@
 // BIOS chapter contract: a standalone dense segment-relative chapter at
 // CS=0x3000 (entry offset 0) with its own data block, fixed ABI pins, the
-// 0..25 function table, embedded PS/2 layouts, and clean vector 0/2 boots.
+// 0..27 function table, embedded PS/2 layouts, and clean vector 0/2 boots.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ test('asm/bios.asm assembles standalone with no unresolved kernel labels', () =>
 test('the ABI include pins the shared chapter and data contract', () => {
   assert.equal(equ('BIOS_SEG'), 0x3000);
   assert.equal(equ('BIOS_ENTRY'), 0);
-  assert.equal(equ('BIOS_FN_COUNT'), 27);
+  assert.equal(equ('BIOS_FN_COUNT'), 28);
   assert.equal(equ('BIOS_UART_READY'), 13);
   assert.equal(equ('BIOS_TEXT_ATTR'), 0x0030);
   assert.equal(equ('SYS_BASE'), 0x1000);
@@ -57,31 +57,31 @@ test('the BIOS chapter is dense and pins its owned data block', () => {
   assert.equal(sym.bios_text_attr, 0x30);
   assert.equal(sym.bios_out_col, 0x31);
   assert.equal(sym.bios_ps2_layout, 0xc4);
-  assert.equal(sym.ps2_decode, 0xbb3);
+  assert.equal(sym.ps2_decode, 0xbb0);
   assert.equal(sym.ill_pc_save_bios, 0x4c);
-  assert.equal(sym.bios_div16_call, 0x879);
-  assert.equal(sym.bios_sdiv32, 0x80b);
+  assert.equal(sym.bios_div16_call, 0x888);
+  assert.equal(sym.bios_sdiv32, 0x81a);
   assert.equal(sym.bios_pal_set, 0x84);
   let max = 0;
   for (const c of res.memoryChanges) max = Math.max(max, c.address);
-  assert.equal(max, 0xD12, 'dense BIOS span ends at 0x0D12');
+  assert.equal(max, 0xD40, 'dense BIOS span ends at 0x0D40');
   assert.ok(max + 1 <= 0xFFF, 'one format-2 entry holds the BIOS chapter');
 });
 
-test('the jump table pins all 27 function entries', () => {
+test('the jump table pins all 28 function entries', () => {
   const expected = [
     ['bios_f0', 0x2c4], ['bios_f1', 0x4a3], ['bios_f2', 0x512],
-    ['bios_f3', 0x51d], ['bios_f4', 0x534], ['bios_f5', 0x5c1],
-    ['bios_f6', 0x554], ['bios_f7', 0x727], ['bios_f8', 0x732],
-    ['bios_sfx', 0x88e], ['bios_sfx_tick', 0x96e], ['bios_sfx_pump', 0x981],
-    ['bios_kbd_read', 0x9d6], ['bios_uart_ready', 0x4fa],
-    ['bios_f14', 0x6ab], ['bios_f15', 0x6e9], ['bios_f16', 0x696],
-    ['bios_f17', 0x659], ['bios_f18', 0x65e], ['bios_f19', 0x664],
-    ['bios_f20', 0x66a], ['bios_f21', 0x678], ['bios_f22', 0x682],
-    ['bios_f23', 0x70f], ['bios_f24', 0xb20], ['bios_f25', 0xb44],
-    ['bios_f26', 0xce4],
+    ['bios_f3', 0x51d], ['bios_f4', 0x539], ['bios_f5', 0x5c6],
+    ['bios_f6', 0x559], ['bios_f7', 0x736], ['bios_f8', 0x741],
+    ['bios_sfx', 0x89d], ['bios_sfx_tick', 0x97d], ['bios_sfx_pump', 0x990],
+    ['bios_kbd_read', 0x9e5], ['bios_uart_ready', 0x4fa],
+    ['bios_f14', 0x6ba], ['bios_f15', 0x6f8], ['bios_f16', 0x6a5],
+    ['bios_f17', 0x668], ['bios_f18', 0x66d], ['bios_f19', 0x673],
+    ['bios_f20', 0x679], ['bios_f21', 0x687], ['bios_f22', 0x691],
+    ['bios_f23', 0x71e], ['bios_f24', 0xb2f], ['bios_f25', 0xb53],
+    ['bios_f26', 0xce1], ['bios_f27', 0xd10],
   ];
-  assert.equal(expected.length, 27);
+  assert.equal(expected.length, 28);
   const words = new Array(0x1000).fill(0xFFFF);
   for (const c of res.memoryChanges) words[c.address] = c.value & 0xFFFF;
   const table = sym.BIOS_JTABLE;

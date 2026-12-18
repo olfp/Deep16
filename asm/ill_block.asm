@@ -704,3 +704,34 @@ fpu_sys_f2i_ret:
     MOV R3, R11            ; the offset of the far return
     JML R2
     NOP
+; FORTH.EXE app variants: the caller's return PC and caller ES are saved in
+; the caller's own segment at 0x2F36/0x2F37; return to CS=0x5000 and restore
+; the caller's ES so the shared I/O segment/heap selection survives FPU words.
+fpu_app_i2f_ret:
+    LDI 0x5000
+    MVS ES, R0
+    MOV R10, R0
+    LDI 0x2F36
+    MOV R1, R0
+    LDS R11, ES, R1
+    ADD R1, 1
+    LDS R0, ES, R1
+    MVS ES, R0
+    JML R10
+    NOP
+fpu_app_f2i_ret:
+    MOV R1, R0
+    LDI 0x5000
+    MVS ES, R0
+    LDI 0x2F36
+    MOV R2, R0
+    LDS R11, ES, R2
+    ADD R2, 1
+    LDS R0, ES, R2
+    MVS ES, R0
+    LDI 0x5000
+    MOV R2, R0
+    MOV R3, R11
+    MOV R0, R1
+    JML R2
+    NOP

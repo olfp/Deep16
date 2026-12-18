@@ -143,17 +143,42 @@ sh_main_return:
 ; command runs, and the new >IN offset is written to SH_K_OUTIN.
 ; ---------------------------------------------------------------------
 sh_cmd_entry:
-    ; Switch to the shell segment first, then save the kernel's incoming
-    ; line registers in shell data (ES points at the kernel DS).
+    ; Switch to the shell segment first, then save the caller's DS so the
+    ; line bridge reads/writes the Forth app's TIB at ES:0xFA12 regardless of
+    ; whether the caller runs in DS=0x1000 or the FORTH.EXE DS=0x6000.
+    MVS R1, DS
     LDI 0x4800
     MOV R0, R0 << 1
     MVS DS, R0
     MVS SS, R0
-    LDI 0x7000
+    ; Use a dedicated stack below the suspended shell's frames (the main shell
+    ; stack lives at 0xE000 in this segment); otherwise a Forth shell-cmd
+    ; overwrites the saved return frames that bye must unwind through.
+    LDI 0x5800
     MOV R0, R0 << 1
     MOV SP, R0
-    LDI 0x1000
-    MVS ES, R0
+    ; Keep the outer active-app return pair across a nested special-app call
+    ; (ted) made by a shell command from Forth.  Only R2/R3 are scratch here:
+    ; R4/R5/R6 still carry the command id, >IN and TIB.
+    LDI sh_app_lr
+    MOV R2, R0
+    LD R3, R2, 0
+    LDI sh_cmd_outer_lr
+    MOV R2, R0
+    ST R3, R2, 0
+    LDI sh_app_lr
+    MOV R2, R0
+    LD R3, R2, 1
+    LDI sh_cmd_outer_lr
+    MOV R2, R0
+    ST R3, R2, 1
+    LDI sh_kern_ds
+    MOV R2, R0
+    ST R1, R2, 0
+    LDI sh_kern_ds
+    MOV R2, R0
+    LD R1, R2, 0
+    MVS ES, R1
     LDI sh_kern_tib
     MOV R2, R0
     ST R6, R2, 0
@@ -199,11 +224,14 @@ sh_copy_line:
 sh_copy_done:
     LSI R1, 0
     ST R1, R6, 0
-    ; Store the new >IN offset for the kernel wrapper.
+    ; Store the new >IN offset in the shared system segment (DS=0x1000),
+    ; where the FORTH.EXE shell-cmd wrapper reads it at 0xFA12.
     LDI sh_kern_tib
     MOV R2, R0
     LD R4, R2, 1
     ADD R4, R5
+    LDI 0x1000
+    MVS ES, R0
     LDI 0x7D09
     MOV R0, R0 << 1
     MOV R2, R0
@@ -225,6 +253,18 @@ sh_copy_done:
     JMP R3
     NOP
 sh_cmd_return:
+    LDI sh_in_cmd_entry
+    MOV R2, R0
+    LSI R3, 0
+    ST R3, R2, 0
+    LDI sh_cmd_outer_lr
+    MOV R2, R0
+    LD R3, R2, 0
+    LD R4, R2, 1
+    LDI sh_app_lr
+    MOV R2, R0
+    ST R3, R2, 0
+    ST R4, R2, 1
     LDI sh_ret_cs
     MOV R2, R0
     LD R10, R2, 0
@@ -4569,6 +4609,25 @@ sh_app_back:
 sh_cmd_run:
     SUB SP, 1
     ST LR, SP, 0
+    ; Forth owns the active slots while FORTH.EXE is loaded; it may not
+    ; launch another active-slot app from its shell-cmd bridge.
+    LDI sh_in_cmd_entry
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JZ sh_run_from_shell
+    NOP
+    LDI sh_msg_runforth
+    MOV R1, R0
+    LDI sh_msgln
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_run_ret
+    MOV PC, R0
+    NOP
+sh_run_from_shell:
     LDI sh_read_arg1
     MOV R4, R0
     LINK
@@ -4702,6 +4761,11 @@ sh_rbf_ok:
     LINK
     JMP R4
     NOP
+    ; A BF slice is a game/app: reset-gfx keeps the map, so clear it before
+    ; returning to the shell/Forth prompt. The .EXE path below deliberately
+    ; skips this to keep the program's own output visible.
+    LDI 27
+    SWI
 sh_rbf_ret:
     LD LR, SP, 0
     ADD SP, 1
@@ -4891,7 +4955,8 @@ sh_rt_ret:
 sh_sprites_off:
     SUB SP, 1
     ST LR, SP, 0
-    ; restore the full console scene (tilemap, controls, palette, OAM)
+    ; restore the graphics scene (palette, controls, OAM) without clearing
+    ; the tilemap, so .EXE output printed before returning stays visible
     LDI 25
     SWI
     LD LR, SP, 0
@@ -5011,7 +5076,7 @@ sh_cmd_help:
     NOP
 
 sh_cmd_cls:
-    LDI 1
+    LDI 27
     SWI
     JMP LR
     NOP
@@ -5020,32 +5085,96 @@ sh_cmd_shell:
     JMP LR
     NOP
 
+; FORTH.EXE is an ordinary active-slot EXE: load it through the normal EXE
+; loader into CS=0x5000/DS=0x6000, call it as an app, and return to the shell
+; when Forth executes `bye`/`shell`.
 sh_cmd_forth:
     SUB SP, 1
     ST LR, SP, 0
-    LDI sh_msg_hello
-    MOV R1, R0
-    LDI sh_puts
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
-    LDI sh_newline
-    MOV R4, R0
-    LINK
-    JMP R4
-    NOP
+    ; A nested shell-cmd must not reload Forth over the running Forth app.
     LDI sh_in_cmd_entry
     MOV R2, R0
     LD R1, R2, 0
     AND R1, R1
     JNZ sh_cmd_forth_ret
     NOP
-    MOV R12, R0
-    LDI sh_main_return
-    MOV R10, R0
-    MOV R0, R12
-    MOV PC, R10
+    ; Default device IF: and the FORTH.EXE name.
+    LDI 2
+    MOV R4, R0
+    LDI sh_dev
+    MOV R2, R0
+    ST R4, R2, 0
+    LDI sh_forth_exe_s
+    MOV R4, R0
+    LDI sh_name
+    MOV R5, R0
+sh_cf_copy:
+    LD R1, R4, 0
+    ST R1, R5, 0
+    LDI 0
+    CMP R1, R0
+    JZ sh_cf_copied
+    NOP
+    ADD R4, 1
+    ADD R5, 1
+    LDI sh_cf_copy
+    MOV PC, R0
+    NOP
+sh_cf_copied:
+    LDI sh_mount_dev
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_load_exe
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    AND R0, R0
+    JZ sh_cf_bad
+    NOP
+    ; FORTH.EXE boots in its own environment: the old resident Forth started
+    ; from BF slices with the default FAT device on the SD card. Select SD
+    ; before entering the app; Forth words and the shell's own commands switch
+    ; volumes explicitly when they need IF:.
+    LSI R1, 0
+    LSI R4, 0
+    LDI 41
+    MOV R7, R0
+    LDI sh_bdos
+    MOV R2, R0
+    LINK
+    JMP R2
+    NOP
+    LDI sh_call_app
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    ; Forth's bye resets scene/audio; restore sprites defensively too.
+    LDI sh_sprites_off
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_cmd_forth_ret
+    MOV PC, R0
+    NOP
+sh_cf_bad:
+    LDI sh_name
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_msg_badexe
+    MOV R1, R0
+    LDI sh_msgln
+    MOV R4, R0
+    LINK
+    JMP R4
     NOP
 sh_cmd_forth_ret:
     LD LR, SP, 0
@@ -5088,42 +5217,14 @@ sh_ld_have:
     MOV PC, R0
     NOP
 sh_ld_boot:
-    LDI 0x1000
-    MVS ES, R0
-    LDI 0x7D10
-    MOV R0, R0 << 1
+    ; The shell no longer owns a resident Forth interpreter to hand a source
+    ; line to. Use `forth` first, then `load` inside Forth.
+    LDI sh_msg_loadforth
+    MOV R1, R0
+    LDI sh_msgln
     MOV R4, R0
-    LDI sh_line
-    MOV R2, R0
-    LSI R3, 0
-sh_ld_copy:
-    LD R1, R2, 0
-    LDI 0
-    CMP R1, R0
-    JZ sh_ld_copied
-    NOP
-    LDI 127
-    MOV R5, R0
-    CMP R3, R5
-    JZ sh_ld_copied
-    NOP
-    LDI 2
-    MOV R5, R0
-    ADD R5, R4
-    ADD R5, R3
-    STS R1, ES, R5
-    ADD R2, 1
-    ADD R3, 1
-    LDI sh_ld_copy
-    MOV PC, R0
-    NOP
-sh_ld_copied:
-    STS R3, ES, R4
-    MOV R12, R0
-    LDI sh_main_return
-    MOV R10, R0
-    MOV R0, R12
-    MOV PC, R10
+    LINK
+    JMP R4
     NOP
 sh_ld_ret:
     LD LR, SP, 0
@@ -5139,6 +5240,8 @@ sh_in_cmd_entry:
 sh_ret_cs:
     .word 0
 sh_ret_pc:
+    .word 0
+sh_kern_ds:
     .word 0
 sh_kern_tib:
     .word 0, 0
@@ -5266,6 +5369,10 @@ sh_app_lr:
     .word 0
 sh_app_sp:
     .word 0
+sh_cmd_outer_lr:
+    .word 0
+sh_cmd_outer_sp:
+    .word 0
 sh_buf:
     .word 0*2048
 sh_prompt_s:
@@ -5278,6 +5385,10 @@ sh_help_text:
     .text "commands: dir copy rename/ren delete/del run load list ted forth shell cls"
 sh_msg_hello:
     .text "Hello DeepForth!"
+sh_msg_loadforth:
+    .text "load: run forth first"
+sh_forth_exe_s:
+    .text "FORTH.EXE"
 sh_msg_ldmiss:
     .text "load: missing name"
 
@@ -5329,6 +5440,8 @@ sh_msg_copied:
     .text "copied"
 sh_msg_runmiss:
     .text "run: missing name"
+sh_msg_runforth:
+    .text "run: exit Forth first"
 sh_msg_runbad:
     .text "run: bad name"
 sh_msg_nf2:

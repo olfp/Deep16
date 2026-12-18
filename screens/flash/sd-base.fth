@@ -130,7 +130,7 @@ variable op-m drop
 
 \ ---- streamed FAT text loader (re-entrant) --------------------------------
 \ A source may `need` another file from a top-level line (chessui pulls in
-\ chess, its art and its sound; snake-full pulls in snake-simple). The BDOS
+\ chess; snake-full pulls in snake-simple). The BDOS
 \ keeps one open file at a time, so a nested need queues the name, ends the
 \ current evaluation at the token and resumes the parent by reopening and
 \ skipping to the byte after the token once the child is done. The active
@@ -274,10 +274,6 @@ variable ldg drop 0 ldg !
   over c@ 32 or 117 = over 9 = and if 2drop s" UTIL.FTH" exit then
   over c@ 32 or 103 = over 8 = and if 2drop s" GFX.FTH" exit then
   over c@ 32 or 115 = 2 pick 1+ c@ 32 or 100 = and over 12 = and if 2drop s" SDEXP.FTH" exit then
-  over c@ 32 or 99 = over 9 = and if 2drop s" CHESSART.FTH" exit then
-  over c@ 32 or 99 = over 11 = and if
-    over 5 + c@ 32 or 117 = if 2drop s" CHESSART.FTH" else 2drop s" CHESSSND.FTH" then exit
-  then
   swap lda !
   zbuf ldb !
   begin dup 0> while

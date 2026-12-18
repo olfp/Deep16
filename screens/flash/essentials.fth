@@ -13,7 +13,7 @@
 \ fallback from a colon word: it exits at run time on a kernel that has the
 \ BDOS words, and otherwise defines them from strings.
 : spi-install ( -- )
-  0xFFC0 @ 0xD16C =  0x4D20 @ 0xD16C =  or if exit then
+  0xFFC0 sys@ 0xD16C =  0x4D20 @ 0xD16C =  or if exit then
   s" 0x80 constant spi-ctrl  0x82 constant spi-stat  0x84 constant spi-data  0x86 constant spi-div" evaluate
   s" : spi-ctrl! ( control div -- ) spi-div es! spi-ctrl es! ;" evaluate
   s" : spi-xfer ( c -- c ) spi-data es! begin spi-stat es@ 1 and 0= until spi-data es@ 0xff and ;" evaluate ;
@@ -21,7 +21,7 @@ spi-install
 \ The flat/nano tile build has no tile-row, but some source modules use it.
 \ Define a no-op there so such a load compiles instead of stopping boot.
 : row-install ( -- )
-  0xFFC0 @ 0xD16C = if exit then
+  0xFFC0 sys@ 0xD16C = if exit then
   s" : tile-row 2drop 2drop ;" evaluate ;
 row-install
 variable spi-ctrl-val drop
@@ -142,7 +142,7 @@ create bd-sec 0 ,
 : bd ( -- )
   slice-sec @ bd-sec !
   slice-buf 1 cells + @ bd-link !
-  0xFFC0 @ 0xD16C <> if bd-keep exit then
+  0xFFC0 sys@ 0xD16C <> if bd-keep exit then
   0x4000 seg-base! 0 es@ 0xF880 = 0= if
     0xF000 seg-base! bd-keep exit then
   0xF000 seg-base!
@@ -222,16 +222,16 @@ variable gentry drop
 
 \ Hide every sprite: OAM holds 64 descriptors of two words each at 0xF600.
 \ The boot path also clears OAM, so a reset cannot leave a game sprite behind;
-\ slice-run calls reset-gfx after a game returns to restore the whole scene.
+\ the shell calls reset-gfx after an app/game returns to restore the graphics
+\ scene, and cls clears the map when a prompt needs a blank screen.
 0xF600 constant oam-seg
 : sprites-off ( -- )
   oam-seg seg-base!
   128 0 do 0 i es! loop
   io-seg seg-base! ;
 : slice-run ( a u -- )
-  game-load dup 0= if drop exit then
-  call-far
-  reset-gfx reset-audio ;
+  \ FORTH.EXE owns the active slots; app/game launching moved to the shell.
+  2drop ." run: exit Forth (bye) to launch apps" cr ;
 : run ( "name" -- ) bl word count slice-run ;
 : ted ( -- ) s" ted" slice-run ;
 : nedit ( -- ) ted ;
@@ -356,3 +356,79 @@ create p-buf 0 ,
   swap slice 8 cells + swap 1020 cells * +
   p-buf @ 1020 unpack p-buf @ 2040 included ;
 
+\ ---- serial console and XMODEM (recovered from the retired edit slice) ----
+: u 0xF000 seg-base! ;
+: serial-emit ( c -- ) u begin 0x40 es@ 2 and until 0x42 es! ;
+: serial-key ( -- c ) u begin 0x40 es@ 1 and until 0x42 es@ 0xff and ;
+: mirror-on ( -- ) u 0x64 es@ 0x80 or 0x64 es! ;
+: mirror-off ( -- ) u 0x64 es@ 0x7f and 0x64 es! ;
+variable sl drop variable xl drop variable xk drop variable xh drop variable xa drop variable xf drop
+: serial ( -- )
+  ." serial: interpreted, Ctrl-D exits" cr
+  0 sl !
+  mirror-on ." ser> " mirror-off
+  begin
+    begin u 0x40 es@ 1 and 0<> if serial-key 1 else key? if key 1 else 0 then then until
+    dup 4 = if drop cr exit then
+    dup 13 = over 10 = or if
+      drop cr 13 serial-emit 10 serial-emit
+      u 0x64 es@ >r mirror-on
+      pad sl @ ['] evaluate catch ?dup if ." serial: error " . cr else ." ok" cr then
+      u r> 0x64 es!
+      0 sl !
+      mirror-on ." ser> " mirror-off
+    else
+      dup 8 = over 0x7f = or if
+        drop sl @ if 8 emit 32 emit 8 emit sl @ 1- sl ! then
+      else
+        dup 32 127 within if
+          dup emit sl @ 128 < if pad sl @ + c! sl @ 1+ sl ! else drop then
+        else drop then
+      then
+    then
+  again ;
+: crc-block ( a u -- crc )
+  0 swap 0 ?do over i + c@ 8 lshift xor
+  8 0 do dup 0x8000 and if 1 lshift 0x1021 xor else 1 lshift then loop
+  0xffff and loop nip ;
+: x-ack ( -- ) 6 serial-emit ;
+: x-nak ( -- ) 0x15 serial-emit ;
+: x-recv ( -- )
+  begin
+    xa @ if exit then
+    key? if key drop 1 xa ! exit then
+    u 0x40 es@ 1 and 0<> if
+      serial-key
+      dup 1 = if drop 0 xh !
+        here xl @ + 128 + dup 66 serial-read
+        dup 66 <> if 2drop 1 xa ! exit then drop
+        dup 66 + xf ! xf @ 66 unpack
+        xf @ c@ xf @ 1+ c@ 0xff xor <> if x-nak exit then
+        xl @ 128 + unused 1024 - u> if x-nak exit then
+        xf @ 2 + 128 crc-block
+        xf @ 130 + c@ 8 lshift xf @ 131 + c@ or <>
+        if x-nak exit then
+        xf @ c@ xk @ =
+        if xf @ 2 + here xl @ + 128 move
+          xl @ 128 + xl !
+          xk @ 1+ 0xff and xk !
+          ." ." x-ack
+        else
+          xf @ c@ xk @ 1- 0xff and = if ." =" x-ack else x-nak then
+        then
+        exit
+      then
+      dup 4 = if xh @ 0= if drop x-ack 2 xa ! exit then then drop
+    then
+  again ;
+: xmodem ( -- )
+  16 0 do key? if key drop then loop
+  u 1 0x46 es!
+  1 xk ! 1 xh ! 0 xa ! 0 xl !
+  ." xmodem: receiving (CRC). Press key to abort" cr
+  0x43 serial-emit
+  begin xa @ 0= while x-recv repeat
+  xa @ 1 = if 0x18 serial-emit 0x18 serial-emit ." xmodem: aborted" cr exit then
+  begin xl @ if here xl @ + 1- c@ dup 0x1a = swap 0 = or else false then while xl @ 1- xl ! repeat
+  xl @ allot cr ." xmodem: " xl @ . ." bytes" cr
+  here xl @ - xl @ included ;

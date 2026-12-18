@@ -26,7 +26,7 @@ call it.
 |---|---|
 | Size | 76 KB = 608 Kbit = `0x13000` bytes |
 | Header | 8 × 32-bit words at image words 0..7 |
-| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 18 table entries (DS, BIOS chapter, system chunks, BDOS core, headers, high DS), generated header CRC, build id |
+| Header fields | magic `'D16F'` `0x44313646`, format 2, total 14,400 32-bit words, payload CRC-16/CCITT-FALSE, 8 table entries (BIOS chapter, system chapter, four BDOS core windows, two high-DS windows), generated header CRC, build id |
 | Flat image | image words 64..14,399; two 16-bit CPU words per 32-bit flash word |
 | Transport | mode-0 SPI `0x03` reads through the shared SPI master |
 
@@ -83,31 +83,35 @@ npm run flash:slices       # slices at 0x0A0000 + incremental IF at 0x0E0000
 #   -o 0x0A0000 artifacts/image/slices.bin
 ```
 
-The shipping BF image is **63 slices** (258,048 bytes): directory 0, start
-1–4, the write-protected SYSTEM `bdos` chapter 5–12, boot-dict 13–15, base
+The shipping BF image is **64 slices** (262,144 bytes): directory 0, start
+1–3, the write-protected SYSTEM `bdos` chapter 4–11, boot-dict 12–15, base
 16–23, util-dict 24–28, asm-dict 29, lila-dict 30–46, the 12-slice
-`lila-heap` 47–58 and the four-slice native shell binary `shbin` 59–62. One
-slot (63) remains free before the IF base.
+`lila-heap` 47–58 and the five-slice native shell binary `shbin` 59–63.
+The IF base follows immediately at slice 64.
 
 Every content object lives on IF as a FAT12 file: the Forth sources
 (`BASE.FTH`, `UTIL.FTH`, `SHELL.FTH`, `SHELLUI.FTH`, `DEV.FTH`, `SDEXP.FTH`, `LILA.FTH`,
 the chess and snake sources, …), the executable apps (`TED.EXE`,
 `PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`, `FORTH.EXE`), the samples
-(`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the packed
-graphics assets (`ASSETS.BIN`). The host builder `scripts/make_dicts.mjs`
+(`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the chess GUI
+art/sound pack (`CHESSUI.BIN`). The host builder `scripts/make_dicts.mjs`
 writes `artifacts/if/` and `artifacts/image/if.bin`; the generated IF volume
-carries 33 files and 682 clusters. `TED.EXE` has FAT attribute `0xE0`; the
-other `.EXE` files use archive `0x20`.
+carries 31 files and 661 clusters. `TED.EXE` has FAT attribute `0xE0`; the
+other `.EXE` files use archive `0x20`. The retired `fitdemo` demo and its
+`FITDEMO.BIN` asset are kept in `archive/fitdemo/`.
 
 Boot lands at the native assembly shell prompt (`shell> `, banner
 `Deep16 shell`). The shell binary `shbin` is loaded from the BF slices at
 segment `0x9000` before any Forth source; it can list (`dir`, `list`), copy,
 rename and delete files, run `.EXE` images (`run`), launch Ted (`ted`), and
-load Forth source (`load`). Typing `forth` boots Forth, prints
-`Hello DeepForth!` and enters the normal Forth `> ` prompt. Typing `shell`
-at the Forth prompt enters the native shell again. The Forth command names
-are wrappers over the same native command bodies through the kernel
-`shell-cmd` bridge; `load` stays Forth-side because it evaluates source. The
+load Forth source (`load`). Typing `forth` or `FORTH.EXE` loads the real
+`IF:FORTH.EXE` through the normal EXE loader into the active slots
+(`CS=0x5000`, `DS=0x6000`), prints `Hello DeepForth!` and enters the normal
+Forth `> ` prompt. Typing `bye` or `shell` at the Forth prompt returns to the
+suspended native shell. The Forth command names are wrappers over the same
+native command bodies through the kernel `shell-cmd` bridge; `load` stays
+Forth-side because it evaluates source. Forth-side app/game launching is
+disabled while `FORTH.EXE` owns the active slots; launch apps from the shell. The
 default file and execution device is `IF:`; `BF:`, `IF:` and `SD:` prefixes
 select another device. The executable format and active/special slots are
 described in `FLASHSTATUS.md` and `FLASHFAT.md`; the complete boot sequence,
@@ -270,7 +274,7 @@ write the 444 KB tile bitstream into the 608 Kbit user flash: it does not fit.
 The tile build uses the 28K flat window (`0x7000` words) with `D16SEG`:
 `CS=0` flat code and vectors (ILL trampoline at `0x4D24`, IRQ handler
 `0x51A0`), `DS=0x1000` data and dictionary (base `0x3FA3`), `SS=0x2000` stack,
-`CS=0x3000` for the dense BIOS chapter (`0x0000`–`0x0D12`) and dense system
+`CS=0x3000` for the dense BIOS chapter (`0x0000`–`0x0D40`) and dense system
 chapter (`SYS_BASE=0x1000`–`0x1D94`), and `CS=0x04A0` for the flat-staged
 showcase menu at image `0x4A00`. The format-2 chapter table stages everything;
 the loader has no hardcoded `0x4A00`/BIOS range copies. The rest of the 76 KB

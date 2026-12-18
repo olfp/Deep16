@@ -2,15 +2,19 @@
 
 DeepForth is the Forth in `asm/forth_nano.asm`, the canonical kernel used by
 the IDE and the device build. `asm/forth.asm` is a compatibility symlink to
-that same file. The board boots into the resident native shell (`shell> `);
-typing `forth` loads the Forth utilities and enters the Forth `> ` prompt, and
-typing `shell` returns to the native shell without reloading it. The boot
-process, loading variants and shell commands are documented in
-[`Bootshell.md`](Bootshell.md).
-
-At the Forth prompt, type a line, press enter, and each word on it runs.
-`: name ... ;` starts and ends a compiled definition; inside one, words are
-compiled instead of run. A mistake prints `undefined word: X` or
+that same file. On the D16D board it is no longer linked into the boot image:
+the minimal boot kernel (`asm/boot.asm`) starts the native shell, and typing
+`forth` loads `IF:FORTH.EXE` through the normal EXE loader into the active
+application slots `CS=0x5000`, `DS=0x6000` (`SS=0x2000`, `ES=0xF000`). `bye`
+and `shell` return to the suspended shell; Forth-side app/game launching
+(`run`, `call-far` special calls) is disabled because Forth occupies the
+active slot. The resident system segment stays at `DS=0x1000` for shared
+keyboard/BIOS/shell cells; Forth reaches those through `sys@` and `sys!`.
+The boot process, loading variants and shell commands are documented in
+[`Bootshell.md`](Bootshell.md). It boots to a `>` prompt: type a line, press
+enter, and each word on it runs. `: name ... ;` starts and ends a compiled
+definition; inside one, words are compiled instead of run. A mistake prints
+`undefined word: X` or
 `stack underflow` and the prompt comes back.
 
 ```text
@@ -1183,10 +1187,11 @@ reads 512-byte sectors (not slices) from the card and interprets them.
 ### Serial console and XMODEM
 
 The D16D console is the PS/2 keyboard, and `0xF0040`/`0xF0042` is a separate
-UART stream. `serial` interprets a UART stream until Ctrl-D; `xmodem` receives
-one CRC file and runs it. The receive message says `Press key to abort`; any
-PS/2 key aborts the transfer, sends `CAN` twice to cancel the sender, and
-returns to the prompt.
+UART stream. `serial` and `xmodem` live in the base dictionary (essentials),
+so both are available at boot without loading an extension slice. `serial`
+interprets a UART stream until Ctrl-D; `xmodem` receives one CRC file and runs
+it. The receive message says `Press key to abort`; any PS/2 key aborts the
+transfer, sends `CAN` twice to cancel the sender, and returns to the prompt.
 
 ```text
 xmodem                  \ start; the message names the abort key
@@ -1204,18 +1209,10 @@ FIFO's 139 us and dropped a byte at 115200.
 
 ### Simulator tile-and-sprite demo
 
-The nano kernel includes the built-in word `fitdemo ( -- )`. At the generic
-simulator's Forth prompt, type:
-
-```text
-fitdemo
-```
-
-It clears the current FiT map, installs a red/green checker in art tile 127,
-writes a text banner and a tile stripe, and enables the bundled cloud and bird
-sprites through OAM. The scene is static and the word returns to the prompt.
-The IDE loads the flash font and sprite assets before the prompt, so the demo
-needs no file upload or setup.
+The built-in `fitdemo` word is retired. Its kernel block, test and the IF asset
+`FITDEMO.BIN` are kept in `archive/fitdemo/`. The simulator still loads the
+flash font, sprite and palette blob before the prompt; the active tile engine
+and console use that shared graphics pack.
 
 ### Tile console colours
 
