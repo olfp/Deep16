@@ -112,7 +112,7 @@ default file and execution device is `IF:`; `BF:`, `IF:` and `SD:` prefixes
 select another device. The executable format and active/special slots are
 described in `FLASHSTATUS.md` and `FLASHFAT.md`; the complete boot sequence,
 loading variants and shell command reference are in
-[`Boitshell.md`](Boitshell.md).
+[`Bootshell.md`](Bootshell.md).
 
 The LILA compiler is a TEXT object; its whole-line comments are dropped from
 the device slice. The boot loader's `screen` reads one slice into `slice-buf`

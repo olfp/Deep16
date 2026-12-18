@@ -14,7 +14,7 @@ pins), `asm/ill_block.asm` + `asm/softfloat.asm` (system chapter) and
 `asm/bdos_block.asm` (BDOS). Register and instruction details are in
 `doc/Deep16-Prog-Man.md`; the memory map is in `doc/Memory-Map.md` and
 `doc/Memory-Layout.md`. Boot and shell behaviour is in
-[`Boitshell.md`](Boitshell.md). This note is the call-level reference: function
+[`Bootshell.md`](Bootshell.md). This note is the call-level reference: function
 numbers, registers, results and errors.
 
 > **Scope.** The tables below are the D16D board build
@@ -551,7 +551,7 @@ binary, `0x05` PCM, `0x06` font, `0x07` directory, `0x08` packed, `0x09` RLL,
 `0x0F` heap. Flag bits in header/directory word 0: bit 0 is the application
 flag and bit 1 is the game flag (`0x0200`); ULAW rate codes use the low flag
 bits. The shipping 64-slot BF pool is described in
-[`Boitshell.md`](Boitshell.md).
+[`Bootshell.md`](Bootshell.md).
 
 The **directory** is slice 0. `directory` (function 1) reads it into segment
 `0x8000` and returns `R0 = 0`, `R1 = 0x8000`. Entries start at offset 8 and
@@ -826,7 +826,7 @@ chain (slices 5–12) into `CS=0x4000` by `boot_bdos_load` before the banner,
 the shell or any Forth source runs. A missing or invalid `bdos` entry leaves
 the staged core in place; the Forth word `bd` remains available as a manual
 reload fallback. The BIOS is available before any slice. Startup order and
-shell routing are described in [`Boitshell.md`](Boitshell.md).
+shell routing are described in [`Bootshell.md`](Bootshell.md).
 
 ### 5.2 Screen build
 
@@ -852,7 +852,7 @@ is the flat in-image entry at `0x2D4A` with 27 functions. This build has no
   setup and its pump calls are compiled out, so the machine stays idle.
 - The D16D build loads the native shell `shbin` from BF before Forth when
   `start-mode` is 1; the build-time variants and shell commands are in
-  [`Boitshell.md`](Boitshell.md).
+  [`Bootshell.md`](Bootshell.md).
 - `D16MINI` serial: see `D16MINI.md` for its relocated BIOS layout; the
   console function numbers and the SWI convention stay the same.
 
@@ -975,7 +975,7 @@ the streaming noise effect (id 3) is active.
 
 ## 7. Related documents
 
-- [`Boitshell.md`](Boitshell.md) — boot flow, loading variants and shell
+- [`Bootshell.md`](Bootshell.md) — boot flow, loading variants and shell
   commands.
 - [`Forth.md`](Forth.md) — the Forth kernel and the words that wrap these
   calls.

@@ -1,4 +1,4 @@
-# Boitshell — boot, loading variants and the D16 shell
+# Bootshell — boot, loading variants and the D16 shell
 
 Status: **current for the 2026-12-17 D16D tile build.** This document covers
 the boot path from the FPGA reset vector to the native shell, the loading

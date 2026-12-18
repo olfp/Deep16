@@ -105,7 +105,7 @@ The kernel loads the native shell binary `shbin` (BF slices 59–62, type-4
 binary at segment `0x9000`) before any Forth source runs. Its interactive loop
 and commands (`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`,
 `list`, `ted`, `help`, `cls`, `forth`, `shell`) are in `asm/shell.asm` — see
-[`doc/Boitshell.md`](doc/Boitshell.md); the
+[`doc/Bootshell.md`](doc/Bootshell.md); the
 default device is `IF:`, explicit `BF:`, `IF:` and `SD:` prefixes work, and
 the `IF:` directory/run/list fall back to BF slices when the IF volume is
 absent. `screens/flash/shell.fth` is the Forth-side wrapper layer: the Forth

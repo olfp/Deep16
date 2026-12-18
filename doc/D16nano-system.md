@@ -1217,7 +1217,7 @@ Example:
    `lila-dict` or their source fallbacks according to `start-mode`.
 7. `SWI` dispatches through `bios_entry`; the console is the FiT tile screen
    with the PS/2 keyboard, and the shell or Forth REPL awaits input. See
-   [`Boitshell.md`](Boitshell.md) for the full sequence and variants.
+   [`Bootshell.md`](Bootshell.md) for the full sequence and variants.
 
 ### 8.2 BIOS and BDOS
 
@@ -1281,7 +1281,7 @@ and `shell` with `IF:` as the default device and explicit `BF:`/`IF:`/`SD:`
 prefixes; the Forth prompt wraps the same native commands. Since the 2026-12-16
 consolidation the old BF content slices and the boot menu are gone; games
 (`PACMAN.EXE`, `FLAPPY.EXE`, `FROGGER.EXE`) are chunked `0xD16E`
-executables on IF. See [`Boitshell.md`](Boitshell.md).
+executables on IF. See [`Bootshell.md`](Bootshell.md).
 
 The SD card is a separate FAT32 store over the SPI master (functions 30..41);
 the FAT core supports root-only 8.3 names, two handles, media-check/remount,
@@ -1438,7 +1438,7 @@ missing keyboard times out.
 * [`Memory-Map.md`](Memory-Map.md) — address map, MMIO, PSRAM, flash.
 * [`Memory-Layout.md`](Memory-Layout.md) — segment audit and collision history.
 * [`D16ProgMan.md`](D16ProgMan.md) — BIOS/BDOS call reference.
-* [`Boitshell.md`](Boitshell.md) — boot flow, loading variants and shell
+* [`Bootshell.md`](Bootshell.md) — boot flow, loading variants and shell
   commands.
 * [`Forth.md`](Forth.md) — Forth words, including graphics, sound and float.
 * [`../rtl/dvi/README.md`](../rtl/dvi/README.md) — DVI timing, TMDS, pins.

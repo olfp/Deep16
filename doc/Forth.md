@@ -6,7 +6,7 @@ that same file. The board boots into the resident native shell (`shell> `);
 typing `forth` loads the Forth utilities and enters the Forth `> ` prompt, and
 typing `shell` returns to the native shell without reloading it. The boot
 process, loading variants and shell commands are documented in
-[`Boitshell.md`](Boitshell.md).
+[`Bootshell.md`](Bootshell.md).
 
 At the Forth prompt, type a line, press enter, and each word on it runs.
 `: name ... ;` starts and ends a compiled definition; inside one, words are
@@ -1056,7 +1056,7 @@ on-board 4 MB P25Q32U config flash (SPI CS1) now holds **BF slices** at
 `0x0A0000`. The shipping BF image is 63 slices (directory, `start`, `bdos`,
 `boot-dict`, `base`, `util-dict`, `asm-dict`, `lila-dict`, `lila-heap`,
 `shbin`); every source, app, sample, asset and `LILA.HEP` file lives on IF as a
-FAT12 file. See [`Boitshell.md`](Boitshell.md) for the full slot table.
+FAT12 file. See [`Bootshell.md`](Bootshell.md) for the full slot table.
 
 The boot loader reads BF slices through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
