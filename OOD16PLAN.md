@@ -337,19 +337,19 @@ adding a driver.
 cost lives.
 
 **Deliverables:** a serial transfer path for `.Mod` source and emitted `.asm`;
-the TP3-style shell with its gap buffer and **Emacs-style key bindings**
-(`C-`/`M-`; otherwise keeping the original TP3 menu/layout/status-line model —
-see `OOD16M3PLAN.md`); a way to see a failed compile (diagnostic line, symbol,
-or instruction address) over 115200 baud without a debugger.
+a TP3-style menu/shell wrapping the existing `TED.EXE` editor (key-binding
+changes and strict TP3 status-line polish deferred — see `OOD16M3PLAN.md`); a
+way to see a failed compile (diagnostic line, symbol, or instruction address)
+over 115200 baud without a debugger.
 
 **Done when:** a non-author edits a program on the device, compiles it, runs it
 and fixes a deliberate error, with no workstation step beyond transfer.
 
-**Design reference:** `asm/ted.asm` (gap buffer, tile-map drawing, status line),
-`lila/native/` (compiler-shaped working sets), and `OOD16M3PLAN.md` (TP3
-single-letter menu/layout with Emacs editor bindings). Neither ted nor the
-resident LILA modules are available when ood16 runs; the console and keyboard
-come from the BIOS chapter.
+**Design reference:** reuse `asm/ted.asm` / `IF:TED.EXE` (gap buffer, file
+I/O, tile-map drawing and status line already implemented), `lila/native/`
+(compiler-shaped working sets), and `OOD16M3PLAN.md` (Ted reuse and the thin
+TP3-style menu wrapper). LILA's resident modules are not available when ood16
+runs; the console and keyboard come from the BIOS chapter.
 
 ### M4 — Self-host
 

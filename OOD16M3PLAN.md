@@ -1,226 +1,81 @@
 # OOD16 M3 on-device UI plan
 
-Status: planning note, 2026-12-19.
+Status: research/planning note, 2026-12-19.
 
-This is the UI/editor plan for M3 — the on-device workflow while the ood16
-compiler remains hosted. It keeps the **Turbo Pascal 3.0** screen model and
-menu feel as the visual/interaction baseline, but replaces TP3's WordStar
-editor binding set with **Emacs-style bindings**. Nothing else about the TP3
-model changes.
+## Decision: reuse `TED.EXE`
 
-Reference points:
+Use the existing `asm/ted.asm` editor as the M3 editor instead of writing a
+new gap-buffer/editor. Key-binding changes and TP3 visual polish are deferred.
+The remaining M3 work is a thin TP3-style menu/launcher around Ted, plus the
+compile/run/diagnostic bridge.
 
-- TP3 main-menu layout and single-letter commands as reproduced by
-  Lawrence Kesteloot's Turbo Pascal demo (`IDE.js`, `printMenu` /
-  `_interpretCommand`), and the TP3 Reference Manual chapters on the menu and
-  editor.
-- Emacs control/meta model (`C-` = control code, `M-` = ESC prefix when a
-  dedicated Meta key is unavailable). The D16D PS/2 decoder already maps the
-  arrow/Home/End keys to the same control codes Emacs uses (`C-B`, `C-F`,
-  `C-P`, `C-N`, `C-A`, `C-E`), so those keys work as natural aliases.
-- Existing ood16 M3 host tooling: `ood16/xmodem.mjs`, `ood16/build-exe.mjs`,
-  `ood16/hw-smoke.mjs`, and BDOS FAT/slice services.
+Evidence gathered from the current tree:
 
-## 1. Non-negotiable TP3 look and feel
-
-These stay with the original TP3 model:
-
-- **Full-screen text UI on the 80 × 24 tile console.** No windows, popups,
-  drop-downs, icons, mouse dependency, function-key strip, or syntax colours.
-- **TP3 main menu.** One screen, plain tile text, highlighted single-letter
-  command keys, and a `>` command prompt at the bottom. No menus within menus.
-- **Single work file + optional main file.** The menu displays drive,
-  directory, work file and main file; selecting a file uses a one-line prompt.
-- **Single-letter commands**: `E`dit, `C`ompile, `R`un, `S`ave, `D`ir,
-  `W` work file, `M` main file, `L` logged drive/volume, `Q`uit, `O`ptions.
-  Commands are immediate after one letter; unknown letters prompt/redraw as in
-  TP3. No `F1 Help`/`F2 Save` bar.
-- **TP3 editor shape.** Full-screen text area, the original-style one-line
-  status line, a single-line prompt/message area, cursor as the visible text
-  cursor, and the same modest feedback style. The editor owns the whole screen
-  while active and returns to the TP3 menu on exit.
-- **TP3 compile/run workflow.** `C` compiles the main file (or work file when
-  no main file is set). On a failed compile the diagnostic is shown in the
-  familiar short TP3 style, and a key returns to the editor with the cursor on
-  the reported line/column. `R` runs after compile (or compiles then runs as
-  configured by `O`). `S` saves the work file.
-- **Single-letter prompts.** Save/work/main/options prompts are one-line
-  prompts, not dialog boxes. `Esc` cancels a prompt and returns to the menu.
-
-## 2. Main menu target screen
-
-```text
-Logged drive: IF
-Active directory: \
-
-Work file: HELLO.MOD
-Main file:
-
-Edit     Compile  Run   Save
-Dir      Quit compiler Options
-
-Text: 0 bytes
-Free: 12288 bytes
-
->
-```
-
-Rules:
-
-- Highlight the command letters (`L A W M E C R S D Q O`) with the console
-  attribute used for TP3 emphasis; do not add colour themes.
-- `Logged drive` / `Active directory` map onto the board's available volumes
-  (`IF:`, `SD:`, `BF:`), displaying the same field order and wording as TP3.
-- `Text:` / `Free:` report the current source buffer size and free workspace.
-- Invalid input redraws the menu or prints a one-line TP3-style message and
-  re-prompts at `>`.
-- The menu is rebuilt from state after returning from `E`, `C`, `D`, or an
-  aborted prompt.
-
-## 3. Editor screen
-
-- One shared full-screen editor for the work file; no multiple buffers, split
-  windows, or tabs.
-- The TP3 status line stays at its original position with its original fields
-  (at minimum line, column, insert/overwrite state, auto-indent, and the
-  active file/message). It is updated after editing commands, not on a timer.
-- Text occupies the rest of the 80 × 24 tile screen. The last line is reserved
-  for prompts, search/error messages and minibuffer-style input; writing never
-  wraps into the status/prompt line.
-- The cursor is visible at the editing point. Redraw only what changed (dirty
-  rows/cells) for typing and single-step movement; full redraw on `C-l` and
-  editor entry.
-- TP3 options that remain in `O`: insert/overwrite default, auto-indent,
-  tab width/display, compiler mode/options. `Esc` or `Q` cancels the options
-  prompt.
-- Leaving the editor uses `C-x C-c` (Emacs exit prefix); if the buffer is
-  modified, the original TP3-style save/discard prompt is shown before
-  returning to the menu.
-
-## 4. Emacs-style key bindings
-
-Only the editor binding set changes from TP3's WordStar commands. TP3 menu
-commands and visual behaviour stay as above.
-
-### Input model
-
-- `C-` keys are the ASCII control codes the PS/2 decoder already delivers
-  (`C-a` = 0x01 … `C-z` = 0x1A).
-- `M-` (Meta) is `Esc` followed by the key, so every Emacs binding works from
-  the BIOS/PS/2 and serial input paths without requiring a separate Meta key.
-  `Esc` alone cancels a prompt/prefix and is not inserted as text.
-- The PS/2 arrow/Home/End decoding already equals `C-B/F/P/N/A/E`; keep those
-  as aliases. Page movement is available as `C-v` / `M-v` (and Page Up/Down if
-  the keyboard/front-end provides them).
-- Prefix keys (`C-x`, `C-u`, search mode) show their pending state on the
-  prompt line and can always be cancelled with `C-g`.
-
-### Core map (M3 required subset)
-
-| Keys | Emacs meaning |
+| Area | What already exists in `asm/ted.asm` / `TED.EXE` |
 |---|---|
-| `C-f` / `C-b` | forward / backward character |
-| `C-p` / `C-n` | previous / next line |
-| `C-a` / `C-e` | beginning / end of line |
-| `M-f` / `M-b` | forward / backward word |
-| `M-<` / `M->` | beginning / end of buffer |
-| `C-v` / `M-v` | page down / page up |
-| `C-l` | recenter / redraw the screen |
-| `C-d` | delete character under cursor |
-| `Backspace` / `C-h` | delete character before cursor |
-| `C-k` | kill to end of line (repeated `C-k` joins/kills newline) |
-| `C-y` | yank last kill into the buffer |
-| `M-d` / `M-Backspace` | kill next / previous word |
-| `C-o` | open a new line without moving the cursor |
-| `C-t` | transpose characters |
-| `C-SPC` | set mark (start region) |
-| `C-w` / `M-w` | kill / copy region |
-| `C-x C-x` | exchange point and mark |
-| `C-g` | cancel current prefix/prompt/search and return to the text point |
-| `C-_` or `C-x u` | undo last edit |
-| `C-s` / `C-r` | incremental search forward / backward |
-| `C-x C-s` | save work file (same action as menu `S`) |
-| `C-x C-w` | write work-file under a prompted name |
-| `C-x C-c` | leave editor for the TP3 menu |
+| Shipped build | Built by `buildTed()` in `scripts/make_showcase.mjs`, packaged as `IF:TED.EXE` (attribute `0xE0`: archive/special/resident). |
+| Launch | Native shell `ted [name]` (`sh_cmd_ted` in `asm/shell.asm`) writes the startup block at `DS:0x2F00` (`magic 0x2ED7`, device, flags, length, 8.3 name), loads `TED.EXE` into the special app slot, and returns via saved `R10:R11`. |
+| Memory | Special slot `CS=0x7000`, private `DS=SS=0x8000`; 32 KB gap buffer at `DS:0x4000–0xBFFF`, stack top `0xD000`, code/data at `0x0000–0x0EE4`. That slot fits ood16's `0x9000` code / `0xA000` workspace / `0xB000` spare / `0xC000` target / `0xD000` data map without overlap. |
+| Storage | Loads/saves BF TEXT chains (BDOS 8/11), SD FAT32 files, and IF FAT12 files. `ted IF:NAME.TXT` and `ted SD:NAME.TXT` create on first save; `.MOD` is just another 8.3 name (the shell passes the exact name to the startup block). |
+| Screen | 80 × 23 text area plus row 23 status (`ted <name> [*] Lnnnn:nnnn <message>`), reverse-video cursor, horizontal/vertical scrolling, dirty-row redraw, pair-7 status colours, full video-state reset on entry/exit (`SWI 25`). |
+| Keys (already Emacs-like) | `C-f/b/p/n/a/e` left/right/up/down/home/end, `C-d` delete, Backspace/DEL, Enter, printable insert, `C-o` open/name prompt, `C-s` save, `C-q` quit (with dirty warning). PS/2 arrows/Home/End already deliver those same control codes through the BIOS layout decoder. |
+| Tests | `tests/ted.test.js` covers drawing, status/cursor, PS/2 decoding, editing/saving, scrolling and return; `tests/fat-forth.test.js` covers `ted IF:` load and `ted SD:` load/save plus shell special-slot launch. Current run: 12/12 `tests/ted.test.js` pass. |
 
-Notes:
+## What still needs to be built/checked
 
-- A small kill ring (last few kills) is enough; `M-y` can be deferred to M4
-  or added once the basic yank path is stable.
-- `C-s` search is incremental within the gap buffer, with `C-g` restoring the
-  starting point and `RET` accepting; no regex or replacement dialog in the
-  first slice.
-- Tab is insertion/indent, not a command; `C-i` reaches the same path.
-- No Emacs `M-x` command-by-name prompt, multiple frames, explicit window
-  splits, or Lisp customisation: the editor remains the one-buffer TP3 screen.
+1. **TP3-style menu wrapper.** Ted is a full-screen editor app, not the TP3
+   menu/IDE. Add a thin menu (probably as a native shell mode/command or a
+   small special/active-slot app) that shows the TP3 single-letter command
+   screen (`E/C/R/S/D/Q/O/W/M/L`), holds work/main names and volume, and
+   launches `TED.EXE` with the existing startup block for `E`. Ted already
+   returns to its caller through `R10:R11`, so the menu regains control; the
+   menu must live outside Ted's `0x7000`/`0x8000` special slot.
+2. **Compile/run bridge.** `C`/`R` need to hand the `.Mod` source to the hosted
+   compiler path (or transfer/compile step) and show its result. Ted itself
+   has no compiler interaction. Existing `ood16/build-exe.mjs` and
+   `ood16/xmodem.mjs` remain the host side.
+3. **Error navigation into Ted.** Ted has internal line/seek routines
+   (`td_seek_line_fn`, `td_goto`) but no external entry/startup field for
+   “position cursor at line/column.” To satisfy the M3 failed-compile flow,
+   extend the startup block (e.g. appended line/column cells, keeping the
+   existing magic/version) or add a small Ted command to jump to a location.
+4. **Buffer limit UX.** Ted's 32 KB char buffer is enough for the current
+   fixtures, but `td_insert` silently stops at full and an oversized FAT load
+   reports the generic `not a text slice`. Add clear `buffer full` / `source
+   too large` status messages. Also add an explicit `ted IF:` save test (load
+   is tested; SD save is tested; IF writes use the same BDOS path but should
+   be pinned directly).
+5. **Filename behavior.** The shell/menu should pass `.MOD` explicitly
+   (`ted IF:HELLO.MOD`); Ted's FAT lookup uses the literal 8.3 name and does
+   not append an extension.
+6. **Hardware serial visibility.** Ted draws cells directly into the
+   0xF1000 tile map for speed, bypassing BIOS console writes. Its screen is
+   visible on the DVI/tile display but will not appear in `hw-smoke.mjs`'s
+   UART transcript. For automated hardware validation either add an optional
+   mirror path to Ted's cell writer (or BIOS-console draw path), or validate
+   Ted through the tile-map simulator test and inspect the board display.
+7. **Deferred Emacs additions/polish.** Ted's base keys are already close to
+   Emacs, but it has no Meta/ESC prefix, word movement, mark/region,
+   kill/yank ring, undo, incremental search, or `C-x` prefix. Defer those
+   until the M3 menu/editor loop is useful. Likewise keep Ted's existing
+   status-line format unless strict TP3 editor chrome is required.
 
-## 5. Editing and diagnostic flow
+## Suggested implementation order
 
-1. Boot/return to the TP3 main menu; `W` prompts for a work file if none.
-2. `E` enters the editor at the work file.
-3. Edit using the Emacs map. Movement, insert, delete, kill/yank, region,
-   undo and search all operate on one gap buffer and the single undo stack.
-4. `C-x C-c` returns to the menu; the status line/menu shows bytes and free
-   workspace.
-5. `C` compiles the main file (or work file). The host-side compiler path is
-   the M3 bridge already prepared by `build-exe.mjs` / serial transfer; the
-   device UI only displays the diagnostic and requests the next action.
-6. On failure, show the diagnostic line and mark the editor location; the next
-   key returns to the editor at that line/column. Fixing the fault and `C`/`R`
-   repeats without leaving the device except for the transfer step.
-7. `R` compiles if needed and runs the resulting `.EXE`; return to the TP3
-   menu when the program exits.
+1. **Fast validation path:** use existing shell `ted IF:HELLO.MOD` to edit a
+   `.Mod` fixture on the board/simulator, save, return, transfer/build host
+   `.EXE`, and run via the shell. This needs no editor code changes.
+2. **Menu shell:** add a minimal TP3 menu launcher that invokes `TED.EXE` for
+   `E`, handles `W/M/L/D/Q`, and restores the menu on Ted's return.
+3. **Compile/diagnostic loop:** connect `C/R` to the hosted build/transfer
+   path, pass diagnostic line/column to Ted, and return to the editor there.
+4. **Ted hardening:** buffer-limit messages, explicit IF save test, optional
+   serial mirror for hardware smoke tests.
+5. **Later UI/keymap work:** Emacs extras and any TP3 status-line cosmetic
+   adjustments.
 
-## 6. Memory and rendering constraints
+## Explicit non-goal for this slice
 
-- Editor state lives in the M3 workspace segment and uses the existing
-  compiler-shaped gap buffer model (`OOD16MEM.md`: `0xA000` workspace,
-  `0xB000` spare). Keep text, line index, undo entries and kill ring bounded
-  and report `Free:` from the same accounting that limits insertion.
-- Do not allocate a second full 80 × 24 shadow screen if it can be avoided:
-  the tile map is already readable, or keep a compact dirty-row/owned-cell
-  model. The editor redraws the status line and changed rows only.
-- Every screen write goes through the BIOS console calls so the same UI works
-  on the tile screen and the serial mirror; every key comes through the BIOS
-  getch path so hardware and simulator share the map.
-- Keep the interactive redraw budget small enough for typematic-key use at
-  13.5 MHz; no full-screen scroll for normal typing.
-
-## 7. Simulator and hardware validation plan
-
-Add simulator fixtures before board-only debugging:
-
-- Boot to the main menu and assert exact TP3 field labels/order, `>` prompt,
-  single-letter command dispatch and invalid-key recovery.
-- Open `E`, run through each required Emacs binding, including `Esc`-prefix
-  `M-f`/`M-b`/`M-d`/`M-<`/`M->`, `C-SPC`/`C-w`/`C-y`, `C-_` undo, `C-g`
-  cancellation, and `C-x C-s` / `C-x C-c` save/exit paths.
-- Verify arrow/Home/End PS/2 aliases produce the expected movement; verify no
-  dependence on F-keys.
-- Drive a deliberate syntax error through `C`/compile and assert the
-  diagnostic is visible and the editor returns to the right line/column.
-- Fill the buffer to its bound and assert `Free:` accounting, no overflow into
-  status/prompt rows, and bounded redraw.
-- Serial-transfer path (`.Mod` source / emitted `.asm`) and the existing
-  `ood16/hw-smoke.mjs` remain the host-side M3 acceptance harness; add an
-  on-device screen transcript check to the hardware runbook once the UI
-  exists.
-
-## 8. Implementation order
-
-1. **UI shell**: TP3 menu layout, commands `L A W M E C R S D Q O`, one-line
-   prompts, screen helpers on BIOS f2/f4.
-2. **Editor core**: gap buffer, line/column cursor, status line, typing,
-   insert/overwrite, basic movement (`C-f/b/p/n/a/e` + arrows), delete,
-   newline/auto-indent.
-3. **Emacs layer**: `Esc` Meta prefix, word movement/kills, kill/yank,
-   open-line, transpose, region/mark, undo, `C-g`.
-4. **TP3 workflow**: file open/save (`W`/`S`/`C-x C-s`/`C-x C-w`), directory
-   (`D`), compile diagnostics + return-to-error (`C`), run (`R`), options `O`,
-   quit `Q`.
-5. **Search and polish**: incremental `C-s`/`C-r`, snapshot/redraw budget,
-   hardware transcript/runbook update.
-
-Explicitly out of the first M3 slice: TP3 WordStar key aliases, syntax
-highlighting, multiple windows/buffers, mouse support, colour themes, and an
-`M-x` command language.
+Do not rewrite the gap buffer, file I/O, video control, or cursor/viewport
+logic that Ted already implements. Do not block M3 on Emacs keymap completeness
+or exact TP3 pixel/status appearance.
