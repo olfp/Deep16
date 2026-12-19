@@ -337,16 +337,19 @@ adding a driver.
 cost lives.
 
 **Deliverables:** a serial transfer path for `.Mod` source and emitted `.asm`;
-the TP3-style shell with its gap buffer and WordStar keys; a way to see a
-failed compile (diagnostic line, symbol, or instruction address) over 115200
-baud without a debugger.
+the TP3-style shell with its gap buffer and **Emacs-style key bindings**
+(`C-`/`M-`; otherwise keeping the original TP3 menu/layout/status-line model —
+see `OOD16M3PLAN.md`); a way to see a failed compile (diagnostic line, symbol,
+or instruction address) over 115200 baud without a debugger.
 
 **Done when:** a non-author edits a program on the device, compiles it, runs it
 and fixes a deliberate error, with no workstation step beyond transfer.
 
-**Design reference:** `asm/ted.asm` (gap buffer, tile-map drawing, status line)
-and `lila/native/` (compiler-shaped working sets). Neither is resident when
-ood16 runs; the console and keyboard come from the BIOS chapter.
+**Design reference:** `asm/ted.asm` (gap buffer, tile-map drawing, status line),
+`lila/native/` (compiler-shaped working sets), and `OOD16M3PLAN.md` (TP3
+single-letter menu/layout with Emacs editor bindings). Neither ted nor the
+resident LILA modules are available when ood16 runs; the console and keyboard
+come from the BIOS chapter.
 
 ### M4 — Self-host
 
