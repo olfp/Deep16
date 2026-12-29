@@ -90,7 +90,7 @@ raw board output is echoed to stdout and saved with `--log`.
 | `OUTTEST` | `hi 0    42   -7  -32768` |
 | `IMPOUT` | `Hi` |
 | `STRINGS` | `strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1` |
-| `FILESWRT` | `files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
+| `FILESWRT` | `files create=63 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
 | `FILERR` | `filerr del=-1 delErr=8 size=-1 sizeErr=6 find=-1 findErr=2 write=-1 writeErr=6 ok=1` |
 | `M2TEST` | `M2TEST str=1 files=1 size=5 gone=-1 ok=1` |
 | `TRAPNIL` | `NIL!`, then `shell> ` |

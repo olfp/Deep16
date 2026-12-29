@@ -447,8 +447,8 @@ test('list finds a slice by name and prints it', () => {
   assert.equal(number(line('depth . cr'), 'depth . cr'), 0, 'list leaves the stack clean');
 });
 
-test('slice 223 is valid for the slice tools', () => {
-  // fcreate allocates downward from 224, so its first slice is 223.
+test('slice 223 is valid for the raw slice tools', () => {
+  // The raw slice editor covers 0..223; BF allocation stops at slice 63.
   line('223 3 slice-create');
   line('s" foo223" slice-name!');
   line('s" hello223" slice-buf 8 cells + swap move');

@@ -84,23 +84,67 @@ Rt_TypeGuard_ret:
         JMP R14
         NOP
 
-; Rt_Fail: say so on the console, then stop.
+; Rt_Fail: say so on the console, then stop. The board UART has a one-byte
+; TX FIFO on the tile build, so each byte waits for status bit 1 first.
 Rt_Fail:
         LDI 0x7800
         MOV R0, R0 << 1         ; 0xF000 under ISA revision B
         MVS ES, R0
-        LDI 0x0042
-        MOV R1, R0
+        LDI Rt_Fail_putc
+        MOV R2, R0              ; R2 = byte writer (kept across calls)
         LDI 'H'
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_h
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_h:
         LDI 'E'
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_e
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_e:
         LDI 'A'
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_a
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_a:
         LDI 'P'
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_p
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_p:
         LDI '!'
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_b
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_b:
         LDI 10
-        STS R0, ES, R1
+        MOV R1, R0
+        LDI Rt_Fail_nl
+        MOV R10, R0
+        JMP R2
+        NOP
+Rt_Fail_nl:
         HLT
+
+Rt_Fail_putc:
+Rt_Fail_putc_wait:
+        LDI 0x0040
+        LDS R3, ES, R0
+        LDI 2
+        AND R3, R0
+        JZ Rt_Fail_putc_wait
+        NOP
+        LDI 0x0042
+        STS R1, ES, R0
+        JMP R10
+        NOP

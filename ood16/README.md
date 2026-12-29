@@ -66,7 +66,7 @@ in declaration order.
 | `Hello.Mod` | string literal + `Out.String`/`Out.Ln` over BIOS SWI | `uart = hello from ood16\x0a` |
 | `OutTest.Mod` | char array + literal, `Out.Int` width/sign/min | `uart = hi 0    42   -7  -32768\x0aliteral` |
 | `ImportOut.Mod` | `Out.Char`/`Out.Ln` through the real `Out` module | `uart = Hi\x0a` |
-| `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:223` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
+| `FilesRoundTrip.Mod` | app slice (`--slice`): Create/Size/ReadSlice/Delete | `created:63` `size:2040` `read:0` `deleted:0` `again:0xFFFF` `e2:8` |
 | `M2Test.Mod` | shipped as `M2TEST.EXE`: `Out` + `Strings` + BF `Files` smoke test | `uart = M2TEST str=1 files=1 size=5 gone=-1 ok=1\x0a` |
 | `TrapNil.Mod` | shipped as `TRAPNIL.EXE`: NIL dereference in a shell `.EXE` | `NIL!`, returns to `shell> ` |
 | `TrapBounds.Mod` | shipped as `TRAPBND.EXE`: fixed-array bounds trap in a shell `.EXE` | `BOUND!`, returns to `shell> ` |
@@ -74,7 +74,7 @@ in declaration order.
 | `TrapAssert.Mod` | shipped as `TRAPAST.EXE`: failed assertion in a shell `.EXE` | `ASSERT!`, returns to `shell> ` |
 | `SdCopy.Mod` | shipped as `SDCOPY.EXE`: `Sd.Copy` 5-byte + 1500-byte files, missing source | `sdcopy mount=0 hello=5 ... big=1500 ... miss=-1 missErr=5 ...` |
 | `FilesErrors.Mod` | shipped as `FILERR.EXE`: missing delete/find, bad size/write count | `filerr del=-1 delErr=8 size=-1 sizeErr=6 find=-1 findErr=2 write=-1 writeErr=6 ok=1` |
-| `FilesWrite.Mod` | app slice (`--slice`): Find + WriteSlice + ReadSlice + Size | `uart = files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1\x0a` |
+| `FilesWrite.Mod` | app slice (`--slice`): Find + WriteSlice + ReadSlice + Size | `uart = files create=63 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1\x0a` |
 | `SdWorkflow.Mod` | SD FAT32 (`--sd`): create/write/rename/reject exists/read/delete | `uart = m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1\x0a` |
 | `SdRoundTrip.Mod` | SD FAT32 (`--sd`): mount, find/next, read, create/write/read-back, delete | see `OOD16VOC.md` §38 |
 | `IfRoundTrip.Mod` | internal flash FAT12 (`--if`): mount, find/next, read, create/write/remount/read-back, delete | see `OOD16VOC.md` §39 |

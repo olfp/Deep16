@@ -205,6 +205,13 @@ test('BF native catalog: directory, lookup, create, allocate/free chain, delete'
   const slices = buildSlices();
   const m = machine(buildVolume());
   m.sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  // The content-build fixture fills all 64 BF slots; leave two free for the
+  // fcreate + falloc calls below.
+  for (const slice of [63, 62]) {
+    const off = SCREEN_BASE + slice * 4096;
+    m.sim.spiFlash.mem[off] = 0xFF;
+    m.sim.spiFlash.mem[off + 1] = 0xFF;
+  }
 
   const firstHello = slices.manifest.objects.hello.first;
   function bfDir() {

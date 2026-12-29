@@ -135,6 +135,14 @@ function fullFlash() {
   return bytes;
 }
 
+// The content-build fixture fills all 64 BF slots. Clear the header word of
+// the named slices so they read as erased/free to the BF allocator.
+function bfFlash(freeSlices = []) {
+  const bytes = Buffer.from(slices.bytes);
+  for (const slice of freeSlices) putWord(bytes, slice, 0, 0xFFFF);
+  return bytes;
+}
+
 test('function 0 returns the version and the signature', () => {
   const { r0, r1 } = callBdos(0);
   assert.equal(r0, 1);
@@ -311,7 +319,7 @@ test('function 6 (fread) loads a slice like function 3', () => {
 });
 
 test('function 7 (fwrite) erases and programs a slice', () => {
-  const slice = 100;
+  const slice = 63;
   const mem = buildMemory(kernel);
   for (let i = 0; i < 16; i++) mem[0x0400 + i] = 0x1100 + i;
   mem[kernel.symbols.bd_count] = 16;
@@ -330,7 +338,7 @@ test('function 7 refuses a write-protected image', () => {
   const mem = buildMemory(kernel);
   mem[0x0400] = 0x8000;                  // bit 15: write protected
   mem[kernel.symbols.bd_count] = 16;
-  const wp = callBdos(7, 100, { mem, arg4: 0x0400 });
+  const wp = callBdos(7, 63, { mem, arg4: 0x0400 });
   assert.equal(wp.r0, 0xFFFF);
   assert.equal(wp.r1, 5, 'the header marks the slice read-only');
 
@@ -356,11 +364,12 @@ test('function 27 (fcreate) writes a header and a directory entry', () => {
   mem[0x3FFC] = 0xFFFF;                 // poison the old flat entry
   for (const [i, ch] of [...'newfile'].entries()) mem[0x0400 + i] = ch.charCodeAt(0);
   mem[0x0407] = 0;
-  const { r0, r1, sim } = callBdos(27, 0x0400, { mem, arg4: 3 });
-  assert.equal(r0, 223, 'the first allocation comes from the top');
+  const flash = bfFlash([63]);
+  const { r0, r1, sim } = callBdos(27, 0x0400, { mem, arg4: 3, flash });
+  assert.equal(r0, 63, 'the first free slice in the 64-slot BF pool');
   assert.equal(r1, 0);
 
-  const off = SCREEN_BASE + 223 * SLICE_BYTES;
+  const off = SCREEN_BASE + 63 * SLICE_BYTES;
   assert.equal(flashWord(sim, off), 0x5003, 'header: magic 5 and type 3');
   assert.equal(flashWord(sim, off + 2), 0xFFFF, 'header: no continuation');
   assert.equal(flashWord(sim, off + 4), 'n'.charCodeAt(0) | ('e'.charCodeAt(0) << 8));
@@ -368,11 +377,20 @@ test('function 27 (fcreate) writes a header and a directory entry', () => {
   let entry = -1;
   for (let i = 0; i < 255; i++) {
     const e = SCREEN_BASE + 16 + i * 16;
-    if (flashWord(sim, e + 2) === 223) { entry = e; break; }
+    if (flashWord(sim, e + 2) === 63) { entry = e; break; }
   }
-  assert.ok(entry >= 0, 'the directory points at slice 223');
+  assert.ok(entry >= 0, 'the directory points at slice 63');
   assert.equal(flashWord(sim, entry) & 0xFF, 3, 'entry type');
   assert.equal(flashWord(sim, entry + 4), 'n'.charCodeAt(0) | ('e'.charCodeAt(0) << 8));
+});
+
+test('function 27 (fcreate) refuses to allocate past the BF pool', () => {
+  const mem = buildMemory(kernel);
+  for (const [i, ch] of [...'nospace'].entries()) mem[0x0400 + i] = ch.charCodeAt(0);
+  mem[0x0407] = 0;
+  const { r0, r1 } = callBdos(27, 0x0400, { mem, arg4: 3 });
+  assert.equal(r0, 0xFFFF);
+  assert.equal(r1, 7, 'no free slice in 0..63');
 });
 
 test('function 28 (fdelete) clears a directory entry by name', () => {
@@ -402,7 +420,7 @@ test('function 28 (fdelete) clears a directory entry by name', () => {
 });
 
 test('function 8 (falloc) appends a named continuation and links it', () => {
-  const flash = Buffer.from(slices.bytes);
+  const flash = bfFlash([63, 62]);
   const prev = slices.manifest.objects.hello.first;
   const mem = buildMemory(kernel);
   const req = 0x0400;
@@ -415,39 +433,40 @@ test('function 8 (falloc) appends a named continuation and links it', () => {
   mem[req + 3] = 0;                     // no caller image
 
   const first = callBdos(8, req, { mem, flash });
-  assert.equal(first.r0, 223, 'the first continuation comes from the top');
+  assert.equal(first.r0, 63, 'the first continuation comes from the top of the BF pool');
   assert.equal(first.r1, 0);
 
-  const off = SCREEN_BASE + 223 * SLICE_BYTES;
+  const off = SCREEN_BASE + 63 * SLICE_BYTES;
   const word = (o) => flashWord(first.sim, off + o);
   assert.equal(word(0), 0x5083, 'header: magic 5, TEXT | continuation');
   assert.equal(word(2), 0xFFFF, 'the new tail ends the chain');
   assert.equal(word(4), 'h'.charCodeAt(0) | ('e'.charCodeAt(0) << 8));
-  assert.equal(flashWord(first.sim, SCREEN_BASE + prev * SLICE_BYTES + 2), 223,
+  assert.equal(flashWord(first.sim, SCREEN_BASE + prev * SLICE_BYTES + 2), 63,
                'the previous slice links to it');
   // The payload is erased; allocation wrote only the header.
   assert.equal(flashWord(first.sim, off + 16), 0xFFFF);
 
-  mem[req + 2] = 223;                   // append after the first continuation
+  mem[req + 2] = 63;                    // append after the first continuation
   const after = Buffer.from(first.sim.spiFlash.mem.slice(
     SCREEN_BASE, SCREEN_BASE + 512 * SLICE_BYTES));
   const second = callBdos(8, req, { mem, flash: after });
-  assert.equal(second.r0, 222);
-  assert.equal(flashWord(second.sim, SCREEN_BASE + 223 * SLICE_BYTES + 2), 222,
+  assert.equal(second.r0, 62);
+  assert.equal(flashWord(second.sim, SCREEN_BASE + 63 * SLICE_BYTES + 2), 62,
                'the chain keeps its order');
-  assert.equal(flashWord(second.sim, SCREEN_BASE + 222 * SLICE_BYTES), 0x5083,
+  assert.equal(flashWord(second.sim, SCREEN_BASE + 62 * SLICE_BYTES), 0x5083,
                'a continuation of a continuation keeps the type');
-  assert.equal(flashWord(second.sim, SCREEN_BASE + 222 * SLICE_BYTES + 2), 0xFFFF);
+  assert.equal(flashWord(second.sim, SCREEN_BASE + 62 * SLICE_BYTES + 2), 0xFFFF);
 
-  // fcreate's downward allocator must not hand out 223 again; falloc moved
-  // the high-water mark down to the slice it took.
+  // falloc records the slice it took as the new high-water mark.
   const bdBase = BDOS_SEG << 4;
-  assert.equal(first.sim.memory[bdBase + bdosBlock.symbols.bd_next] & 0xFFFF, 223,
-               'falloc keeps fcreate from reusing the slice');
+  assert.equal(first.sim.memory[bdBase + bdosBlock.symbols.bd_next] & 0xFFFF, 63,
+               'falloc records the high-water mark');
+  assert.equal(second.sim.memory[bdBase + bdosBlock.symbols.bd_next] & 0xFFFF, 62,
+               'the next continuation moves it down');
 });
 
 test('function 8 (falloc) programs a caller-supplied slice image', () => {
-  const flash = Buffer.from(slices.bytes);
+  const flash = bfFlash([63]);
   const prev = slices.manifest.objects.hello.first;
   const mem = buildMemory(kernel);
   const req = 0x0400;
@@ -464,50 +483,50 @@ test('function 8 (falloc) programs a caller-supplied slice image', () => {
   mem[req + 3] = buf;
 
   const { r0, r1, sim } = callBdos(8, req, { mem, flash });
-  assert.equal(r0, 223);
+  assert.equal(r0, 63);
   assert.equal(r1, 0);
-  assert.equal(flashWord(sim, SCREEN_BASE + 223 * SLICE_BYTES), 0x5083, 'the header is written');
-  assert.equal(flashWord(sim, SCREEN_BASE + 223 * SLICE_BYTES + 2), 0xFFFF);
-  assert.equal(flashWord(sim, SCREEN_BASE + 223 * SLICE_BYTES + 16), 0x1234, 'payload cell 0');
-  assert.equal(flashWord(sim, SCREEN_BASE + 223 * SLICE_BYTES + 2047 * 2), 0xBEEF, 'last cell');
+  assert.equal(flashWord(sim, SCREEN_BASE + 63 * SLICE_BYTES), 0x5083, 'the header is written');
+  assert.equal(flashWord(sim, SCREEN_BASE + 63 * SLICE_BYTES + 2), 0xFFFF);
+  assert.equal(flashWord(sim, SCREEN_BASE + 63 * SLICE_BYTES + 16), 0x1234, 'payload cell 0');
+  assert.equal(flashWord(sim, SCREEN_BASE + 63 * SLICE_BYTES + 2047 * 2), 0xBEEF, 'last cell');
 });
 
 test('function 8 (ffree) clears only continuation slices', () => {
-  const hello = slices.manifest.objects.hello.first;
+  const firstSlice = slices.manifest.objects.base.first;
   const flash = fullFlash();
-  putWord(flash, 223, 0, 0x5083);
-  putWord(flash, 223, 1, 0xFFFF);
-  putWord(flash, 223, 2, 'h' | ('e' << 8));
-  putWord(flash, 223, 8, 0xCAFE);
+  putWord(flash, 63, 0, 0x5083);
+  putWord(flash, 63, 1, 0xFFFF);
+  putWord(flash, 63, 2, 'h' | ('e' << 8));
+  putWord(flash, 63, 8, 0xCAFE);
   const mem = buildMemory(kernel);
   const req = 0x0400;
   mem[req] = 1;                         // op: free
   mem[req + 1] = 0;
-  mem[req + 2] = 223;
+  mem[req + 2] = 63;
   mem[req + 3] = 0;
 
   const out = callBdos(8, req, { mem, flash });
   assert.equal(out.r0, 0);
   assert.equal(out.r1, 0);
-  assert.equal(flashWord(out.sim, SCREEN_BASE + 223 * SLICE_BYTES), 0xFFFF, 'header is cleared');
-  assert.equal(flashWord(out.sim, SCREEN_BASE + 223 * SLICE_BYTES + 16), 0xCAFE,
+  assert.equal(flashWord(out.sim, SCREEN_BASE + 63 * SLICE_BYTES), 0xFFFF, 'header is cleared');
+  assert.equal(flashWord(out.sim, SCREEN_BASE + 63 * SLICE_BYTES + 16), 0xCAFE,
                'the payload is preserved');
 
-  mem[req + 2] = hello;
+  mem[req + 2] = firstSlice;
   const first = callBdos(8, req, { mem, flash: slices.bytes });
   assert.equal(first.r0, 0xFFFF);
   assert.equal(first.r1, 11, 'a first slice is not a continuation');
 
-  mem[req + 2] = 512;
+  mem[req + 2] = 64;
   const outOfRange = callBdos(8, req, { mem, flash: slices.bytes });
   assert.equal(outOfRange.r0, 0xFFFF);
-  assert.equal(outOfRange.r1, 10);
+  assert.equal(outOfRange.r1, 10, 'slice 64 is the IF volume, not BF');
 });
 
 test('function 8 (falloc) reuses the last slice ffree released', () => {
   const hello = slices.manifest.objects.hello.first;
   const flash = fullFlash();
-  putWord(flash, 223, 0, 0xFFFF);       // 223 is free from the start
+  putWord(flash, 63, 0, 0xFFFF);        // 63 is free from the start
   const mem = buildMemory(kernel);
   const req = 0x0400;
   const name = 0x0410;
@@ -517,35 +536,35 @@ test('function 8 (falloc) reuses the last slice ffree released', () => {
   mem[req + 1] = name;
   mem[req + 2] = hello;
   mem[req + 3] = 0;
-  assert.equal(callBdos(8, req, { mem, flash }).r0, 223);
+  assert.equal(callBdos(8, req, { mem, flash }).r0, 63);
 
   mem[req] = 1;
-  mem[req + 2] = 223;
+  mem[req + 2] = 63;
   assert.equal(callBdos(8, req, { mem, flash }).r0, 0);
 
   mem[req] = 0;
   mem[req + 2] = hello;
-  assert.equal(callBdos(8, req, { mem, flash }).r0, 223,
+  assert.equal(callBdos(8, req, { mem, flash }).r0, 63,
                'the freed slice is the top candidate again');
 });
 
 test('function 29 (fsize) reports text and binary lengths', () => {
   const flash = Buffer.alloc(512 * SLICE_BYTES, 0xFF);
   Buffer.from(slices.bytes).copy(flash);
-  const text = 200;
+  const text = 60;
   const textOff = text * SLICE_BYTES;
   flash.writeUInt16LE(0x5003, textOff);
   flash.writeUInt16LE(0xFFFF, textOff + 2);
   const body = [...'abc\n'].map((c) => c.charCodeAt(0));
   for (let i = 0; i < 2040; i++) flash.writeUInt16LE(i < body.length ? body[i] : 10, textOff + 16 + i * 2);
 
-  const cont = 202;
+  const cont = 61;
   const contOff = cont * SLICE_BYTES;
   flash.writeUInt16LE(0x5083, contOff);       // TEXT | continuation
   flash.writeUInt16LE(0xFFFF, contOff + 2);
   for (let i = 0; i < 2040; i++) flash.writeUInt16LE(i < body.length ? body[i] : 10, contOff + 16 + i * 2);
 
-  const bin = 201;
+  const bin = 62;
   const binOff = bin * SLICE_BYTES;
   flash.writeUInt16LE(0x5004, binOff);
   flash.writeUInt16LE(0xFFFF, binOff + 2);

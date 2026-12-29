@@ -408,11 +408,15 @@ async function main() {
 
   const profiles = [baseline, util, asm, lila];
   // The capture builds keep the content slices so the profiles can compile
-  // utilities/lila from BF. The shipping image carries only the boot layer
-  // plus the heap; the content lives on IF.
+  // utilities/lila from BF. The shipping image carries only the boot layer;
+  // the content and the Lila heap snapshot (LILA.HEP) live on IF.
   const contentBuild = buildSlices({ includePole, dicts: profiles, libheap });
-  const final = buildSlices({ includePole, dicts: profiles, libheap, content: false });
-  const finalBase = buildSlices({ includePole, startMode: 0, dicts: profiles, libheap,
+  // The shipping BF image leaves its free tail slots erased for user-created
+  // BF files. The Lila heap fallback lives on IF as LILA.HEP, so the BF copy
+  // is content-build-only and its 12 slots stay free in the 64-slot pool.
+  const final = buildSlices({ includePole, dicts: profiles, content: false,
+                              padSlices: true });
+  const finalBase = buildSlices({ includePole, startMode: 0, dicts: profiles,
                                   content: false });
 
   // Self-check: the generated slice words must carry the metadata and data
@@ -514,7 +518,7 @@ async function main() {
       };
     }),
     libheap: {
-      ...final.manifest.objects['lila-heap'],
+      ...contentBuild.manifest.objects['lila-heap'],
       start: baseHp,
       end: heapEnd,
     },
@@ -524,7 +528,7 @@ async function main() {
   // manifest keeps their metadata so the chess/UI tests can name them.
   const contentObjects = {};
   for (const [name, o] of Object.entries(contentBuild.manifest.objects)) {
-    if (!final.manifest.objects[name]) contentObjects[name] = o;
+    if (!final.manifest.objects[name] && name !== 'lila-heap') contentObjects[name] = o;
   }
   final.manifest.objects = { ...final.manifest.objects, ...contentObjects };
 

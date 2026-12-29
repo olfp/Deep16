@@ -39,8 +39,16 @@ SECTOR=4096
 if [ "${IF_FULL:-}" != "1" ] && [ -f "$IF_COPY" ] && cmp -s "$IF_IMAGE" "$IF_COPY"; then
   echo "IF volume unchanged since the last write; skipping."
 else
-  WRITE_SIZE=$(wc -c < "$IF_IMAGE" | tr -d ' ')
-  MODE="full"
+  # The tail above the last non-zero byte is erased flash, not file data.
+  WRITE_SIZE=$(node -e '
+    const fs = require("fs");
+    const b = fs.readFileSync(process.argv[1]);
+    let n = b.length;
+    while (n > 0 && b[n - 1] === 0) n--;
+    const sector = Number(process.argv[2]);
+    console.log(Math.ceil(n / sector) * sector);
+  ' "$IF_IMAGE" "$SECTOR")
+  MODE="used prefix"
   if [ "${IF_FULL:-}" != "1" ] && [ -f "$IF_COPY" ] && \
      [ "$(wc -c < "$IF_COPY" | tr -d ' ')" = "$WRITE_SIZE" ]; then
     # Last differing byte (1-based); cmp prints nothing for identical files,

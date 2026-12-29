@@ -107,7 +107,7 @@ segment” is 64 Ki **words** (128 KiB of storage).
 | FiT tile engine | `rtl/dvi/dvi_tile.sv` |
 | Flash loader | `rtl/flash/flash_boot.sv` |
 | Kernel / BIOS / ILL / BDOS | `asm/forth_nano.asm`, `asm/bios.asm`, `asm/ill_block.asm`, `asm/bdos_block.asm` |
-| Native resident shell | `asm/shell.asm` (`shbin`, BF slices 59–62) |
+| Native resident shell | `asm/shell.asm` (`shbin`, BF slices 47–51) |
 | Soft float | `asm/softfloat.asm` |
 | Forth float surface | `asm/forth_float.asm` |
 | PS/2 layouts | `scripts/make_ps2map.mjs` |
@@ -1273,10 +1273,10 @@ resident shell in `asm/shell.asm`. The board image adds:
 * the BDOS chapter and native shell `shbin`.
 
 The config flash holds BF slices at `0x0A0000` (64 × 4 KB; the shipping image
-uses 63 slices for the boot layer: `start`, `bdos`, `boot-dict`, `base`,
-`util-dict`, `asm-dict`, `lila-dict`, `lila-heap`, `shbin`) and the IF FAT12
-volume at `0x0E0000`–`0x3FFFFF`. Sources, apps, samples, assets and `LILA.HEP`
-live on IF as 8.3 files. The native shell provides `dir`, `list`, `copy`,
+uses 52 slices for the boot layer: directory, `start`, `bdos`, `boot-dict`,
+`base`, `util-dict`, `asm-dict`, `lila-dict`, `shbin`; slots 52–63 are free
+for user BF files) and the IF FAT12 volume at `0x0E0000`–`0x3FFFFF`. Sources,
+apps, samples, assets and `LILA.HEP` live on IF as 8.3 files. The native shell provides `dir`, `list`, `copy`,
 `rename`/`ren`, `delete`/`del`, `run`, `load`, `ted`, `help`, `cls`, `forth`
 and `shell` with `IF:` as the default device and explicit `BF:`/`IF:`/`SD:`
 prefixes; the Forth prompt wraps the same native commands. Since the 2026-12-16

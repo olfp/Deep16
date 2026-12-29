@@ -122,7 +122,7 @@ create sd-name-buf 12 cells allot
     ds-left @ 0>
   while
     ds-next @ 0xffff = if 15 dict-fail exit then
-    ds-next @ 511 > if 15 dict-fail exit then
+    ds-next @ 63 > if 15 dict-fail exit then
     ds-next @ 0xA0 + ds-dst @ dict-copy
     ds-head @ 0x7000 and 0x5000 <> if 15 dict-fail exit then
     ds-left @ 2040 u-min

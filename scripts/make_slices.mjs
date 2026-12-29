@@ -33,6 +33,7 @@ export const SLICE_WORDS = 2048;
 export const SLICE_BYTES = 4096;
 export const SLICE_PAYLOAD = 2040;
 export const SCREEN_BASE = 0x0A0000;       // byte address of slice 0
+export const BF_SLOTS = 64;               // BF pool: slices 0..63
 export const MAGIC = 5;
 
 export const TYPES = {
@@ -656,7 +657,8 @@ export function buildSlices(options = {}) {
   } else {
     for (let i = 0; i < slices.length; i++) words[i * SLICE_WORDS] &= 0x7fff;
   }
-  const bytes = Buffer.alloc(slices.length * SLICE_BYTES, 0xff);
+  const slotCount = options.padSlices ? Math.max(BF_SLOTS, slices.length) : slices.length;
+  const bytes = Buffer.alloc(slotCount * SLICE_BYTES, 0xff);
   for (let i = 0; i < words.length; i++) {
     bytes.writeUInt16LE(words[i], i * 2);
   }

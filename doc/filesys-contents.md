@@ -15,10 +15,11 @@ procedure.
 ## Layout in one glance
 
 - **BF:** `0x0A0000`–`0x0DFFFF`, 64 × 4 KiB slice slots. The shipping image
-  fills all 64 slots with the boot layer; all slices are write-protected
-  except the `start` chain. BF entries are slice chains addressed by name in
-  slice 0 (`directory`).
-- **IF:** `0x0E0000`–`0x3FFFFF`, 3.125 MiB FAT12 volume with 31 8.3 files in
+  uses 52 slots for the boot layer and leaves slots 52–63 erased for
+  user-created BF files; all used slices are write-protected except the
+  `start` chain. BF entries are slice chains addressed by name in slice 0
+  (`directory`).
+- **IF:** `0x0E0000`–`0x3FFFFF`, 3.125 MiB FAT12 volume with 45 8.3 files in
   the shipping build. It is writable; `IF:` is the default file device for the
   shell and Forth tools. All files have the FAT archive bit `0x20` except
   `TED.EXE`, which is `0xE0` (`ARCHIVE | SPECIAL | RESIDENT`).
@@ -53,7 +54,7 @@ then loads the full BDOS chapter and the shell binary from BF.
 |---|---|---|---|
 | `BF:directory` | type 7, slice 0, 1 slice | Master BF catalog: 255 entries of 8 cells (`type+flags`, first slice, 12-character name). Maps names such as `bdos` and `shbin` to their first slice. | First BF structure read by BDOS lookup/slice calls and all BF tools. |
 | `BF:bdos` | type 13 SYSTEM, slices 4–11, 8 slices, 16,300 words | Full 42-function BDOS/FAT chapter (`asm/bdos_block.asm`): BDOS entry, jump table, BF slice functions, SD/FAT12/FAT32 functions and media check. | `boot_bdos_load` in the boot kernel copies it into `CS=0x4000` at reset, before the banner or shell. |
-| `BF:shbin` | type 4 BINARY, slices 59–63, 5 slices, 8,265 words, segment `0x9000` | Native assembly shell (`asm/shell.asm`): `shell> ` loop, device-prefix parsing, `dir`/`copy`/`rename`/`delete`/`run`/`load`/`list`/`ted`/`help`/`cls`/`forth`/`shell`, and the `.EXE`/special-slot loader. | Loaded by `boot_shell_prepare` via BDOS 2/3 and started at `0x9000:0x0000` (shipping boot path). |
+| `BF:shbin` | type 4 BINARY, slices 47–51, 5 slices, 8,300 words, segment `0x9000` | Native assembly shell (`asm/shell.asm`): `shell> ` loop, device-prefix parsing, `dir`/`copy`/`rename`/`delete`/`run`/`load`/`list`/`ted`/`help`/`cls`/`forth`/`shell`, and the `.EXE`/special-slot loader. | Loaded by `boot_shell_prepare` via BDOS 2/3 and started at `0x9000:0x0000` (shipping boot path). |
 
 The BF `directory` is write-protected; the shell's own binary is also
 write-protected and remains resident while apps run from IF.
@@ -120,9 +121,9 @@ and heap file on IF are the fallback/primary file copies.
 | Path | Type / size | Purpose | When / by what |
 |---|---|---|---|
 | `BF:lila-dict` | type 14 DICT, slices 30–46, 17 slices, 33,403 words | Precompiled LILA compiler/VM delta (`lila-native.fth`) on top of the base dictionary, with `init_xt = h-init` so the heap resets after restore. | Loaded by `start-path` in `start-mode` 3 (or manually with `s" lila-dict" load-dict`); the source fallback `LILA.FTH` is loaded by `s" lila" need`. |
-| `BF:lila-heap` | type 15 HEAP, slices 47–58, 12 slices, 23,851 heap words, segment `0xB000` | Prepared fixed-address heap snapshot after `!lib` (library tables, strings, bytecode), for a fresh LILA session. | Fallback for `IF:LILA.HEP` when `!lib` runs in a fresh session. |
+| `BF:free` | slices 52–63, 12 erased slots | Free BF slots for user-created files via `fcreate`/`falloc`. | The prepared LILA heap is `IF:LILA.HEP`; the old BF `lila-heap` copy is omitted from the shipping image. |
 | `IF:LILA.FTH` | 123,010 B text | Stripped source of the native LILA compiler and bytecode VM (`lila/native/lila-native.fth`), defining the `lila` session, lexer/parser/compiler, heap/GC and VM. | Loaded when `lila-dict` is not used or explicitly with `s" lila" need`; streamed from IF in ~61 × 2,040-byte source chunks. |
-| `IF:LILA.HEP` | 47,994 B heap file | Primary file form of the prepared LILA library heap snapshot: 18 meta cells, 128 name-length cells and the heap cells captured after `!lib`. Checked against the `FORTH.EXE` build id/version. | `l-load-heap` reads this IF file first; if absent or invalid it falls back to `BF:lila-heap`. |
+| `IF:LILA.HEP` | 47,994 B heap file | Primary file form of the prepared LILA library heap snapshot: 18 meta cells, 128 name-length cells and the heap cells captured after `!lib`. Checked against the `FORTH.EXE` build id/version. | `l-load-heap` reads this IF file first; if absent or invalid it falls back to compiling `lila-lib` (no BF heap slice is shipped). |
 | `IF:LILALIB.FTH` | 5,769 B text | Optional library prelude compiled by `!lib` (`math`, `string`, `table`, `pcall`, etc.). | `!lib` in LILA; source fallback when neither heap snapshot can be restored. |
 | `IF:LILASD.FTH` | 10,682 B text | LILA file-tool extension (`s" lilasd" need` after `s" lila" need`): installs the SD/IF/BF branches for `!load`, `!save`, `!edit`, `!copy`, `!delete` and `!rename`. | Loaded on demand inside LILA; uses the `sd-base` FAT core and BF slice tools. |
 
@@ -173,7 +174,7 @@ The builders derive the two stores from the same manifests:
 
 - `scripts/make_slices.mjs` packs BF objects and the content metadata;
 - `scripts/make_dicts.mjs` captures `boot-dict`, `util-dict`, `asm-dict`,
-  `lila-dict`, `lila-heap`, and writes the IF content/image;
+  `lila-dict` and the `LILA.HEP` heap snapshot, and writes the IF content/image;
 - `scripts/make_if_content.mjs` maps sources/apps/samples/heap/files to the
   8.3 names above and `scripts/make_if_image.mjs` formats the FAT12 volume.
 

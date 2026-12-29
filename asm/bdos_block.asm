@@ -644,7 +644,10 @@ bd_wr_page:
 bd_next:
     .word 0
 ; bd_free: the next continuation slot to try, counting down. 0 means "start
-; again at 223"; ffree raises it so a freed slice is reused first.
+; again at 63"; ffree raises it so a freed slice is reused first.
+; The BF pool is slices 0..63; slice 64 is the start of the IF volume.
+; fwrite/fsize remain raw flash slice primitives over 0..223 for the slice
+; tools; allocation (fcreate/falloc/ffree) never leaves 0..63.
 bd_free:
     .word 0
 
@@ -729,18 +732,14 @@ bdos_fcreate:
         LDI bd_type
         MOV R2, R0
         STS R4, CS, R2
-        LDI bd_next
-        MOV R2, R0
-        LDS R3, CS, R2
-        LSI R4, 0
-        CMP R3, R4
-        JNZ fcr_have
+        ; Find a free slice in the 64-slot BF pool (1..63; slice 64 is the
+        ; start of the IF volume). bdos_find_free returns it in R7, or 0.
+        LDI bdos_find_free
+        MOV R5, R0
+        LINK
+        JMP R5
         NOP
-        LDI 224
-        MOV R3, R0
-fcr_have:
-        SUB R3, 1
-        STS R3, CS, R2
+        AND R7, R7
         JNZ fcr_ok
         NOP
         LDI fw_restore
@@ -752,7 +751,7 @@ fcr_have:
 fcr_ok:
         LDI bd_new
         MOV R2, R0
-        STS R3, CS, R2
+        STS R7, CS, R2
         LSI R2, 0
         MVS ES, R2
         LDI bd_name_scratch + 2
@@ -958,6 +957,12 @@ fdl_cmp:
         CMP R7, R2
         JNZ fdl_cmp
         NOP
+        MOV R2, R6
+        ADD R2, 1
+        LDS R3, ES, R2          ; first slice of the matching entry
+        LDI bd_new
+        MOV R2, R0
+        STS R3, CS, R2
         LSI R7, 0
 fdl_clear:
         MOV R2, R6
@@ -991,6 +996,12 @@ fdl_clear:
         MOV PC, R0
         NOP
 fdl_p2:
+        ; The directory entry is gone: release the slice chain as well.
+        LDI bdos_free_chain
+        MOV R5, R0
+        LINK
+        JMP R5
+        NOP
         LDI fw_restore
         MOV R2, R0
         LSI R0, 0
@@ -1438,6 +1449,170 @@ fd_pg_done:
 ; ============================================================
 
 
+
+; ---- BF slice allocators (copied) ---------------------------------
+; bdos_find_free: scan the 64-slot BF pool downward for a slice whose
+; header word 0 is erased (0xFFFF). Returns the slice in R7, or 0 when the
+; pool is full. Restores DS from the caller's saved bd_wr_ds.
+.org 0x07B5
+.code
+bdos_find_free:
+        LDI 63
+        MOV R3, R0
+        LDI bd_next
+        MOV R2, R0
+        STS R3, CS, R2
+find_free_loop:
+        LDI bd_next
+        MOV R2, R0
+        LDS R7, CS, R2
+        AND R7, R7
+        JZ find_free_none
+        NOP
+        LDI bd_new
+        MOV R2, R0
+        STS R7, CS, R2
+        LDI 0x0FFF
+        MOV R2, R0
+        INV R2
+        MVS DS, R2
+        LDI 0x4000
+        SL R0, 1
+        MVS ES, R0
+        LSI R1, 1
+        LDI find_free_ret
+        MOV R12, R0
+        LDI slice_read
+        MOV R5, R0
+        JMP R5
+        NOP
+find_free_ret:
+        LSI R2, 0
+        LDS R3, ES, R2
+        LSI R4, -1
+        CMP R3, R4
+        JZ find_free_found
+        NOP
+        LDI bd_next
+        MOV R2, R0
+        LDS R3, CS, R2
+        SUB R3, 1
+        STS R3, CS, R2
+        LDI find_free_loop
+        MOV PC, R0
+        NOP
+find_free_found:
+        LDI bd_next
+        MOV R2, R0
+        LDS R7, CS, R2
+        MOV R3, R7
+        SUB R3, 1
+        STS R3, CS, R2
+        LDI bd_wr_ds
+        MOV R2, R0
+        LDS R3, CS, R2
+        MVS DS, R3
+        JMP LR
+        NOP
+find_free_none:
+        LDI bd_next
+        MOV R2, R0
+        LSI R3, 0
+        STS R3, CS, R2
+        LDI 0
+        MOV R7, R0
+        LDI bd_wr_ds
+        MOV R2, R0
+        LDS R3, CS, R2
+        MVS DS, R3
+        JMP LR
+        NOP
+
+; bdos_free_chain: erase the first slice and its continuation chain.
+; The first slice comes in bd_new; write-protected slices are left alone.
+; Each slice's header word 0 is cleared by erasing the sector and writing
+; the first 8 header cells, so the slot is free for bdos_find_free.
+bdos_free_chain:
+free_chain_loop:
+        LDI bd_new
+        MOV R2, R0
+        LDS R7, CS, R2
+        LDI 64
+        MOV R4, R0
+        CMP R7, R4
+        JNC free_chain_done
+        NOP
+        AND R7, R7
+        JZ free_chain_done
+        LDI 0x0FFF
+        MOV R2, R0
+        INV R2
+        MVS DS, R2
+        LDI 0x4000
+        SL R0, 1
+        MVS ES, R0
+        LSI R1, 1
+        LDI free_chain_read
+        MOV R12, R0
+        LDI slice_read
+        MOV R5, R0
+        JMP R5
+        NOP
+free_chain_read:
+        LSI R2, 0
+        LDS R3, ES, R2
+        LSI R4, -1
+        CMP R3, R4
+        JZ free_chain_done
+        NOP
+        LDI 1
+        SL R0, 15
+        MOV R4, R0
+        AND R3, R4
+        JNZ free_chain_done
+        NOP
+        LSI R2, 1
+        LDS R3, ES, R2
+        LDI bd_tmp
+        MOV R2, R0
+        STS R3, CS, R2
+        LSI R2, 0
+        LSI R3, -1
+        STS R3, ES, R2
+        LDI bd_wr_src
+        MOV R2, R0
+        LSI R3, 0
+        STS R3, CS, R2
+        LDI bd_wr_left
+        MOV R2, R0
+        LSI R3, 8
+        STS R3, CS, R2
+        LDI 0x0FFF
+        MOV R2, R0
+        INV R2
+        MVS DS, R2
+        LSI R1, 1
+        LDI free_chain_prog
+        MOV R12, R0
+        LDI bd_new
+        MOV R2, R0
+        LDS R7, CS, R2
+        LDI fd_program
+        MOV PC, R0
+        NOP
+free_chain_prog:
+        LDI bd_tmp
+        MOV R2, R0
+        LDS R3, CS, R2
+        LDI bd_new
+        MOV R2, R0
+        STS R3, CS, R2
+        LDI free_chain_loop
+        MOV PC, R0
+        NOP
+free_chain_done:
+        JMP LR
+        NOP
 
 ; ---- bdos_serial_read (copied) ---------------------------------
 .org 0x054C
@@ -12651,7 +12826,7 @@ fsa_alloc:
     LDS R3, CS, R2
     AND R3, R3
     JNZ fsa_have
-    LDI 223
+    LDI 63
     MOV R3, R0
     STS R3, CS, R2
 fsa_have:
@@ -12711,7 +12886,7 @@ fsa_found:
     LDS R3, CS, R2
     AND R3, R3
     JNZ fsa_nx
-    LDI 512
+    LDI 64
     MOV R3, R0
 fsa_nx:
     LDI bd_new
@@ -12926,7 +13101,7 @@ ffa_free:
     LDI bd_slice
     MOV R2, R0
     STS R3, CS, R2
-    LDI 512
+    LDI 64
     MOV R4, R0
     CMP R3, R4
     JNC ffa_arg

@@ -36,7 +36,7 @@ export const SMOKE_TESTS = [
     expect: 'strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1',
     description: 'Strings append/extract/insert/delete/pos/cap' },
   { name: 'FILESWRT',
-    expect: 'files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1',
+    expect: 'files create=63 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1',
     description: 'BF Files create/write/read/size/find/delete' },
   { name: 'FILERR',
     expect: 'filerr del=-1 delErr=8 size=-1 sizeErr=6 find=-1 findErr=2 write=-1 writeErr=6 ok=1',
@@ -98,12 +98,20 @@ function chunkText(chunk) {
 export function openSerial(device, baud = DEFAULT_BAUD, {
   platform = process.platform, spawnSyncImpl = spawnSync,
 } = {}) {
+  // Open before running stty: macOS's AppleUSBFTDI driver resets the line
+  // speed to 9600 when the last descriptor closes, so a stty that exits
+  // before fs.openSync leaves the port at 9600. With our descriptor held
+  // open, stty's speed sticks.
+  const fd = fs.openSync(device, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK);
   const stty = spawnSyncImpl('stty', sttyArgs(device, baud, platform), { encoding: 'utf8' });
-  if (stty.error) throw new Error(`stty ${device}: ${stty.error.message}`);
+  if (stty.error) {
+    fs.closeSync(fd);
+    throw new Error(`stty ${device}: ${stty.error.message}`);
+  }
   if (stty.status !== 0) {
+    fs.closeSync(fd);
     throw new Error(`stty ${device} failed: ${(stty.stderr || stty.stdout || '').trim()}`);
   }
-  const fd = fs.openSync(device, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK);
   return {
     read(maxBytes = 4096) {
       const buf = Buffer.alloc(maxBytes);

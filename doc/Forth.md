@@ -435,9 +435,10 @@ the in-memory header with `slice-force` before it rewrites slice 0.
 
 The rest of the BF file API is BDOS 27–29 (plus 8 for continuation chains), for
 native programs rather than Forth: `fcreate` takes a NUL-terminated name in DS
-and a type, allocates a slice from the top (`bd_next`), writes its header and
-appends a directory entry, and returns the slice; `fdelete` clears an entry by
-name; `fsize` returns the text length with trailing LF padding trimmed, the
+and a type, scans the 64-slot BF pool down from slice 63 for a free slice,
+writes its header and appends a directory entry, and returns the slice;
+`fdelete` clears an entry by name and releases its non-write-protected slice
+chain; `fsize` returns the text length with trailing LF padding trimmed, the
 word count of a binary header, or 2040; `falloc`/`ffree` (function 8) append
 and free continuation slices; BDOS 9 renames a short 8.3 FAT entry. Save-as is
 therefore `fcreate` then `fwrite`; opening an existing file is `read-slice`
@@ -1057,10 +1058,11 @@ on-board 4 MB P25Q32U config flash (SPI CS1) now holds **BF slices** at
 `0x0E0000`–`0x3FFFFF`. Slice 0 is the master directory;
 `scripts/make_slices.mjs` packs the boot-layer slices into
 `artifacts/image/slices.bin` and `npm run flash:slices` writes them at
-`0x0A0000`. The shipping BF image is 63 slices (directory, `start`, `bdos`,
-`boot-dict`, `base`, `util-dict`, `asm-dict`, `lila-dict`, `lila-heap`,
-`shbin`); every source, app, sample, asset and `LILA.HEP` file lives on IF as a
-FAT12 file. See [`Bootshell.md`](Bootshell.md) for the full slot table.
+`0x0A0000`. The shipping BF image uses 52 of the 64 slots (directory, `start`,
+`bdos`, `boot-dict`, `base`, `util-dict`, `asm-dict`, `lila-dict`, `shbin`);
+slots 52–63 are erased and available to BF `fcreate`/`falloc`. Every source,
+app, sample, asset and `LILA.HEP` file lives on IF as a FAT12 file. See
+[`Bootshell.md`](Bootshell.md) for the full slot table.
 
 The boot loader reads BF slices through BDOS function 11 (`bdos-slice`) and
 writes one back through function 7 (`slice-write`/`slice-flush`); `cf-burst`
@@ -1169,7 +1171,8 @@ words must reboot before loading it.
 `make_dicts.mjs` writes the `boot-dict` baseline and three module deltas:
 `util-dict` (5 BF slices: utilities, `dev`, `sd-expansion`, `shell` wrappers),
 `asm-dict` (1 slice) and `lila-dict` (17 slices), plus the 12-slice
-`lila-heap` / `LILA.HEP` heap snapshot. `util-dict` starts at the end of the
+`LILA.HEP` heap snapshot written to IF (not stored as a BF slice in the
+shipping image). `util-dict` starts at the end of the
 `base` dictionary, `asm-dict` starts at the util end and is a delta on top of
 util; `lila-dict` starts at the base `here` and is captured from a fresh boot.
 `load-dict` stages the first slice in `slice-buf` and moves its 2,022 payload
@@ -1178,8 +1181,8 @@ delta load at the current `here`, not only at `snapshot-base`. `lila-dict`
 carries `init_xt = h-init` (flags bit 0) so the heap restarts after the
 restore. If another module has already moved `here`, the delta guard falls
 back to the source file. A fresh Lila session restores the prepared heap from
-`lila-heap` or `LILA.HEP`; after the session has run a line, the source
-`lila-lib` path compiles the library instead.
+`IF:LILA.HEP`; after the session has run a line, the source `lila-lib` path
+compiles the library instead.
 
 The SD card's `include ( first count -- )` remains the other source path: it
 reads 512-byte sectors (not slices) from the card and interprets them.

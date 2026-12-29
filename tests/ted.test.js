@@ -47,6 +47,13 @@ function boot(sectors = null) {
   const sim = new globalThis.Deep16Simulator();
   sim.loadProgram(mem);
   sim.spiFlash.mem.set(slices.bytes, SCREEN_BASE);
+  // The content-build fixture fills all 64 BF slots; leave the top slots
+  // erased so ted's fcreate and falloc saves have room in the 64-slot pool.
+  for (const slice of [61, 62, 63]) {
+    const off = SCREEN_BASE + slice * SLICE_BYTES;
+    sim.spiFlash.mem[off] = 0xFF;
+    sim.spiFlash.mem[off + 1] = 0xFF;
+  }
   if (sectors) sim.sdCard.sectors = sectors;
   Object.assign(sim.segmentRegisters, { CS: TED_SEG, DS: DATA_SEG, SS: DATA_SEG, ES: 0 });
   sim.registers[13] = 0xD000;

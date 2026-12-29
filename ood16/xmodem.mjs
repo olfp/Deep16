@@ -102,10 +102,20 @@ export function sttyArgs(device, baud = '115200', platform = process.platform) {
 export function createSerialIO(device, baud = '115200', {
   platform = process.platform, spawnSyncImpl = spawnSync,
 } = {}) {
-  const stty = spawnSyncImpl('stty', sttyArgs(device, baud, platform), { encoding: 'utf8' });
-  if (stty.error) throw new Error(`stty ${device}: ${stty.error.message}`);
-  if (stty.status !== 0) throw new Error(`stty ${device}: ${stty.stderr || stty.stdout}`);
+  // Open before running stty: macOS's AppleUSBFTDI driver resets the line
+  // speed to 9600 when the last descriptor closes, so a stty that exits
+  // before fs.openSync leaves the port at 9600. With our descriptor held
+  // open, stty's speed sticks.
   const fd = fs.openSync(device, fs.constants.O_RDWR | fs.constants.O_NOCTTY);
+  const stty = spawnSyncImpl('stty', sttyArgs(device, baud, platform), { encoding: 'utf8' });
+  if (stty.error) {
+    fs.closeSync(fd);
+    throw new Error(`stty ${device}: ${stty.error.message}`);
+  }
+  if (stty.status !== 0) {
+    fs.closeSync(fd);
+    throw new Error(`stty ${device}: ${stty.stderr || stty.stdout}`);
+  }
   return {
     read() {
       const one = Buffer.alloc(1);

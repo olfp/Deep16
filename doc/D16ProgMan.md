@@ -623,7 +623,7 @@ slice-addressed.
 
 #### 7 `fwrite` — program a slice
 
-`R1` = slice (0..511), `R4` = source offset in the caller's `DS`, and
+`R1` = slice (0..223), `R4` = source offset in the caller's `DS`, and
 `bd_count` = number of cells. A zero `bd_count` means 2,048 cells. The call
 erases the slice's 4 KiB sector and page-programs the cells. It returns
 `R0 = cells` written.
@@ -631,20 +631,22 @@ erases the slice's 4 KiB sector and page-programs the cells. It returns
 Errors:
 
 - `0xFFFF`/4 — the flash did not answer;
-- `0xFFFF`/5 — slice outside 0..511, or the source header has the
+- `0xFFFF`/5 — slice outside 0..223, or the source header has the
   write-protect bit set;
 - `0xFFFF`/6 — cell count above 2,048.
 
 #### 27 `fcreate` — create a slice
 
-`R1` = NUL-terminated name in the caller's `DS`, `R4` = type. Allocates a
-slice from the top of the BF pool, writes its header and a directory entry,
-and returns `R0` = new slice, `R1 = 0`. Failure returns `0xFFFF`/7 when no
-slice is free.
+`R1` = NUL-terminated name in the caller's `DS`, `R4` = type. Scans the
+64-slot BF pool (slices 1–63, highest first) for an erased slice header,
+writes its header and a directory entry, and returns `R0` = new slice,
+`R1 = 0`. Failure returns `0xFFFF`/7 when no slice is free. Slice 64 is the
+start of the IF volume and is never allocated.
 
 #### 28 `fdelete` — clear a directory entry
 
-`R1` = name. Clears the matching directory entry and returns `0`/`0`, or
+`R1` = name. Clears the matching directory entry, releases the file's slice
+chain (write-protected slices are left intact), and returns `0`/`0`, or
 `0xFFFF`/8 when the name is absent.
 
 #### 29 `fsize` — size of a slice
@@ -655,7 +657,7 @@ slice is free.
 - binary (`0x04`): the payload word count from the block header;
 - other types: 2,040.
 
-A slice outside 0..511 returns `0xFFFF`/6.
+A slice outside 0..223 returns `0xFFFF`/6.
 
 ### 3.4 Serial and device calls
 

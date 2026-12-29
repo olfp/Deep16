@@ -2,9 +2,9 @@
 
 Status: **layout and Phase 2–5 build 2026-12-18** (PUYA P25Q32H, 32 Mbit =
 4 MiB), with the D16D tile build. The parsed bitstream occupies the first
-434 KiB, the boot image sits at `0x080000`, the BF slice pool uses all 64 slots
-at `0x0A0000`, and the IF FAT12 volume fills `0x0E0000`–`0x3FFFFF` with 31
-files. The D16D boot image is the minimal `asm/boot.asm` kernel with no Forth;
+434 KiB, the boot image sits at `0x080000`, the BF slice pool uses 52 of its 64
+slots at `0x0A0000` (slots 52–63 stay erased for user BF files), and the IF
+FAT12 volume fills `0x0E0000`–`0x3FFFFF` with 45 files. The D16D boot image is the minimal `asm/boot.asm` kernel with no Forth;
 `FORTH.EXE` is an ordinary active-slot EXE on IF. Phase 2–5 (resident shell,
 IF `.EXE` packages, active/special slots, Ted special call and FAT
 attributes), the shell-first boot path and the `FORTH.EXE` split are validated
@@ -45,9 +45,9 @@ test suite also run revision B.
 | FPGA bitstream | `0x000000`–`0x06C80D` | 444,430 B (434 KiB) | parsed size of the ASCII `.fs` |
 | free gap | `0x06C80E`–`0x07FFFF` | 79,858 B | below the boot image |
 | boot image | `0x080000`–`0x09FFFF` | 128 KiB reserved, 76 KiB written | `0x13000`, 19 sectors |
-| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 64 used | `0x40000`, slices 0–63 |
-| BF free | `0x0DF000`–`0x0DFFFF` | 0 KiB | none |
-| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 31 files, 661 clusters |
+| BF slices | `0x0A0000`–`0x0DFFFF` | 64 slots; 52 used | `0x40000`, slices 0–63 |
+| BF free | `0x0D4000`–`0x0DFFFF` | 48 KiB | slices 52–63 (erased) |
+| IF FAT12 volume | `0x0E0000`–`0x3FFFFF` | 3,276,800 B (3.125 MiB) | 45 files, 752 clusters |
 
 The bitstream `.fs` is 3,557,209 bytes of ASCII; its parsed binary is 444,430
 bytes. The boot image is 76 KiB of flash; the rest of its 128 KiB window is
@@ -77,9 +77,9 @@ Lila heap file live on IF.
 | 24 | util-dict (DICT) | 5 |
 | 29 | asm-dict (DICT) | 1 |
 | 30 | lila-dict (DICT) | 17 |
-| 47 | lila-heap (HEAP) | 12 |
-| 59 | shbin (BINARY) | 5 |
-| | **total** | **64** |
+| 47 | shbin (BINARY) | 5 |
+| 52 | free (erased) | 12 |
+| | **total** | **64** (52 used + 12 free) |
 
 `buildSlices` refuses a shipping image above 64 slices, so the layout cannot
 silently grow into the IF base.
@@ -107,7 +107,7 @@ Native BDOS tests cover the storage surface needed by the built-in shell:
 
 ## Phase 2–5: resident shell, IF .EXE and special slots
 
-The kernel loads the native shell binary `shbin` (BF slices 59–62, type-4
+The kernel loads the native shell binary `shbin` (BF slices 47–51, type-4
 binary at segment `0x9000`) before any Forth source runs. Its interactive loop
 and commands (`dir`, `copy`, `rename`/`ren`, `delete`/`del`, `run`, `load`,
 `list`, `ted`, `help`, `cls`, `forth`, `shell`) are in `asm/shell.asm` — see
@@ -156,8 +156,9 @@ word has bit 15 set.
   `FORTH.EXE` is an ordinary active-slot EXE on IF (code `0x5000`, private data
   `0x6000`), with snapshots keyed to the FORTH.EXE build id.
 - Slice image: build `261218-1042 3870aaaf`, 64 slices / 262,144 bytes,
-  manifest `artifacts/image/slices.manifest.json`; the IF volume is 31 files /
-  661 clusters in `artifacts/image/if.bin`.
+  manifest `artifacts/image/slices.manifest.json`; the BF file is padded to the
+  full 64-slot window (262,144 bytes) with slices 52–63 erased; the IF volume is
+  45 files / 752 clusters in `artifacts/image/if.bin`.
 - Tile fit (2026-12-17, minimal boot image + FORTH.EXE split): Logic
   8,380/8,640 (6,428 LUT + 884 ALU), CLS 4,236/4,320 (84 free), BSRAM 26/26,
   registers 2,862/6,771, DSP 0.5/10, rPLL 2/2. PnR and bitstream generation

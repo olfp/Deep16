@@ -83,11 +83,13 @@ npm run flash:slices       # slices at 0x0A0000 + incremental IF at 0x0E0000
 #   -o 0x0A0000 artifacts/image/slices.bin
 ```
 
-The shipping BF image is **64 slices** (262,144 bytes): directory 0, start
-1–3, the write-protected SYSTEM `bdos` chapter 4–11, boot-dict 12–15, base
-16–23, util-dict 24–28, asm-dict 29, lila-dict 30–46, the 12-slice
-`lila-heap` 47–58 and the five-slice native shell binary `shbin` 59–63.
-The IF base follows immediately at slice 64.
+The BF window is **64 slices** (262,144 bytes). The shipping image uses 52
+slices: directory 0, start 1–3, the write-protected SYSTEM `bdos` chapter
+4–11, boot-dict 12–15, base 16–23, util-dict 24–28, asm-dict 29, lila-dict
+30–46 and the five-slice native shell binary `shbin` 47–51. Slots 52–63 are
+erased free slots for user BF files; the Lila heap fallback is not stored in
+BF (the primary copy is `IF:LILA.HEP`). The IF base follows immediately at
+slice 64.
 
 Every content object lives on IF as a FAT12 file: the Forth sources
 (`BASE.FTH`, `UTIL.FTH`, `SHELL.FTH`, `SHELLUI.FTH`, `DEV.FTH`, `SDEXP.FTH`, `LILA.FTH`,
@@ -96,7 +98,7 @@ the chess and snake sources, …), the executable apps (`TED.EXE`,
 (`PING.ULW`, `SWOOSH.ULW`), the Lila heap (`LILA.HEP`) and the chess GUI
 art/sound pack (`CHESSUI.BIN`). The host builder `scripts/make_dicts.mjs`
 writes `artifacts/if/` and `artifacts/image/if.bin`; the generated IF volume
-carries 31 files and 661 clusters. `TED.EXE` has FAT attribute `0xE0`; the
+carries 45 files and 752 clusters. `TED.EXE` has FAT attribute `0xE0`; the
 other `.EXE` files use archive `0x20`. The retired `fitdemo` demo and its
 `FITDEMO.BIN` asset are kept in `archive/fitdemo/`.
 
@@ -130,7 +132,7 @@ to sit above the compiler's control-flow placeholders.
 
 The optional math/table prelude is loaded with `!lib` (no argument; it always
 loads `lila-lib`). In a fresh Lila session the loop restores the prepared
-`lila-heap` object instead of compiling the source; the fixed-address
+`LILA.HEP` file from IF instead of compiling the source; the fixed-address
 snapshot holds the whole heap after `!lib`. Once the session has run any
 line, the guard refuses the snapshot and the source path compiles with a dot
 per line and a final `library loaded`. A missing or stale snapshot falls
@@ -155,7 +157,7 @@ banner. `s" name" save-dict` captures the running dictionary as a new DICT
 profile chain and reports its word and slice counts; the old entry is removed
 after the new one is in place. `npm run build:slices` regenerates `boot-dict`,
 the three module deltas (`util-dict`, `asm-dict`, `lila-dict`), the
-`lila-heap` snapshot, the IF content and `artifacts/image/if.bin`;
+`LILA.HEP` snapshot (on IF), the IF content and `artifacts/image/if.bin`;
 `npm run build:slices:source` writes the source-only image for debugging.
 `dict-err` holds 0 after a restore, or the failing guard number when the source
 path ran. The IDE loads the same `slices.bin` and takes the shipped build id
@@ -243,8 +245,8 @@ volume allocates files from the start and zero-fills the unused tail, so
 (`artifacts/image/.if.flashed.bin`) and rewrites only the prefix up to the
 last change, rounded to a 4 KB sector. An identical image is skipped, and an
 edit near the start of the volume costs one or two sectors instead of the
-whole volume. Set `IF_FULL=1` to force a complete rewrite after a failed or
-interrupted flash.
+whole volume. Set `IF_FULL=1` to rewrite the used prefix (up to the last
+non-zero byte, rounded to a 4 KB sector) after a failed or interrupted flash.
 
 | Flag | Region | Persistent |
 |---|---|---|

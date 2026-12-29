@@ -13,8 +13,9 @@ import { boot, directoryEntry, shipped, source, manifest, BASE, SLICE_WORDS, TYP
 const baseline = boot(source.bytes, { noUtil: true });
 const snapshot = boot(withStartMode(shipped, 0), { noUtil: true });
 
-test('the shipped image is the source image plus the DICT chains and heap', () => {
+test('the shipped image is the source image plus the DICT chains', () => {
   assert.ok(shipped.length > source.bytes.length, 'the snapshot adds slices');
+  assert.equal(shipped.length, 64 * 4096, 'the BF window is padded to 64 slots');
   assert.equal(shipped.length % 4096, 0);
   const entry = directoryEntry(shipped, 'boot-dict');
   assert.ok(entry, 'the directory lists boot-dict');
@@ -22,17 +23,27 @@ test('the shipped image is the source image plus the DICT chains and heap', () =
   const bdos = source.manifest.objects.bdos;
   assert.equal(entry.first, bdos.first + bdos.count,
                'the boot chain sits right after bdos');
-  const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0)
-    + manifest.objects['lila-heap'].count;
-  const chainBytes = shipped.length - source.bytes.length;
-  assert.equal(chainBytes, chainSlices * 4096, 'the chains and heap are the only insertion');
+  const chainSlices = manifest.dicts.reduce((n, d) => n + d.count, 0);
+  const usedBytes = manifest.slices * 4096;
+  const chainBytes = usedBytes - source.bytes.length;
+  assert.equal(chainBytes, chainSlices * 4096, 'the DICT chains are the only insertion');
   for (const name of ['start', 'bdos', 'base', 'boot-dict', 'util-dict',
-                      'asm-dict', 'lila-dict', 'lila-heap']) {
+                      'asm-dict', 'lila-dict', 'shbin']) {
     assert.ok(directoryEntry(shipped, name), `${name} is still in the directory`);
   }
-  const heap = directoryEntry(shipped, 'lila-heap');
-  assert.equal(heap.type, TYPES.HEAP, 'the library heap is a HEAP object');
-  assert.ok(manifest.objects['lila-heap'].words >= 20000, 'the snapshot carries the heap');
+  // The Lila heap is restored from IF:LILA.HEP; the BF copy is not shipped so
+  // the free tail of the 64-slot pool stays available to user BF files.
+  assert.equal(directoryEntry(shipped, 'lila-heap'), null,
+               'no BF lila-heap in the shipping directory');
+  assert.equal(manifest.objects['lila-heap'], undefined,
+               'no BF lila-heap in the shipping manifest');
+  const shbin = manifest.objects.shbin;
+  assert.equal(shbin.first + shbin.count, manifest.slices,
+               'shbin ends the used BF image');
+  assert.equal(manifest.slices, 52, '12 free BF slots remain');
+  for (let i = manifest.slices; i < 64; i++) {
+    assert.equal(shipped[4096 * i], 0xff, `free slice ${i} is erased`);
+  }
   for (const d of manifest.dicts) {
     const e = directoryEntry(shipped, d.name);
     assert.ok(e, `the directory lists ${d.name}`);

@@ -1726,7 +1726,7 @@ returns to `SP=0x1800`, with BDOS `DS` and `ES` restored:
 
 | Field | Value |
 |---|---|
-| `created` | `223` (first allocation from the top after the FLASHFAT/BDOS merge; was `511` before it) |
+| `created` | `63` (first free slice scanning down from slice 63 in the 64-slot BF pool; was `223` in the old 224-slot layout) |
 | `size` | `2040` (`fsize` text default for an erased slice) |
 | `read` | `0`; `buf[0] = 0x5003`, `buf[1] = 0xFFFF` (the new slice header) |
 | `deleted` | `0`; `e1 = 0`; directory entry removed |
@@ -1865,8 +1865,8 @@ across FAT12 clusters, remounts to force the flash write-back cache to flash,
 reads the file back byte-for-byte, checks its directory size, deletes it, and
 confirms both reopen and find report `-1` with `err = 5`. `SP` returns to
 `0x1800`. The SD/FAT32 `SdRoundTrip` and BF `FilesRoundTrip` fixtures also
-still pass in the merged layout; BF `fcreate` now returns slice `223` as its
-first allocation instead of `511`.
+still pass in the merged layout; BF `fcreate` now returns slice `63` as its
+first allocation in the 64-slot BF pool (slice `223` was the old 224-slot layout).
 
 ## 40. Synced main: BIOS source split and ISA revision B
 
@@ -2088,7 +2088,7 @@ trimmed text length.
 | Fixture | Result |
 |---|---|
 | `StringsOps.Mod` | `strings len=5 pos=3 extract=3 append=5 insert=7 delete=5 miss=-1 cap=1 ok=1` |
-| `FilesWrite.Mod` (`--slice`) | `files create=223 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
+| `FilesWrite.Mod` (`--slice`) | `files create=63 wrote=2048 size=5 bad=0 found=1 deleted=0 gone=-1 goneErr=2 ok=1` |
 | `SdWorkflow.Mod` (`--sd`) | `m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1` |
 
 The workflow fixture creates and writes `M2WORK.TXT`, renames it to

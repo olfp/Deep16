@@ -256,7 +256,7 @@ variable gentry drop
     then drop
   loop drop ;
 : slice-alloc ( -- n )
-  512 1 do i slice
+  64 1 do i slice
     dup @ 0xffff = if drop i unloop exit then
     slice-valid? 0= if i unloop exit then
   loop 0 ;

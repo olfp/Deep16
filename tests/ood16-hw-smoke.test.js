@@ -157,9 +157,19 @@ test('openSerial and xmodem use -F on Linux and -f on macOS', () => {
   assert.throws(() => openSerial('/dev/does-not-exist-hw-smoke', '115200', {
     platform: 'darwin', spawnSyncImpl: fakeSpawn,
   }), /ENOENT/);
+  // The descriptor is opened before stty runs so the baud survives on macOS
+  // FTDI ports; a stty failure still closes it and reports stty's error.
+  const serial = openSerial('/dev/null', '115200', {
+    platform: 'darwin', spawnSyncImpl: fakeSpawn,
+  });
+  serial.close();
   assert.ok(calls.some((c) => c[0] === 'stty' && c[1] === '-f'));
+  assert.throws(() => openSerial('/dev/null', '115200', {
+    platform: 'darwin',
+    spawnSyncImpl: () => ({ status: 1, stdout: '', stderr: 'no device' }),
+  }), /no device/);
   // createSerialIO shares the platform-aware argv helper and reports stty errors.
-  assert.throws(() => createSerialIO('/dev/does-not-exist', '115200', {
+  assert.throws(() => createSerialIO('/dev/null', '115200', {
     platform: 'darwin',
     spawnSyncImpl: () => ({ status: 1, stdout: '', stderr: 'no device' }),
   }), /no device/);

@@ -4432,7 +4432,7 @@ boot_script:
     .string ": screen"
     .string "  es ! 0 en !"
     .string "  begin"
-    .string "    en @ 223 > if exit then"
+    .string "    en @ 63 > if exit then"
     .string "    es @ slice dup slice-valid? 0= if drop exit then drop"
     .string "    slice-buf 8 cells + 2040 evaluate-slice"
     .string "    slice-buf slice-link dup es ! 0xffff = if exit then"

@@ -4645,7 +4645,7 @@ create l-ops
   slice-buf 1 cells + @ l-heapnext !
   begin l-heapleft @ 0> while
     l-heapnext @ 0xffff = if l-heap-fail exit then
-    l-heapnext @ 512 > if l-heap-fail exit then
+    l-heapnext @ 63 > if l-heap-fail exit then
     l-heapnext @ slice drop
     l-heapleft @ 2040 min dup l-hn !
     slice-buf 8 cells + l-hdst @ rot hmove-cells

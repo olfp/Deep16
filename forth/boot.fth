@@ -84,7 +84,7 @@ create slice-write-prim 0x4988 ,
 : screen
   es ! 0 en !
   begin
-    en @ 223 > if exit then
+    en @ 63 > if exit then
     es @ slice dup slice-valid? 0= if drop exit then drop
     slice-buf 8 cells + 2040 evaluate-slice
     slice-buf slice-link dup es ! 0xffff = if exit then

@@ -18,23 +18,24 @@ The on-board 4 MiB P25Q32H config flash holds four regions:
 | Bitstream | `0x000000`–`0x06C80D` | ~434 KiB | FPGA configuration `.fs`; gap to `0x07FFFF` |
 | Boot image | `0x080000`–`0x09FFFF` | 128 KiB window | 76 KiB format-2 image (`0x13000` bytes), `0xFF` padded |
 | BF slices | `0x0A0000`–`0x0DFFFF` | 64 × 4 KiB | slice catalog, boot modules, dictionaries and `shbin` |
-| IF FAT12 | `0x0E0000`–`0x3FFFFF` | 3.125 MiB | writable internal FAT12 volume, 33 files / 682 clusters in the shipping build |
+| IF FAT12 | `0x0E0000`–`0x3FFFFF` | 3.125 MiB | writable internal FAT12 volume, 45 files / 752 clusters in the shipping build |
 
-Slice `n` lives at `0x0A0000 + n*0x1000`. The shipping BF image uses 63 of the
-64 slots; slot 63 is free:
+Slice `n` lives at `0x0A0000 + n*0x1000`. The shipping BF image fills 52 of
+the 64 slots (the 64-slot window is written as 262,144 bytes, with the tail
+erased); slots 52–63 are free for user-created BF files:
 
 | Slices | Object | Contents |
 |---:|---|---|
 | 0 | `directory` | master catalog (write-protected) |
-| 1–4 | `start` | `forth/start.fth` + dict loader + `bx` helpers + `start-tail.fth` |
-| 5–12 | `bdos` | full 42-function BDOS/FAT chapter (`SYSTEM`, write-protected) |
-| 13–15 | `boot-dict` | DICT snapshot of the base dictionary |
+| 1–3 | `start` | `forth/start.fth` + dict loader + `bx` helpers + `start-tail.fth` |
+| 4–11 | `bdos` | full 42-function BDOS/FAT chapter (`SYSTEM`, write-protected) |
+| 12–15 | `boot-dict` | DICT snapshot of the base dictionary |
 | 16–23 | `base` | source fallback: `essentials` + `sd-base` |
 | 24–28 | `util-dict` | DICT delta: utilities, `dev`, `sd-expansion`, `shell` wrappers |
 | 29 | `asm-dict` | DICT delta: the on-device assembler |
 | 30–46 | `lila-dict` | DICT delta: the LILA compiler |
-| 47–58 | `lila-heap` | HEAP snapshot of the LILA library heap |
-| 59–62 | `shbin` | native assembly shell binary (type-4, segment `0x9000`) |
+| 47–51 | `shbin` | native assembly shell binary (type-4, segment `0x9000`) |
+| 52–63 | free | erased slots for BF `fcreate`/`falloc` (the Lila heap is `IF:LILA.HEP`) |
 
 Every source, executable, sample, the LILA heap file and the packed graphics
 assets live on the **IF** FAT12 volume as 8.3 files: `BASE.FTH`, `UTIL.FTH`,
@@ -178,7 +179,7 @@ device (`0` = SD, `1` = IF); changing it invalidates open FAT handles.
 | `util-dict` | BF DICT | delta with utilities, `dev`, `sd-expansion` and the Forth shell command wrappers; source fallback `utilities`/`dev`/`sd-expansion`/`shell` |
 | `asm-dict` | BF DICT | delta for the on-device assembler; source fallback `asm` |
 | `lila-dict` | BF DICT | delta for the LILA compiler; source fallback `lila`, then start Lila |
-| `lila-heap` / `LILA.HEP` | BF HEAP / IF file | prepared LILA library heap restored for a fresh session; source fallback compiles `lila-lib` |
+| `LILA.HEP` | IF file | prepared LILA library heap restored for a fresh session; source fallback compiles `lila-lib` (the BF HEAP fallback is not shipped so BF user slots stay free) |
 
 At the Forth prompt:
 
@@ -257,7 +258,8 @@ truncation before copying chunks. Loading variants:
   bodies, with `load` kept Forth-side because it evaluates source.
 - Lila starts only from `start-mode` 3 (or by loading `lila` from Forth);
   `!lib` loads `lila-lib`, and a fresh session restores the prepared
-  `lila-heap` snapshot from BF or `LILA.HEP` on IF.
+  heap snapshot from `IF:LILA.HEP` (there is no BF `lila-heap` slice in the
+  shipping image; BF slots 52–63 are free for user BF files).
 
 ## 4. Shell command reference
 
