@@ -185,28 +185,46 @@ pair.
 At `shell> `, type `menu` (resident shell handler id 13) to open the thin
 TP3-style menu. It keeps Work and Main filenames (default `IF:HELLO.MOD`) and
 a Volume (`IF`/`SD`), and normalizes bare names by prefixing the selected
-volume and appending `.MOD`.
+volume and appending `.MOD`. The derived executable for Main uses up to 7 base
+characters plus `2`; the shell adds `.EXE` when running it (for example
+`IF:HELLO.MOD` → `IF:HELLO2.EXE`).
 
 | Key | Action |
 |---|---|
-| `E` | Launch `TED.EXE` for editing through the normal `ted` startup block. |
-| `C` | Print the hosted compile handoff `host: node ood16/board-build.mjs --source <main> --run` and return to the shell prompt. |
-| `R` | Run the derived `NNNNNNN2.EXE` for the current Main file. |
-| `S` | Print the menu options. |
+| `E` | Launch `TED.EXE` for the Work file through the normal `ted` startup block; return to the menu on exit. |
+| `C` | Print `compile: <Main>` and `host: node ood16/board-build.mjs --source <Main> --run`, then exit the menu to the shell prompt. |
+| `R` | Run the derived executable for the current Main file (e.g. `HELLO2.EXE`). |
+| `S` | Print the current options/volume state (e.g. `options: volume SD`). |
 | `D` | List the selected volume. |
-| `Q` | Exit the menu. |
+| `Q` | Exit the menu to the shell prompt. |
 | `O` | Toggle the volume between `IF` and `SD`. |
-| `W` | Set the Work filename. |
-| `M` | Set the Main filename. |
+| `W` | Prompt for and set the Work filename. |
+| `M` | Prompt for and set the Main filename, deriving its executable name. |
 | `L` | List the Main file. |
+
+The on-screen legend currently prints `E edit  C compile  R run  S save  O
+options` / `W work  M main  D dir  L list  Q quit`; in this build the actual
+handlers are `O` for volume toggle and `S` for printing options/status.
 
 `C` currently reports the host compile command rather than compiling on the
 board; run that command on the MacBook host, then use `R` for a derived
 executable already present on the selected volume. Menu output is printed
 through the shell console (mirrored over UART once serial mirroring is
 enabled). Ted's own full-screen output is drawn directly to the tile map and
-is not mirrored to UART; watch the DVI/tile display for edits. See
-`OOD16M3PLAN.md` for the remaining host compile/diagnostic bridge work.
+is not mirrored to UART; watch the DVI/tile display for edits. Ted reports
+`buffer full` when an insertion overflows its 32 KB buffer and `source too
+large` for oversized BF/FAT loads; these status messages are simulator-tested
+and need the next IF flash (`TED.EXE` built after `d334144`) for hardware
+validation. See `OOD16M3PLAN.md` for the remaining host compile/diagnostic
+bridge work.
+
+Hardware record (2026-12-30): `menu` passed UART validation on
+`/dev/cu.usbserial-101` at `115200` after flashing slices: SYNC OK, MENU
+SCREEN OK, DIR IF OK, MAIN NAME OK, VOLUME TOGGLE OK, OPTIONS OK, and COMPILE
+HANDOFF OK (`compile: SD:HELLO.TXT` plus
+`host: node ood16/board-build.mjs --source SD:HELLO.TXT --run`, returning to
+`shell> `). The flashed shell code is identical to the current tree; the board
+IF volume still carries the pre-Ted-hardening `TED.EXE` until re-flashed.
 
 ## 8. Troubleshooting
 
