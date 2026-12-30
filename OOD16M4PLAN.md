@@ -1,8 +1,10 @@
 # OOD16 M4 self-host plan
 
-Status: Stage 5 pointers and runtime traps landed and simulator-verified
-(2026-12-30).  M3 IDE polish and hardware/Ted validation are deferred; the
-native compiler is the active track.
+Status: Stages 0–5 (scanner, parser/symbols, AST/emitter, procedures,
+records/arrays/loops, pointers/runtime traps) plus the working-set/high-data
+scaling landed and simulator-verified (2026-12-30); Linker.Mod is next.  M3
+IDE polish and hardware/Ted validation are deferred; the native compiler is
+the active track.
 
 ## Bring-up layout
 
@@ -26,9 +28,7 @@ the old shared-64K data boundary and all compiler data lies in low DS offsets
 again.  Default `0xC000/0xD000` layout of shipped M2 fixtures is unchanged
 (covered by `tests/ood16-exe.test.js`).
 
-## Stages 0–4 — scanner, parser/symbols, AST/emitter, procedures, records/arrays
-
-## Stage 5 — pointers and runtime traps (landed 2026-12-30)
+## Stages 0–5 — scanner, parser/symbols, AST/emitter, procedures, records/arrays, pointers/traps (landed 2026-12-30)
 
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
@@ -76,8 +76,9 @@ It emits and simulates:
 - `TrapBounds`, `TrapNil`, `TrapAssert`: runtime trap halts before the
   offending write/statement
 
-Hardware execution of the M4 compiler is not attempted yet; the simulator is
-the oracle.
+Targeted ood16 tests pass: 38 pass, 0 fail (~43s on the Mac host; longer on
+the Linux dev box).  Hardware execution of the M4 compiler is not attempted
+yet; the simulator is the oracle.
 
 Current compiler build: 147,946 bytes, code `0xc885` words at `CS=0x5000`,
 data `0x5863` words at `DS=0x6000:0x2000` (ending `0x7863`).  `Source.Mod`
