@@ -2,7 +2,7 @@
 
 Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
 and service-base decisions; updated 2026-12-30 with M3 hardware validation and
-M4 procedure/frame status. Supersedes the schedule in §§6–8 of the shared
+M4 records/arrays/loops status. Supersedes the schedule in §§6–8 of the shared
 planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
 goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
 `OOD16VOC.md` (the voc backend decision), `OOD16M3PLAN.md` (Ted/menu M3 plan),
@@ -365,54 +365,68 @@ produces byte-identical output to the hosted build for the full fixture suite.
 Self-hosting the frontend first is deliberate: it is the least likely part to
 need redesign under §2.5.
 
-**Status (2026-12-30):** in progress; Stages 0–3 (scanner, parser/symbols,
-AST/emitter, and procedures/frames/calls) plus working-set/high-data scaling
-landed; expanded emitter coverage (arrays/records/fields, FOR/LOOP/EXIT,
-DIV/MOD/traps) and linker next. `OOD16M4PLAN.md` holds the bring-up details:
+**Status (2026-12-30):** in progress; Stages 0–4 (scanner, parser/symbols,
+AST/emitter, procedures/frames/calls, records/arrays/loops/DIV-MOD) plus the
+working-set/high-data scaling landed; pointers/runtime traps and linker next.
+`OOD16M4PLAN.md` holds the bring-up details:
 - `ood16/compiler/{Tokens,Source,Ast,Symbols,Scanner,Parser,Emitter,Ood16Comp}.Mod`
   build through hosted `voc` with `node ood16/build-compiler.mjs` into an
-  active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0xA800`);
+  active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x2000`);
   target layout remains `0xC000`/`0xD000`.
-- `ood16/link-asm.mjs --data`, `--halt-stub`, and `ood16/make-exe.mjs`
-  `codeSeg`/`dataSeg`/`dataStart` implement that layout; default M2 fixture
-  output is unchanged. `link-asm` expands high `LWI <Module>_D+off` loads and
-  high symbolic `LDI` code labels above `0x7FFF` into the two-instruction
-  `LDI`/`MOV` recipe; `--halt-stub` matches the `make-exe` return-stub word
-  count (`EXE_RETURN_STUB_WORDS`) so code-label expansion agrees with the
-  packaged layout while low-address fixtures remain byte-identical.
-- `Source.Mod` buffers 28 KiB logical source packed two characters per cell
-  (14 KiB words plus a 512-cell read buffer); `Symbols` tracks scope/owner,
-  procedure parameter/local metadata, FP offsets and global data offsets
-  (256-entry bring-up capacity); `Ast` stores 256 bring-up nodes.
-- `Parser` builds module-body and procedure-body AST with procedure roots;
-  `Emitter` emits standalone Deep16 asm for scalar integer/BOOLEAN module
-  bodies and procedures: globals/locals/parameters, value and `VAR` params,
-  calls, recursion, `RETURN`, expressions/assignments, comparisons, `IF`,
-  `WHILE` and `REPEAT` (explicit delay slots, R0 result convention,
-  OPV16-compatible frames, `LDI`/`MOV` materialisation). `Ood16Comp` appends
-  the listing between `; ood16 asm begin` and `; ood16 asm end` when the body
-  and procedures are in the emitter subset.
+- Active-slot code and DS now use independent 64 K-word namespaces:
+  `link-asm --data-org 0x100000` gives compiler data an assembler namespace
+  while `.equ <Module>_D` stays a runtime DS offset, and `make-exe`
+  `dataNamespace: 0x100000` / `dataStart: 0x2000` splits the packaged chunks
+  back out. Code can grow across the old shared-64K boundary while all
+  compiler statics return to low DS offsets (`0x2000` upward).
+- `link-asm` also expands high `LWI <Module>_D+off` loads and high symbolic
+  `LDI` code labels above `0x7FFF` into the two-instruction `LDI`/`MOV`
+  recipe; `--data`, `--data-org`, `--halt-stub` and `make-exe`
+  `codeSeg`/`dataSeg`/`dataStart`/`dataNamespace` all agree on the layout.
+  Default `0xC000`/`0xD000` M2 fixture output is unchanged (covered by
+  `tests/ood16-exe.test.js`), and low-address fixtures stay byte-identical.
+- `Source.Mod` buffers 30 KiB logical source packed two characters per cell
+  (15 KiB words plus a 512-cell read buffer). `Symbols` tracks scope/owner,
+  procedure parameter/local metadata, FP offsets, global data offsets and
+  type/field metadata (scalar/record/array/pointer sizes and field offsets);
+  bring-up limits are 256 symbols, 64 types and 96 fields. `Ast` stores 256
+  bring-up nodes.
+- `Parser` builds module-body and procedure-body AST with procedure roots and
+  type/field descriptors; `Emitter` emits standalone Deep16 asm for scalar
+  INTEGER/BOOLEAN module bodies and procedures: globals/locals/parameters,
+  value and `VAR` params, calls/recursion/`RETURN`, record fields, fixed-array
+  indexing, `DIV`/`MOD`, `FOR`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`, comparisons and
+  `IF` (explicit delay slots, R0 result convention, OPV16-compatible frames,
+  `LDI`/`MOV` materialisation). `Ood16Comp` appends the listing between
+  `; ood16 asm begin` and `; ood16 asm end` when the body and procedures are
+  in the emitter subset.
 - `tests/ood16-compiler.test.js` builds with hosted `voc`, runs `OOD16C.EXE`
   from the resident shell in the simulator, and checks a rich fixture's symbol
   report, `IfRoundTrip.Mod` (49 symbols), three diagnostics, the missing-file
-  error, and on-device self-parses of `Parser.Mod` (180 symbols, 23,750 bytes)
+  error, and on-device self-parses of `Parser.Mod` (212 symbols, 27,519 bytes)
   and `Scanner.Mod`. It emits and runs `Tiny` (`x=3, y=11`), `Control`
-  (`i=1, s=10`), `Calls` (`r=6`), `Locals` (`r=10`), `Rec` (`r=120`) and
-  `VarPar` (`v=42`). Targeted ood16 tests pass: 38 pass, 0 fail (~22s on the
-  Mac host; longer on the Linux dev box). Hardware execution of the M4
-  compiler is not attempted yet; the simulator is the oracle.
-- Current build: 118,080 bytes, code `0x966d` words at `CS=0x5000`, data
-  `0x5026` words at `DS=0x6000:0xA800` (ending `0xf826`).
+  (`i=1, s=10`), `Calls` (`r=6`), `Locals` (`r=10`), `Rec` (`r=120`),
+  `VarPar` (`v=42`), `Loops` (`i=6, s=3`), `DivMod` (`17, 5, -3, -2, 3, 2`),
+  `Records` (`p.x=3, p.y=4, r=7`), `Arrays` (`0..16`, `i=5`, `s=29`,
+  `big.n=9`), `Sign` (signed comparisons/BOOLEANs), and a custom `ForTest` with
+  ascending/negative-`BY` `FOR` loops summing to `30`. Targeted ood16 tests
+  pass: 38 pass, 0 fail (~35s on the Mac host; longer on the Linux dev box).
+  Hardware execution of the M4 compiler is not attempted yet; the simulator is
+  the oracle.
+- Current build: 139,452 bytes, code `0xb7f3` words at `CS=0x5000`, data
+  `0x585e` words at `DS=0x6000:0x2000` (ending `0x785e`).
 - OPV16 constraints found during bring-up: no boolean `AND`/`OR` (nested
   `IF`s or a `Both` helper), no imported-variable relocation (use
   accessors/records or arguments), 64 string literals per module (numeric
-  keyword/operator ids in `Tokens`; helper procedures for repeated emitter
-  mnemonics), no supported `MOD 2` (use `v - (v DIV 2) * 2`), and forward
-  declarations require the full procedure signature. The assembler's `JMP`
-  takes a register, so unconditional label jumps use `CMP R0, R0; JZ label;
-  NOP`. `LWI`/`LDI` only reach `0x7FFF`; linker expansion covers data and
-  code addresses above `0x8000`. Compiler code grows up to data base `0xA800`,
-  and `--halt-stub` must match the packaged return stub.
+  keyword/operator ids in `Tokens`, numeric builtin type names, helper
+  procedures for repeated emitter mnemonics), no supported `MOD 2` (use
+  `v - (v DIV 2) * 2`), and forward declarations require the full procedure
+  signature. The assembler's `JMP` takes a register, so unconditional label
+  jumps use `CMP R0, R0; JZ label; NOP`. `FOR` currently requires a constant
+  `BY` step (literal or unary minus); pointer/bounds runtime traps remain
+  deferred. `LWI`/`LDI` only reach `0x7FFF`; linker expansion covers data and
+  code addresses above `0x8000`, and `--halt-stub` must match the packaged
+  return stub.
 
 **Note:** `js/deep16_linker.js` is a Node build-time tool. Self-hosting needs
 its relocation and constant-pool logic running on device, in PSRAM, with its

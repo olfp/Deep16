@@ -1,8 +1,10 @@
 # OOD16 M4 self-host plan
 
-Status: Stage 4 records, arrays, loops and DIV/MOD landed and
-simulator-verified (2026-12-30).  M3 IDE polish and hardware/Ted validation
-are deferred; the native compiler is the active track.
+Status: Stages 0–4 (scanner, parser/symbols, AST/emitter, procedures,
+records/arrays/loops/DIV-MOD) plus the working-set/high-data scaling landed and
+simulator-verified (2026-12-30); pointers/runtime traps and linker next.  M3
+IDE polish and hardware/Ted validation are deferred; the native compiler is
+the active track.
 
 ## Bring-up layout
 
@@ -26,9 +28,7 @@ the old shared-64K data boundary and all compiler data lies in low DS offsets
 again.  Default `0xC000/0xD000` layout of shipped M2 fixtures is unchanged
 (covered by `tests/ood16-exe.test.js`).
 
-## Stages 0–3 — scanner, parser/symbols, AST/emitter, procedures
-
-## Stage 4 — records, arrays, loops and DIV/MOD (landed 2026-12-30)
+## Stages 0–4 — scanner, parser/symbols, AST/emitter, procedures, records/arrays/loops (landed 2026-12-30)
 
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
@@ -38,7 +38,7 @@ the ignored `ood16/build/OOD16C.EXE`).
 |---|---|
 | `Tokens.Mod` | token categories, numeric keyword/operator ids and `Token` record (kind, id, start, len, line, col) |
 | `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into a packed two-characters-per-cell buffer (30 KiB logical, 15 KiB words plus a 512-cell read buffer); `Length`/`CharAt` accessors |
-| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata, FP offsets and type/field metadata (scalar, record, array, pointer; sizes and field offsets) |
+| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata, FP offsets and type/field metadata (scalar, record, array, pointer; sizes and field offsets); 256 symbols, 64 types, 96 fields |
 | `Ast.Mod` | AST/IR node store (`kind`, `a..e`) for expressions, statements, sequences and argument lists; 256-node bring-up capacity |
 | `Scanner.Mod` | Oberon-2 lexer: identifiers, keywords, decimal/hex numbers, `0X`/`NNNX` char literals, strings, nested `(* *)` comments, operators, line/column tracking |
 | `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; builds module-body and procedure-body AST, records type descriptors, record fields/offsets, array bounds and sizes, procedure roots/parameter metadata and the first diagnostic position |
@@ -72,8 +72,9 @@ It emits and simulates:
 - `Sign`: `-5`, `3`, comparisons and `NOT`/BOOLEAN
 - custom `ForTest`: ascending and negative-`BY` `FOR` loops, sum `30`
 
-Hardware execution of the M4 compiler is not attempted yet; the simulator is
-the oracle.
+Targeted ood16 tests pass: 38 pass, 0 fail (~35s on the Mac host; longer on
+the Linux dev box).  Hardware execution of the M4 compiler is not attempted
+yet; the simulator is the oracle.
 
 Current compiler build: 139,452 bytes, code `0xb7f3` words at `CS=0x5000`,
 data `0x585e` words at `DS=0x6000:0x2000` (ending `0x785e`).  `Source.Mod`
