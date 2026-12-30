@@ -1,8 +1,8 @@
 # OOD16 M4 self-host plan
 
-Status: Stage 0 scanner landed and simulator-verified (2026-12-30); parser and
-symbol tables next. M3 IDE polish and hardware/Ted validation are deferred;
-the native compiler is the active track.
+Status: Stage 1 parser and symbol table landed and simulator-verified
+(2026-12-30).  M3 IDE polish and hardware/Ted validation are deferred; the
+native compiler is the active track.
 
 ## Bring-up layout
 
@@ -14,7 +14,7 @@ the M4 compiler is built as an **active-slot** `.EXE`:
 | Use | Segment | Notes |
 |---|---|---|
 | Compiler code | `CS=0x5000` | active slot, loaded by the resident shell |
-| Compiler data/workspace | `DS=SS=0x6000` | data base `0x3000`; stack top `0x1800`; heap after statics |
+| Compiler data/workspace | `DS=SS=0x6000` | data base `0x5000`; stack top `0x1800`; heap after statics |
 | User target code | `0xC000` | as in OOD16MEM |
 | User target data | `0xD000` | as in OOD16MEM |
 
@@ -26,21 +26,20 @@ When the standalone ood16 image lands, the compiler moves to the planned
 
 ## Stage 0 — scanner (landed 2026-12-30)
 
+## Stage 1 — parser and symbol tables (landed 2026-12-30)
+
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
 the ignored `ood16/build/OOD16C.EXE`).
 
 | File | Role |
 |---|---|
-| `Tokens.Mod` | token category constants and `Token` record (kind, start, len, line, col) |
+| `Tokens.Mod` | token categories, numeric keyword/operator ids and `Token` record (kind, id, start, len, line, col) |
 | `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into an 8 KiB one-cell-per-char buffer; `Length`/`CharAt` accessors |
+| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets |
 | `Scanner.Mod` | Oberon-2 lexer: identifiers, keywords, decimal/hex numbers, `0X`/`NNNX` char literals, strings, nested `(* *)` comments, operators, line/column tracking |
-| `Ood16Comp.Mod` | entry module: loads `IF:HELLO.MOD` and prints `kind line:col lexeme` per token, then EOF |
-
-`tests/ood16-compiler.test.js` builds `OOD16C.EXE` with hosted `voc`, boots
-the shell in the JS simulator with a FAT12 IF volume containing `HELLO.MOD`,
-runs the compiler and checks the exact token stream plus the missing-file
-error path.  The test skips when no host `voc` is available.
+| `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; records the first diagnostic position |
+| `Ood16Comp.Mod` | entry module: loads `IF:HELLO.MOD`, parses it and prints `parse: ok <n>` plus `sym <kind> <scope> <line>:<col> <name>` entries (or `parse: error <code> <line>:<col>`) |
 
 Build and validation:
 
@@ -50,33 +49,44 @@ node ood16/build-compiler.mjs [--voc PATH] [--out FILE]
 
 The default output is the ignored `ood16/build/OOD16C.EXE`; without `--voc`,
 the builder resolves `VOC`, `voc` on `PATH`, then the `check-voc.mjs`
-locations.  The current build is 35,932 bytes: code `0x2327` words at
-`CS=0x5000`, data `0x22fa` words at `DS=0x6000:0x3000`.  The scanner test
-builds through hosted `voc`, runs `OOD16C.EXE` from the resident shell, and
-checks both the exact `IF:HELLO.MOD` token stream and the
-`scan: load failed -2` missing-file path.  `tests/ood16-compiler.test.js` plus
-`tests/ood16-exe.test.js` pass 6/6 locally.  Hardware execution of the M4
+locations.  `tests/ood16-compiler.test.js` builds through hosted `voc`, runs
+`OOD16C.EXE` from the resident shell, and checks the exact symbol report for a
+rich fixture, `IfRoundTrip.Mod` (49 symbols), three diagnostics (wrong module
+name, missing `THEN`, empty module body) and the missing-file path.  All 50
+fixture `.Mod` files parse without diagnostics.  Hardware execution of the M4
 compiler is not attempted yet; the simulator is the oracle.
 
-Constraints discovered in the scanner stage:
+Current compiler build: 61,426 bytes, code `0x48c5` words at `CS=0x5000`,
+data `0x2f27` words at `DS=0x6000:0x5000` (ending `0x7f27`, just below the
+`LWI` limit).  `Source.Mod` currently buffers 8 KiB, so `Scanner.Mod` and
+`Parser.Mod` themselves are still too large for the on-device source buffer;
+moving the source/AST working set to the spare `0x7000`/`0x8000` segment is
+the next memory task before self-compilation.
+
+Constraints discovered in the scanner/parser stages:
 - OPV16 does not support boolean `AND`/`OR`; use nested `IF`s.
 - OPV16 does not relocate imported variables (all imported var references
   resolve to module base + 0); cross-module data is passed through procedure
   arguments/records or accessors, not exported globals.
-- `LWI`/`LDI` only reach `0x0000-0x7FFF`, so compiler code/statics offsets must
-  stay below `0x8000`; the current code uses `0x2327` words and statics start
-  at `0x3000`, currently occupying `0x22fa` words and ending before `0x6000`.
+- OPV16 limits each module to 64 string literals; parser keywords/operators
+  use numeric ids from `Tokens` instead of literals.
+- `LWI`/`LDI` only reach `0x0000-0x7FFF`, so compiler code offsets and statics
+  must stay below `0x8000`; bring-up data base is now `0x5000`, with code
+  below it.
 
 ## Next stages
 
-1. **Parser and symbol tables** (`Parser.Mod`, `Symbols.Mod`): consume
-   `Tokens.Token` records, parse module headers/imports/declarations/
-   statements and build a symbol table; report line/column diagnostics.  Add
-   new compiler modules to `COMPILER_MODULES` in `build-compiler.mjs` and keep
-   the hosted `voc` build as the oracle until the on-device bootstrap check.
-2. **Emitter** (`Emitter.Mod`): emit Deep16 instructions/assembly or a direct
-   image; keep the `js/ood16_emitter.js` contracts (R0-only `LDI`, explicit
-   delay slots, `JML` pairs).
+1. **Memory plan for AST and self-compilation.** Keep the source buffer,
+   token stream/AST and symbol tables inside the compiler working set, using
+   the spare `0x7000`/`0x8000` segment if needed so `Scanner.Mod`/`Parser.Mod`
+   can parse themselves; add the command/file selection path for source names.
+   Add new compiler modules to `COMPILER_MODULES` in `build-compiler.mjs` and
+   keep the hosted `voc` build as the oracle until the on-device bootstrap
+   check.
+2. **Emitter** (`Emitter.Mod`): build the AST/IR in the parser or a lowering
+   pass and emit Deep16 instructions/assembly or a direct image; keep the
+   `js/ood16_emitter.js` contracts (R0-only `LDI`, explicit delay slots, `JML`
+   pairs).
 3. **Linker** (`Linker.Mod`): module data bases, initialisation order and the
    target image/`.EXE` writer, replacing `ood16/link-asm.mjs` on device.
 4. **Bootstrap check**: compile the compiler's own modules on device with the

@@ -1,32 +1,50 @@
 MODULE Ood16Comp;
-(* M4 bootstrap compiler entry.  This first stage loads IF:HELLO.MOD and
-   prints the scanner's token stream: kind line:col lexeme, then EOF. *)
+(* M4 bootstrap compiler entry.  Stage 1 parses IF:HELLO.MOD, fills the
+   symbol table and prints the module/import/type/var/procedure symbols. *)
 
-  IMPORT Source, Scanner, Tokens, Out;
+  IMPORT Source, Symbols, Parser, Out;
 
-  VAR i, n: INTEGER; t: Tokens.Token;
+  VAR i, j, n, ns, nl, start, len: INTEGER;
 BEGIN
   n := Source.Load("HELLO.MOD");
   IF n < 0 THEN
     Out.String("scan: load failed "); Out.Int(n, 0); Out.Ln
   ELSE
-    Scanner.Init;
-    REPEAT
-      Scanner.Next(t);
-      Out.Int(t.kind, 0);
+    Parser.ParseProgram;
+    IF Parser.Errors() > 0 THEN
+      Out.String("parse: error ");
+      Out.Int(Parser.ErrorCode(), 0);
       Out.Char(" ");
-      Out.Int(t.line, 0);
+      Out.Int(Parser.ErrorLine(), 0);
       Out.Char(":");
-      Out.Int(t.col, 0);
-      IF t.kind # Tokens.Eof THEN
-        Out.Char(" ");
-        i := 0;
-        WHILE i < t.len DO
-          Out.Char(Source.CharAt(t.start + i));
-          i := i + 1
-        END
-      END;
+      Out.Int(Parser.ErrorCol(), 0);
       Out.Ln
-    UNTIL t.kind = Tokens.Eof
+    ELSE
+      ns := Symbols.Count();
+      Out.String("parse: ok ");
+      Out.Int(ns, 0);
+      Out.Ln;
+      i := 0;
+      WHILE i < ns DO
+        Out.String("sym ");
+        Out.Int(Symbols.Kind(i), 0);
+        Out.Char(" ");
+        Out.Int(Symbols.ScopeOf(i), 0);
+        Out.Char(" ");
+        Out.Int(Symbols.Line(i), 0);
+        Out.Char(":");
+        Out.Int(Symbols.Col(i), 0);
+        Out.Char(" ");
+        start := Symbols.Start(i);
+        len := Symbols.Len(i);
+        j := 0;
+        WHILE j < len DO
+          Out.Char(Source.CharAt(start + j));
+          j := j + 1
+        END;
+        Out.Ln;
+        i := i + 1
+      END
+    END
   END
 END Ood16Comp.

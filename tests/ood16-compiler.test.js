@@ -1,6 +1,7 @@
 // M4 bootstrap compiler: hosted voc builds the active-slot compiler, the
-// resident shell loads it at CS=0x5000/DS=0x6000, and the scanner reads
-// IF:HELLO.MOD through the BDOS FAT layer and prints its token stream.
+// resident shell loads it at CS=0x5000/DS=0x6000, and the parser reads
+// IF:HELLO.MOD through the BDOS FAT layer, checks the syntax and fills the
+// symbol table.  The test also pins a diagnostic and the missing-file path.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,89 +15,64 @@ let compilerVoc = null;
 try { compilerVoc = resolveCompilerVoc(); } catch { /* skip below */ }
 
 const SOURCE = [
-  'MODULE Scan; (* outer (* nested *) comment *)',
-  'IMPORT Out;',
-  'VAR x: INTEGER; c: CHAR;',
+  'MODULE Scan;',
+  '(* nested (* comment *) *)',
+  'IMPORT Out, Sd;',
+  'TYPE Name = RECORD s: ARRAY 16 OF CHAR; x*: INTEGER END;',
+  '     Ptr = POINTER TO RECORD next: Ptr; n: INTEGER END;',
+  'VAR x: INTEGER; c: CHAR; nm: Name;',
+  'PROCEDURE Add(a, b: INTEGER): INTEGER;',
+  'VAR t: INTEGER;',
+  'BEGIN',
+  '  t := a + b;',
+  '  RETURN t',
+  'END Add;',
+  'PROCEDURE Bump(VAR x: INTEGER);',
+  'BEGIN',
+  '  x := x + 1',
+  'END Bump;',
   'BEGIN',
   '  x := 0FFH + 10; c := 0X; c := 41X; c := "A";',
   '  IF x >= 1 THEN',
   '    IF x <= 255 THEN Out.String("hi there") END',
+  '  ELSE',
+  '    x := 0',
   '  END;',
-  '  Out.Ln',
+  '  WHILE x > 0 DO DEC(x) END;',
+  '  REPEAT x := x + 1 UNTIL x = 3;',
+  '  FOR x := 1 TO 3 DO Out.Ln END;',
+  '  LOOP EXIT END;',
+  '  Bump(x);',
+  '  WHILE x # 0 DO x := x - 1 END',
   'END Scan.',
   '',
 ].join('\n');
 
-const EXPECTED_TOKENS = [
-  '5 1:1 MODULE',
-  '1 1:8 Scan',
-  '7 1:12 ;',
-  '5 2:1 IMPORT',
-  '1 2:8 Out',
-  '7 2:11 ;',
-  '5 3:1 VAR',
-  '1 3:5 x',
-  '7 3:6 :',
-  '1 3:8 INTEGER',
-  '7 3:15 ;',
-  '1 3:17 c',
-  '7 3:18 :',
-  '1 3:20 CHAR',
-  '7 3:24 ;',
-  '5 4:1 BEGIN',
-  '1 5:3 x',
-  '6 5:5 :=',
-  '2 5:8 0FFH',
-  '6 5:13 +',
-  '2 5:15 10',
-  '7 5:17 ;',
-  '1 5:19 c',
-  '6 5:21 :=',
-  '4 5:24 0X',
-  '7 5:26 ;',
-  '1 5:28 c',
-  '6 5:30 :=',
-  '4 5:33 41X',
-  '7 5:36 ;',
-  '1 5:38 c',
-  '6 5:40 :=',
-  '3 5:43 "A"',
-  '7 5:46 ;',
-  '5 6:3 IF',
-  '1 6:6 x',
-  '6 6:8 >=',
-  '2 6:11 1',
-  '5 6:13 THEN',
-  '5 7:5 IF',
-  '1 7:8 x',
-  '6 7:10 <=',
-  '2 7:13 255',
-  '5 7:17 THEN',
-  '1 7:22 Out',
-  '7 7:25 .',
-  '1 7:26 String',
-  '7 7:32 (',
-  '3 7:33 "hi there"',
-  '7 7:43 )',
-  '5 7:45 END',
-  '5 8:3 END',
-  '7 8:6 ;',
-  '1 9:3 Out',
-  '7 9:6 .',
-  '1 9:7 Ln',
-  '5 10:1 END',
-  '1 10:5 Scan',
-  '7 10:9 .',
-  '0 11:1',
+const EXPECTED_RICH = [
+  'parse: ok 14',
+  'sym 1 0 1:8 Scan',
+  'sym 2 0 3:8 Out',
+  'sym 2 0 3:13 Sd',
+  'sym 3 0 4:6 Name',
+  'sym 3 0 5:6 Ptr',
+  'sym 4 0 6:5 x',
+  'sym 4 0 6:17 c',
+  'sym 4 0 6:26 nm',
+  'sym 5 0 7:11 Add',
+  'sym 6 1 7:15 a',
+  'sym 6 1 7:18 b',
+  'sym 4 1 8:5 t',
+  'sym 5 0 13:11 Bump',
+  'sym 6 1 13:20 x',
 ];
 
-function runCompiler(ifFiles, cap = 80_000_000) {
+function runCompiler(ifFiles, cap = 120_000_000) {
   const h = bootConsole(shipped, { stayShell: true, ifBytes: buildIfImage({ files: ifFiles }).image });
   const out = h.send('OOD16C', cap, (s) => s.endsWith('shell> '));
   return { h, out: out.replace(/\r\n/g, '\n') };
 }
 
-test('M4 compiler builds as an active-slot scanner and tokenizes IF:HELLO.MOD',
+test('M4 compiler builds as an active-slot parser and fills the symbol table',
      { skip: !compilerVoc }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ood16-compiler-test-'));
   try {
@@ -107,20 +83,45 @@ test('M4 compiler builds as an active-slot scanner and tokenizes IF:HELLO.MOD',
     assert.equal(built.dataSeg, 0x6000, 'compiler data segment');
     assert.equal(built.bytes.readUInt16LE(0), 0xd16e, 'EXE magic');
     assert.equal(built.bytes.readUInt16LE(8), 0x5000, 'EXE entry segment');
-    assert.ok(built.codeWords < built.dataBase,
-              'code stays below the compiler data base');
+    assert.ok(built.codeWords < built.dataBase, 'code stays below the data base');
+    assert.ok(built.dataBase + built.dataWords < 0x8000,
+              'compiler statics stay in the LWI-reachable half of DS');
 
-    const { out: tokens } = runCompiler([
-      { name: 'OOD16C.EXE', data: built.bytes, attr: 0x20 },
+    const exeFile = { name: 'OOD16C.EXE', data: built.bytes, attr: 0x20 };
+
+    const { out: parsed } = runCompiler([
+      exeFile,
       { name: 'HELLO.MOD', data: Buffer.from(SOURCE), attr: 0x20 },
     ]);
-    assert.equal(tokens, `OOD16C\n${EXPECTED_TOKENS.join('\n')}\nshell> `);
+    assert.equal(parsed, `OOD16C\n${EXPECTED_RICH.join('\n')}\nshell> `);
 
-    const { out: missing } = runCompiler([
-      { name: 'OOD16C.EXE', data: built.bytes, attr: 0x20 },
+    const { out: fixture } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/IfRoundTrip.Mod'), attr: 0x20 },
     ]);
-    assert.equal(missing, `OOD16C\nscan: load failed -2\nshell> `);
-    assert.ok(missing.endsWith('shell> '), 'compiler returns to the shell');
+    assert.match(fixture, /^OOD16C\nparse: ok 49\nsym 1 0 1:8 IfRoundTrip\n/);
+
+    const { out: badName } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: 'MODULE Bad; BEGIN x := 1 END Wrong.\n', attr: 0x20 },
+    ]);
+    assert.equal(badName, 'OOD16C\nparse: error 7 1:35\nshell> ');
+
+    const { out: badSyntax } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: 'MODULE Bad; BEGIN IF x > 1 x := 2 END END Bad.\n', attr: 0x20 },
+    ]);
+    assert.equal(badSyntax, 'OOD16C\nparse: error 200 1:28\nshell> ');
+
+    const { out: emptyModule } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: 'MODULE Empty; VAR x: INTEGER; END Empty.\n', attr: 0x20 },
+    ]);
+    assert.equal(emptyModule,
+                 'OOD16C\nparse: ok 2\nsym 1 0 1:8 Empty\nsym 4 0 1:19 x\nshell> ');
+
+    const { out: missing } = runCompiler([exeFile]);
+    assert.equal(missing, 'OOD16C\nscan: load failed -2\nshell> ');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
