@@ -84,8 +84,8 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(built.bytes.readUInt16LE(0), 0xd16e, 'EXE magic');
     assert.equal(built.bytes.readUInt16LE(8), 0x5000, 'EXE entry segment');
     assert.ok(built.codeWords < built.dataBase, 'code stays below the data base');
-    assert.ok(built.dataBase + built.dataWords < 0x8000,
-              'compiler statics stay in the LWI-reachable half of DS');
+    assert.ok(built.dataBase + built.dataWords <= 0x10000,
+              'compiler statics fit in the 64 K-word data segment');
 
     const exeFile = { name: 'OOD16C.EXE', data: built.bytes, attr: 0x20 };
 
@@ -100,6 +100,19 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/IfRoundTrip.Mod'), attr: 0x20 },
     ]);
     assert.match(fixture, /^OOD16C\nparse: ok 49\nsym 1 0 1:8 IfRoundTrip\n/);
+
+    // The compiler's own parser/scanner source is larger than the old 8 KiB
+    // buffer and exercises forward declarations and no-BEGIN module bodies.
+    const { out: selfParser } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Parser.Mod'), attr: 0x20 },
+    ]);
+    assert.match(selfParser, /^OOD16C\nparse: ok 116\nsym 1 0 1:8 Parser\n/);
+    const { out: selfScanner } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Scanner.Mod'), attr: 0x20 },
+    ]);
+    assert.match(selfScanner, /^OOD16C\nparse: ok \d+\n/);
 
     const { out: badName } = runCompiler([
       exeFile,

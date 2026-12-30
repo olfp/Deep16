@@ -9,9 +9,11 @@
 //     because a library module's body is its initialisation;
 //   * the heap starts after every module's statics.
 //
-// Bases stay below 0x4000 on purpose: that is the range one LDI can encode
-// under both the current sign-extending encoding and the zero-extending one
-// planned for 2026-12-14.
+// Static bases start at dataBase (default 0x2000).  Module code reaches a
+// static cell through `LWI <Module>_D+offset`; when the resolved address is
+// above the 15-bit LDI range (0x8000..0xFFFF), the linker expands that line to
+// the two-instruction LDI/MOV recipe the ISA requires.  Low addresses keep the
+// original one-word LWI so existing fixtures stay byte-identical.
 //
 //   node ood16/link-asm.mjs linked.asm Main.asm Library.asm
 import fs from 'node:fs';
@@ -94,5 +96,30 @@ for (const m of modules) {
   if (!m.data) continue;
   text += `\n.org ${hex(m.base)}\n; ---- ${m.file} data ----\n${m.data}\n`;
 }
+
+// Resolve module-relative static addresses; expand LWI above 0x7FFF.
+const moduleBases = new Map();
+for (const m of modules) if (!m.stub) moduleBases.set(m.name, m.base);
+const expandLwi = (line) => {
+  const m = /^(\s*)LWI\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)_D(?:\+(\d+))?\s*$/.exec(line);
+  let value = null;
+  let indent = '';
+  if (m && moduleBases.has(m[2])) {
+    indent = m[1];
+    value = moduleBases.get(m[2]) + Number(m[3] ?? 0);
+  } else {
+    const h = /^(\s*)LWI\s+ood16_HEAP\s*$/.exec(line);
+    if (h) { indent = h[1]; value = heap; }
+  }
+  if (value === null || value > 0x7FFF) {
+    if (value === null) return line;
+    if (value > 0xFFFF) throw new Error(`linked address out of 16-bit range: ${line}`);
+    const half = value >> 1;
+    const tail = (value & 1) ? 'MOV R0, R0 << 1 + 1' : 'MOV R0, R0 << 1';
+    return `${indent}LDI 0x${half.toString(16)}\n${indent}${tail}`;
+  }
+  return line;
+};
+text = text.split('\n').map(expandLwi).join('\n');
 
 fs.writeFileSync(out, text);

@@ -24,7 +24,7 @@ export const COMPILER_LAYOUT = Object.freeze({
   name: 'OOD16C.EXE',
   codeSeg: 0x5000,
   dataSeg: 0x6000,
-  dataStart: 0x5000,
+  dataStart: 0x6000,
 });
 
 function findOnPath(name, envPath = process.env.PATH ?? '') {

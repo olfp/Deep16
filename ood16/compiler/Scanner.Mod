@@ -236,7 +236,7 @@ MODULE Scanner;
         ELSE
           curKind := Tokens.Number
         END
-      ELSIF c = '"' THEN
+      ELSIF c = 22X THEN
         Advance;
         cont := TRUE;
         WHILE cont DO
@@ -244,7 +244,7 @@ MODULE Scanner;
             cont := FALSE
           ELSE
             n := Source.CharAt(pos);
-            IF n = '"' THEN
+            IF n = 22X THEN
               Advance;
               cont := FALSE
             ELSE

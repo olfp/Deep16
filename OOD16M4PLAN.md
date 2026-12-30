@@ -56,12 +56,13 @@ name, missing `THEN`, empty module body) and the missing-file path.  All 50
 fixture `.Mod` files parse without diagnostics.  Hardware execution of the M4
 compiler is not attempted yet; the simulator is the oracle.
 
-Current compiler build: 61,426 bytes, code `0x48c5` words at `CS=0x5000`,
-data `0x2f27` words at `DS=0x6000:0x5000` (ending `0x7f27`, just below the
-`LWI` limit).  `Source.Mod` currently buffers 8 KiB, so `Scanner.Mod` and
-`Parser.Mod` themselves are still too large for the on-device source buffer;
-moving the source/AST working set to the spare `0x7000`/`0x8000` segment is
-the next memory task before self-compilation.
+Current compiler build: 86,572 bytes, code `0x49e2` words at `CS=0x5000`,
+data `0x5f27` words at `DS=0x6000:0x6000` (ending `0xbf27`).  `Source.Mod`
+now buffers 20 KiB.  `ood16/link-asm.mjs` expands `LWI <Module>_D+off` above
+`0x7FFF` into the two-instruction `LDI`/`MOV` recipe, so compiler statics can
+use the full 64 K-word data segment while low-address fixtures remain
+byte-identical.  All six compiler `.Mod` files, including `Parser.Mod`
+(16,445 bytes, 116 symbols) and `Scanner.Mod`, now parse on device.
 
 Constraints discovered in the scanner/parser stages:
 - OPV16 does not support boolean `AND`/`OR`; use nested `IF`s.
@@ -70,9 +71,9 @@ Constraints discovered in the scanner/parser stages:
   arguments/records or accessors, not exported globals.
 - OPV16 limits each module to 64 string literals; parser keywords/operators
   use numeric ids from `Tokens` instead of literals.
-- `LWI`/`LDI` only reach `0x0000-0x7FFF`, so compiler code offsets and statics
-  must stay below `0x8000`; bring-up data base is now `0x5000`, with code
-  below it.
+- `LWI`/`LDI` only reach `0x0000-0x7FFF`; linker-side expansion covers data
+  addresses above `0x8000`.  Compiler code offsets still stay below the data
+  base (`0x6000`), and calls use `LDI` targets below `0x8000`.
 
 ## Next stages
 
