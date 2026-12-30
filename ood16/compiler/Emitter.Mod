@@ -17,7 +17,7 @@ MODULE Emitter;
    at FP+2+(n-k); locals are at FP-1..-m; LR (R14) and FP (R12) are saved in
    the frame; the epilogue drops the parameters. *)
 
-  IMPORT Ast, Symbols, Tokens, Out, Source;
+  IMPORT Ast, Symbols, Tokens, Linker, Source;
 
   CONST
     DataBase = 2000H;
@@ -421,70 +421,70 @@ MODULE Emitter;
 
   PROCEDURE Reg(r: INTEGER);
   BEGIN
-    Out.String("R");
-    Out.Int(r, 0)
+    Linker.String("R");
+    Linker.Int(r, 0)
   END Reg;
 
   PROCEDURE Line0(s: ARRAY OF CHAR);
   BEGIN
-    Out.String(s);
-    Out.Ln
+    Linker.String(s);
+    Linker.Ln
   END Line0;
 
   PROCEDURE Line1Imm(s: ARRAY OF CHAR; v: INTEGER);
   BEGIN
-    Out.String(s);
-    Out.String(" ");
-    Out.Int(v, 0);
-    Out.Ln
+    Linker.String(s);
+    Linker.String(" ");
+    Linker.Int(v, 0);
+    Linker.Ln
   END Line1Imm;
 
   PROCEDURE Line1Reg(s: ARRAY OF CHAR; r: INTEGER);
   BEGIN
-    Out.String(s);
-    Out.String(" ");
+    Linker.String(s);
+    Linker.String(" ");
     Reg(r);
-    Out.Ln
+    Linker.Ln
   END Line1Reg;
 
   PROCEDURE Line2Reg(s: ARRAY OF CHAR; a, b: INTEGER);
   BEGIN
-    Out.String(s);
-    Out.String(" ");
+    Linker.String(s);
+    Linker.String(" ");
     Reg(a);
-    Out.String(", ");
+    Linker.String(", ");
     Reg(b);
-    Out.Ln
+    Linker.Ln
   END Line2Reg;
 
   PROCEDURE Line2Imm(s: ARRAY OF CHAR; a: INTEGER; b: INTEGER);
   BEGIN
-    Out.String(s);
-    Out.String(" ");
+    Linker.String(s);
+    Linker.String(" ");
     Reg(a);
-    Out.String(", ");
-    Out.Int(b, 0);
-    Out.Ln
+    Linker.String(", ");
+    Linker.Int(b, 0);
+    Linker.Ln
   END Line2Imm;
 
   PROCEDURE LineStore(s: ARRAY OF CHAR; a, b, off: INTEGER);
   BEGIN
-    Out.String(s);
-    Out.String(" ");
+    Linker.String(s);
+    Linker.String(" ");
     Reg(a);
-    Out.String(", ");
+    Linker.String(", ");
     Reg(b);
-    Out.String(", ");
-    Out.Int(off, 0);
-    Out.Ln
+    Linker.String(", ");
+    Linker.Int(off, 0);
+    Linker.Ln
   END LineStore;
 
   PROCEDURE LineBranch(cond: ARRAY OF CHAR; l: INTEGER);
   BEGIN
-    Out.String(cond);
-    Out.String(" L");
-    Out.Int(l, 0);
-    Out.Ln
+    Linker.String(cond);
+    Linker.String(" L");
+    Linker.Int(l, 0);
+    Linker.Ln
   END LineBranch;
 
   PROCEDURE Nop; BEGIN Line0("NOP") END Nop;
@@ -521,17 +521,17 @@ MODULE Emitter;
 
   PROCEDURE LwiProc(sym: INTEGER);
   BEGIN
-    Out.String("LWI P");
-    Out.Int(sym, 0);
-    Out.Ln
+    Linker.String("LWI P");
+    Linker.Int(sym, 0);
+    Linker.Ln
   END LwiProc;
 
   PROCEDURE LabelProc(sym: INTEGER);
   BEGIN
-    Out.String("P");
-    Out.Int(sym, 0);
-    Out.String(":");
-    Out.Ln
+    Linker.String("P");
+    Linker.Int(sym, 0);
+    Linker.String(":");
+    Linker.Ln
   END LabelProc;
 
   PROCEDURE NewLabel(): INTEGER;
@@ -542,10 +542,10 @@ MODULE Emitter;
 
   PROCEDURE Label(l: INTEGER);
   BEGIN
-    Out.String("L");
-    Out.Int(l, 0);
-    Out.String(":");
-    Out.Ln
+    Linker.String("L");
+    Linker.Int(l, 0);
+    Linker.String(":");
+    Linker.Ln
   END Label;
 
   PROCEDURE LoadImm(v: INTEGER);

@@ -67,7 +67,7 @@ const EXPECTED_RICH = [
   'sym 6 1 13:20 x',
 ];
 
-function runCompiler(ifFiles, cap = 200_000_000) {
+function runCompiler(ifFiles, cap = 400_000_000) {
   const h = bootConsole(shipped, { stayShell: true, ifBytes: buildIfImage({ files: ifFiles }).image });
   const out = h.send('OOD16C', cap, (s) => s.endsWith('shell> '));
   return { h, out: out.replace(/\r\n/g, '\n') };
@@ -98,6 +98,17 @@ function runEmittedAsm(asm) {
   }
   assert.ok(steps < 200_000, 'emitted program halted');
   return sim;
+}
+
+const TARGET_DS = 0xD000 << 4;
+
+function runLinkedExe(h, checks) {
+  const out = h.send('HELLO', 60_000_000, (s) => s.endsWith('shell> ')).replace(/\r\n/g, '\n');
+  assert.ok(out.endsWith('shell> '), 'linked HELLO.EXE returned to shell');
+  for (const [address, expected] of checks) {
+    assert.equal(h.sim.memory[TARGET_DS + address], expected,
+                 `linked cell 0x${address.toString(16)}`);
+  }
 }
 
 test('M4 compiler builds as an active-slot parser and fills the symbol table',
@@ -166,21 +177,24 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(missing, 'OOD16C\nscan: load failed -2\nshell> ');
 
     // AST/IR -> emitter: Tiny and Control run from the emitted assembly.
-    const { out: tinyOut } = runCompiler([
+    const { h: tinyH, out: tinyOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Tiny.Mod'), attr: 0x20 },
     ]);
+    assert.match(tinyOut, /\nlink: exe ok\nshell> $/);
     const tinySim = runEmittedAsm(extractAsm(tinyOut));
     assert.equal(tinySim.memory[0x2000], 3, 'Tiny x = 3');
     assert.equal(tinySim.memory[0x2001], 11, 'Tiny y = x + 4 * 2 = 11');
+    runLinkedExe(tinyH, [[0x2000, 3], [0x2001, 11]]);
 
-    const { out: controlOut } = runCompiler([
+    const { h: controlH, out: controlOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Control.Mod'), attr: 0x20 },
     ]);
     const controlSim = runEmittedAsm(extractAsm(controlOut));
     assert.equal(controlSim.memory[0x2000], 1, 'Control i = 1 after IF s = 10');
     assert.equal(controlSim.memory[0x2001], 10, 'Control s = 0+0+1+2+3+4 = 10');
+    runLinkedExe(controlH, [[0x2000, 1], [0x2001, 10]]);
 
     // Procedures, loops, DIV/MOD, records, arrays and BOOLEANs.
     for (const [name, cells] of [
@@ -197,7 +211,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       ['Sign', [[0x2000, 65531], [0x2001, 3], [0x2002, 1],
                 [0x2003, 2], [0x2004, 7], [0x2005, 1]]],
     ]) {
-      const { out } = runCompiler([
+      const { h, out } = runCompiler([
         exeFile,
         { name: 'HELLO.MOD', data: fs.readFileSync(`ood16/fixtures/${name}.Mod`), attr: 0x20 },
       ]);
@@ -205,6 +219,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       for (const [address, expected] of cells) {
         assert.equal(sim.memory[address], expected, `${name} cell 0x${address.toString(16)}`);
       }
+      runLinkedExe(h, cells);
     }
 
     // FOR loops with ascending and negative BY steps.
@@ -218,16 +233,17 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       'END ForTest.',
       '',
     ].join('\n');
-    const { out: forOut } = runCompiler([
+    const { h: forH, out: forOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: Buffer.from(forSource), attr: 0x20 },
     ]);
     const forSim = runEmittedAsm(extractAsm(forOut));
     assert.equal(forSim.memory[0x2000], 0, 'ForTest i after descending loop');
     assert.equal(forSim.memory[0x2001], 30, 'ForTest sum of 1..5 twice');
+    runLinkedExe(forH, [[0x2000, 0], [0x2001, 30]]);
 
     // Pointers: NEW zero-initialised objects, field auto-deref, NIL.
-    const { out: pointersOut } = runCompiler([
+    const { h: pointersH, out: pointersOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Pointers.Mod'), attr: 0x20 },
     ]);
@@ -239,6 +255,11 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(pointersSim.memory[pb], 7, 'b.x');
     assert.equal(pointersSim.memory[0x2002], 0, 'd = NIL');
     assert.equal(pointersSim.memory[0x2003], 110, 'r = 3 + 7 + 100');
+    runLinkedExe(pointersH, [[0x2002, 0], [0x2003, 110]]);
+    const linkedPa = pointersH.sim.memory[TARGET_DS + 0x2000];
+    const linkedPb = pointersH.sim.memory[TARGET_DS + 0x2001];
+    assert.equal(pointersH.sim.memory[TARGET_DS + linkedPa], 3, 'linked a.x');
+    assert.equal(pointersH.sim.memory[TARGET_DS + linkedPb], 7, 'linked b.x');
 
     // Explicit deref, INC/DEC and NEW field zeroing.
     const ptrSource = [
@@ -254,7 +275,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       'END PTest.',
       '',
     ].join('\n');
-    const { out: ptrOut } = runCompiler([
+    const { h: ptrH, out: ptrOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: Buffer.from(ptrSource), attr: 0x20 },
     ]);
@@ -263,12 +284,17 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(ptrSim.memory[pp], 8, 'p^.x');
     assert.equal(ptrSim.memory[pp + 1], 1, 'p.y after INC 2 / DEC 1 from zero');
     assert.equal(ptrSim.memory[0x2001], 9, 'r = 8 + 1');
+    runLinkedExe(ptrH, [[0x2001, 9]]);
+    const linkedPp = ptrH.sim.memory[TARGET_DS + 0x2000];
+    assert.equal(ptrH.sim.memory[TARGET_DS + linkedPp], 8, 'linked p^.x');
+    assert.equal(ptrH.sim.memory[TARGET_DS + linkedPp + 1], 1, 'linked p.y');
 
     // Runtime traps: bounds check, NIL dereference and ASSERT.
     const { out: boundsOut } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapBounds.Mod'), attr: 0x20 },
     ]);
+    assert.match(boundsOut, /\nlink: exe ok\nshell> $/);
     const boundsSim = runEmittedAsm(extractAsm(boundsOut));
     assert.equal(boundsSim.running, false, 'bounds trap halts');
     assert.equal(boundsSim.memory[0x2004], 5, 'index assigned before trap');
@@ -278,6 +304,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapNil.Mod'), attr: 0x20 },
     ]);
+    assert.match(nilOut, /\nlink: exe ok\nshell> $/);
     const nilSim = runEmittedAsm(extractAsm(nilOut));
     assert.equal(nilSim.running, false, 'NIL trap halts');
     assert.equal(nilSim.memory[0x2001], 0, 'NIL field write did not happen');
@@ -286,6 +313,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapAssert.Mod'), attr: 0x20 },
     ]);
+    assert.match(assertOut, /\nlink: exe ok\nshell> $/);
     const assertSim = runEmittedAsm(extractAsm(assertOut));
     assert.equal(assertSim.running, false, 'failed ASSERT halts');
     assert.equal(assertSim.memory[0x2000], 1, 'statement after failed ASSERT skipped');

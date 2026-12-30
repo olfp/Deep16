@@ -66,6 +66,7 @@ export const COMPILER_MODULES = [
   { name: 'Symbols', file: 'Symbols.Mod', main: false },
   { name: 'Scanner', file: 'Scanner.Mod', main: false },
   { name: 'Parser', file: 'Parser.Mod', main: false },
+  { name: 'Linker', file: 'Linker.Mod', main: false },
   { name: 'Emitter', file: 'Emitter.Mod', main: false },
   { name: 'Ood16Comp', file: 'Ood16Comp.Mod', main: true },
 ];

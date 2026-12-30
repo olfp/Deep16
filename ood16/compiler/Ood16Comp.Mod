@@ -3,7 +3,7 @@ MODULE Ood16Comp;
    symbol table, prints the module/import/type/var/procedure symbols and
    emits assembly when the module body and procedures are supported. *)
 
-  IMPORT Source, Symbols, Parser, Emitter, Out;
+  IMPORT Source, Symbols, Parser, Emitter, Linker, Out;
 
   VAR i, j, n, ns, nl, start, len, rc: INTEGER;
 BEGIN
@@ -47,7 +47,18 @@ BEGIN
         i := i + 1
       END;
       IF Parser.Body() # 0 THEN
-        rc := Emitter.Emit(Parser.Body())
+        Linker.Reset;
+        rc := Emitter.Emit(Parser.Body());
+        IF rc = 0 THEN
+          rc := Linker.WriteExe();
+          IF rc = 0 THEN
+            Out.String("link: exe ok"); Out.Ln
+          ELSE
+            Out.String("link: exe error ");
+            Out.Int(rc, 0);
+            Out.Ln
+          END
+        END
       END
     END
   END
