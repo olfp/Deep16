@@ -2,7 +2,7 @@
 
 Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
 and service-base decisions; updated 2026-12-30 with M3 hardware validation and
-M4 pointer/trap status. Supersedes the schedule in §§6–8 of the shared
+M4 on-device linker status. Supersedes the schedule in §§6–8 of the shared
 planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
 goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
 `OOD16VOC.md` (the voc backend decision), `OOD16M3PLAN.md` (Ted/menu M3 plan),
@@ -365,14 +365,16 @@ produces byte-identical output to the hosted build for the full fixture suite.
 Self-hosting the frontend first is deliberate: it is the least likely part to
 need redesign under §2.5.
 
-**Status (2026-12-30):** in progress; Stages 0–5 (scanner, parser/symbols,
-AST/emitter, procedures/frames/calls, records/arrays/loops/DIV-MOD, and
-pointers/runtime traps) plus the working-set/high-data scaling landed;
-`Linker.Mod` is next. `OOD16M4PLAN.md` holds the bring-up details:
-- `ood16/compiler/{Tokens,Source,Ast,Symbols,Scanner,Parser,Emitter,Ood16Comp}.Mod`
+**Status (2026-12-30):** in progress; Stages 0–6 (scanner, parser/symbols,
+AST/emitter, procedures/frames/calls, records/arrays/loops/DIV-MOD,
+pointers/runtime traps, and on-device `Linker.Mod` + target `.EXE` writer)
+plus the working-set/high-data scaling landed; bootstrap check and/or
+multi-module/runtime trap reporting next. `OOD16M4PLAN.md` holds the bring-up
+details:
+- `ood16/compiler/{Tokens,Source,Ast,Symbols,Scanner,Parser,Linker,Emitter,Ood16Comp}.Mod`
   build through hosted `voc` with `node ood16/build-compiler.mjs` into an
   active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x2000`);
-  target layout remains `0xC000`/`0xD000`.
+  target layout remains `0xC000`/`0xD000` (target statics at DS `0x2000`).
 - Active-slot code and DS use independent 64 K-word namespaces:
   `link-asm --data-org 0x100000` gives compiler data an assembler namespace
   while `.equ <Module>_D` stays a runtime DS offset, and `make-exe`
@@ -392,17 +394,23 @@ pointers/runtime traps) plus the working-set/high-data scaling landed;
   bring-up limits are 256 symbols, 64 types and 96 fields. `Ast` stores 256
   bring-up nodes.
 - `Parser` builds module-body and procedure-body AST with procedure roots and
-  type/field descriptors; `Emitter` emits standalone Deep16 asm for scalar
-  INTEGER/BOOLEAN module bodies and procedures: globals/locals/parameters,
-  value and `VAR` params, calls/recursion/`RETURN`, record fields, pointer
-  field auto-deref and `^`, fixed-array indexing with bounds checks, `NEW`
-  bump allocation (zeroed header/fields), `INC`/`DEC`, `ASSERT`, `DIV`/`MOD`,
+  type/field descriptors; `Emitter` emits a single-module Deep16 assembly
+  listing through the Linker sink for scalar INTEGER/BOOLEAN modules and
+  procedures: globals/locals/parameters, value and `VAR` params,
+  calls/recursion/`RETURN`, record fields, pointer field auto-deref and `^`,
+  fixed-array indexing with bounds checks, `NEW` bump allocation (zeroed
+  header/fields), `INC`/`DEC`, `ASSERT`, `DIV`/`MOD`,
   `FOR`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`, comparisons and `IF` (explicit delay
   slots, R0 result convention, OPV16-compatible frames, `LDI`/`MOV`
   materialisation). Pointer fields auto-deref; NIL/bounds/ASSERT traps use an
   inline halt handler that fires before the offending write/statement.
-  `Ood16Comp` appends the listing between `; ood16 asm begin` and
-  `; ood16 asm end` when the body and procedures are in the emitter subset.
+- `Linker.Mod` captures the emitted listing while echoing it, runs a two-pass
+  target assembler/linker for the emitted instruction subset (target code
+  base `0x10`/CS, data base `0x2000`/DS) and writes a shell-loadable
+  `IF:HELLO.EXE`: `.EXE` header/checksum, entry shim, return stub replacing
+  the first `HLT`, code chunk at `0xC000` and data chunk at `0xD000:0x2000`.
+  `Ood16Comp` runs `Linker.WriteExe` and prints `link: exe ok` or
+  `link: exe error <code>`.
 - `tests/ood16-compiler.test.js` builds with hosted `voc`, runs `OOD16C.EXE`
   from the resident shell in the simulator, and checks a rich fixture's symbol
   report, `IfRoundTrip.Mod` (49 symbols), three diagnostics, the missing-file
@@ -415,12 +423,18 @@ pointers/runtime traps) plus the working-set/high-data scaling landed;
   `ForTest` (ascending/negative-`BY` loops summing to `30`), `Pointers`
   (distinct zeroed `NEW` objects, field auto-deref, `NIL`, `r=110`), custom
   `PTest` (`p^` deref, `INC`/`DEC`, `r=9`), and `TrapBounds`/`TrapNil`/
-  `TrapAssert` halting before the offending write/statement. Targeted ood16
-  tests pass: 38 pass, 0 fail (~43s on the Mac host; longer on the Linux dev
-  box). Hardware execution of the M4 compiler is not attempted yet; the
-  simulator is the oracle.
-- Current build: 147,946 bytes, code `0xc885` words at `CS=0x5000`, data
-  `0x5863` words at `DS=0x6000:0x2000` (ending `0x7863`).
+  `TrapAssert` halting before the offending write/statement. Non-trap fixtures
+  also run through the generated target `IF:HELLO.EXE` via the shell, checking
+  the same cells in the target `DS=0xD000` segment; trap fixtures check
+  `link: exe ok` (running a trap `.EXE` currently halts in the inline handler
+  rather than returning to the shell). The compiler test raises its simulator
+  cap to 400M steps; targeted ood16 tests pass: 38 pass, 0 fail (~66s on the
+  Mac host, compiler test ~69s; longer on the Linux dev box). Hardware
+  execution of the M4 compiler is not attempted yet; the simulator is the
+  oracle.
+- Current build: 229,234 bytes, code `0xfe80` words at `CS=0x5000`, data
+  `0xc12c` words at `DS=0x6000:0x2000` (ending `0xe12c`); code headroom is
+  only ~384 words (`0x10000 - 0xfe80`).
 - OPV16 constraints found during bring-up: no boolean `AND`/`OR` (nested
   `IF`s or a `Both` helper), no imported-variable relocation (use
   accessors/records or arguments), 64 string literals per module (numeric
@@ -431,8 +445,12 @@ pointers/runtime traps) plus the working-set/high-data scaling landed;
   jumps use `CMP R0, R0; JZ label; NOP`. `FOR` currently requires a constant
   `BY` step (literal or unary minus). `NEW` uses a simple inline bump
   allocator starting after module statics with no heap-overflow/GC path yet;
-  traps halt in an inline handler, and trap messages/reporting move to the
-  linker/runtime stage. `LWI`/`LDI` only reach `0x7FFF`; linker expansion
+  traps halt in an inline handler, and trap messages/reporting remain a
+  follow-up. The on-device Linker currently handles only the Emitter's
+  single-module listing (multi-module/import relocation, initialisation order
+  and shared `Ood16_Trap` reporting are follow-up) with bring-up limits of
+  16 KiB emitted text, 4096 code words and 4096 data words, and fixed output
+  name `IF:HELLO.EXE`. `LWI`/`LDI` only reach `0x7FFF`; linker expansion
   covers data and code addresses above `0x8000`, and `--halt-stub` must match
   the packaged return stub.
 
