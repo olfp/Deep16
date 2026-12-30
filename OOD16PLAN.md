@@ -2,7 +2,7 @@
 
 Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
 and service-base decisions; updated 2026-12-30 with M3 hardware validation and
-M4 scanner/parser/memory status. Supersedes the schedule in §§6–8 of the shared
+M4 AST/emitter status. Supersedes the schedule in §§6–8 of the shared
 planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
 goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
 `OOD16VOC.md` (the voc backend decision), `OOD16M3PLAN.md` (Ted/menu M3 plan),
@@ -365,38 +365,47 @@ produces byte-identical output to the hosted build for the full fixture suite.
 Self-hosting the frontend first is deliberate: it is the least likely part to
 need redesign under §2.5.
 
-**Status (2026-12-30):** in progress; Stages 0–1 (scanner, parser and symbol
-table) plus the working-set/high-data scale increment landed; AST/IR and
-emitter next. `OOD16M4PLAN.md` holds the bring-up details:
-- `ood16/compiler/{Tokens,Source,Scanner,Symbols,Parser,Ood16Comp}.Mod` build
-  through hosted `voc` with `node ood16/build-compiler.mjs` into an
-  active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x6000`);
+**Status (2026-12-30):** in progress; Stages 0–2 (scanner, parser/symbols,
+AST and first emitter) plus working-set/high-data scaling landed; expanded
+emitter coverage and linker next. `OOD16M4PLAN.md` holds the bring-up details:
+- `ood16/compiler/{Tokens,Source,Ast,Symbols,Scanner,Parser,Emitter,Ood16Comp}.Mod`
+  build through hosted `voc` with `node ood16/build-compiler.mjs` into an
+  active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x8000`);
   target layout remains `0xC000`/`0xD000`.
 - `ood16/link-asm.mjs --data` and `ood16/make-exe.mjs`
   `codeSeg`/`dataSeg`/`dataStart` implement that layout; default M2 fixture
   output is unchanged. `link-asm` expands `LWI <Module>_D+off` above `0x7FFF`
   into the two-instruction `LDI`/`MOV` recipe, so compiler statics can use the
   full 64 K-word data segment while low-address fixtures stay byte-identical.
-- Parser coverage: module/import/const/type/var/procedure declarations
-  (including `PROCEDURE^` forward declarations and no-`BEGIN` module bodies)
-  plus the fixture statement/expression surface, with scoped symbols and
-  first-error code/line/column diagnostics. `Source` now buffers 20 KiB.
+- `Ast.Mod` stores 512 bring-up nodes (`kind`, `a..e`); `Parser` builds the
+  module-body AST and `Emitter` emits standalone Deep16 asm for global-integer
+  expressions/assignments, comparisons, `IF`, `WHILE` and `REPEAT` (explicit
+  delay slots, R0 result convention, `LDI`/`MOV` constant materialisation).
+  `Ood16Comp` appends the emitted listing between `; ood16 asm begin` and
+  `; ood16 asm end` when the body is in the emitter subset. `Source` buffers
+  24 KiB, `Symbols` holds 256 entries.
 - `tests/ood16-compiler.test.js` builds with hosted `voc`, runs `OOD16C.EXE`
   from the resident shell in the simulator, and checks a rich fixture's symbol
   report, `IfRoundTrip.Mod` (49 symbols), three diagnostics, the missing-file
-  error, and on-device self-parses of `Parser.Mod` (116 symbols) and
-  `Scanner.Mod`. All 50 fixture `.Mod` files and all six compiler `.Mod` files
-  parse without diagnostics; targeted ood16 tests pass.
-- Current build: 86,572 bytes, code `0x49e2` words at `CS=0x5000`, data
-  `0x5f27` words at `DS=0x6000:0x6000` (ending `0xbf27`). `Parser.Mod` is
-  16,445 bytes / 116 symbols. Hardware execution of the M4 compiler is not
-  attempted yet; the simulator is the oracle.
-- OPV16 constraints found during bring-up: no boolean `AND`/`OR`, no
-  imported-variable relocation (use accessors/records or arguments), 64 string
-  literals per module (keywords/operators use numeric ids in `Tokens`), and
-  `LWI`/`LDI` reach only `0x0000–0x7FFF`. Linker expansion covers data
-  addresses above `0x8000`; compiler code offsets stay below the data base
-  (`0x6000`), and calls use `LDI` targets below `0x8000`.
+  error, and on-device self-parses of `Parser.Mod` (168 symbols) and
+  `Scanner.Mod`. All 50 fixture `.Mod` files parse without diagnostics. It
+  also emits `Tiny.Mod` and `Control.Mod`, assembles the listings with the JS
+  assembler and runs them in the simulator: `Tiny` ends `x=3, y=11`; `Control`
+  ends `i=1, s=10`. Targeted ood16 tests pass; the compiler test is dominated
+  by loading/stepping `OOD16C.EXE` in the simulator (~18s on the Mac host,
+  ~2 minutes on the Linux dev box). Hardware execution of the M4 compiler is
+  not attempted yet; the simulator is the oracle.
+- Current build: 123,230 bytes, code `0x7995` words at `CS=0x5000`, data
+  `0x770d` words at `DS=0x6000:0x8000` (ending `0xf70d`).
+- OPV16 constraints found during bring-up: no boolean `AND`/`OR` (use nested
+  `IF`s or a `Both` helper), no imported-variable relocation (use
+  accessors/records or arguments), 64 string literals per module (keywords/
+  operators use numeric ids in `Tokens`; repeated emitter mnemonics use helper
+  procedures), and no supported `MOD 2` (frontend rewrites it to an
+  unsupported bit operation; use `v - (v DIV 2) * 2`). `LWI`/`LDI` reach only
+  `0x0000–0x7FFF`; linker expansion covers data addresses above `0x8000`,
+  compiler code offsets stay below the data base (`0x8000`), and calls use
+  `LDI` targets below `0x8000`.
 
 **Note:** `js/deep16_linker.js` is a Node build-time tool. Self-hosting needs
 its relocation and constant-pool logic running on device, in PSRAM, with its

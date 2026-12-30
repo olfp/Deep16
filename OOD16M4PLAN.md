@@ -1,8 +1,9 @@
 # OOD16 M4 self-host plan
 
-Status: Stage 2 AST/IR and first emitter landed and simulator-verified
-(2026-12-30).  M3 IDE polish and hardware/Ted validation are deferred; the
-native compiler is the active track.
+Status: Stages 0–2 (scanner, parser/symbols, AST and first emitter) plus the
+working-set/high-data scaling landed and simulator-verified (2026-12-30);
+expanded emitter coverage and linker next.  M3 IDE polish and hardware/Ted
+validation are deferred; the native compiler is the active track.
 
 ## Bring-up layout
 
@@ -24,9 +25,7 @@ of shipped M2 fixtures is unchanged (covered by `tests/ood16-exe.test.js`).
 When the standalone ood16 image lands, the compiler moves to the planned
 `0x9000`/`0xA000`/`0xB000` map in `OOD16MEM.md`.
 
-## Stages 0–1 — scanner, parser and symbol tables (landed 2026-12-30)
-
-## Stage 2 — AST/IR and emitter (landed 2026-12-30)
+## Stages 0–2 — scanner, parser, symbols, AST and emitter (landed 2026-12-30)
 
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
@@ -36,7 +35,7 @@ the ignored `ood16/build/OOD16C.EXE`).
 |---|---|
 | `Tokens.Mod` | token categories, numeric keyword/operator ids and `Token` record (kind, id, start, len, line, col) |
 | `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into a 24 KiB one-cell-per-char buffer; `Length`/`CharAt` accessors |
-| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets and global data offsets |
+| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets and global data offsets; 256-entry bring-up capacity |
 | `Ast.Mod` | AST/IR node store (`kind`, `a..e`) for expressions, statements, sequences and argument lists; 512-node bring-up capacity |
 | `Scanner.Mod` | Oberon-2 lexer: identifiers, keywords, decimal/hex numbers, `0X`/`NNNX` char literals, strings, nested `(* *)` comments, operators, line/column tracking |
 | `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; builds module-body AST and records the first diagnostic position |
@@ -60,7 +59,9 @@ self-parses of `Parser.Mod` (168 symbols) and `Scanner.Mod`.  All 50 fixture
 `Control.Mod`, assembles the emitted listings with the JS assembler and runs
 them in the simulator: `Tiny` ends `x=3, y=11`; `Control` ends `i=1, s=10`.
 Hardware execution of the M4 compiler is not attempted yet; the simulator is
-the oracle.
+the oracle.  The compiler test is dominated by loading and stepping
+`OOD16C.EXE` in the simulator (~18s on the Mac host, ~2 minutes on the Linux
+dev box).
 
 Current compiler build: 123,230 bytes, code `0x7995` words at `CS=0x5000`,
 data `0x770d` words at `DS=0x6000:0x8000` (ending `0xf70d`).  `Source.Mod`
