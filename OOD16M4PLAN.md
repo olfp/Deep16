@@ -1,8 +1,10 @@
 # OOD16 M4 self-host plan
 
-Status: Stage 3 procedures, frames and calls landed and simulator-verified
-(2026-12-30).  M3 IDE polish and hardware/Ted validation are deferred; the
-native compiler is the active track.
+Status: Stages 0–3 (scanner, parser/symbols, AST/emitter, procedures/frames/
+calls) plus the working-set/high-data scaling landed and simulator-verified
+(2026-12-30); expanded emitter coverage and linker next.  M3 IDE polish and
+hardware/Ted validation are deferred; the native compiler is the active
+track.
 
 ## Bring-up layout
 
@@ -24,11 +26,7 @@ of shipped M2 fixtures is unchanged (covered by `tests/ood16-exe.test.js`).
 When the standalone ood16 image lands, the compiler moves to the planned
 `0x9000`/`0xA000`/`0xB000` map in `OOD16MEM.md`.
 
-## Stages 0–1 — scanner, parser and symbol tables (landed 2026-12-30)
-
-## Stage 2 — AST/IR and emitter (landed 2026-12-30)
-
-## Stage 3 — procedures, frames and calls (landed 2026-12-30)
+## Stages 0–3 — scanner, parser/symbols, AST/emitter and procedures (landed 2026-12-30)
 
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
@@ -38,7 +36,7 @@ the ignored `ood16/build/OOD16C.EXE`).
 |---|---|
 | `Tokens.Mod` | token categories, numeric keyword/operator ids and `Token` record (kind, id, start, len, line, col) |
 | `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into a packed two-characters-per-cell buffer (28 KiB logical, 14 KiB words plus a 512-cell read buffer); `Length`/`CharAt` accessors |
-| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata and FP offsets |
+| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata and FP offsets; 256-entry bring-up capacity |
 | `Ast.Mod` | AST/IR node store (`kind`, `a..e`) for expressions, statements, sequences and argument lists; 256-node bring-up capacity |
 | `Scanner.Mod` | Oberon-2 lexer: identifiers, keywords, decimal/hex numbers, `0X`/`NNNX` char literals, strings, nested `(* *)` comments, operators, line/column tracking |
 | `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; builds module-body and procedure-body AST, records procedure roots/parameter metadata and the first diagnostic position |
@@ -68,8 +66,9 @@ in the simulator:
 - `Rec`: `r=120` (recursive `Fact(5)`)
 - `VarPar`: `v=42` (`VAR` parameter write-through)
 
-Hardware execution of the M4 compiler is not attempted yet; the simulator is
-the oracle.
+Targeted ood16 tests pass: 38 pass, 0 fail (~22s on the Mac host; longer on
+the Linux dev box).  Hardware execution of the M4 compiler is not attempted
+yet; the simulator is the oracle.
 
 Current compiler build: 118,080 bytes, code `0x966d` words at `CS=0x5000`,
 data `0x5026` words at `DS=0x6000:0xa800` (ending `0xf826`).  `Source.Mod`
