@@ -7,11 +7,17 @@
 | Host unit tests (`npm test`) | **1334 pass, 1 skipped, 0 fail** | — |
 | Core `.EXE` smoke (`ood16/hw-smoke.mjs`) | **12/12 PASS** | `hw-smoke.log` |
 | `SDWORK` | **PASS** | `hw-smoke-sd.log` |
-| `SDCOPY` | deferred: `BIG.BIN` is missing from the SD card | — |
+| `SDCOPY` | **PASS** | `hw-smoke-sd.log` |
 
 Core PASS list: `HELLO`, `CONTROL`, `OUTTEST`, `IMPOUT`, `STRINGS`,
 `FILESWRT` (`create=63`), `FILERR`, `M2TEST`, `TRAPNIL`, `TRAPBND`,
 `TRAPGRD`, `TRAPAST`.
+
+The SD card held a 365-byte `HELLO.TXT` (a copy of `hello.fth`), not the
+5-byte `SDCOPY` fixture. `HELLO.TXT` was renamed to `HELLO.FTH` and a 5-byte
+`HELLO.TXT` was created on the card; `BIG.BIN` (1500 bytes, `A`..`Z`
+repeating) was also generated directly on the card through the Forth serial
+bridge, without re-flashing. `SDWORK` and `SDCOPY` then both passed.
 
 The board was driven over `/dev/cu.usbserial-101` at 115200 baud with
 `node ood16/hw-smoke.mjs`; `/dev/cu.usbserial-100` is the JTAG/local-echo
@@ -130,6 +136,49 @@ Do **not** run two `hw-smoke` invocations concurrently on the same serial
 port: their commands interleave on the one UART and corrupt both
 transcripts.
 
+### 6. Forth serial bridge and SD fixture files without re-flashing
+
+The shell's UART reader is active only in the native shell. `FORTH.EXE`
+reads the PS/2 keyboard; its `serial` word is the bridge that reads UART
+bytes, evaluates each line with `catch`, and prints `ok` / `serial: error`
+followed by `ser> `. The board was put at the Forth prompt with `forth` over
+the shell UART, then `serial` was typed once on the PS/2 keyboard. From
+there everything was driven over UART.
+
+**Pacing is required:** writing a whole line in one host write overran the
+board's small UART RX FIFO and dropped bytes (partial lines then produced
+`serial: error -13`). Sending one byte at a time with ~3 ms spacing worked
+reliably.
+
+`SD:BIG.BIN` was generated with base `sd-base` words only:
+
+```forth
+use-sd
+create bigbuf 1500 allot
+: mkbig 1500 0 do 65 i 26 mod + bigbuf i + c! loop ;
+mkbig
+s" BIG.BIN" 1 sopen dup >r bigbuf 1500 swrite . r> sclose . cr
+bye
+```
+
+`swrite` takes one byte per cell (the Forth char-buffer convention). The
+output was `1500 0 ok` (1500 bytes written, close status 0). The `bye` line
+sent through `serial` returned directly to the resident shell.
+
+A 5-byte `SD:HELLO.TXT` (`hello`) was created the same way after renaming the
+original card file to `HELLO.FTH`:
+
+```forth
+use-sd
+create hbuf 5 allot
+: mkhello 104 hbuf c! 101 hbuf 1 + c! 108 hbuf 2 + c! 108 hbuf 3 + c! 111 hbuf 4 + c! ;
+mkhello
+s" HELLO.TXT" 1 sopen dup >r hbuf 5 swrite . r> sclose . cr
+bye
+```
+
+Result: `SDWORK` and `SDCOPY` both pass with the full expected markers.
+
 ## Reproduction
 
 ```sh
@@ -147,14 +196,14 @@ node ood16/hw-smoke.mjs --port /dev/cu.usbserial-101 --only SDWORK --keep-going 
 
 ## Remaining / next steps
 
-1. **`SDCOPY`:** create `BIG.BIN` (1500 bytes, `0x41 + i % 26`) on the FAT32
-   SD card alongside `HELLO.TXT`, then run `--only SDCOPY`.
-2. **Rebuild EXEs with `voc` when available** so every shipped EXE embeds the
+1. **Rebuild EXEs with `voc` when available** so every shipped EXE embeds the
    updated `RtStub.asm` as well as `TrapStub.asm`, then run `make_dicts` and
    re-flash IF.
-3. **Consider tightening raw `fwrite`/`fsize` bounds** to 0..63 after the
+2. **Consider tightening raw `fwrite`/`fsize` bounds** to 0..63 after the
    legacy 224-slice Forth slice tests are migrated to IF content; currently
    explicit raw slice writes to `>= 64` can still reach IF.
-4. **Optional:** if the board needs the literal zero-filled tail of the IF
+3. **Optional:** if the board needs the literal zero-filled tail of the IF
    image for bit-exact verification, rewrite the full 3.1 MiB over BSCAN
    (or note that unused FAT clusters read as `0xFF` after an erase).
+4. **Next milestone work:** start M3 with the `ted` validation path and the
+   TP3 menu/compile bridge described in `OOD16M3PLAN.md`.
