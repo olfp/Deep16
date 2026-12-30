@@ -180,7 +180,35 @@ Output appears on the tile console; the `.EXE` programs return to `shell> `.
 `TRAP*` programs print their trap name and return via the saved shell return
 pair.
 
-## 7. Troubleshooting
+## 7. M3 shell menu (`menu`)
+
+At `shell> `, type `menu` (resident shell handler id 13) to open the thin
+TP3-style menu. It keeps Work and Main filenames (default `IF:HELLO.MOD`) and
+a Volume (`IF`/`SD`), and normalizes bare names by prefixing the selected
+volume and appending `.MOD`.
+
+| Key | Action |
+|---|---|
+| `E` | Launch `TED.EXE` for editing through the normal `ted` startup block. |
+| `C` | Print the hosted compile handoff `host: node ood16/board-build.mjs --source <main> --run` and return to the shell prompt. |
+| `R` | Run the derived `NNNNNNN2.EXE` for the current Main file. |
+| `S` | Print the menu options. |
+| `D` | List the selected volume. |
+| `Q` | Exit the menu. |
+| `O` | Toggle the volume between `IF` and `SD`. |
+| `W` | Set the Work filename. |
+| `M` | Set the Main filename. |
+| `L` | List the Main file. |
+
+`C` currently reports the host compile command rather than compiling on the
+board; run that command on the MacBook host, then use `R` for a derived
+executable already present on the selected volume. Menu output is printed
+through the shell console (mirrored over UART once serial mirroring is
+enabled). Ted's own full-screen output is drawn directly to the tile map and
+is not mirrored to UART; watch the DVI/tile display for edits. See
+`OOD16M3PLAN.md` for the remaining host compile/diagnostic bridge work.
+
+## 8. Troubleshooting
 
 - **`no shell prompt on the serial port`** — confirm the board is powered and
   booted to `shell> ` on the tile screen; confirm the port is the board's UART
