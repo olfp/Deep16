@@ -62,6 +62,12 @@ const RETURN_STUB = `; ood16 EXE return through the shell pair
         LD R11, R2, 1
         JML R10
         NOP`;
+// make-exe replaces the first HLT with this many code words; link-asm uses
+// the same count so its high-code-address recipe matches the packaged image.
+export const EXE_RETURN_STUB_WORDS = RETURN_STUB
+  .split('\n')
+  .filter((line) => { const t = line.trim(); return t && !t.startsWith(';'); })
+  .length;
 
 export function buildExeFromLinkedAsm(source, {
   name = 'M2TEST.EXE', codeSeg = 0xC000, dataSeg = 0xD000, dataStart = 0x2000,

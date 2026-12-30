@@ -4,7 +4,7 @@ MODULE Ast;
    expressions and statements here and the emitter walks them. *)
 
   CONST
-    MaxNodes = 512;
+    MaxNodes = 256;
 
     (* expressions *)
     IntLit* = 1;

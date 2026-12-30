@@ -23,13 +23,76 @@ MODULE Symbols;
     cols: ARRAY MaxSyms OF INTEGER;
     scopes: ARRAY MaxSyms OF INTEGER;
     offsets: ARRAY MaxSyms OF INTEGER;
-    count, currentScope, dataCells: INTEGER;
+    roots: ARRAY MaxSyms OF INTEGER;
+    paramCounts: ARRAY MaxSyms OF INTEGER;
+    localCounts: ARRAY MaxSyms OF INTEGER;
+    varPars: ARRAY MaxSyms OF INTEGER;
+    owners: ARRAY MaxSyms OF INTEGER;
+    count, currentScope, dataCells, ownerScope: INTEGER;
+
+  PROCEDURE SetRoot*(i, node: INTEGER);
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN roots[i] := node END END
+  END SetRoot;
+
+  PROCEDURE Root*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN RETURN roots[i] END END;
+    RETURN 0
+  END Root;
+
+  PROCEDURE SetParamCount*(i, n: INTEGER);
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN paramCounts[i] := n END END
+  END SetParamCount;
+
+  PROCEDURE ParamCount*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN RETURN paramCounts[i] END END;
+    RETURN 0
+  END ParamCount;
+
+  PROCEDURE SetLocalCount*(i, n: INTEGER);
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN localCounts[i] := n END END
+  END SetLocalCount;
+
+  PROCEDURE LocalCount*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN RETURN localCounts[i] END END;
+    RETURN 0
+  END LocalCount;
+
+  PROCEDURE SetVarPar*(i, v: INTEGER);
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN varPars[i] := v END END
+  END SetVarPar;
+
+  PROCEDURE VarPar*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN IF i < count THEN RETURN varPars[i] END END;
+    RETURN 0
+  END VarPar;
+
+  PROCEDURE SetOwnerScope*(o: INTEGER);
+  BEGIN
+    ownerScope := o
+  END SetOwnerScope;
+
+  PROCEDURE Owner*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN
+      IF i < count THEN RETURN owners[i] END
+    END;
+    RETURN 0
+  END Owner;
 
   PROCEDURE Reset*;
   BEGIN
     count := 0;
     currentScope := 0;
-    dataCells := 0
+    dataCells := 0;
+    ownerScope := 0
   END Reset;
 
   PROCEDURE DataCells*(): INTEGER;
@@ -87,6 +150,11 @@ MODULE Symbols;
       cols[count] := col;
       scopes[count] := currentScope;
       offsets[count] := 0;
+      roots[count] := 0;
+      paramCounts[count] := 0;
+      localCounts[count] := 0;
+      varPars[count] := 0;
+      owners[count] := ownerScope;
       count := count + 1
     END
   END Add;
@@ -98,6 +166,9 @@ MODULE Symbols;
     WHILE i >= 0 DO
       IF lens[i] = len THEN
         ok := 1;
+        IF owners[i] # ownerScope THEN
+          IF owners[i] # 0 THEN ok := 0 END
+        END;
         j := 0;
         WHILE j < len DO
           IF ok = 1 THEN

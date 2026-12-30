@@ -1,6 +1,7 @@
 MODULE Ood16Comp;
-(* M4 bootstrap compiler entry.  Stage 1 parses IF:HELLO.MOD, fills the
-   symbol table and prints the module/import/type/var/procedure symbols. *)
+(* M4 bootstrap compiler entry.  Loads IF:HELLO.MOD, parses it, fills the
+   symbol table, prints the module/import/type/var/procedure symbols and
+   emits assembly when the module body and procedures are supported. *)
 
   IMPORT Source, Symbols, Parser, Emitter, Out;
 

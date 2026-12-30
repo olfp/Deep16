@@ -8,7 +8,7 @@ MODULE Parser;
   VAR
     cur: Tokens.Token;
     errCount, errCode, errLine, errCol: INTEGER;
-    modStart, modLen, lastNode, bodyRoot: INTEGER;
+    modStart, modLen, lastNode, bodyRoot, curOwner, curProc: INTEGER;
 
   PROCEDURE LitValue(start, len: INTEGER): INTEGER;
     VAR i, limit, v, c, isHex, digit: INTEGER;
@@ -488,6 +488,10 @@ MODULE Parser;
             off := Symbols.DataCells();
             Symbols.SetOffset(Symbols.LastIndex(), off);
             Symbols.SetDataCells(off + 1)
+          ELSE
+            off := Symbols.LocalCount(curProc);
+            Symbols.SetLocalCount(curProc, off + 1);
+            Symbols.SetOffset(Symbols.LastIndex(), -(off + 1))
           END;
           IF IsOp(Tokens.ChComma) THEN Advance ELSE more := FALSE END
         END
@@ -499,16 +503,18 @@ MODULE Parser;
   END ParseVarDecls;
 
   PROCEDURE ParseFormalParams;
-    VAR s, l, line, col: INTEGER; more: BOOLEAN;
+    VAR s, l, line, col, isVar, cnt: INTEGER; more: BOOLEAN;
   BEGIN
     (* current token is just after '(' *)
+    cnt := 0;
     LOOP
       IF errCount > 0 THEN EXIT END;
       IF IsOp(Tokens.ChRParen) THEN
         Advance;
         EXIT
       END;
-      IF IsKw(Tokens.KwVar) THEN Advance END;
+      isVar := 0;
+      IF IsKw(Tokens.KwVar) THEN Advance; isVar := 1 END;
       more := TRUE;
       WHILE more DO
         IF errCount > 0 THEN
@@ -521,6 +527,8 @@ MODULE Parser;
           Advance;
           IF IsOp(Tokens.ChStar) THEN Advance END;
           Symbols.Add(Symbols.SymParam, s, l, line, col);
+          Symbols.SetVarPar(Symbols.LastIndex(), isVar);
+          cnt := cnt + 1;
           IF IsOp(Tokens.ChComma) THEN Advance ELSE more := FALSE END
         END
       END;
@@ -529,8 +537,26 @@ MODULE Parser;
       IF errCount = 0 THEN
         IF IsOp(Tokens.ChSemi) THEN Advance END
       END
-    END
+    END;
+    IF errCount = 0 THEN Symbols.SetParamCount(curProc, cnt) END
   END ParseFormalParams;
+
+  PROCEDURE AssignParamOffsets;
+    VAR i, k, n: INTEGER;
+  BEGIN
+    n := Symbols.ParamCount(curProc);
+    k := 0;
+    i := 0;
+    WHILE i < Symbols.Count() DO
+      IF Symbols.Kind(i) = Symbols.SymParam THEN
+        IF Symbols.Owner(i) = curProc THEN
+          k := k + 1;
+          Symbols.SetOffset(i, 2 + n - k)
+        END
+      END;
+      i := i + 1
+    END
+  END AssignParamOffsets;
 
   PROCEDURE^ ParseProcDecl;
 
@@ -702,7 +728,9 @@ MODULE Parser;
   END ParseStmtSeq;
 
   PROCEDURE ParseProcDecl;
-    VAR s, l, eS, eL, line, col, savedScope: INTEGER; forward: BOOLEAN;
+    VAR s, l, eS, eL, line, col, savedScope, savedOwner, savedProc: INTEGER;
+        procSym, bodyNode: INTEGER;
+        forward: BOOLEAN;
   BEGIN
     IF errCount > 0 THEN RETURN END;
     Advance; (* PROCEDURE *)
@@ -713,16 +741,24 @@ MODULE Parser;
     END;
     line := cur.line; col := cur.col;
     ExpectIdent(s, l, 230);
+    procSym := -1;
     IF errCount = 0 THEN
       IF IsOp(Tokens.ChStar) THEN Advance END;
-      Symbols.Add(Symbols.SymProc, s, l, line, col)
+      Symbols.Add(Symbols.SymProc, s, l, line, col);
+      procSym := Symbols.LastIndex()
     END;
     savedScope := Symbols.Scope();
+    savedOwner := curOwner;
+    savedProc := curProc;
     Symbols.SetScope(savedScope + 1);
     IF errCount = 0 THEN
+      curProc := procSym;
+      curOwner := procSym;
+      Symbols.SetOwnerScope(curOwner);
       IF IsOp(Tokens.ChLParen) THEN
         Advance;
-        ParseFormalParams
+        ParseFormalParams;
+        IF errCount = 0 THEN AssignParamOffsets END
       END
     END;
     IF errCount = 0 THEN
@@ -733,13 +769,18 @@ MODULE Parser;
     END;
     ExpectOp(Tokens.ChSemi, 231);
     IF forward THEN
+      curProc := savedProc;
+      curOwner := savedOwner;
+      Symbols.SetOwnerScope(curOwner);
       Symbols.SetScope(savedScope)
     ELSE
       ParseDecls;
+      bodyNode := 0;
       IF errCount = 0 THEN
         IF IsKw(Tokens.KwBegin) THEN
           Advance;
-          ParseStmtSeq
+          ParseStmtSeq;
+          bodyNode := lastNode
         END
       END;
       ExpectKw(Tokens.KwEnd, 232);
@@ -750,6 +791,13 @@ MODULE Parser;
       IF errCount = 0 THEN
         IF IsOp(Tokens.ChSemi) THEN Advance END
       END;
+      IF errCount = 0 THEN
+        IF bodyNode = 0 THEN bodyNode := Ast.New(Ast.Seq, 0, 0, 0, 0, 0) END;
+        IF procSym >= 0 THEN Symbols.SetRoot(procSym, bodyNode) END
+      END;
+      curProc := savedProc;
+      curOwner := savedOwner;
+      Symbols.SetOwnerScope(curOwner);
       Symbols.SetScope(savedScope)
     END
   END ParseProcDecl;
@@ -765,6 +813,9 @@ MODULE Parser;
     bodyRoot := 0;
     Symbols.Reset;
     Ast.Reset;
+    curOwner := 0;
+    curProc := 0;
+    Symbols.SetOwnerScope(curOwner);
     Scanner.Init;
     Advance;
     ExpectKw(Tokens.KwModule, 1);

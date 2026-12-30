@@ -15,6 +15,11 @@
 // the two-instruction LDI/MOV recipe the ISA requires.  Low addresses keep the
 // original one-word LWI so existing fixtures stay byte-identical.
 //
+// Symbolic `LDI Proc` calls are expanded the same way if the linked code label
+// is above 0x7FFF.  `--halt-stub <words>` tells the linker that an EXE
+// packager will replace the first HLT with a return stub of that many code
+// words, so address expansion accounts for the final code layout.
+//
 //   node ood16/link-asm.mjs linked.asm Main.asm Library.asm
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,10 +41,12 @@ if (args.length < 2) {
 const out = args[0];
 let base = 0x10;
 let dataBase = 0x2000;
+let haltStub = 0;
 const inputs = [];
 for (let i = 1; i < args.length; i++) {
   if (args[i] === '--base') base = Number(args[++i]);
   else if (args[i] === '--data') dataBase = Number(args[++i]);
+  else if (args[i] === '--halt-stub') haltStub = Number(args[++i]);
   else inputs.push(args[i]);
 }
 // Every ood16 image gets the callable runtime trap helper (Ood16_Trap).
@@ -122,4 +129,106 @@ const expandLwi = (line) => {
 };
 text = text.split('\n').map(expandLwi).join('\n');
 
+// Resolve code labels and expand any symbolic LDI target above 0x7FFF.
+// Procedure calls are emitted as `LDI Proc`; once the compiler image grows
+// past the 15-bit LDI range the linker builds the address in two words just
+// like the high-data recipe.  Labels after an expansion move by one word, so
+// repeat the address pass until no more LDI lines need expanding.
+const parseAddr = (s) => {
+  const t = s.trim();
+  if (/^0x[0-9a-f]+$/i.test(t)) return Number.parseInt(t, 16);
+  if (/^[0-9]+$/.test(t)) return Number.parseInt(t, 10);
+  return Number.NaN;
+};
+const scanLabels = (src) => {
+  const labels = new Map();
+  let addr = 0;
+  let haltSeen = false;
+  for (const raw of src.split('\n')) {
+    let line = raw.trim();
+    if (!line || line.startsWith(';')) continue;
+    const eq = /^\.equ\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(.+)$/i.exec(line);
+    if (eq) {
+      const v = parseAddr(eq[2]);
+      if (Number.isFinite(v)) labels.set(eq[1], v);
+      continue;
+    }
+    if (/^\.org\b/i.test(line)) {
+      const v = parseAddr(line.slice(4));
+      if (!Number.isFinite(v)) throw new Error(`bad .org in linked output: ${line}`);
+      addr = v;
+      continue;
+    }
+    const label = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line);
+    if (label) {
+      labels.set(label[1], addr);
+      line = label[2].trim();
+      if (!line || line.startsWith(';')) continue;
+    }
+    if (/^\.word\b/i.test(line)) {
+      addr += line.slice(5).split(',').length;
+      continue;
+    }
+    if (line.startsWith('.')) continue;
+    if (!haltSeen && haltStub > 0 && /^HLT\b/i.test(line)) {
+      haltSeen = true;
+      addr += haltStub;
+    } else {
+      addr += 1;
+    }
+  }
+  return labels;
+};
+const HI_LDI = /^(\s*)LDI\s+0x([0-9a-f]+)\s*;\s*@hi\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/i;
+const HI_MOV = /^(\s*)MOV R0, R0 << 1( \+ 1)?\s*;\s*@hi\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/i;
+for (let pass = 0; pass < 1000; pass++) {
+  const labels = scanLabels(text);
+  let changed = false;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const hiLdi = HI_LDI.exec(lines[i]);
+    const hiMov = HI_MOV.exec(lines[i]);
+    if (hiLdi || hiMov) {
+      const name = hiLdi ? hiLdi[3] : hiMov[3];
+      const value = labels.get(name);
+      if (value === undefined || value <= 0x7FFF) continue;
+      if (value > 0xFFFF) throw new Error(`linked code address out of 16-bit range: ${name} = 0x${value.toString(16)}`);
+      const half = value >> 1;
+      const odd = (value & 1) ? ' + 1' : '';
+      const nextLdi = `${hiLdi ? hiLdi[1] : hiMov[1]}LDI 0x${half.toString(16)} ; @hi ${name}`;
+      const nextMov = `${hiLdi ? hiLdi[1] : hiMov[1]}MOV R0, R0 << 1${odd} ; @hi ${name}`;
+      if (hiLdi) {
+        if (lines[i] !== nextLdi) { lines[i] = nextLdi; changed = true; }
+        if (lines[i + 1] !== nextMov) {
+          if (!HI_MOV.test(lines[i + 1] ?? '')) throw new Error(`missing high-LDI recipe tail for ${name}`);
+          lines[i + 1] = nextMov; changed = true;
+        }
+        i++;
+      } else {
+        if (lines[i] !== nextMov) { lines[i] = nextMov; changed = true; }
+      }
+      continue;
+    }
+    const m = /^(\s*)LDI\s+([A-Za-z_][A-Za-z0-9_]*)(\s*;.*)?\s*$/.exec(lines[i]);
+    if (!m) continue;
+    const value = labels.get(m[2]);
+    if (value === undefined || value <= 0x7FFF) continue;
+    if (value > 0xFFFF) throw new Error(`linked code address out of 16-bit range: ${m[2]} = 0x${value.toString(16)}`);
+    const half = value >> 1;
+    const odd = (value & 1) ? ' + 1' : '';
+    lines[i] = `${m[1]}LDI 0x${half.toString(16)} ; @hi ${m[2]}\n` +
+               `${m[1]}MOV R0, R0 << 1${odd} ; @hi ${m[2]}`;
+    changed = true;
+  }
+  if (!changed) break;
+  text = lines.join('\n');
+}
+// Drop the internal high-LDI markers from the final listing.
+text = text.split('\n').map((line) => {
+  const l = HI_LDI.exec(line);
+  if (l) return `${l[1]}LDI 0x${l[2]}`;
+  const mv = HI_MOV.exec(line);
+  if (mv) return `${mv[1]}MOV R0, R0 << 1${mv[2] ? ' + 1' : ''}`;
+  return line;
+}).join('\n');
 fs.writeFileSync(out, text);

@@ -135,7 +135,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Parser.Mod'), attr: 0x20 },
     ]);
-    assert.match(selfParser, /^OOD16C\nparse: ok 168\nsym 1 0 1:8 Parser\n/);
+    assert.match(selfParser, /^OOD16C\nparse: ok 180\nsym 1 0 1:8 Parser\n/);
     const { out: selfScanner } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Scanner.Mod'), attr: 0x20 },
@@ -180,6 +180,21 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     const controlSim = runEmittedAsm(extractAsm(controlOut));
     assert.equal(controlSim.memory[0x2000], 1, 'Control i = 1 after IF s = 10');
     assert.equal(controlSim.memory[0x2001], 10, 'Control s = 0+0+1+2+3+4 = 10');
+
+    // Procedures, frames and calls: value params, locals, recursion, VAR.
+    for (const [name, expected] of [
+      ['Calls', 6],
+      ['Locals', 10],
+      ['Rec', 120],
+      ['VarPar', 42],
+    ]) {
+      const { out } = runCompiler([
+        exeFile,
+        { name: 'HELLO.MOD', data: fs.readFileSync(`ood16/fixtures/${name}.Mod`), attr: 0x20 },
+      ]);
+      const sim = runEmittedAsm(extractAsm(out));
+      assert.equal(sim.memory[0x2000], expected, `${name} result`);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

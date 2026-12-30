@@ -15,7 +15,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveVoc as resolveCheckVoc } from './check-voc.mjs';
-import { buildExeFromLinkedAsm } from './make-exe.mjs';
+import { buildExeFromLinkedAsm, EXE_RETURN_STUB_WORDS } from './make-exe.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const COMPILER_DIR = path.join(ROOT, 'ood16', 'compiler');
@@ -24,7 +24,7 @@ export const COMPILER_LAYOUT = Object.freeze({
   name: 'OOD16C.EXE',
   codeSeg: 0x5000,
   dataSeg: 0x6000,
-  dataStart: 0x8000,
+  dataStart: 0xa800,
 });
 
 function findOnPath(name, envPath = process.env.PATH ?? '') {
@@ -108,7 +108,8 @@ export function buildCompiler({ voc = null, out = null, quiet = false } = {}) {
     const linkedPath = path.join(tmp, 'compiler.asm');
     const linkOut = runChecked(process.execPath,
       [path.join(ROOT, 'ood16', 'link-asm.mjs'), linkedPath,
-       '--data', `0x${COMPILER_LAYOUT.dataStart.toString(16)}`, ...inputs], tmp, 'link compiler');
+       '--data', `0x${COMPILER_LAYOUT.dataStart.toString(16)}`,
+       '--halt-stub', String(EXE_RETURN_STUB_WORDS), ...inputs], tmp, 'link compiler');
     if (/not found|error/i.test(linkOut)) throw new Error(`link compiler failed:\n${linkOut.trim()}`);
     const built = buildExeFromLinkedAsm(fs.readFileSync(linkedPath, 'utf8'), COMPILER_LAYOUT);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
