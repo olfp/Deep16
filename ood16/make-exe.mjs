@@ -69,8 +69,12 @@ export const EXE_RETURN_STUB_WORDS = RETURN_STUB
   .filter((line) => { const t = line.trim(); return t && !t.startsWith(';'); })
   .length;
 
+// `dataNamespace` is the assembler address added to data offsets (0 keeps the
+// traditional single 64 K namespace; the active-slot compiler gives code and
+// DS independent 64 K spaces by placing data at dataNamespace + runtime offset).
 export function buildExeFromLinkedAsm(source, {
   name = 'M2TEST.EXE', codeSeg = 0xC000, dataSeg = 0xD000, dataStart = 0x2000,
+  dataNamespace = 0,
 } = {}) {
   if (typeof source !== 'string' || !source.trim()) {
     throw new Error('make-exe needs linked ood16 assembly');
@@ -88,17 +92,21 @@ export function buildExeFromLinkedAsm(source, {
   });
   if (!res.success) throw new Error('linked program does not assemble:\n' + res.errors.join('\n'));
 
+  const dataAt = dataNamespace + dataStart;
+  const codeLimit = dataNamespace > 0 ? dataNamespace : dataStart;
   let codeLo = Infinity, codeHi = -1, dataLo = Infinity, dataHi = -1;
   for (const c of res.memoryChanges) {
-    if (c.address < dataStart) {
+    if (c.address < dataAt) {
       if (c.address < codeLo) codeLo = c.address;
       if (c.address > codeHi) codeHi = c.address;
     } else {
-      if (c.address < dataLo) dataLo = c.address;
-      if (c.address > dataHi) dataHi = c.address;
+      const runtime = c.address - dataNamespace;
+      if (runtime < dataLo) dataLo = runtime;
+      if (runtime > dataHi) dataHi = runtime;
     }
   }
-  if (codeHi < 0) throw new Error(`linked program has no code below 0x${dataStart.toString(16)}`);
+  if (codeHi < 0) throw new Error(`linked program has no code below 0x${codeLimit.toString(16)}`);
+  if (codeHi >= codeLimit) throw new Error(`linked code overlaps the data namespace at 0x${codeLimit.toString(16)}`);
   if (dataLo < dataStart) dataLo = dataStart;
   const code = new Uint16Array(codeHi - codeLo + 1).fill(0xFFFF);
   for (const c of res.memoryChanges) {
@@ -110,7 +118,10 @@ export function buildExeFromLinkedAsm(source, {
     dataBase = Math.min(dataLo, dataStart);
     data = new Uint16Array(dataHi - dataBase + 1).fill(0);
     for (const c of res.memoryChanges) {
-      if (c.address >= dataBase && c.address <= dataHi) data[c.address - dataBase] = c.value & 0xFFFF;
+      if (c.address >= dataAt) {
+        const runtime = c.address - dataNamespace;
+        if (runtime >= dataBase && runtime <= dataHi) data[runtime - dataBase] = c.value & 0xFFFF;
+      }
     }
   }
   const chunks = [

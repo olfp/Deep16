@@ -7,7 +7,7 @@ MODULE Source;
   IMPORT SYSTEM, Sd;
 
   CONST
-    MaxSrc = 28672;
+    MaxSrc = 30720;
     MaxWords = MaxSrc DIV 2;
 
   VAR

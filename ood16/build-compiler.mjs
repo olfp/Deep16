@@ -24,7 +24,8 @@ export const COMPILER_LAYOUT = Object.freeze({
   name: 'OOD16C.EXE',
   codeSeg: 0x5000,
   dataSeg: 0x6000,
-  dataStart: 0xa800,
+  dataStart: 0x2000,
+  dataNamespace: 0x100000,
 });
 
 function findOnPath(name, envPath = process.env.PATH ?? '') {
@@ -109,6 +110,7 @@ export function buildCompiler({ voc = null, out = null, quiet = false } = {}) {
     const linkOut = runChecked(process.execPath,
       [path.join(ROOT, 'ood16', 'link-asm.mjs'), linkedPath,
        '--data', `0x${COMPILER_LAYOUT.dataStart.toString(16)}`,
+       '--data-org', `0x${COMPILER_LAYOUT.dataNamespace.toString(16)}`,
        '--halt-stub', String(EXE_RETURN_STUB_WORDS), ...inputs], tmp, 'link compiler');
     if (/not found|error/i.test(linkOut)) throw new Error(`link compiler failed:\n${linkOut.trim()}`);
     const built = buildExeFromLinkedAsm(fs.readFileSync(linkedPath, 'utf8'), COMPILER_LAYOUT);

@@ -133,7 +133,7 @@ MODULE Parser;
   END ParseQualIdent;
 
   PROCEDURE^ ParseExpr;
-  PROCEDURE^ ParseType;
+  PROCEDURE^ ParseType(): INTEGER;
 
   PROCEDURE ParseActualList;
     VAR head, tail, arg, expr: INTEGER;
@@ -302,6 +302,72 @@ MODULE Parser;
     lastNode := left
   END ParseSimple;
 
+  PROCEDURE AtChar(start, pos, code: INTEGER): BOOLEAN;
+  BEGIN
+    RETURN ORD(Source.CharAt(start + pos)) = code
+  END AtChar;
+
+  PROCEDURE ConstValue(n: INTEGER): INTEGER;
+  BEGIN
+    IF n # 0 THEN
+      IF Ast.Kind(n) = Ast.IntLit THEN RETURN Ast.A(n) END
+    END;
+    RETURN 0
+  END ConstValue;
+
+  PROCEDURE ResolveTypeName(s, l: INTEGER): INTEGER;
+    VAR sym: INTEGER;
+  BEGIN
+    IF l = 7 THEN
+      IF AtChar(s, 0, 73) THEN
+        IF AtChar(s, 1, 78) THEN
+          IF AtChar(s, 2, 84) THEN
+            IF AtChar(s, 3, 69) THEN
+              IF AtChar(s, 4, 71) THEN
+                IF AtChar(s, 5, 69) THEN
+                  IF AtChar(s, 6, 82) THEN RETURN Symbols.TyInt END
+                END
+              END
+            END
+          END
+        END
+      ELSIF AtChar(s, 0, 66) THEN
+        IF AtChar(s, 1, 79) THEN
+          IF AtChar(s, 2, 79) THEN
+            IF AtChar(s, 3, 76) THEN
+              IF AtChar(s, 4, 69) THEN
+                IF AtChar(s, 5, 65) THEN
+                  IF AtChar(s, 6, 78) THEN RETURN Symbols.TyBool END
+                END
+              END
+            END
+          END
+        END
+      END
+    ELSIF l = 4 THEN
+      IF AtChar(s, 0, 67) THEN
+        IF AtChar(s, 1, 72) THEN
+          IF AtChar(s, 2, 65) THEN
+            IF AtChar(s, 3, 82) THEN RETURN Symbols.TyChar END
+          END
+        END
+      ELSIF AtChar(s, 0, 66) THEN
+        IF AtChar(s, 1, 89) THEN
+          IF AtChar(s, 2, 84) THEN
+            IF AtChar(s, 3, 69) THEN RETURN Symbols.TyByte END
+          END
+        END
+      END
+    END;
+    sym := Symbols.Find(s, l);
+    IF sym >= 0 THEN
+      IF Symbols.Kind(sym) = Symbols.SymType THEN
+        IF Symbols.TypeId(sym) # 0 THEN RETURN Symbols.TypeId(sym) END
+      END
+    END;
+    RETURN Symbols.TyNone
+  END ResolveTypeName;
+
   PROCEDURE ParseExpr;
     VAR more: BOOLEAN; op, left, right: INTEGER;
   BEGIN
@@ -329,43 +395,56 @@ MODULE Parser;
     lastNode := left
   END ParseExpr;
 
-  PROCEDURE ParseFieldList;
-    VAR s, l: INTEGER; more: BOOLEAN;
+  PROCEDURE ParseFieldList(recType: INTEGER);
+    VAR s, l, firstField, i, tid, sz, off: INTEGER; more: BOOLEAN;
   BEGIN
     IF errCount > 0 THEN RETURN END;
-    ExpectIdent(s, l, 130);
-    IF errCount = 0 THEN
-      IF IsOp(Tokens.ChStar) THEN Advance END
-    END;
+    firstField := Symbols.FieldCount();
     more := TRUE;
     WHILE more DO
       IF errCount > 0 THEN
         more := FALSE
-      ELSIF IsOp(Tokens.ChComma) THEN
-        Advance;
-        ExpectIdent(s, l, 131);
-        IF errCount = 0 THEN
-          IF IsOp(Tokens.ChStar) THEN Advance END
-        END
-      ELSE
+      ELSIF cur.kind # Tokens.Ident THEN
+        Fail(130);
         more := FALSE
+      ELSE
+        s := cur.start; l := cur.len;
+        Advance;
+        IF IsOp(Tokens.ChStar) THEN Advance END;
+        Symbols.AddField(recType, s, l);
+        IF IsOp(Tokens.ChComma) THEN Advance ELSE more := FALSE END
       END
     END;
     ExpectOp(Tokens.ChColon, 132);
-    ParseType;
+    tid := ParseType();
+    IF errCount = 0 THEN
+      sz := Symbols.TypeSize(tid);
+      IF sz < 1 THEN sz := 1 END;
+      off := Symbols.TypeSize(recType);
+      i := firstField;
+      WHILE i < Symbols.FieldCount() DO
+        Symbols.SetFieldType(i, tid);
+        Symbols.SetFieldOffset(i, off);
+        off := off + sz;
+        i := i + 1
+      END;
+      Symbols.SetTypeSize(recType, off)
+    END;
     IF errCount = 0 THEN
       IF IsOp(Tokens.ChSemi) THEN Advance END
     END
   END ParseFieldList;
 
-  PROCEDURE ParseType;
-    VAR s, l: INTEGER;
+  PROCEDURE ParseType(): INTEGER;
+    VAR s, l, s2, l2, inner, recId, olen, esz, tid: INTEGER;
   BEGIN
-    IF errCount > 0 THEN RETURN END;
+    IF errCount > 0 THEN RETURN Symbols.TyNone END;
     IF IsKw(Tokens.KwPointer) THEN
       Advance;
       ExpectKw(Tokens.KwTo, 140);
-      ParseType
+      inner := ParseType();
+      tid := Symbols.NewType(Symbols.KindPointer, 1, inner, 0);
+      RETURN tid
     ELSIF IsKw(Tokens.KwRecord) THEN
       Advance;
       IF IsOp(Tokens.ChLParen) THEN
@@ -373,30 +452,43 @@ MODULE Parser;
         ParseQualIdent;
         ExpectOp(Tokens.ChRParen, 141)
       END;
+      recId := Symbols.NewType(Symbols.KindRecord, 0, 0, 0);
       LOOP
         IF errCount > 0 THEN EXIT END;
         IF IsKw(Tokens.KwEnd) THEN
           Advance;
           EXIT
         END;
-        ParseFieldList
-      END
+        ParseFieldList(recId)
+      END;
+      RETURN recId
     ELSIF IsKw(Tokens.KwArray) THEN
       Advance;
+      olen := 0;
       IF IsKw(Tokens.KwOf) THEN
+        olen := 0
       ELSE
-        ParseExpr
+        ParseExpr;
+        olen := ConstValue(lastNode)
       END;
       ExpectKw(Tokens.KwOf, 142);
-      ParseType
+      inner := ParseType();
+      esz := Symbols.TypeSize(inner);
+      IF esz < 1 THEN esz := 1 END;
+      IF olen < 0 THEN olen := 0 END;
+      tid := Symbols.NewType(Symbols.KindArray, esz * olen, inner, olen);
+      RETURN tid
     ELSE
       ExpectIdent(s, l, 143);
       IF errCount = 0 THEN
         IF IsOp(Tokens.ChDot) THEN
           Advance;
-          ExpectIdent(s, l, 144)
-        END
-      END
+          ExpectIdent(s2, l2, 144);
+          RETURN Symbols.TyNone
+        END;
+        RETURN ResolveTypeName(s, l)
+      END;
+      RETURN Symbols.TyNone
     END
   END ParseType;
 
@@ -448,7 +540,7 @@ MODULE Parser;
   END ParseConstDecls;
 
   PROCEDURE ParseTypeDecls;
-    VAR s, l, line, col: INTEGER;
+    VAR s, l, line, col, tid: INTEGER;
   BEGIN
     Advance; (* TYPE *)
     LOOP
@@ -459,19 +551,21 @@ MODULE Parser;
       IF IsOp(Tokens.ChStar) THEN Advance END;
       Symbols.Add(Symbols.SymType, s, l, line, col);
       ExpectOp(Tokens.ChEq, 170);
-      ParseType;
+      tid := ParseType();
+      IF errCount = 0 THEN Symbols.SetTypeId(Symbols.LastIndex(), tid) END;
       ExpectOp(Tokens.ChSemi, 171)
     END
   END ParseTypeDecls;
 
   PROCEDURE ParseVarDecls;
-    VAR s, l, line, col, off: INTEGER; more: BOOLEAN;
+    VAR s, l, line, col, firstSym, i, tid, sz, off: INTEGER; more: BOOLEAN;
   BEGIN
     Advance; (* VAR *)
     LOOP
       IF errCount > 0 THEN EXIT END;
       IF cur.kind # Tokens.Ident THEN EXIT END;
       line := cur.line; col := cur.col;
+      firstSym := Symbols.Count();
       more := TRUE;
       WHILE more DO
         IF errCount > 0 THEN
@@ -484,26 +578,37 @@ MODULE Parser;
           Advance;
           IF IsOp(Tokens.ChStar) THEN Advance END;
           Symbols.Add(Symbols.SymVar, s, l, line, col);
-          IF Symbols.Scope() = 0 THEN
-            off := Symbols.DataCells();
-            Symbols.SetOffset(Symbols.LastIndex(), off);
-            Symbols.SetDataCells(off + 1)
-          ELSE
-            off := Symbols.LocalCount(curProc);
-            Symbols.SetLocalCount(curProc, off + 1);
-            Symbols.SetOffset(Symbols.LastIndex(), -(off + 1))
-          END;
           IF IsOp(Tokens.ChComma) THEN Advance ELSE more := FALSE END
         END
       END;
       ExpectOp(Tokens.ChColon, 181);
-      ParseType;
-      ExpectOp(Tokens.ChSemi, 182)
+      tid := ParseType();
+      ExpectOp(Tokens.ChSemi, 182);
+      IF errCount = 0 THEN
+        sz := Symbols.TypeSize(tid);
+        IF sz < 1 THEN sz := 1 END;
+        i := firstSym;
+        WHILE i < Symbols.Count() DO
+          IF Symbols.Kind(i) = Symbols.SymVar THEN
+            Symbols.SetTypeId(i, tid);
+            IF Symbols.Scope() = 0 THEN
+              off := Symbols.DataCells();
+              Symbols.SetOffset(i, off);
+              Symbols.SetDataCells(off + sz)
+            ELSE
+              off := Symbols.LocalCount(curProc) + sz;
+              Symbols.SetLocalCount(curProc, off);
+              Symbols.SetOffset(i, 0 - off)
+            END
+          END;
+          i := i + 1
+        END
+      END
     END
   END ParseVarDecls;
 
   PROCEDURE ParseFormalParams;
-    VAR s, l, line, col, isVar, cnt: INTEGER; more: BOOLEAN;
+    VAR s, l, line, col, isVar, cnt, firstSym, i, tid: INTEGER; more: BOOLEAN;
   BEGIN
     (* current token is just after '(' *)
     cnt := 0;
@@ -515,6 +620,7 @@ MODULE Parser;
       END;
       isVar := 0;
       IF IsKw(Tokens.KwVar) THEN Advance; isVar := 1 END;
+      firstSym := Symbols.Count();
       more := TRUE;
       WHILE more DO
         IF errCount > 0 THEN
@@ -533,7 +639,14 @@ MODULE Parser;
         END
       END;
       ExpectOp(Tokens.ChColon, 191);
-      ParseType;
+      tid := ParseType();
+      IF errCount = 0 THEN
+        i := firstSym;
+        WHILE i < Symbols.Count() DO
+          IF Symbols.Kind(i) = Symbols.SymParam THEN Symbols.SetTypeId(i, tid) END;
+          i := i + 1
+        END
+      END;
       IF errCount = 0 THEN
         IF IsOp(Tokens.ChSemi) THEN Advance END
       END
@@ -729,7 +842,7 @@ MODULE Parser;
 
   PROCEDURE ParseProcDecl;
     VAR s, l, eS, eL, line, col, savedScope, savedOwner, savedProc: INTEGER;
-        procSym, bodyNode: INTEGER;
+        procSym, bodyNode, retType: INTEGER;
         forward: BOOLEAN;
   BEGIN
     IF errCount > 0 THEN RETURN END;
@@ -764,7 +877,10 @@ MODULE Parser;
     IF errCount = 0 THEN
       IF IsOp(Tokens.ChColon) THEN
         Advance;
-        ParseType
+        retType := ParseType();
+        IF errCount = 0 THEN
+          IF procSym >= 0 THEN Symbols.SetTypeId(procSym, retType) END
+        END
       END
     END;
     ExpectOp(Tokens.ChSemi, 231);

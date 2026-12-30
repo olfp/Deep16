@@ -19,6 +19,10 @@
 // is above 0x7FFF.  `--halt-stub <words>` tells the linker that an EXE
 // packager will replace the first HLT with a return stub of that many code
 // words, so address expansion accounts for the final code layout.
+// `--data-org <hex>` places the assembler namespace for data at that offset
+// while keeping `.equ <Module>_D` as the runtime DS offset; the compiler uses
+// it to give its separate CS/DS segments independent 64 K-word namespaces
+// (`make-exe --dataStart/--dataNamespace` must match).
 //
 //   node ood16/link-asm.mjs linked.asm Main.asm Library.asm
 import fs from 'node:fs';
@@ -41,11 +45,13 @@ if (args.length < 2) {
 const out = args[0];
 let base = 0x10;
 let dataBase = 0x2000;
+let dataOrg = 0;
 let haltStub = 0;
 const inputs = [];
 for (let i = 1; i < args.length; i++) {
   if (args[i] === '--base') base = Number(args[++i]);
   else if (args[i] === '--data') dataBase = Number(args[++i]);
+  else if (args[i] === '--data-org') dataOrg = Number(args[++i]);
   else if (args[i] === '--halt-stub') haltStub = Number(args[++i]);
   else inputs.push(args[i]);
 }
@@ -101,7 +107,7 @@ for (const m of modules.slice(1)) {
 for (const m of modules) text += `\n; ---- ${m.file} ----\n${m.code}\n`;
 for (const m of modules) {
   if (!m.data) continue;
-  text += `\n.org ${hex(m.base)}\n; ---- ${m.file} data ----\n${m.data}\n`;
+  text += `\n.org ${hex(dataOrg + m.base)}\n; ---- ${m.file} data ----\n${m.data}\n`;
 }
 
 // Resolve module-relative static addresses; expand LWI above 0x7FFF.

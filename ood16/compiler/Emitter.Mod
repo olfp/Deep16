@@ -23,7 +23,8 @@ MODULE Emitter;
     DataBase = 2000H;
 
   VAR
-    labelNo, err, curProc, epilogueLabel: INTEGER;
+    labelNo, err, curProc, epilogueLabel, checkDepth, exitDepth: INTEGER;
+    exitLabels: ARRAY 16 OF INTEGER;
     inProc: BOOLEAN;
 
   PROCEDURE Both(a, b: BOOLEAN): BOOLEAN;
@@ -54,12 +55,47 @@ MODULE Emitter;
     RETURN -1
   END ParamSym;
 
-  PROCEDURE CheckLValue(n: INTEGER): BOOLEAN;
-    VAR k, sym: INTEGER;
+  PROCEDURE^ CheckExpr(n: INTEGER): BOOLEAN;
+
+  PROCEDURE ExprType(n: INTEGER): INTEGER;
+    VAR k, sym, bt, f: INTEGER;
   BEGIN
-    IF n = 0 THEN RETURN FALSE END;
-    IF Ast.Kind(n) # Ast.Ident THEN RETURN FALSE END;
-    sym := Ast.A(n);
+    IF n = 0 THEN RETURN Symbols.TyNone END;
+    k := Ast.Kind(n);
+    IF k = Ast.IntLit THEN RETURN Symbols.TyInt END;
+    IF k = Ast.Ident THEN
+      sym := Ast.A(n);
+      IF sym < 0 THEN RETURN Symbols.TyNone END;
+      RETURN Symbols.TypeId(sym)
+    END;
+    IF k = Ast.Field THEN
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindRecord THEN
+        f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
+        IF f >= 0 THEN RETURN Symbols.FieldType(f) END
+      END;
+      RETURN Symbols.TyNone
+    END;
+    IF k = Ast.Index THEN
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindArray THEN RETURN Symbols.TypeElem(bt) END;
+      RETURN Symbols.TyNone
+    END;
+    IF k = Ast.Binary THEN RETURN Symbols.TyInt END;
+    IF k = Ast.Unary THEN RETURN Symbols.TyInt END;
+    IF k = Ast.Call THEN
+      IF Ast.Kind(Ast.A(n)) = Ast.Ident THEN
+        sym := Ast.A(Ast.A(n));
+        IF sym >= 0 THEN RETURN Symbols.TypeId(sym) END
+      END;
+      RETURN Symbols.TyNone
+    END;
+    RETURN Symbols.TyNone
+  END ExprType;
+
+  PROCEDURE CheckSymLValue(sym: INTEGER): BOOLEAN;
+    VAR k: INTEGER;
+  BEGIN
     IF sym < 0 THEN RETURN FALSE END;
     k := Symbols.Kind(sym);
     IF k = Symbols.SymVar THEN
@@ -76,9 +112,45 @@ MODULE Emitter;
       RETURN FALSE
     END;
     RETURN FALSE
+  END CheckSymLValue;
+
+  PROCEDURE CheckLValue(n: INTEGER): BOOLEAN;
+    VAR k, sym, bt, f: INTEGER;
+  BEGIN
+    IF n = 0 THEN RETURN FALSE END;
+    k := Ast.Kind(n);
+    IF k = Ast.Ident THEN
+      sym := Ast.A(n);
+      RETURN CheckSymLValue(sym)
+    END;
+    IF k = Ast.Field THEN
+      IF CheckLValue(Ast.A(n)) = FALSE THEN RETURN FALSE END;
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) # Symbols.KindRecord THEN RETURN FALSE END;
+      f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
+      IF f < 0 THEN RETURN FALSE END;
+      RETURN TRUE
+    END;
+    IF k = Ast.Index THEN
+      IF CheckLValue(Ast.A(n)) = FALSE THEN RETURN FALSE END;
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) # Symbols.KindArray THEN RETURN FALSE END;
+      RETURN CheckExpr(Ast.B(n))
+    END;
+    RETURN FALSE
   END CheckLValue;
 
-  PROCEDURE^ CheckExpr(n: INTEGER): BOOLEAN;
+  PROCEDURE ConstInt(n: INTEGER): INTEGER;
+    VAR k: INTEGER;
+  BEGIN
+    IF n = 0 THEN RETURN 0 END;
+    k := Ast.Kind(n);
+    IF k = Ast.IntLit THEN RETURN Ast.A(n) END;
+    IF k = Ast.Unary THEN
+      IF Ast.A(n) = Tokens.ChMinus THEN RETURN 0 - ConstInt(Ast.B(n)) END
+    END;
+    RETURN 0
+  END ConstInt;
 
   PROCEDURE CheckCall(n: INTEGER): BOOLEAN;
     VAR callee, sym, args, arg, ps, k, npar: INTEGER;
@@ -133,6 +205,8 @@ MODULE Emitter;
     k := Ast.Kind(n);
     IF k = Ast.IntLit THEN RETURN TRUE END;
     IF k = Ast.Ident THEN RETURN CheckLValue(n) END;
+    IF k = Ast.Field THEN RETURN CheckLValue(n) END;
+    IF k = Ast.Index THEN RETURN CheckLValue(n) END;
     IF k = Ast.Unary THEN
       op := Ast.A(n);
       IF op = Tokens.ChMinus THEN RETURN CheckExpr(Ast.B(n)) END;
@@ -144,6 +218,8 @@ MODULE Emitter;
       IF op = Tokens.ChPlus THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
       IF op = Tokens.ChMinus THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
       IF op = Tokens.ChStar THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
+      IF op = Tokens.KwDiv THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
+      IF op = Tokens.KwMod THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
       IF op = Tokens.ChEq THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
       IF op = Tokens.ChNe THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
       IF op = Tokens.ChLt THEN RETURN Both(CheckExpr(Ast.B(n)), CheckExpr(Ast.C(n))) END;
@@ -157,7 +233,7 @@ MODULE Emitter;
   END CheckExpr;
 
   PROCEDURE CheckStmt(n: INTEGER): BOOLEAN;
-    VAR k: INTEGER;
+    VAR k: INTEGER; ok: BOOLEAN;
   BEGIN
     IF n = 0 THEN RETURN TRUE END;
     k := Ast.Kind(n);
@@ -171,10 +247,38 @@ MODULE Emitter;
       RETURN Both(CheckExpr(Ast.A(n)), Both(CheckStmt(Ast.B(n)), CheckStmt(Ast.C(n))))
     END;
     IF k = Ast.WhileStmt THEN
-      RETURN Both(CheckExpr(Ast.A(n)), CheckStmt(Ast.B(n)))
+      checkDepth := checkDepth + 1;
+      ok := CheckStmt(Ast.B(n));
+      checkDepth := checkDepth - 1;
+      RETURN Both(CheckExpr(Ast.A(n)), ok)
     END;
     IF k = Ast.RepeatStmt THEN
-      RETURN Both(CheckStmt(Ast.A(n)), CheckExpr(Ast.B(n)))
+      checkDepth := checkDepth + 1;
+      ok := CheckStmt(Ast.A(n));
+      checkDepth := checkDepth - 1;
+      RETURN Both(ok, CheckExpr(Ast.B(n)))
+    END;
+    IF k = Ast.ForStmt THEN
+      IF CheckSymLValue(Ast.A(n)) = FALSE THEN RETURN FALSE END;
+      IF CheckExpr(Ast.B(n)) = FALSE THEN RETURN FALSE END;
+      IF CheckExpr(Ast.C(n)) = FALSE THEN RETURN FALSE END;
+      IF Ast.D(n) # 0 THEN
+        IF ConstInt(Ast.D(n)) = 0 THEN RETURN FALSE END
+      END;
+      checkDepth := checkDepth + 1;
+      ok := CheckStmt(Ast.E(n));
+      checkDepth := checkDepth - 1;
+      RETURN ok
+    END;
+    IF k = Ast.LoopStmt THEN
+      checkDepth := checkDepth + 1;
+      ok := CheckStmt(Ast.A(n));
+      checkDepth := checkDepth - 1;
+      RETURN ok
+    END;
+    IF k = Ast.ExitStmt THEN
+      IF checkDepth > 0 THEN RETURN TRUE END;
+      RETURN FALSE
     END;
     IF k = Ast.ReturnStmt THEN
       IF inProc = FALSE THEN RETURN FALSE END;
@@ -194,6 +298,7 @@ MODULE Emitter;
     IF Symbols.LocalCount(proc) > 15 THEN RETURN FALSE END;
     curProc := proc;
     inProc := TRUE;
+    checkDepth := 0;
     RETURN CheckStmt(Symbols.Root(proc))
   END CheckProc;
 
@@ -272,6 +377,7 @@ MODULE Emitter;
   PROCEDURE Add(a, b: INTEGER); BEGIN Line2Reg("ADD", a, b) END Add;
   PROCEDURE Sub(a, b: INTEGER); BEGIN Line2Reg("SUB", a, b) END Sub;
   PROCEDURE Mul(a, b: INTEGER); BEGIN Line2Reg("MUL", a, b) END Mul;
+  PROCEDURE Div(a, b: INTEGER); BEGIN Line2Reg("DIV", a, b) END Div;
   PROCEDURE Neg(r: INTEGER); BEGIN Line1Reg("NEG", r) END Neg;
   PROCEDURE Xor(a, b: INTEGER); BEGIN Line2Reg("XOR", a, b) END Xor;
   PROCEDURE XorImm(a, v: INTEGER); BEGIN Line2Imm("XOR", a, v) END XorImm;
@@ -387,13 +493,25 @@ MODULE Emitter;
     END
   END FpAddr;
 
-  PROCEDURE EmitAddr(n: INTEGER);
-    VAR sym, k, off: INTEGER;
+  PROCEDURE AddR0Const(v: INTEGER);
   BEGIN
-    IF err # 0 THEN RETURN END;
-    IF n = 0 THEN Unsupported(50); RETURN END;
-    IF Ast.Kind(n) # Ast.Ident THEN Unsupported(51); RETURN END;
-    sym := Ast.A(n);
+    IF v > 0 THEN
+      IF v <= 15 THEN
+        AddImm(0, v)
+      ELSE
+        Mov(3, 0);
+        LoadImm(v);
+        Add(3, 0);
+        Mov(0, 3)
+      END
+    END
+  END AddR0Const;
+
+  PROCEDURE^ EmitExpr(n: INTEGER);
+
+  PROCEDURE EmitSymAddr(sym: INTEGER);
+    VAR k, off: INTEGER;
+  BEGIN
     k := Symbols.Kind(sym);
     IF k = Symbols.SymVar THEN
       IF Symbols.Owner(sym) = 0 THEN
@@ -413,9 +531,57 @@ MODULE Emitter;
     ELSE
       Unsupported(52)
     END
+  END EmitSymAddr;
+
+  PROCEDURE EmitAddr(n: INTEGER);
+    VAR k, f, bt, elem: INTEGER;
+  BEGIN
+    IF err # 0 THEN RETURN END;
+    IF n = 0 THEN Unsupported(50); RETURN END;
+    k := Ast.Kind(n);
+    IF k = Ast.Ident THEN
+      EmitSymAddr(Ast.A(n))
+    ELSIF k = Ast.Field THEN
+      EmitAddr(Ast.A(n));
+      IF err = 0 THEN
+        bt := ExprType(Ast.A(n));
+        f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
+        IF f < 0 THEN Unsupported(55)
+        ELSE AddR0Const(Symbols.FieldOffset(f)) END
+      END
+    ELSIF k = Ast.Index THEN
+      bt := ExprType(Ast.A(n));
+      EmitAddr(Ast.A(n));
+      IF err = 0 THEN
+        PushR0;
+        EmitExpr(Ast.B(n));
+        IF err = 0 THEN
+          elem := Symbols.TypeSize(Symbols.TypeElem(bt));
+          IF elem > 1 THEN
+            PushR0;
+            LoadImm(elem);
+            PopR2;
+            Mul(2, 0);
+            Mov(0, 2)
+          END;
+          PopR2;
+          Add(2, 0);
+          Mov(0, 2)
+        END
+      END
+    ELSE
+      Unsupported(51)
+    END
   END EmitAddr;
 
-  PROCEDURE^ EmitExpr(n: INTEGER);
+  PROCEDURE EmitLoad(n: INTEGER);
+  BEGIN
+    EmitAddr(n);
+    IF err = 0 THEN
+      Mov(2, 0);
+      Ld(0, 2, 0)
+    END
+  END EmitLoad;
 
   PROCEDURE EmitCall(n: INTEGER);
     VAR callee, sym, args, arg, ps, k: INTEGER;
@@ -466,11 +632,11 @@ MODULE Emitter;
     IF k = Ast.IntLit THEN
       LoadImm(Ast.A(n))
     ELSIF k = Ast.Ident THEN
-      EmitAddr(n);
-      IF err = 0 THEN
-        Mov(2, 0);
-        Ld(0, 2, 0)
-      END
+      EmitLoad(n)
+    ELSIF k = Ast.Field THEN
+      EmitLoad(n)
+    ELSIF k = Ast.Index THEN
+      EmitLoad(n)
     ELSIF k = Ast.Unary THEN
       op := Ast.A(n);
       EmitExpr(Ast.B(n));
@@ -492,6 +658,13 @@ MODULE Emitter;
       ELSIF op = Tokens.ChStar THEN
         EmitExpr(Ast.B(n)); PushR0; EmitExpr(Ast.C(n)); PopR2;
         Mul(2, 0); Mov(0, 2)
+      ELSIF op = Tokens.KwDiv THEN
+        EmitExpr(Ast.B(n)); PushR0; EmitExpr(Ast.C(n)); PopR2;
+        Mov(4, 0); Mov(0, 2); Div(0, 4)
+      ELSIF op = Tokens.KwMod THEN
+        EmitExpr(Ast.B(n)); PushR0; EmitExpr(Ast.C(n)); PopR2;
+        Mov(4, 0); Mov(0, 2); Div(0, 4);
+        Mul(4, 0); Sub(2, 4); Mov(0, 2)
       ELSE
         (* comparisons: left in R2, right in R0 *)
         EmitExpr(Ast.B(n)); PushR0; EmitExpr(Ast.C(n)); PopR2;
@@ -533,7 +706,7 @@ MODULE Emitter;
   END EmitExpr;
 
   PROCEDURE EmitStmt(n: INTEGER);
-    VAR k, lhs, l1, l2: INTEGER;
+    VAR k, l1, l2, sym, step: INTEGER;
   BEGIN
     IF err # 0 THEN RETURN END;
     IF n = 0 THEN RETURN END;
@@ -579,6 +752,8 @@ MODULE Emitter;
       END
     ELSIF k = Ast.WhileStmt THEN
       l1 := NewLabel(); l2 := NewLabel();
+      IF exitDepth >= 16 THEN Unsupported(60); RETURN END;
+      exitLabels[exitDepth] := l2; exitDepth := exitDepth + 1;
       Label(l1);
       EmitExpr(Ast.A(n));
       IF err = 0 THEN
@@ -589,18 +764,102 @@ MODULE Emitter;
           Jump(l1);
           Label(l2)
         END
-      END
+      END;
+      exitDepth := exitDepth - 1
     ELSIF k = Ast.RepeatStmt THEN
-      l1 := NewLabel();
+      l1 := NewLabel(); l2 := NewLabel();
+      IF exitDepth >= 16 THEN Unsupported(60); RETURN END;
+      exitLabels[exitDepth] := l2; exitDepth := exitDepth + 1;
       Label(l1);
       EmitStmt(Ast.A(n));
       IF err = 0 THEN
         EmitExpr(Ast.B(n));
         IF err = 0 THEN
           CmpImm(0, 0);
-          Jz(l1); Nop
+          Jz(l1); Nop;
+          Label(l2)
         END
+      END;
+      exitDepth := exitDepth - 1
+    ELSIF k = Ast.LoopStmt THEN
+      l1 := NewLabel(); l2 := NewLabel();
+      IF exitDepth >= 16 THEN Unsupported(60); RETURN END;
+      exitLabels[exitDepth] := l2; exitDepth := exitDepth + 1;
+      Label(l1);
+      EmitStmt(Ast.A(n));
+      IF err = 0 THEN
+        Jump(l1);
+        Label(l2)
+      END;
+      exitDepth := exitDepth - 1
+    ELSIF k = Ast.ExitStmt THEN
+      IF exitDepth > 0 THEN
+        Jump(exitLabels[exitDepth - 1])
+      ELSE
+        Unsupported(61)
       END
+    ELSIF k = Ast.ForStmt THEN
+      sym := Ast.A(n);
+      l1 := NewLabel(); l2 := NewLabel();
+      IF Ast.D(n) = 0 THEN step := 1 ELSE step := ConstInt(Ast.D(n)) END;
+      EmitExpr(Ast.B(n));
+      IF err = 0 THEN
+        PushR0;
+        EmitSymAddr(sym);
+        IF err = 0 THEN
+          Mov(2, 0);
+          Ld(0, 13, 0);
+          St(6, 13, 0);
+          AddImm(13, 1);
+          St(0, 2, 0)
+        END
+      END;
+      IF exitDepth >= 16 THEN Unsupported(60); RETURN END;
+      exitLabels[exitDepth] := l2; exitDepth := exitDepth + 1;
+      IF err = 0 THEN
+        Label(l1);
+        EmitSymAddr(sym);
+        IF err = 0 THEN
+          Mov(2, 0);
+          Ld(0, 2, 0)
+        END;
+        IF err = 0 THEN
+          PushR0;
+          EmitExpr(Ast.C(n));
+          IF err = 0 THEN
+            PopR2;
+            IF step >= 0 THEN
+              SwapR2R0; SignedLess; XorImm(0, 0)
+            ELSE
+              SignedLess; XorImm(0, 0)
+            END;
+            CmpImm(0, 0); Jz(l2); Nop;
+            EmitStmt(Ast.E(n));
+            IF err = 0 THEN
+              EmitSymAddr(sym);
+              IF err = 0 THEN
+                Mov(2, 0);
+                Ld(0, 2, 0);
+                IF step = 1 THEN
+                  AddImm(0, 1)
+                ELSIF step = -1 THEN
+                  SubImm(0, 1)
+                ELSIF step > 0 THEN
+                  Mov(3, 0); LoadImm(step); Add(3, 0); Mov(0, 3)
+                ELSE
+                  Mov(3, 0); LoadImm(0 - step); Sub(3, 0); Mov(0, 3)
+                END;
+                St(0, 2, 0)
+              END
+            END;
+            IF err = 0 THEN
+              Jump(l1);
+              Label(l2)
+            END
+          END
+        END
+      END;
+      exitDepth := exitDepth - 1
     ELSE
       Unsupported(40)
     END
@@ -649,6 +908,8 @@ MODULE Emitter;
     IF root = 0 THEN RETURN -1 END;
     curProc := 0;
     inProc := FALSE;
+    checkDepth := 0;
+    exitDepth := 0;
     IF CheckStmt(root) = FALSE THEN RETURN -2 END;
     i := 0;
     WHILE i < Symbols.Count() DO
@@ -661,6 +922,7 @@ MODULE Emitter;
     END;
     inProc := FALSE;
     curProc := 0;
+    exitDepth := 0;
     labelNo := 0;
     Line0("; ood16 asm begin");
     Line0(".org 0");

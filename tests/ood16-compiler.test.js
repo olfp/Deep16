@@ -111,7 +111,8 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(built.dataSeg, 0x6000, 'compiler data segment');
     assert.equal(built.bytes.readUInt16LE(0), 0xd16e, 'EXE magic');
     assert.equal(built.bytes.readUInt16LE(8), 0x5000, 'EXE entry segment');
-    assert.ok(built.codeWords < built.dataBase, 'code stays below the data base');
+    assert.ok(built.codeWords <= 0x10000, 'code fits the 64 K-word code segment');
+    assert.equal(built.dataBase, 0x2000, 'compiler data starts above the stack and shell pair');
     assert.ok(built.dataBase + built.dataWords <= 0x10000,
               'compiler statics fit in the 64 K-word data segment');
 
@@ -135,7 +136,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Parser.Mod'), attr: 0x20 },
     ]);
-    assert.match(selfParser, /^OOD16C\nparse: ok 180\nsym 1 0 1:8 Parser\n/);
+    assert.match(selfParser, /^OOD16C\nparse: ok 212\nsym 1 0 1:8 Parser\n/);
     const { out: selfScanner } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Scanner.Mod'), attr: 0x20 },
@@ -181,20 +182,49 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     assert.equal(controlSim.memory[0x2000], 1, 'Control i = 1 after IF s = 10');
     assert.equal(controlSim.memory[0x2001], 10, 'Control s = 0+0+1+2+3+4 = 10');
 
-    // Procedures, frames and calls: value params, locals, recursion, VAR.
-    for (const [name, expected] of [
-      ['Calls', 6],
-      ['Locals', 10],
-      ['Rec', 120],
-      ['VarPar', 42],
+    // Procedures, loops, DIV/MOD, records, arrays and BOOLEANs.
+    for (const [name, cells] of [
+      ['Calls', [[0x2000, 6]]],
+      ['Locals', [[0x2000, 10]]],
+      ['Rec', [[0x2000, 120]]],
+      ['VarPar', [[0x2000, 42]]],
+      ['Loops', [[0x2000, 6], [0x2001, 3]]],
+      ['DivMod', [[0x2000, 17], [0x2001, 5], [0x2002, 65533],
+                  [0x2003, 65534], [0x2004, 3], [0x2005, 2]]],
+      ['Records', [[0x2000, 3], [0x2001, 4], [0x2002, 7]]],
+      ['Arrays', [[0x2000, 0], [0x2001, 1], [0x2002, 4], [0x2003, 9],
+                  [0x2004, 16], [0x2005, 5], [0x2006, 29], [0x201b, 9]]],
+      ['Sign', [[0x2000, 65531], [0x2001, 3], [0x2002, 1],
+                [0x2003, 2], [0x2004, 7], [0x2005, 1]]],
     ]) {
       const { out } = runCompiler([
         exeFile,
         { name: 'HELLO.MOD', data: fs.readFileSync(`ood16/fixtures/${name}.Mod`), attr: 0x20 },
       ]);
       const sim = runEmittedAsm(extractAsm(out));
-      assert.equal(sim.memory[0x2000], expected, `${name} result`);
+      for (const [address, expected] of cells) {
+        assert.equal(sim.memory[address], expected, `${name} cell 0x${address.toString(16)}`);
+      }
     }
+
+    // FOR loops with ascending and negative BY steps.
+    const forSource = [
+      'MODULE ForTest;',
+      'VAR i, s: INTEGER;',
+      'BEGIN',
+      '  s := 0;',
+      '  FOR i := 1 TO 5 DO s := s + i END;',
+      '  FOR i := 5 TO 1 BY -1 DO s := s + i END',
+      'END ForTest.',
+      '',
+    ].join('\n');
+    const { out: forOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: Buffer.from(forSource), attr: 0x20 },
+    ]);
+    const forSim = runEmittedAsm(extractAsm(forOut));
+    assert.equal(forSim.memory[0x2000], 0, 'ForTest i after descending loop');
+    assert.equal(forSim.memory[0x2001], 30, 'ForTest sum of 1..5 twice');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

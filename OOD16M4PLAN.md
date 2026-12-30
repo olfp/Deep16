@@ -1,10 +1,8 @@
 # OOD16 M4 self-host plan
 
-Status: Stages 0–3 (scanner, parser/symbols, AST/emitter, procedures/frames/
-calls) plus the working-set/high-data scaling landed and simulator-verified
-(2026-12-30); expanded emitter coverage and linker next.  M3 IDE polish and
-hardware/Ted validation are deferred; the native compiler is the active
-track.
+Status: Stage 4 records, arrays, loops and DIV/MOD landed and
+simulator-verified (2026-12-30).  M3 IDE polish and hardware/Ted validation
+are deferred; the native compiler is the active track.
 
 ## Bring-up layout
 
@@ -15,18 +13,22 @@ the M4 compiler is built as an **active-slot** `.EXE`:
 
 | Use | Segment | Notes |
 |---|---|---|
-| Compiler code | `CS=0x5000` | active slot, loaded by the resident shell |
-| Compiler data/workspace | `DS=SS=0x6000` | data base `0xA800`; stack top `0x1800`; heap after statics |
+| Compiler code | `CS=0x5000` | active slot, loaded by the resident shell; own 64 K-word address space |
+| Compiler data/workspace | `DS=SS=0x6000` | data base `0x2000`; stack top `0x1800`; shell pair `0x1FE0`; heap after statics |
 | User target code | `0xC000` | as in OOD16MEM |
 | User target data | `0xD000` | as in OOD16MEM |
 
-`ood16/link-asm.mjs --data <hex>` and `ood16/make-exe.mjs` `codeSeg`/`dataSeg`/
-`dataStart` options implement this layout; the default `0xC000/0xD000` layout
-of shipped M2 fixtures is unchanged (covered by `tests/ood16-exe.test.js`).
-When the standalone ood16 image lands, the compiler moves to the planned
-`0x9000`/`0xA000`/`0xB000` map in `OOD16MEM.md`.
+`ood16/link-asm.mjs --data <hex> --data-org <hex>` gives the compiler's data
+an assembler namespace (`0x100000`) while `.equ <Module>_D` stays a runtime
+DS offset; `ood16/make-exe.mjs` `dataNamespace`/`dataStart` split the packaged
+chunks back out.  Code and DS are separate segments, so code may grow across
+the old shared-64K data boundary and all compiler data lies in low DS offsets
+again.  Default `0xC000/0xD000` layout of shipped M2 fixtures is unchanged
+(covered by `tests/ood16-exe.test.js`).
 
-## Stages 0–3 — scanner, parser/symbols, AST/emitter and procedures (landed 2026-12-30)
+## Stages 0–3 — scanner, parser/symbols, AST/emitter, procedures
+
+## Stage 4 — records, arrays, loops and DIV/MOD (landed 2026-12-30)
 
 Source lives under `ood16/compiler/` in Oberon-2, compiled by the hosted `voc`
 bootstrap compiler with `node ood16/build-compiler.mjs` (output defaults to
@@ -35,12 +37,12 @@ the ignored `ood16/build/OOD16C.EXE`).
 | File | Role |
 |---|---|
 | `Tokens.Mod` | token categories, numeric keyword/operator ids and `Token` record (kind, id, start, len, line, col) |
-| `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into a packed two-characters-per-cell buffer (28 KiB logical, 14 KiB words plus a 512-cell read buffer); `Length`/`CharAt` accessors |
-| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata and FP offsets; 256-entry bring-up capacity |
+| `Source.Mod` | load an `IF:` `.Mod` file through BDOS FAT12 into a packed two-characters-per-cell buffer (30 KiB logical, 15 KiB words plus a 512-cell read buffer); `Length`/`CharAt` accessors |
+| `Symbols.Mod` | scoped symbol table (module, import, type, var, proc, param, const) with names as source offsets, owner/scope lookup, global data offsets, procedure parameter/local metadata, FP offsets and type/field metadata (scalar, record, array, pointer; sizes and field offsets) |
 | `Ast.Mod` | AST/IR node store (`kind`, `a..e`) for expressions, statements, sequences and argument lists; 256-node bring-up capacity |
 | `Scanner.Mod` | Oberon-2 lexer: identifiers, keywords, decimal/hex numbers, `0X`/`NNNX` char literals, strings, nested `(* *)` comments, operators, line/column tracking |
-| `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; builds module-body and procedure-body AST, records procedure roots/parameter metadata and the first diagnostic position |
-| `Emitter.Mod` | emits standalone Deep16 assembly for scalar integer/BOOLEAN module bodies and procedures: globals/locals/parameters, value and `VAR` parameters, procedure/function calls, recursion, `RETURN`, expressions/assignments, comparisons, `IF`, `WHILE` and `REPEAT`; explicit delay slots, R0 result convention, OPV16-compatible frames, `LDI`/`MOV` constant materialisation |
+| `Parser.Mod` | recursive-descent parser for module/import/const/type/var/procedure declarations and the fixture statement/expression surface; builds module-body and procedure-body AST, records type descriptors, record fields/offsets, array bounds and sizes, procedure roots/parameter metadata and the first diagnostic position |
+| `Emitter.Mod` | emits standalone Deep16 assembly for scalar INTEGER/BOOLEAN modules and procedures: globals/locals/parameters, value and `VAR` parameters, calls/recursion/`RETURN`, records and fields, fixed arrays and indexing, `DIV`/`MOD`, `FOR`/`WHILE`/`REPEAT`/`LOOP`/`EXIT`, comparisons, `IF`; explicit delay slots, R0 result convention, OPV16-compatible frames |
 | `Ood16Comp.Mod` | entry module: loads `IF:HELLO.MOD`, parses it and prints `parse: ok <n>` plus `sym ...` entries (or `parse: error <code> <line>:<col>`); when the module body and defined procedures are in the emitter subset it appends `; ood16 asm begin` .. `; ood16 asm end` |
 
 Build and validation:
@@ -55,58 +57,54 @@ locations.  `tests/ood16-compiler.test.js` builds through hosted `voc`, runs
 `OOD16C.EXE` from the resident shell, and checks the exact symbol report for a
 rich fixture, `IfRoundTrip.Mod` (49 symbols), three diagnostics (wrong module
 name, missing `THEN`, empty module body), the missing-file path, and on-device
-self-parses of `Parser.Mod` (180 symbols, 23,750 bytes) and `Scanner.Mod`.
-The test emits `Tiny.Mod`, `Control.Mod`, `Calls.Mod`, `Locals.Mod`, `Rec.Mod`
-and `VarPar.Mod`, assembles the listings with the JS assembler and runs them
-in the simulator:
+self-parses of `Parser.Mod` (212 symbols, 27,519 bytes) and `Scanner.Mod`.
+It emits and simulates:
 - `Tiny`: `x=3, y=11`
 - `Control`: `i=1, s=10`
 - `Calls`: `r=6`
 - `Locals`: `r=10`
 - `Rec`: `r=120` (recursive `Fact(5)`)
 - `VarPar`: `v=42` (`VAR` parameter write-through)
+- `Loops`: `i=6, s=3` (`REPEAT`, `LOOP`, `EXIT`)
+- `DivMod`: `17, 5, -3, -2, 3, 2`
+- `Records`: `p.x=3, p.y=4, r=7`
+- `Arrays`: `a[0..4]=0,1,4,9,16`, `i=5`, `s=29`, `big.n=9`
+- `Sign`: `-5`, `3`, comparisons and `NOT`/BOOLEAN
+- custom `ForTest`: ascending and negative-`BY` `FOR` loops, sum `30`
 
-Targeted ood16 tests pass: 38 pass, 0 fail (~22s on the Mac host; longer on
-the Linux dev box).  Hardware execution of the M4 compiler is not attempted
-yet; the simulator is the oracle.
+Hardware execution of the M4 compiler is not attempted yet; the simulator is
+the oracle.
 
-Current compiler build: 118,080 bytes, code `0x966d` words at `CS=0x5000`,
-data `0x5026` words at `DS=0x6000:0xa800` (ending `0xf826`).  `Source.Mod`
-buffers 28 KiB logical in packed words (symbols 256, AST nodes 256).
-`ood16/link-asm.mjs` expands `LWI <Module>_D+off` above `0x7FFF` into the
-two-instruction `LDI`/`MOV` recipe, and expands symbolic `LDI Proc` targets
-above `0x7FFF` the same way; `--halt-stub <words>` makes the code-address pass
-account for the `make-exe` return-stub replacement of the entry `HLT`.  Low
-address fixtures remain byte-identical.
+Current compiler build: 139,452 bytes, code `0xb7f3` words at `CS=0x5000`,
+data `0x585e` words at `DS=0x6000:0x2000` (ending `0x785e`).  `Source.Mod`
+buffers 30 KiB logical in packed words (symbols 256, AST nodes 256, types 64,
+record fields 96).  `ood16/link-asm.mjs` expands high `LWI`/`LDI` targets above
+`0x7FFF`, supports `--data-org` separate namespaces, and `--halt-stub <words>`
+accounts for the `make-exe` return-stub replacement of the entry `HLT`.
 
 Constraints discovered in the scanner/parser/emitter stages:
 - OPV16 does not support boolean `AND`/`OR`; use nested `IF`s or a `Both`
-  helper.
-- OPV16 does not relocate imported variables (all imported var references
-  resolve to module base + 0); cross-module data is passed through procedure
-  arguments/records or accessors, not exported globals.
+  helper.  Forward declarations require the full procedure signature.
+- OPV16 does not relocate imported variables; cross-module data is passed
+  through arguments/records or accessors, not exported globals.
 - OPV16 limits each module to 64 string literals; parser keywords/operators
-  use numeric ids from `Tokens`, and repeated emitter mnemonics use helper
-  procedures.
+  use numeric ids in `Tokens`, builtin type names are matched numerically, and
+  repeated emitter mnemonics use helper procedures.
 - OPV16 does not support `MOD 2` (the frontend rewrites it to an unsupported
   bit operation); use `v - (v DIV 2) * 2` when a parity test is needed.
-- OPV16 forward declarations require the full procedure signature; a bare
-  `PROCEDURE^ Name;` is only valid for no-parameter procedures.
-- The assembler's `JMP` takes a register; unconditional label jumps use the
-  `CMP R0, R0; JZ label; NOP` pattern.
+- The assembler's `JMP` takes a register; unconditional label jumps use
+  `CMP R0, R0; JZ label; NOP`.
 - `LWI`/`LDI` only reach `0x0000-0x7FFF`; linker-side expansion covers data
-  and code addresses above `0x8000`.  Compiler code grows up to the `0xA800`
-  data base, and `--halt-stub` must match the `make-exe` return-stub word
-  count so code-label expansion stays correct after EXE packaging.
+  and code addresses above `0x8000`.  Active-slot code and DS now use
+  independent 64 K-word namespaces, so code can grow without squeezing data.
+- `FOR` currently requires a constant `BY` step (literal or unary minus); the
+  bounds/pointer runtime traps are still deferred with the linker stage.
 
 ## Next stages
 
-1. **Expand emitter coverage** (`Emitter.Mod`): arrays, records, fields,
-   indexing, pointers/`NEW`, `FOR`/`LOOP`/`EXIT`, `DIV`/`MOD` and runtime
-   traps, then match hosted output and grow the working set beyond the
-   bring-up limits (standalone ood16 image or overlay).  Add the command/file
-   selection path for source names and keep the hosted `voc` build as the
-   oracle until the on-device bootstrap check.
+1. **Pointers and runtime traps** (`Emitter.Mod`): pointer dereference/field
+   access, `NEW`, `ASSERT`, array bounds checks, NIL/guard checks and the
+   `Ood16_Trap` path; then match hosted output more broadly.
 2. **Linker** (`Linker.Mod`): module data bases, initialisation order and the
    target image/`.EXE` writer, replacing `ood16/link-asm.mjs` on device.
 3. **Bootstrap check**: compile the compiler's own modules on device with the
