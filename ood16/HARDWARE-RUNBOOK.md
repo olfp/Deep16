@@ -15,6 +15,7 @@ transcript.
 - Linux equivalent: `/dev/ttyUSB0` or `/dev/ttyACM0` (the scripts detect
   `stty -F` vs `-f` for you).
 - Repo checkout on branch `ood16-investigation`, synced with `origin`.
+- Host `voc` compiler (see section 2) to build `.Mod` files into shell `.EXE`s.
 - Optional SD card in the board's slot, formatted FAT32 at the root, for the
   `--sd` tests. `SDWORK.EXE` creates/deletes its own file. `SDCOPY.EXE` expects
   two source files in the root:
@@ -23,7 +24,60 @@ transcript.
   - `BIG.BIN` — 1500 bytes with bytes `A`..`Z` repeating
     (`for i in range(1500): bytes([0x41 + i % 26])`)
 
-## 2. Build and flash
+## 2. Host compiler on the MacBook (`voc`)
+
+`ood16/build-exe.mjs` compiles `.Mod` sources on the host; the board does not
+run the compiler. On macOS, build the `deep16` fork of `voc` natively rather
+than copying the Linux ELF binary. The compiler is a cross-compiler: a native
+arm64 `voc` emits the same Deep16 `.asm`/`.EXE` bytes as the Linux build.
+
+One-time setup (requires Xcode Command Line Tools, `make`, and `git`):
+
+```sh
+xcode-select --install
+
+git clone -b deep16 https://github.com/olfp/compiler.git ~/voc-ood16
+cd ~/voc-ood16
+make
+```
+
+The `deep16` branch is pinned at commit `01e6ef3c`. `make` builds the compiler
+and the local installation image at `~/voc-ood16/install/bin/voc`, which is the
+default path used by `ood16/build-exe.mjs`. Full `make` may fail late in
+unrelated bootstrap confidence tests (`sourcechanges`/`extTools.c`) on macOS;
+the compiler and install image are already built at that point. For a
+compiler-only build, run `make compiler` (it writes `~/voc-ood16/voc`); then
+either copy or symlink that binary to `~/voc-ood16/install/bin/voc`, or pass
+`--voc ~/voc-ood16/voc` / set `VOC=~/voc-ood16/voc`.
+
+Verify the toolchain before trusting new builds:
+
+```sh
+node ood16/check-voc.mjs
+```
+
+It resolves the compiler from `--voc`, `VOC`,
+`~/voc-ood16/install/bin/voc`, then `~/voc-ood16/voc`; rebuilds
+`ood16/fixtures/M2Test.Mod`; and compares the result byte-for-byte with the
+committed `ood16/exe/M2TEST.EXE`. A good toolchain prints `PASS`; a mismatch
+reports sizes and the first differing byte. Use `--out FILE` to keep the
+rebuilt `.EXE` for inspection, `--voc PATH` to select a compiler, or
+`--fixture FILE --exe FILE` to check another fixture/artifact pair. If the
+check fails, fix the compiler/fork rather than updating the committed `.EXE`
+blindly.
+
+Build a program and deploy it to the board from the MacBook:
+
+```sh
+node ood16/build-exe.mjs path/to/MyProgram.Mod
+# writes ood16/exe/<NAME>.EXE according to build-exe.mjs naming
+npm run flash:slices
+```
+
+`flash:slices` rebuilds the slice/IF images (including every
+`ood16/exe/*.EXE`) and writes only the changed IF prefix at `0x0E0000`.
+
+## 3. Build and flash
 
 From the repo on the MacBook:
 
@@ -49,7 +103,7 @@ node scripts/make_dicts.mjs
 ls -lh artifacts/image/if.bin
 ```
 
-## 3. Run the host smoke runner
+## 4. Run the host smoke runner
 
 At the tile screen the board should be at the resident `shell> ` prompt. Then:
 
@@ -81,7 +135,7 @@ command one at a time and waits for both its expected marker and the next
 <NAME>` with the last part of that command's output and exits non-zero. The
 raw board output is echoed to stdout and saved with `--log`.
 
-## 4. Expected markers
+## 5. Expected markers
 
 | Test | Expected marker |
 |---|---|
@@ -100,7 +154,7 @@ raw board output is echoed to stdout and saved with `--log`.
 | `SDWORK` | `m2 init=0 mount=0 wrote=700 close=0 rename=0 old=-1 oldErr=5 new=0 newSize=700 exists=-1 existsErr=10 read=700 bad=0 deleted=0 gone=-1 goneErr=5 ok=1` |
 | `SDCOPY` | `sdcopy mount=0 hello=5 helloSize=5 helloRead=5 big=1500 bigSize=1500 bigRead=1500 bad=0 miss=-1 missErr=5 deleted=0 gone=-1 goneErr=5` |
 
-## 5. Manual fallback (PS/2 keyboard)
+## 6. Manual fallback (PS/2 keyboard)
 
 If the serial runner cannot be used, use the PS/2 keyboard at the tile screen
 and type the test names one at a time at `shell> `:
@@ -126,7 +180,7 @@ Output appears on the tile console; the `.EXE` programs return to `shell> `.
 `TRAP*` programs print their trap name and return via the saved shell return
 pair.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 - **`no shell prompt on the serial port`** — confirm the board is powered and
   booted to `shell> ` on the tile screen; confirm the port is the board's UART
