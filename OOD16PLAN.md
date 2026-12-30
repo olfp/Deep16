@@ -2,9 +2,9 @@
 
 Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
 and service-base decisions; updated 2026-12-30 with M3 hardware validation and
-M4 bootstrap start. Supersedes the schedule in §§6–8 of the shared planning
-transcript ("Deep16 & ood16 Architecture and Planning"); keeps its goal and
-its research. Companions: `OOD16MEM.md` (segment audit and map),
+M4 scanner/parser/memory status. Supersedes the schedule in §§6–8 of the shared
+planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
+goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
 `OOD16VOC.md` (the voc backend decision), `OOD16M3PLAN.md` (Ted/menu M3 plan),
 `OOD16M4PLAN.md` (self-host bootstrap plan), `MEMFIXPLAN.md` (chapters, thin
 linker), `MEMLAYOUT.md` (audit), `LUAHEAP.md` (heap design), `LILADEVFULL.md`
@@ -365,22 +365,38 @@ produces byte-identical output to the hosted build for the full fixture suite.
 Self-hosting the frontend first is deliberate: it is the least likely part to
 need redesign under §2.5.
 
-**Status (2026-12-30):** in progress; Stage 0 scanner landed, parser and symbol
-tables next. `OOD16M4PLAN.md` holds the bring-up details:
-- `ood16/compiler/{Tokens,Source,Scanner,Ood16Comp}.Mod` build through hosted
-  `voc` with `node ood16/build-compiler.mjs` into an active-slot
-  `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x3000`); target
-  layout remains `0xC000`/`0xD000`.
+**Status (2026-12-30):** in progress; Stages 0–1 (scanner, parser and symbol
+table) plus the working-set/high-data scale increment landed; AST/IR and
+emitter next. `OOD16M4PLAN.md` holds the bring-up details:
+- `ood16/compiler/{Tokens,Source,Scanner,Symbols,Parser,Ood16Comp}.Mod` build
+  through hosted `voc` with `node ood16/build-compiler.mjs` into an
+  active-slot `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x6000`);
+  target layout remains `0xC000`/`0xD000`.
 - `ood16/link-asm.mjs --data` and `ood16/make-exe.mjs`
   `codeSeg`/`dataSeg`/`dataStart` implement that layout; default M2 fixture
-  output is unchanged.
+  output is unchanged. `link-asm` expands `LWI <Module>_D+off` above `0x7FFF`
+  into the two-instruction `LDI`/`MOV` recipe, so compiler statics can use the
+  full 64 K-word data segment while low-address fixtures stay byte-identical.
+- Parser coverage: module/import/const/type/var/procedure declarations
+  (including `PROCEDURE^` forward declarations and no-`BEGIN` module bodies)
+  plus the fixture statement/expression surface, with scoped symbols and
+  first-error code/line/column diagnostics. `Source` now buffers 20 KiB.
 - `tests/ood16-compiler.test.js` builds with hosted `voc`, runs `OOD16C.EXE`
-  from the resident shell in the simulator, and checks the exact token stream
-  from `IF:HELLO.MOD` plus the missing-file error; targeted ood16 tests pass.
+  from the resident shell in the simulator, and checks a rich fixture's symbol
+  report, `IfRoundTrip.Mod` (49 symbols), three diagnostics, the missing-file
+  error, and on-device self-parses of `Parser.Mod` (116 symbols) and
+  `Scanner.Mod`. All 50 fixture `.Mod` files and all six compiler `.Mod` files
+  parse without diagnostics; targeted ood16 tests pass.
+- Current build: 86,572 bytes, code `0x49e2` words at `CS=0x5000`, data
+  `0x5f27` words at `DS=0x6000:0x6000` (ending `0xbf27`). `Parser.Mod` is
+  16,445 bytes / 116 symbols. Hardware execution of the M4 compiler is not
+  attempted yet; the simulator is the oracle.
 - OPV16 constraints found during bring-up: no boolean `AND`/`OR`, no
-  imported-variable relocation (use accessors/records or arguments), and
-  `LWI`/`LDI` reach only `0x0000–0x7FFF`, so compiler statics must stay below
-  `0x8000`.
+  imported-variable relocation (use accessors/records or arguments), 64 string
+  literals per module (keywords/operators use numeric ids in `Tokens`), and
+  `LWI`/`LDI` reach only `0x0000–0x7FFF`. Linker expansion covers data
+  addresses above `0x8000`; compiler code offsets stay below the data base
+  (`0x6000`), and calls use `LDI` targets below `0x8000`.
 
 **Note:** `js/deep16_linker.js` is a Node build-time tool. Self-hosting needs
 its relocation and constant-pool logic running on device, in PSRAM, with its
