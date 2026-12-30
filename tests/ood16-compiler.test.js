@@ -225,6 +225,70 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
     const forSim = runEmittedAsm(extractAsm(forOut));
     assert.equal(forSim.memory[0x2000], 0, 'ForTest i after descending loop');
     assert.equal(forSim.memory[0x2001], 30, 'ForTest sum of 1..5 twice');
+
+    // Pointers: NEW zero-initialised objects, field auto-deref, NIL.
+    const { out: pointersOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Pointers.Mod'), attr: 0x20 },
+    ]);
+    const pointersSim = runEmittedAsm(extractAsm(pointersOut));
+    const pa = pointersSim.memory[0x2000];
+    const pb = pointersSim.memory[0x2001];
+    assert.ok(pa !== 0 && pb !== 0 && pa !== pb, 'NEW returns distinct object pointers');
+    assert.equal(pointersSim.memory[pa], 3, 'a.x');
+    assert.equal(pointersSim.memory[pb], 7, 'b.x');
+    assert.equal(pointersSim.memory[0x2002], 0, 'd = NIL');
+    assert.equal(pointersSim.memory[0x2003], 110, 'r = 3 + 7 + 100');
+
+    // Explicit deref, INC/DEC and NEW field zeroing.
+    const ptrSource = [
+      'MODULE PTest;',
+      'TYPE Node = POINTER TO RECORD x, y: INTEGER END;',
+      'VAR p: Node; r: INTEGER;',
+      'BEGIN',
+      '  NEW(p);',
+      '  p^.x := 7;',
+      '  p.x := p.x + 1;',
+      '  INC(p.y, 2); DEC(p.y);',
+      '  r := p^.x + p.y',
+      'END PTest.',
+      '',
+    ].join('\n');
+    const { out: ptrOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: Buffer.from(ptrSource), attr: 0x20 },
+    ]);
+    const ptrSim = runEmittedAsm(extractAsm(ptrOut));
+    const pp = ptrSim.memory[0x2000];
+    assert.equal(ptrSim.memory[pp], 8, 'p^.x');
+    assert.equal(ptrSim.memory[pp + 1], 1, 'p.y after INC 2 / DEC 1 from zero');
+    assert.equal(ptrSim.memory[0x2001], 9, 'r = 8 + 1');
+
+    // Runtime traps: bounds check, NIL dereference and ASSERT.
+    const { out: boundsOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapBounds.Mod'), attr: 0x20 },
+    ]);
+    const boundsSim = runEmittedAsm(extractAsm(boundsOut));
+    assert.equal(boundsSim.running, false, 'bounds trap halts');
+    assert.equal(boundsSim.memory[0x2004], 5, 'index assigned before trap');
+    assert.equal(boundsSim.memory[0x2000], 0, 'out-of-range store did not execute');
+
+    const { out: nilOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapNil.Mod'), attr: 0x20 },
+    ]);
+    const nilSim = runEmittedAsm(extractAsm(nilOut));
+    assert.equal(nilSim.running, false, 'NIL trap halts');
+    assert.equal(nilSim.memory[0x2001], 0, 'NIL field write did not happen');
+
+    const { out: assertOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/TrapAssert.Mod'), attr: 0x20 },
+    ]);
+    const assertSim = runEmittedAsm(extractAsm(assertOut));
+    assert.equal(assertSim.running, false, 'failed ASSERT halts');
+    assert.equal(assertSim.memory[0x2000], 1, 'statement after failed ASSERT skipped');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

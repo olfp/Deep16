@@ -17,13 +17,13 @@ MODULE Emitter;
    at FP+2+(n-k); locals are at FP-1..-m; LR (R14) and FP (R12) are saved in
    the frame; the epilogue drops the parameters. *)
 
-  IMPORT Ast, Symbols, Tokens, Out;
+  IMPORT Ast, Symbols, Tokens, Out, Source;
 
   CONST
     DataBase = 2000H;
 
   VAR
-    labelNo, err, curProc, epilogueLabel, checkDepth, exitDepth: INTEGER;
+    labelNo, err, curProc, epilogueLabel, checkDepth, exitDepth, trapLabel: INTEGER;
     exitLabels: ARRAY 16 OF INTEGER;
     inProc: BOOLEAN;
 
@@ -37,6 +37,104 @@ MODULE Emitter;
   BEGIN
     err := code
   END Unsupported;
+
+  PROCEDURE^ ExprType(n: INTEGER): INTEGER;
+  PROCEDURE^ CheckLValue(n: INTEGER): BOOLEAN;
+  PROCEDURE^ CheckExpr(n: INTEGER): BOOLEAN;
+
+  PROCEDURE AtChar(start, pos, code: INTEGER): BOOLEAN;
+  BEGIN
+    RETURN ORD(Source.CharAt(start + pos)) = code
+  END AtChar;
+
+  PROCEDURE BuiltinKind(callee: INTEGER): INTEGER;
+    VAR s, l: INTEGER;
+  BEGIN
+    IF callee = 0 THEN RETURN 0 END;
+    IF Ast.Kind(callee) # Ast.Ident THEN RETURN 0 END;
+    IF Ast.A(callee) >= 0 THEN RETURN 0 END;
+    s := Ast.B(callee);
+    l := Ast.C(callee);
+    IF l = 3 THEN
+      IF AtChar(s, 0, 78) THEN
+        IF AtChar(s, 1, 69) THEN
+          IF AtChar(s, 2, 87) THEN RETURN 1 END
+        END
+      ELSIF AtChar(s, 0, 73) THEN
+        IF AtChar(s, 1, 78) THEN
+          IF AtChar(s, 2, 67) THEN RETURN 3 END
+        END
+      ELSIF AtChar(s, 0, 68) THEN
+        IF AtChar(s, 1, 69) THEN
+          IF AtChar(s, 2, 67) THEN RETURN 4 END
+        END
+      END
+    ELSIF l = 6 THEN
+      IF AtChar(s, 0, 65) THEN
+        IF AtChar(s, 1, 83) THEN
+          IF AtChar(s, 2, 83) THEN
+            IF AtChar(s, 3, 69) THEN
+              IF AtChar(s, 4, 82) THEN
+                IF AtChar(s, 5, 84) THEN RETURN 2 END
+              END
+            END
+          END
+        END
+      END
+    END;
+    RETURN 0
+  END BuiltinKind;
+
+  PROCEDURE CheckBuiltin(bk, args: INTEGER): BOOLEAN;
+    VAR ok, more: BOOLEAN; k, arg, ty: INTEGER;
+  BEGIN
+    ok := TRUE; k := 0; more := TRUE;
+    WHILE more DO
+      IF args = 0 THEN
+        more := FALSE
+      ELSIF ok = FALSE THEN
+        more := FALSE
+      ELSIF Ast.Kind(args) # Ast.Arg THEN
+        ok := FALSE
+      ELSE
+        k := k + 1;
+        arg := Ast.A(args);
+        IF bk = 1 THEN
+          IF k # 1 THEN
+            ok := FALSE
+          ELSIF CheckLValue(arg) = FALSE THEN
+            ok := FALSE
+          ELSE
+            ty := ExprType(arg);
+            IF Symbols.TypeKind(ty) # Symbols.KindPointer THEN ok := FALSE END
+          END
+        ELSIF bk = 2 THEN
+          IF k > 2 THEN
+            ok := FALSE
+          ELSIF CheckExpr(arg) = FALSE THEN
+            ok := FALSE
+          END
+        ELSE
+          IF k > 2 THEN
+            ok := FALSE
+          ELSIF k = 1 THEN
+            IF CheckLValue(arg) = FALSE THEN ok := FALSE END
+          ELSIF CheckExpr(arg) = FALSE THEN
+            ok := FALSE
+          END
+        END;
+        IF ok THEN args := Ast.B(args) END
+      END
+    END;
+    IF bk = 1 THEN
+      IF k # 1 THEN ok := FALSE END
+    ELSIF bk = 2 THEN
+      IF k < 1 THEN ok := FALSE END
+    ELSE
+      IF k < 1 THEN ok := FALSE END
+    END;
+    RETURN ok
+  END CheckBuiltin;
 
   PROCEDURE ParamSym(proc, k: INTEGER): INTEGER;
     VAR i, n: INTEGER;
@@ -55,8 +153,6 @@ MODULE Emitter;
     RETURN -1
   END ParamSym;
 
-  PROCEDURE^ CheckExpr(n: INTEGER): BOOLEAN;
-
   PROCEDURE ExprType(n: INTEGER): INTEGER;
     VAR k, sym, bt, f: INTEGER;
   BEGIN
@@ -70,6 +166,7 @@ MODULE Emitter;
     END;
     IF k = Ast.Field THEN
       bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindPointer THEN bt := Symbols.TypeElem(bt) END;
       IF Symbols.TypeKind(bt) = Symbols.KindRecord THEN
         f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
         IF f >= 0 THEN RETURN Symbols.FieldType(f) END
@@ -79,6 +176,11 @@ MODULE Emitter;
     IF k = Ast.Index THEN
       bt := ExprType(Ast.A(n));
       IF Symbols.TypeKind(bt) = Symbols.KindArray THEN RETURN Symbols.TypeElem(bt) END;
+      RETURN Symbols.TyNone
+    END;
+    IF k = Ast.Deref THEN
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindPointer THEN RETURN Symbols.TypeElem(bt) END;
       RETURN Symbols.TyNone
     END;
     IF k = Ast.Binary THEN RETURN Symbols.TyInt END;
@@ -124,8 +226,13 @@ MODULE Emitter;
       RETURN CheckSymLValue(sym)
     END;
     IF k = Ast.Field THEN
-      IF CheckLValue(Ast.A(n)) = FALSE THEN RETURN FALSE END;
       bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindPointer THEN
+        IF CheckExpr(Ast.A(n)) = FALSE THEN RETURN FALSE END;
+        bt := Symbols.TypeElem(bt)
+      ELSE
+        IF CheckLValue(Ast.A(n)) = FALSE THEN RETURN FALSE END
+      END;
       IF Symbols.TypeKind(bt) # Symbols.KindRecord THEN RETURN FALSE END;
       f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
       IF f < 0 THEN RETURN FALSE END;
@@ -136,6 +243,11 @@ MODULE Emitter;
       bt := ExprType(Ast.A(n));
       IF Symbols.TypeKind(bt) # Symbols.KindArray THEN RETURN FALSE END;
       RETURN CheckExpr(Ast.B(n))
+    END;
+    IF k = Ast.Deref THEN
+      IF CheckExpr(Ast.A(n)) = FALSE THEN RETURN FALSE END;
+      IF Symbols.TypeKind(ExprType(Ast.A(n))) # Symbols.KindPointer THEN RETURN FALSE END;
+      RETURN TRUE
     END;
     RETURN FALSE
   END CheckLValue;
@@ -161,7 +273,11 @@ MODULE Emitter;
     IF callee = 0 THEN RETURN FALSE END;
     IF Ast.Kind(callee) # Ast.Ident THEN RETURN FALSE END;
     sym := Ast.A(callee);
-    IF sym < 0 THEN RETURN FALSE END;
+    IF sym < 0 THEN
+      k := BuiltinKind(callee);
+      IF k # 0 THEN RETURN CheckBuiltin(k, Ast.B(n)) END;
+      RETURN FALSE
+    END;
     IF Symbols.Kind(sym) # Symbols.SymProc THEN RETURN FALSE END;
     IF Symbols.Root(sym) = 0 THEN RETURN FALSE END;
     npar := Symbols.ParamCount(sym);
@@ -207,6 +323,7 @@ MODULE Emitter;
     IF k = Ast.Ident THEN RETURN CheckLValue(n) END;
     IF k = Ast.Field THEN RETURN CheckLValue(n) END;
     IF k = Ast.Index THEN RETURN CheckLValue(n) END;
+    IF k = Ast.Deref THEN RETURN CheckLValue(n) END;
     IF k = Ast.Unary THEN
       op := Ast.A(n);
       IF op = Tokens.ChMinus THEN RETURN CheckExpr(Ast.B(n)) END;
@@ -371,6 +488,7 @@ MODULE Emitter;
   END LineBranch;
 
   PROCEDURE Nop; BEGIN Line0("NOP") END Nop;
+  PROCEDURE Halt; BEGIN Line0("HLT") END Halt;
   PROCEDURE Mov(a, b: INTEGER); BEGIN Line2Reg("MOV", a, b) END Mov;
   PROCEDURE Ldi(v: INTEGER); BEGIN Line1Imm("LDI", v) END Ldi;
   PROCEDURE Lwi(v: INTEGER); BEGIN Line1Imm("LWI", v) END Lwi;
@@ -390,6 +508,7 @@ MODULE Emitter;
   PROCEDURE Jz(l: INTEGER); BEGIN LineBranch("JZ", l) END Jz;
   PROCEDURE Jnz(l: INTEGER); BEGIN LineBranch("JNZ", l) END Jnz;
   PROCEDURE Jn(l: INTEGER); BEGIN LineBranch("JN", l) END Jn;
+  PROCEDURE Jnn(l: INTEGER); BEGIN LineBranch("JNN", l) END Jnn;
   PROCEDURE Link; BEGIN Line0("LINK") END Link;
   PROCEDURE JmpReg(r: INTEGER); BEGIN Line1Reg("JMP", r) END JmpReg;
 
@@ -483,6 +602,23 @@ MODULE Emitter;
     Mov(2, 3)
   END SwapR2R0;
 
+  PROCEDURE Trap(code: INTEGER);
+  BEGIN
+    Ldi(code);
+    PushR0;
+    Jump(trapLabel)
+  END Trap;
+
+  PROCEDURE NilCheck;
+    VAR ok: INTEGER;
+  BEGIN
+    ok := NewLabel();
+    CmpImm(0, 0);
+    Jnz(ok); Nop;
+    Trap(1);
+    Label(ok)
+  END NilCheck;
+
   PROCEDURE FpAddr(r, off: INTEGER);
   BEGIN
     Mov(r, 12);
@@ -509,6 +645,8 @@ MODULE Emitter;
 
   PROCEDURE^ EmitExpr(n: INTEGER);
 
+  PROCEDURE^ EmitLoad(n: INTEGER);
+
   PROCEDURE EmitSymAddr(sym: INTEGER);
     VAR k, off: INTEGER;
   BEGIN
@@ -534,7 +672,7 @@ MODULE Emitter;
   END EmitSymAddr;
 
   PROCEDURE EmitAddr(n: INTEGER);
-    VAR k, f, bt, elem: INTEGER;
+    VAR k, f, bt, elem, hi, l1, l2: INTEGER;
   BEGIN
     IF err # 0 THEN RETURN END;
     IF n = 0 THEN Unsupported(50); RETURN END;
@@ -542,13 +680,22 @@ MODULE Emitter;
     IF k = Ast.Ident THEN
       EmitSymAddr(Ast.A(n))
     ELSIF k = Ast.Field THEN
-      EmitAddr(Ast.A(n));
+      bt := ExprType(Ast.A(n));
+      IF Symbols.TypeKind(bt) = Symbols.KindPointer THEN
+        EmitLoad(Ast.A(n));
+        IF err = 0 THEN NilCheck END;
+        bt := Symbols.TypeElem(bt)
+      ELSE
+        EmitAddr(Ast.A(n))
+      END;
       IF err = 0 THEN
-        bt := ExprType(Ast.A(n));
         f := Symbols.FindField(bt, Ast.B(n), Ast.C(n));
         IF f < 0 THEN Unsupported(55)
         ELSE AddR0Const(Symbols.FieldOffset(f)) END
       END
+    ELSIF k = Ast.Deref THEN
+      EmitLoad(Ast.A(n));
+      IF err = 0 THEN NilCheck END
     ELSIF k = Ast.Index THEN
       bt := ExprType(Ast.A(n));
       EmitAddr(Ast.A(n));
@@ -556,6 +703,22 @@ MODULE Emitter;
         PushR0;
         EmitExpr(Ast.B(n));
         IF err = 0 THEN
+          hi := Symbols.TypeLen(bt);
+          IF hi > 0 THEN
+            Mov(1, 0);
+            l1 := NewLabel(); l2 := NewLabel();
+            CmpImm(1, 0);
+            Jnn(l1); Nop;
+            Trap(2);
+            Label(l1);
+            LoadImm(hi);
+            Mov(3, 0);
+            CmpReg(1, 3);
+            Jn(l2); Nop;
+            Trap(2);
+            Label(l2);
+            Mov(0, 1)
+          END;
           elem := Symbols.TypeSize(Symbols.TypeElem(bt));
           IF elem > 1 THEN
             PushR0;
@@ -583,6 +746,81 @@ MODULE Emitter;
     END
   END EmitLoad;
 
+  PROCEDURE EmitBuiltin(bk, args: INTEGER);
+    VAR arg, ty, sz, l1, l2: INTEGER;
+  BEGIN
+    IF bk = 1 THEN
+      (* NEW(p): header at R11, zero the fields, object pointer R11+1. *)
+      IF args = 0 THEN Unsupported(70); RETURN END;
+      arg := Ast.A(args);
+      ty := ExprType(arg);
+      sz := Symbols.TypeSize(Symbols.TypeElem(ty));
+      Mov(2, 11);
+      St(6, 2, 0);
+      IF sz > 0 THEN
+        Mov(3, 11);
+        AddImm(3, 1);
+        LoadImm(sz);
+        Mov(4, 0);
+        l1 := NewLabel(); l2 := NewLabel();
+        Label(l1);
+        CmpImm(4, 0);
+        Jz(l2); Nop;
+        St(6, 3, 0);
+        AddImm(3, 1);
+        SubImm(4, 1);
+        Jump(l1);
+        Label(l2)
+      END;
+      sz := sz + 1;
+      LoadImm(sz);
+      Add(11, 0);
+      Mov(0, 2);
+      AddImm(0, 1);
+      PushR0;
+      EmitAddr(arg);
+      IF err = 0 THEN
+        Mov(2, 0);
+        Ld(0, 13, 0);
+        St(6, 13, 0);
+        AddImm(13, 1);
+        St(0, 2, 0)
+      END
+    ELSIF bk = 2 THEN
+      IF args = 0 THEN Unsupported(71); RETURN END;
+      EmitExpr(Ast.A(args));
+      IF err = 0 THEN
+        l1 := NewLabel();
+        CmpImm(0, 0);
+        Jnz(l1); Nop;
+        Trap(4);
+        Label(l1)
+      END
+    ELSE
+      (* INC/DEC(x [, n]) *)
+      IF args = 0 THEN Unsupported(72); RETURN END;
+      arg := Ast.A(args);
+      IF Ast.B(args) # 0 THEN
+        EmitExpr(Ast.A(Ast.B(args)))
+      ELSE
+        Ldi(1)
+      END;
+      IF err = 0 THEN
+        PushR0;
+        EmitAddr(arg);
+        IF err = 0 THEN
+          Mov(3, 0);
+          Ld(0, 3, 0);
+          Ld(4, 13, 0);
+          St(6, 13, 0);
+          AddImm(13, 1);
+          IF bk = 4 THEN Sub(0, 4) ELSE Add(0, 4) END;
+          St(0, 3, 0)
+        END
+      END
+    END
+  END EmitBuiltin;
+
   PROCEDURE EmitCall(n: INTEGER);
     VAR callee, sym, args, arg, ps, k: INTEGER;
         more: BOOLEAN;
@@ -590,6 +828,12 @@ MODULE Emitter;
     IF err # 0 THEN RETURN END;
     callee := Ast.A(n);
     sym := Ast.A(callee);
+    IF sym < 0 THEN
+      k := BuiltinKind(callee);
+      IF k # 0 THEN EmitBuiltin(k, Ast.B(n)); RETURN END;
+      Unsupported(54);
+      RETURN
+    END;
     k := 0;
     args := Ast.B(n);
     more := TRUE;
@@ -636,6 +880,8 @@ MODULE Emitter;
     ELSIF k = Ast.Field THEN
       EmitLoad(n)
     ELSIF k = Ast.Index THEN
+      EmitLoad(n)
+    ELSIF k = Ast.Deref THEN
       EmitLoad(n)
     ELSIF k = Ast.Unary THEN
       op := Ast.A(n);
@@ -924,14 +1170,17 @@ MODULE Emitter;
     curProc := 0;
     exitDepth := 0;
     labelNo := 0;
+    trapLabel := NewLabel();
     Line0("; ood16 asm begin");
     Line0(".org 0");
     Line0("ood16_entry:");
     Ldi(0);
     Mov(6, 0);
+    LoadImm(DataBase + Symbols.DataCells());
+    Mov(11, 0);
     EmitStmt(root);
     IF err # 0 THEN RETURN err END;
-    Line0("HLT");
+    Halt;
     i := 0;
     WHILE i < Symbols.Count() DO
       IF Symbols.Kind(i) = Symbols.SymProc THEN
@@ -942,6 +1191,8 @@ MODULE Emitter;
       END;
       i := i + 1
     END;
+    Label(trapLabel);
+    Halt;
     Line0(".org 0x2000");
     cells := Symbols.DataCells();
     i := 0;
