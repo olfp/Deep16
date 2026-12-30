@@ -3,8 +3,10 @@ MODULE Symbols;
    no character storage; scopes are numbered by the parser (module = 0,
    procedure parameters/locals = one deeper). *)
 
+  IMPORT Source;
+
   CONST
-    MaxSyms = 512;
+    MaxSyms = 256;
     SymModule* = 1;
     SymImport* = 2;
     SymType* = 3;
@@ -20,13 +22,45 @@ MODULE Symbols;
     lines: ARRAY MaxSyms OF INTEGER;
     cols: ARRAY MaxSyms OF INTEGER;
     scopes: ARRAY MaxSyms OF INTEGER;
-    count, currentScope: INTEGER;
+    offsets: ARRAY MaxSyms OF INTEGER;
+    count, currentScope, dataCells: INTEGER;
 
   PROCEDURE Reset*;
   BEGIN
     count := 0;
-    currentScope := 0
+    currentScope := 0;
+    dataCells := 0
   END Reset;
+
+  PROCEDURE DataCells*(): INTEGER;
+  BEGIN
+    RETURN dataCells
+  END DataCells;
+
+  PROCEDURE SetDataCells*(n: INTEGER);
+  BEGIN
+    dataCells := n
+  END SetDataCells;
+
+  PROCEDURE LastIndex*(): INTEGER;
+  BEGIN
+    RETURN count - 1
+  END LastIndex;
+
+  PROCEDURE Offset*(i: INTEGER): INTEGER;
+  BEGIN
+    IF i >= 0 THEN
+      IF i < count THEN RETURN offsets[i] END
+    END;
+    RETURN 0
+  END Offset;
+
+  PROCEDURE SetOffset*(i, off: INTEGER);
+  BEGIN
+    IF i >= 0 THEN
+      IF i < count THEN offsets[i] := off END
+    END
+  END SetOffset;
 
   PROCEDURE SetScope*(s: INTEGER);
   BEGIN
@@ -52,9 +86,33 @@ MODULE Symbols;
       lines[count] := line;
       cols[count] := col;
       scopes[count] := currentScope;
+      offsets[count] := 0;
       count := count + 1
     END
   END Add;
+
+  PROCEDURE Find*(start, len: INTEGER): INTEGER;
+    VAR i, j, ok: INTEGER;
+  BEGIN
+    i := count - 1;
+    WHILE i >= 0 DO
+      IF lens[i] = len THEN
+        ok := 1;
+        j := 0;
+        WHILE j < len DO
+          IF ok = 1 THEN
+            IF starts[i] + j >= 0 THEN
+              IF Source.CharAt(starts[i] + j) # Source.CharAt(start + j) THEN ok := 0 END
+            END
+          END;
+          j := j + 1
+        END;
+        IF ok = 1 THEN RETURN i END
+      END;
+      i := i - 1
+    END;
+    RETURN -1
+  END Find;
 
   PROCEDURE Kind*(i: INTEGER): INTEGER;
   BEGIN

@@ -24,7 +24,7 @@ export const COMPILER_LAYOUT = Object.freeze({
   name: 'OOD16C.EXE',
   codeSeg: 0x5000,
   dataSeg: 0x6000,
-  dataStart: 0x6000,
+  dataStart: 0x8000,
 });
 
 function findOnPath(name, envPath = process.env.PATH ?? '') {
@@ -60,10 +60,12 @@ function runChecked(cmd, args, cwd, what) {
 // Compiler modules compiled with hosted voc before self-hosting.
 export const COMPILER_MODULES = [
   { name: 'Tokens', file: 'Tokens.Mod', main: false },
-  { name: 'Symbols', file: 'Symbols.Mod', main: false },
   { name: 'Source', file: 'Source.Mod', main: false },
+  { name: 'Ast', file: 'Ast.Mod', main: false },
+  { name: 'Symbols', file: 'Symbols.Mod', main: false },
   { name: 'Scanner', file: 'Scanner.Mod', main: false },
   { name: 'Parser', file: 'Parser.Mod', main: false },
+  { name: 'Emitter', file: 'Emitter.Mod', main: false },
   { name: 'Ood16Comp', file: 'Ood16Comp.Mod', main: true },
 ];
 

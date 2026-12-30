@@ -7,7 +7,7 @@ MODULE Source;
   IMPORT SYSTEM, Sd;
 
   CONST
-    MaxSrc = 20480;
+    MaxSrc = 24576;
 
   VAR
     buf: ARRAY MaxSrc OF CHAR;

@@ -2,9 +2,9 @@ MODULE Ood16Comp;
 (* M4 bootstrap compiler entry.  Stage 1 parses IF:HELLO.MOD, fills the
    symbol table and prints the module/import/type/var/procedure symbols. *)
 
-  IMPORT Source, Symbols, Parser, Out;
+  IMPORT Source, Symbols, Parser, Emitter, Out;
 
-  VAR i, j, n, ns, nl, start, len: INTEGER;
+  VAR i, j, n, ns, nl, start, len, rc: INTEGER;
 BEGIN
   n := Source.Load("HELLO.MOD");
   IF n < 0 THEN
@@ -44,6 +44,9 @@ BEGIN
         END;
         Out.Ln;
         i := i + 1
+      END;
+      IF Parser.Body() # 0 THEN
+        rc := Emitter.Emit(Parser.Body())
       END
     END
   END

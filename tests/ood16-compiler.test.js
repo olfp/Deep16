@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompiler, resolveCompilerVoc } from '../ood16/build-compiler.mjs';
-import { bootConsole, shipped } from './dict-harness.js';
+import { bootConsole, shipped, Deep16Simulator } from './dict-harness.js';
 import { buildIfImage } from '../scripts/make_if_image.mjs';
+import { assemble, buildMemory } from './helpers.js';
 
 let compilerVoc = null;
 try { compilerVoc = resolveCompilerVoc(); } catch { /* skip below */ }
@@ -66,10 +67,37 @@ const EXPECTED_RICH = [
   'sym 6 1 13:20 x',
 ];
 
-function runCompiler(ifFiles, cap = 120_000_000) {
+function runCompiler(ifFiles, cap = 200_000_000) {
   const h = bootConsole(shipped, { stayShell: true, ifBytes: buildIfImage({ files: ifFiles }).image });
   const out = h.send('OOD16C', cap, (s) => s.endsWith('shell> '));
   return { h, out: out.replace(/\r\n/g, '\n') };
+}
+
+function extractAsm(out) {
+  const begin = out.indexOf('; ood16 asm begin');
+  assert.ok(begin >= 0, 'emitter printed asm begin marker');
+  const end = out.indexOf('; ood16 asm end', begin);
+  assert.ok(end >= 0, 'emitter printed asm end marker');
+  return `${out.slice(begin, end + '; ood16 asm end'.length)}\n`;
+}
+
+function runEmittedAsm(asm) {
+  const res = assemble(asm);
+  assert.equal(res.success, true, `assembler refused emitted code: ${res.errors?.join('; ')}`);
+  const sim = new Deep16Simulator();
+  sim.loadProgram(buildMemory(res));
+  Object.assign(sim.segmentRegisters, { CS: 0, DS: 0, SS: 0, ES: 0 });
+  sim.registers.fill(0);
+  sim.registers[13] = 0x1800;
+  sim.psw = 0;
+  sim.running = true;
+  let steps = 0;
+  while (sim.running && steps < 200_000) {
+    sim.step();
+    steps++;
+  }
+  assert.ok(steps < 200_000, 'emitted program halted');
+  return sim;
 }
 
 test('M4 compiler builds as an active-slot parser and fills the symbol table',
@@ -107,7 +135,7 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Parser.Mod'), attr: 0x20 },
     ]);
-    assert.match(selfParser, /^OOD16C\nparse: ok 116\nsym 1 0 1:8 Parser\n/);
+    assert.match(selfParser, /^OOD16C\nparse: ok 168\nsym 1 0 1:8 Parser\n/);
     const { out: selfScanner } = runCompiler([
       exeFile,
       { name: 'HELLO.MOD', data: fs.readFileSync('ood16/compiler/Scanner.Mod'), attr: 0x20 },
@@ -135,6 +163,23 @@ test('M4 compiler builds as an active-slot parser and fills the symbol table',
 
     const { out: missing } = runCompiler([exeFile]);
     assert.equal(missing, 'OOD16C\nscan: load failed -2\nshell> ');
+
+    // AST/IR -> emitter: Tiny and Control run from the emitted assembly.
+    const { out: tinyOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Tiny.Mod'), attr: 0x20 },
+    ]);
+    const tinySim = runEmittedAsm(extractAsm(tinyOut));
+    assert.equal(tinySim.memory[0x2000], 3, 'Tiny x = 3');
+    assert.equal(tinySim.memory[0x2001], 11, 'Tiny y = x + 4 * 2 = 11');
+
+    const { out: controlOut } = runCompiler([
+      exeFile,
+      { name: 'HELLO.MOD', data: fs.readFileSync('ood16/fixtures/Control.Mod'), attr: 0x20 },
+    ]);
+    const controlSim = runEmittedAsm(extractAsm(controlOut));
+    assert.equal(controlSim.memory[0x2000], 1, 'Control i = 1 after IF s = 10');
+    assert.equal(controlSim.memory[0x2001], 10, 'Control s = 0+0+1+2+3+4 = 10');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
