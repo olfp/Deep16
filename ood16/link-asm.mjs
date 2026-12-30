@@ -29,11 +29,15 @@ if (args.length < 2) {
 
 // --base <hex> starts the code somewhere other than 0x10. The first 0x10 words
 // stay reserved so a linked image never overlaps the segment-0 vector page.
+// --data <hex> starts module statics somewhere other than 0x2000 (the active-
+// slot compiler uses separate code/data segments and gives code room to grow).
 const out = args[0];
 let base = 0x10;
+let dataBase = 0x2000;
 const inputs = [];
 for (let i = 1; i < args.length; i++) {
   if (args[i] === '--base') base = Number(args[++i]);
+  else if (args[i] === '--data') dataBase = Number(args[++i]);
   else inputs.push(args[i]);
 }
 // Every ood16 image gets the callable runtime trap helper (Ood16_Trap).
@@ -57,7 +61,7 @@ for (const file of inputs) {
   modules.push({ file, name, stub: name === null, cells, data, code });
 }
 
-let cursor = 0x2000;
+let cursor = dataBase;
 for (const m of modules) {
   m.base = cursor;
   cursor += m.cells;

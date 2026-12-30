@@ -30,10 +30,15 @@ function assembler() {
   return vm.runInThisContext('Deep16Assembler');
 }
 
-const PRELUDE = `; ---- ood16 .EXE entry shim ----
+function preludeFor(dataSeg) {
+  if ((dataSeg & 1) !== 0 || dataSeg < 0x2000 || dataSeg > 0xE000) {
+    throw new Error(`invalid ood16 data segment 0x${dataSeg.toString(16)}`);
+  }
+  const half = ((dataSeg >> 1) & 0xffff).toString(16).padStart(4, '0');
+  return `; ---- ood16 .EXE entry shim ----
 .org 0
-        LDI 0x6800
-        MOV R0, R0 << 1         ; DS = SS = 0xD000
+        LDI 0x${half}
+        MOV R0, R0 << 1         ; DS = SS = 0x${dataSeg.toString(16).toUpperCase()}
         MVS DS, R0
         MVS SS, R0
         LDI 0
@@ -48,6 +53,7 @@ const PRELUDE = `; ---- ood16 .EXE entry shim ----
         MOV PC, R0
         NOP
 `;
+}
 
 const RETURN_STUB = `; ood16 EXE return through the shell pair
         LDI 0x1FE0
@@ -57,7 +63,9 @@ const RETURN_STUB = `; ood16 EXE return through the shell pair
         JML R10
         NOP`;
 
-export function buildExeFromLinkedAsm(source, { name = 'M2TEST.EXE' } = {}) {
+export function buildExeFromLinkedAsm(source, {
+  name = 'M2TEST.EXE', codeSeg = 0xC000, dataSeg = 0xD000, dataStart = 0x2000,
+} = {}) {
   if (typeof source !== 'string' || !source.trim()) {
     throw new Error('make-exe needs linked ood16 assembly');
   }
@@ -69,14 +77,14 @@ export function buildExeFromLinkedAsm(source, { name = 'M2TEST.EXE' } = {}) {
   if (!replaced) {
     throw new Error('linked assembly has no main HLT (compile the entry module with -m)');
   }
-  const res = new (assembler())().assemble(PRELUDE + withReturn, {
+  const res = new (assembler())().assemble(preludeFor(dataSeg) + withReturn, {
     resolveInclude: makeIncludeResolver(ROOT),
   });
   if (!res.success) throw new Error('linked program does not assemble:\n' + res.errors.join('\n'));
 
   let codeLo = Infinity, codeHi = -1, dataLo = Infinity, dataHi = -1;
   for (const c of res.memoryChanges) {
-    if (c.address < 0x2000) {
+    if (c.address < dataStart) {
       if (c.address < codeLo) codeLo = c.address;
       if (c.address > codeHi) codeHi = c.address;
     } else {
@@ -84,29 +92,29 @@ export function buildExeFromLinkedAsm(source, { name = 'M2TEST.EXE' } = {}) {
       if (c.address > dataHi) dataHi = c.address;
     }
   }
-  if (codeHi < 0) throw new Error('linked program has no code below 0x2000');
-  if (dataLo < 0x2000) dataLo = 0x2000;
+  if (codeHi < 0) throw new Error(`linked program has no code below 0x${dataStart.toString(16)}`);
+  if (dataLo < dataStart) dataLo = dataStart;
   const code = new Uint16Array(codeHi - codeLo + 1).fill(0xFFFF);
   for (const c of res.memoryChanges) {
     if (c.address >= codeLo && c.address <= codeHi) code[c.address - codeLo] = c.value & 0xFFFF;
   }
   let data = Buffer.alloc(0);
-  let dataBase = 0x2000;
+  let dataBase = dataStart;
   if (dataHi >= 0) {
-    dataBase = Math.min(dataLo, 0x2000);
+    dataBase = Math.min(dataLo, dataStart);
     data = new Uint16Array(dataHi - dataBase + 1).fill(0);
     for (const c of res.memoryChanges) {
       if (c.address >= dataBase && c.address <= dataHi) data[c.address - dataBase] = c.value & 0xFFFF;
     }
   }
   const chunks = [
-    { segment: 0xC000, offset: 0, words: Array.from(code) },
+    { segment: codeSeg, offset: 0, words: Array.from(code) },
   ];
   if (data.length) {
-    chunks.push({ segment: 0xD000, offset: dataBase, words: Array.from(data) });
+    chunks.push({ segment: dataSeg, offset: dataBase, words: Array.from(data) });
   }
   const bytes = exeFile({
-    entrySeg: 0xC000,
+    entrySeg: codeSeg,
     entryOff: 0,
     flags: 0,
     chunks,
@@ -114,8 +122,9 @@ export function buildExeFromLinkedAsm(source, { name = 'M2TEST.EXE' } = {}) {
   return {
     name,
     bytes,
-    entrySeg: 0xC000,
+    entrySeg: codeSeg,
     entryOff: 0,
+    dataSeg,
     codeBase: codeLo,
     codeWords: code.length,
     dataBase,
