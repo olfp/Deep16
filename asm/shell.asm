@@ -303,6 +303,7 @@ sh_cmd_handlers:
     .word sh_cmd_shell
     .word sh_cmd_cls
     .word sh_cmd_forth
+    .word sh_cmd_menu
 
 sh_cmd_table:
     .word sh_cmd_dir_s, 1
@@ -319,6 +320,7 @@ sh_cmd_table:
     .word sh_cmd_cls_s, 11
     .word sh_cmd_forth_s, 12
     .word sh_cmd_shell_s, 10
+    .word sh_cmd_menu_s, 13
     .word 0, 0
 
 ; ---------------------------------------------------------------------
@@ -2809,6 +2811,890 @@ sh_bd_ret:
     JMP LR
     NOP
 
+
+; ---------------------------------------------------------------------
+; sh_cmd_menu - thin TP3-style workbench around TED.EXE.
+; Keeps a work/main name and the volume, draws the single-letter command
+; screen, and returns to the menu after Ted or a shell command finishes.
+; ---------------------------------------------------------------------
+sh_cmd_menu:
+    SUB SP, 1
+    ST LR, SP, 0
+    LDI sh_menu_init
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mnu_redraw:
+    LDI sh_menu_draw
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mnu_loop:
+    LDI sh_menu_key
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    MOV R3, R0
+    AND R3, R3
+    JZ sh_mnu_loop
+    NOP
+    ; uppercase a-z
+    LDI 'a'
+    MOV R4, R0
+    CMP R3, R4
+    JC sh_mnu_disp
+    NOP
+    LDI 'z'
+    MOV R4, R0
+    CMP R4, R3
+    JC sh_mnu_disp
+    NOP
+    LDI 0x20
+    MOV R4, R0
+    SUB R3, R4
+sh_mnu_disp:
+    LDI 'E'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_ne
+    NOP
+    LDI sh_mnu_edit
+    MOV PC, R0
+    NOP
+sh_mnu_ne:
+    LDI 'W'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nw
+    NOP
+    LDI sh_mnu_work
+    MOV PC, R0
+    NOP
+sh_mnu_nw:
+    LDI 'M'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nm
+    NOP
+    LDI sh_mnu_main
+    MOV PC, R0
+    NOP
+sh_mnu_nm:
+    LDI 'D'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nd
+    NOP
+    LDI sh_mnu_dir
+    MOV PC, R0
+    NOP
+sh_mnu_nd:
+    LDI 'L'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nl
+    NOP
+    LDI sh_mnu_list
+    MOV PC, R0
+    NOP
+sh_mnu_nl:
+    LDI 'R'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nr
+    NOP
+    LDI sh_mnu_run
+    MOV PC, R0
+    NOP
+sh_mnu_nr:
+    LDI 'C'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_nc
+    NOP
+    LDI sh_mnu_compile
+    MOV PC, R0
+    NOP
+sh_mnu_nc:
+    LDI 'O'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_no
+    NOP
+    LDI sh_mnu_opts
+    MOV PC, R0
+    NOP
+sh_mnu_no:
+    LDI 'S'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_ns
+    NOP
+    LDI sh_mnu_save
+    MOV PC, R0
+    NOP
+sh_mnu_ns:
+    LDI 'Q'
+    MOV R4, R0
+    CMP R3, R4
+    JNZ sh_mnu_loop
+    NOP
+    LDI sh_mnu_exit
+    MOV PC, R0
+    NOP
+
+sh_mnu_work:
+    LDI sh_menu_wprompt
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_readline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_work
+    MOV R1, R0
+    LDI sh_menu_norm
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_main:
+    LDI sh_menu_mprompt
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_readline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_main
+    MOV R1, R0
+    LDI sh_menu_norm
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_derive_exe
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_edit:
+    LDI sh_menu_prefix_ted
+    MOV R1, R0
+    LDI sh_menu_work
+    MOV R2, R0
+    LDI sh_menu_make_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_exec_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_list:
+    LDI sh_menu_prefix_list
+    MOV R1, R0
+    LDI sh_menu_main
+    MOV R2, R0
+    LDI sh_menu_make_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_exec_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_run:
+    LDI sh_menu_prefix_run
+    MOV R1, R0
+    LDI sh_menu_exe
+    MOV R2, R0
+    LDI sh_menu_make_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_exec_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_dir:
+    LDI sh_menu_vol
+    MOV R2, R0
+    LD R1, R2, 0
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JNZ sh_mnu_dir_sd
+    NOP
+    LDI sh_menu_if_s
+    MOV R2, R0
+    LDI sh_mnu_dir_make
+    MOV PC, R0
+    NOP
+sh_mnu_dir_sd:
+    LDI sh_menu_sd_s
+    MOV R2, R0
+sh_mnu_dir_make:
+    LDI sh_menu_prefix_dir
+    MOV R1, R0
+    LDI sh_menu_make_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_exec_line
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_opts:
+    LDI sh_menu_vol
+    MOV R2, R0
+    LD R1, R2, 0
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JNZ sh_mnu_opts_if
+    NOP
+    LSI R3, 1
+    ST R3, R2, 0
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+sh_mnu_opts_if:
+    LDI 2
+    MOV R3, R0
+    ST R3, R2, 0
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_save:
+    LDI sh_menu_saved
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_vol
+    MOV R2, R0
+    LD R1, R2, 0
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JNZ sh_mnu_save_sd
+    NOP
+    LDI sh_menu_vol_if
+    MOV R1, R0
+    LDI sh_mnu_save_put
+    MOV PC, R0
+    NOP
+sh_mnu_save_sd:
+    LDI sh_menu_vol_sd
+    MOV R1, R0
+sh_mnu_save_put:
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_mnu_redraw
+    MOV PC, R0
+    NOP
+
+sh_mnu_compile:
+    LDI sh_menu_c1
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_main
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_c2
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_main
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_c3
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mnu_exit:
+    LD LR, SP, 0
+    ADD SP, 1
+    JMP LR
+    NOP
+
+; sh_menu_init: install the default names once.
+sh_menu_init:
+    SUB SP, 1
+    ST LR, SP, 0
+    LDI sh_menu_work
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ sh_mi_main
+    NOP
+    LDI sh_menu_work_def
+    MOV R1, R0
+    LDI sh_menu_work
+    MOV R2, R0
+    LDI sh_menu_copyz
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mi_main:
+    LDI sh_menu_main
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ sh_mi_exe
+    NOP
+    LDI sh_menu_main_def
+    MOV R1, R0
+    LDI sh_menu_main
+    MOV R2, R0
+    LDI sh_menu_copyz
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mi_exe:
+    LDI sh_menu_exe
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JNZ sh_mi_done
+    NOP
+    LDI sh_menu_exe_def
+    MOV R1, R0
+    LDI sh_menu_exe
+    MOV R2, R0
+    LDI sh_menu_copyz
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mi_done:
+    LD LR, SP, 0
+    ADD SP, 1
+    JMP LR
+    NOP
+
+; sh_menu_copyz: R1 = source NUL string, R2 = destination.
+sh_menu_copyz:
+sh_mcz_loop:
+    LD R3, R1, 0
+    LDI 0
+    CMP R3, R0
+    JZ sh_mcz_done
+    NOP
+    ST R3, R2, 0
+    ADD R1, 1
+    ADD R2, 1
+    LDI sh_mcz_loop
+    MOV PC, R0
+    NOP
+sh_mcz_done:
+    LDI 0
+    ST R0, R2, 0
+    JMP LR
+    NOP
+
+; sh_menu_make_line: R1 = prefix, R2 = name -> sh_line.
+sh_menu_make_line:
+    LDI sh_line
+    MOV R3, R0
+sh_mml_pre:
+    LD R5, R1, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mml_name
+    NOP
+    ST R5, R3, 0
+    ADD R1, 1
+    ADD R3, 1
+    LDI sh_mml_pre
+    MOV PC, R0
+    NOP
+sh_mml_name:
+    LD R5, R2, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mml_done
+    NOP
+    ST R5, R3, 0
+    ADD R2, 1
+    ADD R3, 1
+    LDI sh_mml_name
+    MOV PC, R0
+    NOP
+sh_mml_done:
+    LDI 0
+    ST R0, R3, 0
+    JMP LR
+    NOP
+
+; sh_menu_exec_line: parse and run the command in sh_line.
+sh_menu_exec_line:
+    SUB SP, 1
+    ST LR, SP, 0
+    LDI sh_pos
+    MOV R2, R0
+    LSI R3, 0
+    ST R3, R2, 0
+    LDI sh_next
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_toklen
+    MOV R2, R0
+    LD R1, R2, 0
+    AND R1, R1
+    JZ sh_mel_ret
+    NOP
+    LDI sh_dispatch
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+sh_mel_ret:
+    LD LR, SP, 0
+    ADD SP, 1
+    JMP LR
+    NOP
+
+; sh_menu_norm: R1 = destination; normalize sh_line to [VOL:]NAME.MOD.
+sh_menu_norm:
+    LDI sh_line
+    MOV R2, R0
+    LD R5, R2, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mn_ret
+    NOP
+    MOV R3, R1
+    LSI R6, 0                ; output count
+    LSI R7, 0                ; dot seen
+    MOV R4, R2
+    LSI R8, 0                ; colon seen
+sh_mn_scan:
+    LD R5, R4, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mn_scan_done
+    NOP
+    LDI ':'
+    MOV R9, R0
+    CMP R5, R9
+    JNZ sh_mn_scan_next
+    NOP
+    LSI R8, 1
+sh_mn_scan_next:
+    ADD R4, 1
+    LDI sh_mn_scan
+    MOV PC, R0
+    NOP
+sh_mn_scan_done:
+    AND R8, R8
+    JNZ sh_mn_copy_init
+    NOP
+    LDI sh_menu_vol
+    MOV R4, R0
+    LD R5, R4, 0
+    LDI 2
+    MOV R9, R0
+    CMP R5, R9
+    JZ sh_mn_pre_if
+    NOP
+    LDI 'S'
+    ST R0, R3, 0
+    LDI 'D'
+    ST R0, R3, 1
+    LDI ':'
+    ST R0, R3, 2
+    LDI sh_mn_prefix_done
+    MOV PC, R0
+    NOP
+sh_mn_pre_if:
+    LDI 'I'
+    ST R0, R3, 0
+    LDI 'F'
+    ST R0, R3, 1
+    LDI ':'
+    ST R0, R3, 2
+sh_mn_prefix_done:
+    ADD R3, 3
+    LSI R6, 3
+sh_mn_copy_init:
+    MOV R4, R2
+sh_mn_copy:
+    LD R5, R4, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mn_aftercopy
+    NOP
+    LDI 19
+    MOV R9, R0
+    CMP R6, R9
+    JZ sh_mn_aftercopy
+    NOP
+    LDI 'a'
+    MOV R9, R0
+    CMP R5, R9
+    JC sh_mn_up_done
+    NOP
+    LDI 'z'
+    MOV R9, R0
+    CMP R9, R5
+    JC sh_mn_up_done
+    NOP
+    LDI 0x20
+    MOV R9, R0
+    SUB R5, R9
+sh_mn_up_done:
+    LDI '.'
+    MOV R9, R0
+    CMP R5, R9
+    JNZ sh_mn_store
+    NOP
+    LSI R7, 1
+sh_mn_store:
+    ST R5, R3, 0
+    ADD R4, 1
+    ADD R3, 1
+    ADD R6, 1
+    LDI sh_mn_copy
+    MOV PC, R0
+    NOP
+sh_mn_aftercopy:
+    AND R7, R7
+    JNZ sh_mn_term
+    NOP
+    LDI 15
+    MOV R9, R0
+    CMP R6, R9
+    JC sh_mn_append
+    NOP
+    JNZ sh_mn_term
+    NOP
+sh_mn_append:
+    LDI '.'
+    ST R0, R3, 0
+    LDI 'M'
+    ST R0, R3, 1
+    LDI 'O'
+    ST R0, R3, 2
+    LDI 'D'
+    ST R0, R3, 3
+    ADD R3, 4
+sh_mn_term:
+    LDI 0
+    ST R0, R3, 0
+sh_mn_ret:
+    JMP LR
+    NOP
+
+; sh_menu_derive_exe: main name -> default EXE name (base <= 7 chars + 2).
+sh_menu_derive_exe:
+    LDI sh_menu_main
+    MOV R1, R0
+    MOV R2, R1
+    MOV R3, R1
+sh_mde_scan:
+    LD R5, R3, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mde_copy_init
+    NOP
+    LDI ':'
+    MOV R4, R0
+    CMP R5, R4
+    JNZ sh_mde_scan_next
+    NOP
+    MOV R4, R3
+    ADD R4, 1
+    MOV R2, R4
+sh_mde_scan_next:
+    ADD R3, 1
+    LDI sh_mde_scan
+    MOV PC, R0
+    NOP
+sh_mde_copy_init:
+    MOV R3, R2
+    LDI sh_menu_exe
+    MOV R2, R0
+    LSI R6, 0
+sh_mde_copy:
+    LDI 7
+    MOV R4, R0
+    CMP R6, R4
+    JZ sh_mde_suffix
+    NOP
+    LD R5, R3, 0
+    LDI 0
+    CMP R5, R0
+    JZ sh_mde_suffix
+    NOP
+    LDI '.'
+    MOV R4, R0
+    CMP R5, R4
+    JZ sh_mde_suffix
+    NOP
+    ST R5, R2, 0
+    ADD R3, 1
+    ADD R2, 1
+    ADD R6, 1
+    LDI sh_mde_copy
+    MOV PC, R0
+    NOP
+sh_mde_suffix:
+    LDI '2'
+    ST R0, R2, 0
+    ADD R2, 1
+    LDI 0
+    ST R0, R2, 0
+    JMP LR
+    NOP
+
+; sh_menu_draw: clear the screen and print the TP3-style workbench.
+sh_menu_draw:
+    SUB SP, 1
+    ST LR, SP, 0
+    LDI 1
+    SWI
+    LDI sh_menu_title
+    MOV R1, R0
+    LDI sh_msgln
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_lbl_work
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_work
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_lbl_main
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_main
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_lbl_vol
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_vol
+    MOV R2, R0
+    LD R1, R2, 0
+    LDI 2
+    MOV R3, R0
+    CMP R1, R3
+    JNZ sh_md_vol_sd
+    NOP
+    LDI sh_menu_vol_if
+    MOV R1, R0
+    LDI sh_md_vol_put
+    MOV PC, R0
+    NOP
+sh_md_vol_sd:
+    LDI sh_menu_vol_sd
+    MOV R1, R0
+sh_md_vol_put:
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_newline
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_help1
+    MOV R1, R0
+    LDI sh_msgln
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_help2
+    MOV R1, R0
+    LDI sh_msgln
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LDI sh_menu_prompt_s
+    MOV R1, R0
+    LDI sh_puts
+    MOV R4, R0
+    LINK
+    JMP R4
+    NOP
+    LD LR, SP, 0
+    ADD SP, 1
+    JMP LR
+    NOP
+
+; sh_menu_key: one key from PS/2 (SWI 4) or the UART, or 0 while idle.
+sh_menu_key:
+    LDI 4
+    SWI
+    SMV R0, AR0
+    MOV R3, R0
+    LSI R1, -1
+    CMP R3, R1
+    JZ sh_mk_uart
+    NOP
+    MOV R0, R3
+    JMP LR
+    NOP
+sh_mk_uart:
+    MVS R12, ES
+    LDI 0x0FFF
+    INV R0
+    MVS ES, R0
+    LDI 0x0040
+    MOV R4, R0
+    LDS R7, ES, R4
+    LDI 1
+    MOV R4, R0
+    AND R7, R4
+    JZ sh_mk_none
+    NOP
+    LDI 0x0042
+    MOV R4, R0
+    LDS R3, ES, R4
+    LDI 0x00FF
+    MOV R4, R0
+    AND R3, R4
+    LDI 0x0064
+    MOV R4, R0
+    LDS R7, ES, R4
+    LDI 0x0040
+    OR R7, R0
+    STS R7, ES, R4
+    MVS ES, R12
+    MOV R0, R3
+    JMP LR
+    NOP
+sh_mk_none:
+    MVS ES, R12
+    LDI 0
+    JMP LR
+    NOP
 
 sh_msgln:
     SUB SP, 1
@@ -5424,7 +6310,7 @@ sh_msg_name:
 sh_msg_default:
     .text "IF: default; type help for commands"
 sh_help_text:
-    .text "commands: dir copy rename/ren delete/del run load list ted forth shell cls"
+    .text "commands: dir copy rename/ren delete/del run load list ted forth shell cls menu"
 sh_msg_hello:
     .text "Hello DeepForth!"
 sh_msg_loadforth:
@@ -5528,5 +6414,63 @@ sh_cmd_forth_s:
     .text "FORTH"
 sh_cmd_shell_s:
     .text "SHELL"
+sh_cmd_menu_s:
+    .text "MENU"
+sh_menu_title:
+    .text "Oberon-2 workbench (TP3 menu)"
+sh_menu_lbl_work:
+    .text "Work file: "
+sh_menu_lbl_main:
+    .text "Main file: "
+sh_menu_lbl_vol:
+    .text "Volume:    "
+sh_menu_help1:
+    .text "E edit  C compile  R run  S save  O options"
+sh_menu_help2:
+    .text "W work  M main     D dir  L list  Q quit"
+sh_menu_prompt_s:
+    .text "menu> "
+sh_menu_wprompt:
+    .text "Work file: "
+sh_menu_mprompt:
+    .text "Main file: "
+sh_menu_vol_if:
+    .text "IF"
+sh_menu_vol_sd:
+    .text "SD"
+sh_menu_prefix_ted:
+    .text "ted "
+sh_menu_prefix_list:
+    .text "list "
+sh_menu_prefix_run:
+    .text "run "
+sh_menu_prefix_dir:
+    .text "dir "
+sh_menu_if_s:
+    .text "IF:"
+sh_menu_sd_s:
+    .text "SD:"
+sh_menu_c1:
+    .text "compile: "
+sh_menu_c2:
+    .text "host: node ood16/board-build.mjs --source "
+sh_menu_c3:
+    .text " --run"
+sh_menu_saved:
+    .text "options: volume "
+sh_menu_work_def:
+    .text "IF:HELLO.MOD"
+sh_menu_main_def:
+    .text "IF:HELLO.MOD"
+sh_menu_exe_def:
+    .text "HELLO2"
+sh_menu_vol:
+    .word 2
+sh_menu_work:
+    .word 0*20
+sh_menu_main:
+    .word 0*20
+sh_menu_exe:
+    .word 0*20
 sh_type_codes:
     .text "EMPTSTSPRTXTBINPCMFNTDIRPCKRLLULWCHKSCRSYSDICHEP"

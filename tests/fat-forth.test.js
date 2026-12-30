@@ -253,7 +253,7 @@ function tileRow(sim, row, count = 80) {
   return out;
 }
 
-test('ted IF: loads an internal FAT12 text file', () => {
+test('ted IF: loads and saves an internal FAT12 text file', () => {
   const { image } = buildIfImage({
     files: [
       { name: 'HELLO.TXT', data: 'hello internal\n' },
@@ -268,9 +268,16 @@ test('ted IF: loads an internal FAT12 text file', () => {
   for (const ch of 'ted if:HELLO.TXT\n') sim.kbdBuffer.push(ch === '\n' ? 13 : ch.charCodeAt(0));
   h.pump(60_000_000, () => tileRow(sim, 23, 60).includes('ted HELLO.TXT'));
   assert.match(tileRow(sim, 0, 20), /^hello/);
+
+  sim.kbdBuffer.push('X'.charCodeAt(0), 0x13);    // insert and save
+  h.pump(60_000_000, () => tileRow(sim, 23, 80).includes('saved'));
+  assert.match(tileRow(sim, 23, 80), /saved/);
   sim.kbdBuffer.push(0x11);
   h.pump(60_000_000, () => h.out().endsWith('\r\n> '));
-  // Saving on IF is covered by the BDOS write tests and by ted SD:.
+
+  const entry = ifRoot(sim)['HELLO   TXT'];
+  assert.equal(entry.size, 16, 'the IF file grew by the inserted byte');
+  assert.equal(ifFileBytes(sim, entry).toString('latin1'), 'Xhello internal\n');
 });
 
 test('ted SD: loads and saves a FAT text file', () => {

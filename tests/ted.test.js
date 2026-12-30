@@ -435,6 +435,42 @@ test('ted saves and reloads a multi-slice BF chain', () => {
   runUntil(sim, () => !sim.running);
 });
 
+test('ted reports buffer full instead of silently dropping input', () => {
+  const sim = boot();
+  const base = DATA_SEG << 4;
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 40).includes('ted (new buffer)'));
+  openFile(sim, 'hello');
+
+  // A full gap buffer: pre == post and all 32 KiB are text.
+  sim.memory[base + 0x3C07] = 0x8000;    // td_len
+  sim.memory[base + 0x3C06] = 0;         // td_cur
+  sim.memory[base + 0x3C05] = 0x4000;    // td_post
+  sim.memory[base + 0x3C04] = 0x4000;    // td_pre
+  sim.kbdBuffer.push('A'.charCodeAt(0));
+  runUntil(sim, (s) => rowText(s, STATUS_ROW, 80).includes('buffer full'));
+
+  assert.match(rowText(sim, STATUS_ROW, 80), /ted hello\s+\*?.*L0001:0001 buffer full/);
+  assert.equal(sim.memory[base + 0x3C07], 0x8000, 'the buffer length is unchanged');
+  assert.equal(sim.memory[base + 0x3C04], 0x4000, 'the gap did not overrun');
+
+  sim.kbdBuffer.push(0x11);
+  runUntil(sim, () => !sim.running);
+});
+
+test('ted rejects an oversized SD source with source too large', () => {
+  const sectors = buildVolume();
+  const root = sectors.get(DATA);
+  // Second root slot is BIG.BIN; mark it larger than the 32 KiB gap buffer.
+  root[32 + 28] = 0x00; root[32 + 29] = 0x90;
+  root[32 + 30] = 0; root[32 + 31] = 0;   // 0x9000 bytes
+  const sim = boot(sectors);
+  setStart(sim, 'BIG.BIN', 1);
+  runUntil(sim, (s) => s.segmentRegisters.CS === TED_SEG
+                    && s.registers[15] === ted.symbols.td_wait);
+  assert.match(rowText(sim, STATUS_ROW, 80), /source too large/);
+  assert.doesNotMatch(rowText(sim, STATUS_ROW, 80), /not a text slice/);
+});
+
 test('ted opens and saves an SD file', () => {
   const sectors = buildVolume();
   const sim = boot(sectors);

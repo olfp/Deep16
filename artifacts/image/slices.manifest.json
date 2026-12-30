@@ -1,5 +1,5 @@
 {
-  "build_id": "261229-1606 4abf5986",
+  "build_id": "261229-1606 1885d899",
   "base": "0xa0000",
   "slice_bytes": 4096,
   "slices": 52,
@@ -24,7 +24,7 @@
     "shbin": {
       "first": 47,
       "count": 5,
-      "words": 8300,
+      "words": 9486,
       "segment": "0x9000"
     },
     "utilities": {
@@ -132,7 +132,7 @@
     "ted": {
       "first": 64,
       "count": 2,
-      "words": 3813,
+      "words": 3874,
       "segment": "0x7000"
     }
   },
@@ -146,8 +146,8 @@
       "end": 27794,
       "build": -1196026028,
       "check": [
-        60688,
-        14238
+        60603,
+        13365
       ]
     },
     {
@@ -204,8 +204,8 @@
     "count": 4,
     "limit": 64352,
     "free_after": 36558,
-    "source_steps": 33467539,
-    "snapshot_steps": 29323541,
+    "source_steps": 33475841,
+    "snapshot_steps": 29331843,
     "deltas": [
       {
         "name": "util-dict",

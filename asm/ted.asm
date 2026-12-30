@@ -131,6 +131,7 @@
 .equ td_device,  0x3C45        ; 0 = BF chain, 1 = SD: FAT file
 .equ td_handle,  0x3C46        ; open SD handle
 .equ td_lr_mount, 0x3C47       ; return link while the SD mount runs
+.equ td_lr_ins,  0x3C48        ; return link while buffer-full message is set
 .equ td_req,     0x3C80        ; four-cell BDOS 8 request
 .equ td_io,      0x3C90        ; three-cell FAT read/write request
 .equ td_findout, 0x3CA0        ; 16-cell sfind record
@@ -1073,7 +1074,7 @@ td_insert:
         MOV R5, R0
         LD R0, R5, 0
         CMP R1, R0
-        JNC td_insert_full
+        JNC td_insert_overflow
         NOP
         ST R3, R1, 0
         ADD R1, 1
@@ -1116,6 +1117,22 @@ td_insert_newline:
         MOV R2, R0
         ST R3, R2, 0
 td_insert_full:
+        JMP LR
+        NOP
+td_insert_overflow:
+        LDI td_lr_ins
+        MOV R2, R0
+        ST LR, R2, 0
+        LDI td_msg_full
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_ins
+        MOV R2, R0
+        LD LR, R2, 0
         JMP LR
         NOP
 
@@ -3031,7 +3048,7 @@ td_ld_count_done:
         CMP R3, R4
         JC td_ld_count_ok
         NOP
-        LDI td_load_bad
+        LDI td_load_too_big
         MOV PC, R0
         NOP
 td_ld_count_ok:
@@ -3081,7 +3098,7 @@ td_ld_trim_store:
         CMP R5, R0
         JC td_ld_fits
         NOP
-        LDI td_load_bad
+        LDI td_load_too_big
         MOV PC, R0
         NOP
 td_ld_fits:
@@ -3278,6 +3295,25 @@ td_load_bad:
         JMP LR
         NOP
 
+td_load_too_big:
+        LDI td_reset_view
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_msg_too_big
+        MOV R3, R0
+        LDI td_set_msg
+        MOV R4, R0
+        LINK
+        JMP R4
+        NOP
+        LDI td_lr_load
+        MOV R2, R0
+        LD LR, R2, 0
+        JMP LR
+        NOP
+
 ; ---------------------------------------------------------------------
 ; td_sd_mount: BDOS 40 first; on a remount/absence run sd-init and mount.
 ; Returns R0 = 0 ready, -1 failed. Preserves the caller's LR.
@@ -3421,7 +3457,7 @@ td_load_sd:
         ADD R2, 15
         LD R3, R2, 0
         AND R3, R3
-        JNZ td_load_bad
+        JNZ td_load_too_big
         LDI td_findout
         MOV R2, R0
         ADD R2, 14
@@ -3432,7 +3468,7 @@ td_load_sd:
         CMP R5, R0
         JC td_sd_size_ok
         NOP
-        LDI td_load_bad
+        LDI td_load_too_big
         MOV PC, R0
         NOP
 td_sd_size_ok:
@@ -4333,6 +4369,10 @@ td_msg_new:
     .text "new file"
 td_msg_bad:
     .text "not a text slice"
+td_msg_full:
+    .text "buffer full"
+td_msg_too_big:
+    .text "source too large"
 td_msg_saved:
     .text "saved"
 td_msg_noname:
