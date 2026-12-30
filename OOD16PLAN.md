@@ -1,10 +1,12 @@
 # OOD16PLAN — Oberon-2 on Deep16, ordered by risk
 
 Status: plan of record, 2026-12-12; revised 2026-12-13 with the target, image
-and service-base decisions. Supersedes the schedule in §§6–8 of the shared
-planning transcript ("Deep16 & ood16 Architecture and Planning"); keeps its
-goal and its research. Companions: `OOD16MEM.md` (segment audit and map),
-`OOD16VOC.md` (the voc backend decision), `MEMFIXPLAN.md` (chapters, thin
+and service-base decisions; updated 2026-12-30 with M3 hardware validation and
+M4 bootstrap start. Supersedes the schedule in §§6–8 of the shared planning
+transcript ("Deep16 & ood16 Architecture and Planning"); keeps its goal and
+its research. Companions: `OOD16MEM.md` (segment audit and map),
+`OOD16VOC.md` (the voc backend decision), `OOD16M3PLAN.md` (Ted/menu M3 plan),
+`OOD16M4PLAN.md` (self-host bootstrap plan), `MEMFIXPLAN.md` (chapters, thin
 linker), `MEMLAYOUT.md` (audit), `LUAHEAP.md` (heap design), `LILADEVFULL.md`
 (the on-device compiler that exists today), `doc/Deep16-Arch.md` (ISA).
 
@@ -362,6 +364,23 @@ tables, then the emitter, then the linker.
 produces byte-identical output to the hosted build for the full fixture suite.
 Self-hosting the frontend first is deliberate: it is the least likely part to
 need redesign under §2.5.
+
+**Status (2026-12-30):** in progress; Stage 0 scanner landed, parser and symbol
+tables next. `OOD16M4PLAN.md` holds the bring-up details:
+- `ood16/compiler/{Tokens,Source,Scanner,Ood16Comp}.Mod` build through hosted
+  `voc` with `node ood16/build-compiler.mjs` into an active-slot
+  `OOD16C.EXE` (`CS=0x5000`, `DS=SS=0x6000`, data base `0x3000`); target
+  layout remains `0xC000`/`0xD000`.
+- `ood16/link-asm.mjs --data` and `ood16/make-exe.mjs`
+  `codeSeg`/`dataSeg`/`dataStart` implement that layout; default M2 fixture
+  output is unchanged.
+- `tests/ood16-compiler.test.js` builds with hosted `voc`, runs `OOD16C.EXE`
+  from the resident shell in the simulator, and checks the exact token stream
+  from `IF:HELLO.MOD` plus the missing-file error; targeted ood16 tests pass.
+- OPV16 constraints found during bring-up: no boolean `AND`/`OR`, no
+  imported-variable relocation (use accessors/records or arguments), and
+  `LWI`/`LDI` reach only `0x0000–0x7FFF`, so compiler statics must stay below
+  `0x8000`.
 
 **Note:** `js/deep16_linker.js` is a Node build-time tool. Self-hosting needs
 its relocation and constant-pool logic running on device, in PSRAM, with its

@@ -1,7 +1,8 @@
 # OOD16 M4 self-host plan
 
-Status: bootstrap in progress, 2026-12-30. M3 IDE polish and hardware/Ted
-validation are deferred; the native compiler is now the active track.
+Status: Stage 0 scanner landed and simulator-verified (2026-12-30); parser and
+symbol tables next. M3 IDE polish and hardware/Ted validation are deferred;
+the native compiler is the active track.
 
 ## Bring-up layout
 
@@ -19,9 +20,9 @@ the M4 compiler is built as an **active-slot** `.EXE`:
 
 `ood16/link-asm.mjs --data <hex>` and `ood16/make-exe.mjs` `codeSeg`/`dataSeg`/
 `dataStart` options implement this layout; the default `0xC000/0xD000` layout
-of shipped M2 fixtures is unchanged.  When the standalone ood16 image lands,
-the compiler moves to the planned `0x9000`/`0xA000`/`0xB000` map in
-`OOD16MEM.md`.
+of shipped M2 fixtures is unchanged (covered by `tests/ood16-exe.test.js`).
+When the standalone ood16 image lands, the compiler moves to the planned
+`0x9000`/`0xA000`/`0xB000` map in `OOD16MEM.md`.
 
 ## Stage 0 — scanner (landed 2026-12-30)
 
@@ -41,20 +42,38 @@ the shell in the JS simulator with a FAT12 IF volume containing `HELLO.MOD`,
 runs the compiler and checks the exact token stream plus the missing-file
 error path.  The test skips when no host `voc` is available.
 
+Build and validation:
+
+```sh
+node ood16/build-compiler.mjs [--voc PATH] [--out FILE]
+```
+
+The default output is the ignored `ood16/build/OOD16C.EXE`; without `--voc`,
+the builder resolves `VOC`, `voc` on `PATH`, then the `check-voc.mjs`
+locations.  The current build is 35,932 bytes: code `0x2327` words at
+`CS=0x5000`, data `0x22fa` words at `DS=0x6000:0x3000`.  The scanner test
+builds through hosted `voc`, runs `OOD16C.EXE` from the resident shell, and
+checks both the exact `IF:HELLO.MOD` token stream and the
+`scan: load failed -2` missing-file path.  `tests/ood16-compiler.test.js` plus
+`tests/ood16-exe.test.js` pass 6/6 locally.  Hardware execution of the M4
+compiler is not attempted yet; the simulator is the oracle.
+
 Constraints discovered in the scanner stage:
 - OPV16 does not support boolean `AND`/`OR`; use nested `IF`s.
 - OPV16 does not relocate imported variables (all imported var references
   resolve to module base + 0); cross-module data is passed through procedure
   arguments/records or accessors, not exported globals.
-- `LWI`/`LDI` only reach `0x0000-0x7FFF`, so compiler statics must stay below
-  `0x8000`; the current compiler code uses `0x2327` words and statics start
-  at `0x3000`, ending before `0x6000`.
+- `LWI`/`LDI` only reach `0x0000-0x7FFF`, so compiler code/statics offsets must
+  stay below `0x8000`; the current code uses `0x2327` words and statics start
+  at `0x3000`, currently occupying `0x22fa` words and ending before `0x6000`.
 
 ## Next stages
 
 1. **Parser and symbol tables** (`Parser.Mod`, `Symbols.Mod`): consume
    `Tokens.Token` records, parse module headers/imports/declarations/
-   statements and build a symbol table; report line/column diagnostics.
+   statements and build a symbol table; report line/column diagnostics.  Add
+   new compiler modules to `COMPILER_MODULES` in `build-compiler.mjs` and keep
+   the hosted `voc` build as the oracle until the on-device bootstrap check.
 2. **Emitter** (`Emitter.Mod`): emit Deep16 instructions/assembly or a direct
    image; keep the `js/ood16_emitter.js` contracts (R0-only `LDI`, explicit
    delay slots, `JML` pairs).
